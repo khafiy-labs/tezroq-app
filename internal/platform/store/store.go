@@ -120,6 +120,8 @@ func (h Handler) Register(r chi.Router) {
 	r.Post("/api/v1/session/store", h.switchStore)
 	r.Get("/api/v1/store", h.get)
 	r.Patch("/api/v1/store", h.update)
+	r.Get("/api/v1/branches", h.branches)
+	r.Get("/api/v1/branches/{branch_id}", h.branch)
 }
 
 // seller runs fn in one transaction with the authenticated seller.
@@ -312,5 +314,53 @@ func (h Handler) update(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		return read(ctx, tx, s.OrganizationID, s.StoreID)
+	})
+}
+
+// Branch is a branch of the active store.
+type Branch struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+var errBranchNotFound = &apiError{status: 404, code: "BRANCH_NOT_FOUND"}
+
+func (h Handler) branches(w http.ResponseWriter, r *http.Request) {
+	h.seller(w, r, false, func(tx pgx.Tx, userID string, s *login.Seller) (any, error) {
+		ctx := r.Context()
+		if err := active(ctx, tx, userID, s); err != nil {
+			return nil, err
+		}
+		rows, err := tx.Query(ctx, `SELECT id::text, name FROM tezroq.branches
+ WHERE organization_id = $1::uuid AND store_id = $2::uuid ORDER BY name, id LIMIT 200`, s.OrganizationID, s.StoreID)
+		if err != nil {
+			return nil, err
+		}
+		list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Branch])
+		if list == nil {
+			list = []Branch{}
+		}
+		return map[string]any{"branches": list}, err
+	})
+}
+
+// branch answers 404 for a branch of any other store, in this tenant or not.
+func (h Handler) branch(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "branch_id")
+	h.seller(w, r, false, func(tx pgx.Tx, userID string, s *login.Seller) (any, error) {
+		ctx := r.Context()
+		if err := active(ctx, tx, userID, s); err != nil {
+			return nil, err
+		}
+		if !uuidPattern.MatchString(id) {
+			return nil, errBranchNotFound
+		}
+		var b Branch
+		err := tx.QueryRow(ctx, `SELECT id::text, name FROM tezroq.branches
+ WHERE organization_id = $1::uuid AND store_id = $2::uuid AND id = $3::uuid`, s.OrganizationID, s.StoreID, id).Scan(&b.ID, &b.Name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, errBranchNotFound
+		}
+		return b, err
 	})
 }

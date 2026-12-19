@@ -134,3 +134,47 @@ paths:
           content:
             application/json:
               example: {error: {code: INVALID_SETTING, field: time_zone}}
+  /branches:
+    get:
+      operationId: listBranches
+      summary: Branches of the active store, by name (at most 200, no pagination)
+      responses:
+        '200':
+          description: Branch list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [branches]
+                properties:
+                  branches:
+                    type: array
+                    maxItems: 200
+                    items:
+                      type: object
+                      required: [id, name]
+                      properties:
+                        id: {type: string, format: uuid}
+                        name: {type: string}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/NotSelected'}
+  /branches/{branch_id}:
+    get:
+      operationId: getBranch
+      summary: One branch of the active store
+      parameters:
+        - {name: branch_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Branch
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, name]
+                properties:
+                  id: {type: string, format: uuid}
+                  name: {type: string}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {description: BRANCH_NOT_FOUND (also for branches of any other store)}
+        '409': {$ref: '#/components/responses/NotSelected'}
