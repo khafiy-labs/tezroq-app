@@ -6,6 +6,8 @@ Use `COMPOSE_PROFILES=redis make up` for optional Redis.
 `make up` applies migrations as tezroq_migrate; rerun them with `make migrate`.
 `make seed` loads database/seed/multistore.sql: Atlas Savdo (two stores) and
 Bahor Qandolat (one store); multi@example.org is a member of all three.
+Atlas Chilonzor also has chilonzor-{admin,seller,warehouse,finance,courier}@example.org,
+one per standard role; the seller and the warehouse keeper are limited to one branch.
 The worker waits for shutdown until job processing is added in B07.
 
 Only use disposable test data. PostgreSQL trusts the private Compose

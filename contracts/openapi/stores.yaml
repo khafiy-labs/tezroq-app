@@ -37,6 +37,9 @@ components:
     Unauthorized:
       description: UNAUTHORIZED (active email session required)
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    Forbidden:
+      description: FORBIDDEN (the member's role lacks the permission; see migration 007)
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
     NotSelected:
       description: STORE_NOT_SELECTED (no active store or membership removed)
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
@@ -106,6 +109,7 @@ paths:
     patch:
       operationId: updateStore
       summary: Change slug, time zone, locale or currency of the active store
+      description: Needs store.settings_update (owner and admin).
       parameters: [{$ref: '#/components/parameters/Origin'}]
       requestBody:
         required: true
@@ -125,7 +129,9 @@ paths:
           content: {application/json: {schema: {$ref: '#/components/schemas/Settings'}}}
         '400': {description: INVALID_JSON}
         '401': {$ref: '#/components/responses/Unauthorized'}
-        '403': {description: INVALID_ORIGIN}
+        '403':
+          description: INVALID_ORIGIN or FORBIDDEN
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
         '409':
           description: SLUG_TAKEN (field slug) or STORE_NOT_SELECTED
           content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
@@ -138,6 +144,7 @@ paths:
     get:
       operationId: listBranches
       summary: Branches of the active store, by name (at most 200, no pagination)
+      description: Needs branch.read. A branch-scoped member (seller, warehouse) sees only its own branches.
       responses:
         '200':
           description: Branch list
@@ -157,6 +164,7 @@ paths:
                         id: {type: string, format: uuid}
                         name: {type: string}
         '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
         '409': {$ref: '#/components/responses/NotSelected'}
   /branches/{branch_id}:
     get:
@@ -176,5 +184,6 @@ paths:
                   id: {type: string, format: uuid}
                   name: {type: string}
         '401': {$ref: '#/components/responses/Unauthorized'}
-        '404': {description: BRANCH_NOT_FOUND (also for branches of any other store)}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {description: BRANCH_NOT_FOUND (also for branches of any other store or outside the member's branch scope)}
         '409': {$ref: '#/components/responses/NotSelected'}
