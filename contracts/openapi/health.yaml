@@ -1,0 +1,35 @@
+openapi: 3.1.0
+info:
+  title: Tezroq health
+  version: 1.0.0
+security: []
+paths:
+  /health/live:
+    get:
+      operationId: live
+      responses:
+        '200':
+          description: API is running
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+  /health/ready:
+    get:
+      operationId: ready
+      responses:
+        '200':
+          description: PostgreSQL responded
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+        '503':
+          description: PostgreSQL unavailable or timed out
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+components:
+  headers:
+    RequestID:
+      required: true
+      schema:
+        type: string

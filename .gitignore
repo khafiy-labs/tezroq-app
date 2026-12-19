@@ -11,3 +11,4 @@ coverage/
 .symphony/
 .codex/auth.json
 __pycache__/
+.local-bin/
