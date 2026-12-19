@@ -26,13 +26,17 @@ test:
 verify: dependencies build lint format-check typecheck test
 
 COMPOSE_PROJECT ?= tezroq
-.PHONY: up down migrate
+.PHONY: up down migrate seed
 up:
 	mkdir -p .local-bin
 	CGO_ENABLED=0 GOOS=linux go build -trimpath -o .local-bin/ ./apps/api ./apps/worker ./apps/migrate
 	cp infra/Dockerfile .local-bin/
 	docker compose -p $(COMPOSE_PROJECT) up --build --wait
 	$(MAKE) migrate
+
+# Loads the disposable multi-store fixture (2 organizations, 3 stores). Local only.
+seed:
+	docker compose -p $(COMPOSE_PROJECT) exec -T postgres psql -v ON_ERROR_STOP=1 -q -U postgres -d postgres < database/seed/multistore.sql
 
 # Applies embedded Goose migrations as tezroq_migrate. Run after up; repeatable.
 migrate:

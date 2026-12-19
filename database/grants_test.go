@@ -73,6 +73,7 @@ func TestRuntimeGrants(t *testing.T) {
 			u.User = urlpkg.User("postgres")
 			t.Run("organization", func(t *testing.T) { checkOrganization(t, runtime, u.String()) })
 			t.Run("store", func(t *testing.T) { checkStore(t, runtime, u.String()) })
+			t.Run("multistore", func(t *testing.T) { checkMultiStore(t, runtime, u.String()) })
 		}
 		runtime.Close()
 	}
