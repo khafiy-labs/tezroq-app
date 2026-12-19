@@ -88,3 +88,30 @@ func TestAllocation(t *testing.T) {
 		t.Fatal(q, err)
 	}
 }
+
+func TestConfirm(t *testing.T) {
+	now := time.Unix(100, 0)
+	b := Book{"cake": {"kg", "UZS", 18000000, map[string]Extra{"decor": {3000000, true}}}}
+	terms := Terms{Lines: []OrderLine{{"a", Selection{"cake", "kg", "1.25", []string{"decor"}}, &Discount{BasisPoints: 1000}}}, Delivery: 2000000, AdvanceBPS: 5000}
+	e, err := b.Estimate(terms, now)
+	if err != nil || e.Version == "" || e.Total != 24950000 || e.Advance != 12475000 || e.Merchandise.Gross[0] != 25500000 || e.Merchandise.LineDiscounts[0] != 2550000 {
+		t.Fatal(e, err)
+	}
+	rate := b["cake"]
+	rate.Minor += 800000
+	b["cake"] = rate
+	for _, version := range []string{"", "1", e.Version} {
+		updated, err := b.Confirm(terms, now, version)
+		if err != ErrPriceChanged || updated.Total != 25850000 || updated.Version == e.Version {
+			t.Fatal(updated, err)
+		}
+		confirmed, err := b.Confirm(terms, now.Add(time.Second), updated.Version)
+		if err != nil || confirmed.Total != updated.Total {
+			t.Fatal(confirmed, err)
+		}
+	}
+	terms.Delivery = math.MaxInt64
+	if _, err := b.Confirm(terms, now, e.Version); err == nil || err == ErrPriceChanged {
+		t.Fatal(err)
+	}
+}
