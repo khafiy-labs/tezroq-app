@@ -23,6 +23,10 @@ func checkEvents(t *testing.T, p *pgxpool.Pool, url string) {
 	if err := admin.QueryRow(ctx, `SELECT count(*),min(id::text) FROM tezroq.outbox WHERE dispatched_at IS NULL`).Scan(&count, &id); err != nil || count != 10 {
 		t.Fatalf("pending %d: %v", count, err)
 	}
+	if _, err := admin.Exec(ctx, `INSERT INTO tezroq.notification_preferences(organization_id,store_id,user_id,locale,telegram)
+VALUES($1,$2,$3,'ru',true)`, seedAtlas, seedChil, seedMulti); err != nil {
+		t.Fatal(err)
+	}
 	sender, err := events.New(p)
 	if err != nil {
 		t.Fatal(err)
@@ -62,6 +66,12 @@ func checkEvents(t *testing.T, p *pgxpool.Pool, url string) {
 	}
 	if err := p.QueryRow(ctx, "SELECT count(*) FROM tezroq.inbox").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("unscoped receipts %d: %v", count, err)
+	}
+	if err := admin.QueryRow(ctx, `SELECT count(*) FROM tezroq.deliveries_log WHERE user_id=$1 AND panel_message LIKE 'Использована%'`, seedMulti).Scan(&count); err != nil || count != 10 {
+		t.Fatalf("panel messages %d: %v", count, err)
+	}
+	if err := p.QueryRow(ctx, "SELECT count(*) FROM tezroq.deliveries_log").Scan(&count); err != nil || count != 0 {
+		t.Fatal("unscoped deliveries")
 	}
 	// Start with seven failures so the real worker exercises the terminal attempt.
 	if _, err := admin.Exec(ctx, `CREATE FUNCTION fail_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
