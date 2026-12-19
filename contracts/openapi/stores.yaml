@@ -12,6 +12,33 @@ components:
       description: Must equal LOGIN_ORIGIN (CSRF check for writes)
       schema: {type: string, format: uri}
   schemas:
+    Timing:
+      type: object
+      additionalProperties: false
+      properties:
+        preparation_duration: {type: integer, description: Seconds}
+        ttl: {type: integer, description: Reservation seconds}
+    Layer:
+      type: object
+      additionalProperties: false
+      properties:
+        preparation_duration: {type: integer}
+        ttl: {type: integer}
+        reservation: {type: boolean}
+        made_to_order: {type: boolean}
+        stock: {type: boolean}
+        warehouse_id: {type: string, format: uuid}
+        resource_type: {type: string}
+        unit: {type: string}
+    Layers:
+      type: object
+      additionalProperties: false
+      properties:
+        template: {$ref: '#/components/schemas/Layer'}
+        store: {$ref: '#/components/schemas/Layer'}
+        category: {$ref: '#/components/schemas/Layer'}
+        product: {$ref: '#/components/schemas/Layer'}
+        variant: {$ref: '#/components/schemas/Timing'}
     Error:
       type: object
       required: [error]
@@ -187,3 +214,51 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {description: BRANCH_NOT_FOUND (also for branches of any other store or outside the member's branch scope)}
         '409': {$ref: '#/components/responses/NotSelected'}
+
+  /stores/{store_id}/settings:
+    parameters: &storeParams
+      - {name: store_id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      summary: Read active store settings with store.read
+      responses: &configResponses
+        '200':
+          description: Configuration snapshot and resolved values
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: {type: integer}
+                  schema_version: {const: 1}
+                  layers: {$ref: '#/components/schemas/Layers'}
+                  effective: {$ref: '#/components/schemas/Layer'}
+        '401': {description: Unauthorized}
+        '403': {description: Forbidden}
+        '404': {description: Store not active}
+        '409': {description: STALE_CONFIG or no selection}
+        '422': {description: INVALID_CONFIG with field}
+        '400': {description: Invalid JSON}
+    patch:
+      summary: Replace the layer snapshot or restore a revision with store settings update permission
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [schema_version, expected_version]
+              oneOf: [{required: [layers]}, {required: [restore_version]}]
+              properties:
+                schema_version: {const: 1}
+                expected_version: {type: integer}
+                layers: {$ref: '#/components/schemas/Layers'}
+                restore_version: {type: integer, minimum: 0}
+                preview: {type: boolean, default: false, description: Resolve without saving}
+      responses: *configResponses
+  /stores/{store_id}/effective-config:
+    parameters: *storeParams
+    get:
+      summary: Resolve the active snapshot with store.read
+      responses: *configResponses

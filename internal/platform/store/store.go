@@ -127,6 +127,9 @@ func (h Handler) Register(r chi.Router) {
 	r.Get("/api/v1/branches", h.branches)
 	r.Get("/api/v1/branches/{branch_id}", h.branch)
 	h.registerStaff(r)
+	r.Get("/api/v1/stores/{store_id}/effective-config", h.config)
+	r.Get("/api/v1/stores/{store_id}/settings", h.config)
+	r.Patch("/api/v1/stores/{store_id}/settings", h.config)
 }
 
 // seller runs fn in one transaction with the authenticated seller.
