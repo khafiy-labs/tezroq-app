@@ -26,11 +26,11 @@ type receiver struct {
 }
 
 func (w *receiver) Work(ctx context.Context, job *river.Job[Receipt]) error {
-	return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+	var org, store, kind string
+	err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
 		// Never accept tenant identifiers from the job.
-		var org, store string
-		if err := tx.QueryRow(ctx, `SELECT organization_id::text,store_id::text FROM tezroq.outbox
- WHERE id=$1 AND dispatched_at IS NOT NULL`, job.Args.EventID).Scan(&org, &store); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT organization_id::text,store_id::text,kind FROM tezroq.outbox
+ WHERE id=$1 AND dispatched_at IS NOT NULL`, job.Args.EventID).Scan(&org, &store, &kind); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `SELECT set_config('app.organization_id',$1,true),set_config('app.store_id',$2,true)`, org, store); err != nil {
@@ -40,6 +40,10 @@ func (w *receiver) Work(ctx context.Context, job *river.Job[Receipt]) error {
  VALUES ($1,$2,$3,'receipt') ON CONFLICT (consumer,event_id) DO NOTHING`, org, store, job.Args.EventID)
 		return err
 	})
+	if err != nil || kind != "product.quota_consumed.v1" {
+		return err
+	}
+	return w.notify(ctx, org, store, job.Args.EventID)
 }
 
 func New(pool *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
