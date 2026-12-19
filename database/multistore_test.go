@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -48,6 +49,7 @@ func checkMultiStore(t *testing.T, p *pgxpool.Pool, url string) {
 			t.Fatal(err)
 		}
 	}
+	t.Run("product quota", func(t *testing.T) { checkQuota(t, p, admin) })
 	var counts string
 	err = admin.QueryRow(ctx, `SELECT format('%s/%s/%s/%s', count(DISTINCT s.organization_id), count(DISTINCT s.id),
  (SELECT count(*) FROM tezroq.branches WHERE id::text LIKE 'd0000000-%'), count(*) FILTER (WHERE m.user_id = $1))
@@ -154,5 +156,68 @@ func checkMultiStore(t *testing.T, p *pgxpool.Pool, url string) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Fixture for the catalog writer, which owns its insert in the same transaction.
+func checkQuota(t *testing.T, p *pgxpool.Pool, admin *pgx.Conn) {
+	ctx := t.Context()
+	exec := func(sql string) {
+		if _, err := admin.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`CREATE TABLE public.product_fixture(id uuid PRIMARY KEY DEFAULT gen_random_uuid());
+ GRANT INSERT ON public.product_fixture TO tezroq_api;
+ UPDATE tezroq.stores SET product_limit=10,monthly_product_limit=9 WHERE id='` + seedChil + `'`)
+	attempt := func(failure error) error {
+		return WithinTx(ctx, p, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `SELECT set_config('app.organization_id',$1,true),set_config('app.store_id',$2,true)`, seedAtlas, seedChil); err != nil {
+				return err
+			}
+			if err := store.ConsumeProduct(ctx, tx, seedAtlas, seedChil); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, "INSERT INTO public.product_fixture DEFAULT VALUES")
+			if err == nil {
+				return failure
+			}
+			return err
+		})
+	}
+	injected := errors.New("abort creation")
+	if err := attempt(injected); !errors.Is(err, injected) {
+		t.Fatal(err)
+	}
+	create := func() error { return attempt(nil) }
+	for range 9 {
+		if err := create(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := create(); !errors.Is(err, store.ErrProductLimit) {
+		t.Fatalf("monthly cap: %v", err)
+	}
+	exec("UPDATE tezroq.quota_usage SET month_start=month_start-interval '1 month'")
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for range 2 {
+		go func() { <-start; results <- create() }()
+	}
+	close(start)
+	a, b := <-results, <-results
+	if a != nil {
+		a, b = b, a
+	}
+	if a != nil || !errors.Is(b, store.ErrProductLimit) {
+		t.Fatalf("9/10: %v, %v", a, b)
+	}
+	exec("UPDATE tezroq.stores SET product_limit=5 WHERE id='" + seedChil + "'")
+	if err := create(); !errors.Is(err, store.ErrProductLimit) {
+		t.Fatalf("downgrade: %v", err)
+	}
+	var ok bool
+	if err := admin.QueryRow(ctx, `SELECT count(*)=2 AND sum(products)=10 AND (SELECT count(*) FROM public.product_fixture)=10 FROM tezroq.quota_usage`).Scan(&ok); err != nil || !ok {
+		t.Fatalf("usage or records changed: %v", err)
 	}
 }
