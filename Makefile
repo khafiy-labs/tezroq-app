@@ -23,7 +23,7 @@ typecheck:
 test:
 	go test -race ./...
 
-verify: lint format-check typecheck test
+verify: dependencies build lint format-check typecheck test
 
 COMPOSE_PROJECT ?= tezroq
 .PHONY: up down
@@ -35,3 +35,24 @@ up:
 
 down:
 	docker compose -p $(COMPOSE_PROJECT) down
+
+.PHONY: build dependencies generate-check acceptance
+build:
+	go build ./...
+
+dependencies:
+	go mod verify
+	go mod tidy -diff
+	pnpm install --frozen-lockfile
+
+generate-check:
+	go generate ./...
+	git diff --exit-code HEAD --
+	@test -z "$$(git ls-files --others --exclude-standard)" || { git ls-files --others --exclude-standard; exit 1; }
+
+# GitHub Actions runs verify in a clean checkout after make up.
+ifeq ($(GITHUB_ACTIONS),true)
+verify: generate-check acceptance
+acceptance:
+	sh tests/health.sh
+endif
