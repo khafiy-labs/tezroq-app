@@ -6,6 +6,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/organization"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 	"log"
 	"net/http"
 	"net/url"
@@ -71,6 +72,7 @@ func main() {
 	}
 	svc.Register(handler)
 	handler.Post("/api/v1/organizations", organization.Create(pool, origin))
+	store.Handler{DB: pool, Origin: origin}.Register(handler)
 	server := &http.Server{Addr: ":8080", Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	done := make(chan struct{})
 	go func() {

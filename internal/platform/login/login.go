@@ -151,6 +151,34 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) in
 	return 204
 }
 
+// Seller is an active email session and the store it has selected, if any.
+type Seller struct {
+	Email          string
+	OrganizationID string
+	StoreID        string
+}
+
+// ActiveSeller locks the active seller session until the operation completes.
+// It returns pgx.ErrNoRows when the cookie has no active email session.
+func ActiveSeller(ctx context.Context, tx pgx.Tx, cookie string) (Seller, error) {
+	var s Seller
+	err := tx.QueryRow(ctx, `SELECT external_id, coalesce(organization_id::text,''), coalesce(store_id::text,'')
+ FROM tezroq.sessions WHERE digest=$1 AND provider='email' AND expires_at>now() FOR SHARE`, digest(cookie)).
+		Scan(&s.Email, &s.OrganizationID, &s.StoreID)
+	return s, err
+}
+
+// SelectStore records the active store on the seller session. The caller
+// must have verified the membership in the same transaction.
+func SelectStore(ctx context.Context, tx pgx.Tx, cookie, organizationID, storeID string) error {
+	tag, err := tx.Exec(ctx, `UPDATE tezroq.sessions SET organization_id=$2, store_id=$3
+ WHERE digest=$1 AND provider='email' AND expires_at>now()`, digest(cookie), organizationID, storeID)
+	if err == nil && tag.RowsAffected() != 1 {
+		err = pgx.ErrNoRows
+	}
+	return err
+}
+
 // SellerEmail locks the active seller session until the operation completes.
 func SellerEmail(ctx context.Context, tx pgx.Tx, cookie string) (string, error) {
 	var email string

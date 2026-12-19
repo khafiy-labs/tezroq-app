@@ -52,7 +52,11 @@ func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 				unauthorized = errors.Is(err, pgx.ErrNoRows)
 				return err
 			}
-			return provision(ctx, tx, email, strings.TrimSpace(input.Name), &ids)
+			if err := provision(ctx, tx, email, strings.TrimSpace(input.Name), &ids); err != nil {
+				return err
+			}
+			// The new store becomes the active one for this session.
+			return login.SelectStore(ctx, tx, cookie.Value, ids.Organization, ids.Store)
 		})
 		if unauthorized {
 			fail(401, "UNAUTHORIZED")
