@@ -63,6 +63,9 @@ for service in $services; do
   else
     dir="$root"
     exec_cmd="$(command -v symphony) --i-understand-that-this-will-be-running-without-the-usual-guardrails $root/WORKFLOW.md"
+    # /run/user/UID is read-only inside the Codex sandbox; pnpm 12 puts its
+    # store operation locks there and fails with "Read-only file system".
+    extra="UnsetEnvironment=XDG_RUNTIME_DIR"
   fi
   cat >"$HOME/.config/systemd/user/tezroq-$service.service" <<UNIT
 [Unit]
