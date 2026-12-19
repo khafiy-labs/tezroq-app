@@ -130,8 +130,11 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) in
  ) INSERT INTO tezroq.sessions(digest,provider,external_id)
  SELECT $2,'email',email FROM used`, digest(input.Token), digest(secret))
 	case "telegram":
+		if s.Buyer == nil {
+			return 401
+		}
 		id, proof := s.Buyer(input.InitData, time.Now())
-		if id == "" {
+		if id == "" || len(proof) != sha256.Size {
 			return 401
 		}
 		tag, err = s.DB.Exec(ctx, `INSERT INTO tezroq.sessions(digest,provider,external_id,telegram_proof)

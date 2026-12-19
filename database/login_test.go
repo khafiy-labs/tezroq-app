@@ -1,6 +1,11 @@
 package database
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"fmt"
+	"net/url"
+
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
@@ -17,7 +22,9 @@ func checkLogin(t *testing.T, p *pgxpool.Pool) {
 	const origin = "https://example.org"
 	var session *http.Cookie
 	source := origin
-	s := login.Service{DB: p, Origin: origin, Address: integrations.Address, Send: func(_, v string) error { link = v; return nil }, Buyer: func(string, time.Time) (string, []byte) { return "42", []byte("fixture") }}
+	s := login.Service{DB: p, Origin: origin, Address: integrations.Address, Send: func(_, v string) error { link = v; return nil }, Buyer: func(raw string, _ time.Time) (string, []byte) {
+		return integrations.Telegram("fixture", raw, time.Unix(1300, 0))
+	}}
 	r := chi.NewRouter()
 	s.Register(r)
 	post := func(path, body string, want int) {
@@ -63,9 +70,27 @@ func checkLogin(t *testing.T, p *pgxpool.Pool) {
 		t.Fatal(err)
 	}
 	post("email/verify", body, 401)
-	post("telegram", "{}", 204)
-	buyer := session
+	signed := func(bot string, date int) string {
+		key := hmac.New(sha256.New, []byte("WebAppData"))
+		key.Write([]byte(bot))
+		mac := hmac.New(sha256.New, key.Sum(nil))
+		const user = `{"id":42}`
+		fmt.Fprintf(mac, "auth_date=%d\nuser=%s", date, user)
+		return fmt.Sprintf(`{"initData":"user=%s&auth_date=%d&hash=%x","provider":"email","email":"a@example.org"}`, url.QueryEscape(user), date, mac.Sum(nil))
+	}
+	verify := s.Buyer
+	s.Buyer = nil
 	post("telegram", "{}", 401)
+	s.Buyer = func(string, time.Time) (string, []byte) { return "42", nil }
+	post("telegram", "{}", 401)
+	s.Buyer = verify
+	valid := signed("fixture", 1299)
+	post("telegram", signed("other", 1299), 401)
+	post("telegram", signed("fixture", 1000), 401)
+	post("telegram", strings.Replace(valid, "42", "43", 1), 401)
+	post("telegram", valid, 204)
+	buyer := session
+	post("telegram", strings.Replace(valid, "user=", "%75ser=", 1), 401)
 	session = first
 	source = ""
 	post("refresh", "{}", 403)
@@ -92,4 +117,14 @@ func checkLogin(t *testing.T, p *pgxpool.Pool) {
 	post("refresh", "{}", 401)
 	session = buyer
 	post("refresh", "{}", 204)
+
+	digest := sha256.Sum256([]byte(session.Value))
+	var buyerOnly bool
+	err := p.QueryRow(t.Context(), `SELECT provider='telegram' AND external_id='42'
+ FROM tezroq.sessions WHERE digest=$1`, digest[:]).Scan(&buyerOnly)
+	if err != nil || !buyerOnly {
+		t.Fatal("expected refreshed Telegram buyer")
+	}
+	post("logout", "{}", 204)
+	post("telegram", valid, 401)
 }
