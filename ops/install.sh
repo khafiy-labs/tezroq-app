@@ -27,6 +27,11 @@ export GH_TOKEN="$(sed -n 's/^GH_TOKEN=//p' "$ghfile")"
 if [[ $mode == claude ]]; then
   source ops/claude-install.sh
 else
+  runtime="$(dirname "$(readlink -f "$(command -v codex)")")"
+  for exe in codex codex-code-mode-host codex-exec-server; do
+    test -x "$runtime/$exe" || { echo "Missing: $exe"; exit 1; }
+  done
+  export PATH="$runtime:$PATH"
   codex login status || codex login --device-auth
 fi
 secret="$HOME/.config/tezroq/linear.env"

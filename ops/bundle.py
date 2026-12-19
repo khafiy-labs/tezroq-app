@@ -37,5 +37,5 @@ if __name__=='__main__':
     triple = ('x86_64' if arch=='amd64' else 'aarch64')+'-unknown-linux-musl'
     if sys.argv[2:3] != ["claude"]:
         get('openai/symphony','tags/nightly',r'symphony-.*linux_'+cpu,'symphony')
-        get('openai/codex','latest',r'codex-'+triple+r'\.tar\.gz','codex',r'(?:\./)?codex-'+triple)
+        get('openai/codex','latest',r'codex-package-'+triple+r'\.tar\.gz','codex-package.tar.gz')
     get('cli/cli','latest',r'gh_[0-9.]+_linux_'+arch+r'\.tar\.gz','gh',r'[^/]+/bin/gh')
