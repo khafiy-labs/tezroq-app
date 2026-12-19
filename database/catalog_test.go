@@ -80,6 +80,37 @@ func checkCatalog(t *testing.T, p *pgxpool.Pool) {
 	must(err)
 	count(clone, 11)
 	check(clone, false)
+	q := catalog.Search{Category: cat, Query: "HIR", Limit: 1}
+	public, err := catalog.Public(ctx, tx, seedAtlas, seedChil, q)
+	must(err)
+	if len(public.Items) != 1 || public.Items[0].(catalog.PublicProduct).ID != id || public.Next != "" {
+		t.Fatal(public)
+	}
+	q.Category = root
+	empty, err := catalog.Public(ctx, tx, seedAtlas, seedChil, q)
+	must(err)
+	if len(empty.Items) != 0 {
+		t.Fatal(empty)
+	}
+	q.Category = cat
+	q.Status = "draft"
+	// Both drafts have the same transaction timestamp. UUID breaks the tie.
+	for _, oldest := range []bool{false, true} {
+		q.OldestFirst = oldest
+		q.Cursor = ""
+		a, b := full, clone
+		if (a < b) != oldest {
+			a, b = b, a
+		}
+		for i, want := range []string{a, b} {
+			page, err := catalog.Seller(ctx, tx, seedMulti, seedAtlas, seedChil, q)
+			must(err)
+			if len(page.Items) != 1 || page.Items[0].(catalog.CostProduct).ID != want || (page.Next != "") != (i == 0) {
+				t.Fatal(page)
+			}
+			q.Cursor = page.Next
+		}
+	}
 	var copied int
 	must(tx.QueryRow(ctx, `SELECT count(*) FROM tezroq.variants v JOIN tezroq.product_media m USING(organization_id,store_id,product_id)
  JOIN tezroq.option_values o ON o.variant_id=v.id WHERE v.product_id=$1 AND m.media_id=$2 AND v.barcode IS NULL`, clone, image).Scan(&copied))
