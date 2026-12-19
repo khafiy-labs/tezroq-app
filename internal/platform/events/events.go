@@ -3,7 +3,9 @@ package events
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"math/rand/v2"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -45,6 +47,7 @@ func New(pool *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
 	river.AddWorker(workers, &receiver{pool: pool})
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Schema: "jobs", Workers: workers, Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 4}},
+		MaxAttempts: maxAttempts, JobTimeout: 15 * time.Second,
 		PollOnly: true, Logger: slog.New(slog.DiscardHandler),
 	})
 }
@@ -99,5 +102,74 @@ func Run(ctx context.Context, pool *pgxpool.Pool) error {
 				started = true
 			}
 		}
+	}
+}
+
+const maxAttempts = 8
+
+func retryDelay(attempt int) time.Duration {
+	base := time.Second << min(max(attempt-1, 0), maxAttempts-1)
+	return base + rand.N(base/2)
+}
+
+func (*receiver) NextRetry(job *river.Job[Receipt]) time.Time {
+	return time.Now().Add(retryDelay(job.Attempt))
+}
+
+// Replay is for trusted worker maintenance. Require the operator's authorized
+// store to match the persisted event. Only one caller can claim a discard.
+func Replay(ctx context.Context, pool *pgxpool.Pool, jobID int64, org, store, actor, request string) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var event string
+		err := tx.QueryRow(ctx, `UPDATE jobs.river_job j SET state='available',attempt=0,
+ max_attempts=$4,finalized_at=NULL,scheduled_at=now()
+ FROM tezroq.outbox o WHERE j.id=$1 AND j.kind='event_receipt' AND j.state='discarded'
+ AND j.args->>'event_id'=o.id::text AND o.dispatched_at IS NOT NULL
+ AND o.organization_id=$2 AND o.store_id=$3 RETURNING o.id::text`, jobID, org, store, maxAttempts).Scan(&event)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `SELECT set_config('app.organization_id',$1,true),set_config('app.store_id',$2,true)`, org, store); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `SELECT tezroq.audit_replay($1,$2,$3,$4)`, actor, request, event, jobID)
+		return err
+	})
+}
+
+// PaymentProvider uses the same durable operation key for lookup and submission.
+// Only a definitive negative lookup permits submission, including after replay.
+type PaymentProvider interface {
+	Lookup(ctx context.Context, key string) (PaymentStatus, error)
+	Submit(ctx context.Context, key string) error
+}
+type PaymentStatus int
+
+const (
+	Unknown PaymentStatus = iota
+	Absent
+	Applied
+)
+
+func EnsurePayment(ctx context.Context, p PaymentProvider, key string) error {
+	if key == "" {
+		return errors.New("missing operation key")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	status, err := p.Lookup(ctx, key)
+	if err != nil {
+		return err
+	}
+	switch status {
+	case Applied:
+		return nil
+	case Absent:
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return p.Submit(ctx, key)
+	default:
+		return errors.New("payment unresolved")
 	}
 }

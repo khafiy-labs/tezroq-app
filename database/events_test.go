@@ -1,6 +1,7 @@
 package database
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -61,5 +62,52 @@ func checkEvents(t *testing.T, p *pgxpool.Pool, url string) {
 	}
 	if err := p.QueryRow(ctx, "SELECT count(*) FROM tezroq.inbox").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("unscoped receipts %d: %v", count, err)
+	}
+	// Start with seven failures so the real worker exercises the terminal attempt.
+	if _, err := admin.Exec(ctx, `CREATE FUNCTION fail_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN RAISE EXCEPTION 'fixture failure'; END $$;
+ CREATE TRIGGER fail BEFORE INSERT ON tezroq.inbox FOR EACH ROW EXECUTE FUNCTION fail_receipt()`); err != nil {
+		t.Fatal(err)
+	}
+	var job int64
+	if err := admin.QueryRow(ctx, `UPDATE jobs.river_job SET attempt=7,state='available',finalized_at=NULL
+ WHERE id=(SELECT min(id) FROM jobs.river_job) AND max_attempts=8 RETURNING id`).Scan(&job); err != nil {
+		t.Fatal(err)
+	}
+	wait := func(state string, attempt int) {
+		t.Helper()
+		until := time.Now().Add(15 * time.Second)
+		for time.Now().Before(until) {
+			var ok bool
+			if err := admin.QueryRow(ctx, `SELECT state::text=$2 AND attempt=$3 FROM jobs.river_job WHERE id=$1`, job, state, attempt).Scan(&ok); err != nil {
+				t.Fatal(err)
+			}
+			if ok {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Fatal("expected", state, attempt)
+	}
+	wait("discarded", 8)
+	if _, err := admin.Exec(ctx, "DROP TRIGGER fail ON tezroq.inbox"); err != nil {
+		t.Fatal(err)
+	}
+	replay := func(store, request string) error {
+		return events.Replay(ctx, p, job, seedAtlas, store, seedMulti, request)
+	}
+	if replay(seedYunus, "wrong") == nil || replay(seedChil, "") == nil {
+		t.Fatal("invalid replay")
+	}
+	wait("discarded", 8)
+	if err := replay(seedChil, "recovery"); err != nil {
+		t.Fatal(err)
+	}
+	wait("completed", 1)
+	if replay(seedChil, "duplicate") == nil {
+		t.Fatal("duplicate replay")
+	}
+	if err := admin.QueryRow(ctx, `SELECT count(*) FROM tezroq.audit_log WHERE request_id='recovery' AND actor_id=$1 AND store_id=$2 AND diff->>'job_id'=$3`, seedMulti, seedChil, fmt.Sprint(job)).Scan(&count); err != nil || count != 1 {
+		t.Fatal(count, err)
 	}
 }
