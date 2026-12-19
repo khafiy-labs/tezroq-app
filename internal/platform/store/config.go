@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -17,6 +18,7 @@ type timing struct {
 	TTL         *int `json:"ttl,omitempty"`
 }
 type layer struct {
+	Invite *bool `json:"staff_invite,omitempty"`
 	timing
 	Made        *bool   `json:"made_to_order,omitempty"`
 	Stock       *bool   `json:"stock,omitempty"`
@@ -42,9 +44,14 @@ func overlay[T any](dst **T, src *T) {
 func invalidConfig(field string) error { return &apiError{422, "INVALID_CONFIG", field} }
 
 func (l layers) resolve() (layer, error) {
+	if l.Category.Invite != nil || l.Product.Invite != nil {
+		return layer{}, invalidConfig("staff_invite")
+	}
+	on := true
 	off, ttl, resource := false, 900, "stock"
-	out := layer{Stock: &off, Reservation: &off, Made: &off, Resource: &resource, timing: timing{TTL: &ttl}}
+	out := layer{Invite: &on, Stock: &off, Reservation: &off, Made: &off, Resource: &resource, timing: timing{TTL: &ttl}}
 	for _, v := range []layer{l.Template, l.Store, l.Category, l.Product, {timing: l.Variant}} {
+		overlay(&out.Invite, v.Invite)
 		overlay(&out.Made, v.Made)
 		overlay(&out.Stock, v.Stock)
 		overlay(&out.Reservation, v.Reservation)
@@ -86,14 +93,12 @@ func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 		if write {
 			action = access.StoreSettingsUpdate
 		}
-		if _, err := active(ctx, tx, user, s, action); err != nil {
+		member, err := active(ctx, tx, user, s, action)
+		if err != nil {
 			return nil, err
 		}
-		var version int64
-		var data layers
-		err := tx.QueryRow(ctx, `SELECT version,layers FROM tezroq.settings_versions
- WHERE organization_id=$1 AND store_id=$2 ORDER BY version DESC LIMIT 1`, s.OrganizationID, s.StoreID).Scan(&version, &data)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		version, data, entitled, err := snapshot(ctx, tx, s)
+		if err != nil {
 			return nil, err
 		}
 		var edit struct {
@@ -152,6 +157,26 @@ func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 				return nil, conflict
 			}
 		}
-		return map[string]any{"version": version, "schema_version": 1, "layers": data, "effective": effective}, nil
+		return map[string]any{"version": version, "schema_version": 1, "layers": data, "effective": effective, "capabilities": capabilities(member, entitled, effective)}, nil
 	})
+}
+
+// Read the plan and latest revision in one statement under the active tenant.
+func snapshot(ctx context.Context, tx pgx.Tx, s *login.Seller) (int64, layers, bool, error) {
+	var version int64
+	var data layers
+	var entitled bool
+	err := tx.QueryRow(ctx, `SELECT coalesce(v.version,0),coalesce(v.layers,'{}'::jsonb),s.staff_invite_entitled
+ FROM tezroq.stores s LEFT JOIN LATERAL (
+ SELECT version,layers FROM tezroq.settings_versions
+ WHERE organization_id=s.organization_id AND store_id=s.id ORDER BY version DESC LIMIT 1
+ ) v ON true WHERE s.organization_id=$1 AND s.id=$2`, s.OrganizationID, s.StoreID).Scan(&version, &data, &entitled)
+	return version, data, entitled, err
+}
+
+const inviteAction = "staff.invite"
+
+// Only implemented actions have entries. Unknown actions default to false.
+func capabilities(m access.Member, entitled bool, effective layer) map[string]bool {
+	return map[string]bool{inviteAction: entitled && effective.Invite != nil && *effective.Invite && m.Allows(access.StaffManage)}
 }

@@ -147,6 +147,21 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 	if restored["version"] != float64(3) || restored["effective"].(map[string]any)["made_to_order"] != true {
 		t.Fatal(restored)
 	}
+	if restored["capabilities"].(map[string]any)["staff.invite"] != true {
+		t.Fatal(restored)
+	}
+	denyInvite := func() {
+		menu := call("GET", path, cookieA, noOrigin, "", 200)
+		if menu["capabilities"].(map[string]any)["staff.invite"] != false {
+			t.Fatal(menu)
+		}
+		call("POST", "/api/v1/staff/invitations", cookieA, origin, `{"email":"new@example.org","role":"cashier"}`, 403)
+	}
+	exec("UPDATE tezroq.stores SET staff_invite_entitled=false WHERE id=$1", alpha)
+	denyInvite()
+	exec("UPDATE tezroq.stores SET staff_invite_entitled=true WHERE id=$1", alpha)
+	edit(`{"schema_version":1,"expected_version":3,"layers":{"store":{"staff_invite":false}}}`, 200)
+	denyInvite()
 	call("GET", "/api/v1/stores/"+gamma+"/settings", cookieA, noOrigin, "", 404)
 	if got := strings.Join(names(cookieA), ","); got != "Alpha*,Beta" {
 		t.Fatalf("active marker: %s", got)
