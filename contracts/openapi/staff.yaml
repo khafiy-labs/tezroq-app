@@ -1,0 +1,169 @@
+openapi: 3.1.0
+info:
+  title: Tezroq staff
+  version: 1.0.0
+  description: |
+    Staff of the active store. staff.manage (owner, admin) invites, revokes,
+    blocks, removes and changes seller, warehouse, finance and courier
+    members. role.manage (owner) is needed as well to grant owner or admin
+    and to change a member or invitation that has one of those roles. A store
+    always keeps one active owner, also under concurrent requests (LAST_OWNER).
+    Only seller and warehouse take branch_ids; an empty list means every branch.
+servers: [{url: /api/v1}]
+components:
+  securitySchemes:
+    seller: {type: apiKey, in: cookie, name: __Host-session}
+  parameters:
+    Origin:
+      name: Origin
+      in: header
+      required: true
+      description: Must equal LOGIN_ORIGIN (CSRF check for writes)
+      schema: {type: string, format: uri}
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code]
+          properties:
+            code: {type: string}
+            field: {type: string}
+    Role: {type: string, enum: [owner, admin, seller, warehouse, finance, courier]}
+    Member:
+      type: object
+      required: [user_id, email, role, branch_ids, blocked]
+      properties:
+        user_id: {type: string, format: uuid}
+        email: {type: string, format: email}
+        role: {$ref: '#/components/schemas/Role'}
+        branch_ids: {type: array, items: {type: string, format: uuid}}
+        blocked: {type: boolean}
+    Invitation:
+      type: object
+      required: [id, email, role, branch_ids, expires_at]
+      properties:
+        id: {type: string, format: uuid}
+        email: {type: string, format: email}
+        role: {$ref: '#/components/schemas/Role'}
+        branch_ids: {type: array, items: {type: string, format: uuid}}
+        expires_at: {type: string, format: date-time, description: 7 days after creation}
+        token: {type: string, description: One-time token, only in the reply that creates the invitation}
+  responses:
+    Error:
+      description: Error
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+security: [{seller: []}]
+paths:
+  /staff:
+    get:
+      operationId: listStaff
+      summary: Members and open invitations of the active store (at most 500 each)
+      responses:
+        '200':
+          description: Staff
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [members, invitations]
+                properties:
+                  members: {type: array, items: {$ref: '#/components/schemas/Member'}}
+                  invitations: {type: array, items: {$ref: '#/components/schemas/Invitation'}}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {description: FORBIDDEN, $ref: '#/components/responses/Error'}
+        '409': {description: STORE_NOT_SELECTED, $ref: '#/components/responses/Error'}
+  /staff/invitations:
+    post:
+      operationId: inviteStaff
+      summary: Create a one-time invitation
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, role]
+              properties:
+                email: {type: string, format: email}
+                role: {$ref: '#/components/schemas/Role'}
+                branch_ids: {type: array, maxItems: 50, items: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Invitation with its token
+          content: {application/json: {schema: {$ref: '#/components/schemas/Invitation'}}}
+        '400': {description: INVALID_JSON, $ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {description: INVALID_ORIGIN or FORBIDDEN, $ref: '#/components/responses/Error'}
+        '409': {description: 'ALREADY_MEMBER, INVITATION_PENDING (field email) or STORE_NOT_SELECTED', $ref: '#/components/responses/Error'}
+        '422': {description: 'INVALID_STAFF with field email, role or branch_ids', $ref: '#/components/responses/Error'}
+  /staff/invitations/{invitation_id}:
+    delete:
+      operationId: revokeInvitation
+      summary: Revoke an open invitation
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {name: invitation_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: 'Revoked: {id, status: revoked}'}
+        '403': {description: INVALID_ORIGIN or FORBIDDEN, $ref: '#/components/responses/Error'}
+        '404': {description: INVITATION_NOT_FOUND (unknown, accepted or already revoked), $ref: '#/components/responses/Error'}
+  /staff/{user_id}:
+    parameters:
+      - {name: user_id, in: path, required: true, schema: {type: string, format: uuid}}
+    patch:
+      operationId: updateMember
+      summary: Change role or branches, block or unblock a member
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                role: {$ref: '#/components/schemas/Role'}
+                branch_ids: {type: array, maxItems: 50, items: {type: string, format: uuid}, description: Replaces the branch scope}
+                blocked: {type: boolean, description: A member cannot block itself}
+      responses:
+        '200':
+          description: Updated member; a role without branch scope keeps no branch_ids
+          content: {application/json: {schema: {$ref: '#/components/schemas/Member'}}}
+        '403': {description: INVALID_ORIGIN or FORBIDDEN, $ref: '#/components/responses/Error'}
+        '404': {description: MEMBER_NOT_FOUND, $ref: '#/components/responses/Error'}
+        '409': {description: LAST_OWNER or STORE_NOT_SELECTED, $ref: '#/components/responses/Error'}
+        '422': {description: 'INVALID_STAFF with field role, branch_ids or blocked', $ref: '#/components/responses/Error'}
+    delete:
+      operationId: removeMember
+      summary: Remove a member from the active store
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      responses:
+        '200': {description: 'Removed: {user_id, status: removed}'}
+        '403': {description: INVALID_ORIGIN or FORBIDDEN, $ref: '#/components/responses/Error'}
+        '404': {description: MEMBER_NOT_FOUND, $ref: '#/components/responses/Error'}
+        '409': {description: LAST_OWNER, $ref: '#/components/responses/Error'}
+  /invitations/accept:
+    post:
+      operationId: acceptInvitation
+      summary: Accept an invitation with the session's email and make its store active
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: {type: string, minLength: 43, maxLength: 43}
+      responses:
+        '200': {description: '{store: Settings, role}'}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {description: 'INVITATION_NOT_FOUND: unknown, used, revoked, expired or for another email', $ref: '#/components/responses/Error'}
+        '409': {description: ALREADY_MEMBER, $ref: '#/components/responses/Error'}

@@ -18,7 +18,8 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 )
 
-// ErrNotMember means the user has no membership in the requested store.
+// ErrNotMember means the user has no active (unblocked) membership in the
+// requested store.
 var ErrNotMember = errors.New("store membership not found")
 
 // Scope sets the RLS tenant context for the rest of tx after checking that
@@ -32,8 +33,8 @@ func Scope(ctx context.Context, tx pgx.Tx, userID, organizationID, storeID strin
 	}
 	var member bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM tezroq.memberships
- WHERE organization_id = $1::uuid AND store_id = $2::uuid AND user_id = $3::uuid)`,
-		organizationID, storeID, userID).Scan(&member)
+ WHERE organization_id = $1::uuid AND store_id = $2::uuid AND user_id = $3::uuid
+ AND blocked_at IS NULL)`, organizationID, storeID, userID).Scan(&member)
 	if err != nil {
 		return err
 	}
@@ -124,6 +125,7 @@ func (h Handler) Register(r chi.Router) {
 	r.Patch("/api/v1/store", h.update)
 	r.Get("/api/v1/branches", h.branches)
 	r.Get("/api/v1/branches/{branch_id}", h.branch)
+	h.registerStaff(r)
 }
 
 // seller runs fn in one transaction with the authenticated seller.
@@ -181,7 +183,7 @@ func (h Handler) list(w http.ResponseWriter, r *http.Request) {
 		rows, err := tx.Query(ctx, `SELECT s.organization_id::text, s.id::text, s.name, s.slug, m.role
  FROM tezroq.memberships m
  JOIN tezroq.stores s ON s.organization_id = m.organization_id AND s.id = m.store_id
- WHERE m.user_id = $1::uuid ORDER BY s.name, s.id LIMIT 200`, userID)
+ WHERE m.user_id = $1::uuid AND m.blocked_at IS NULL ORDER BY s.name, s.id LIMIT 200`, userID)
 		if err != nil {
 			return nil, err
 		}
