@@ -15,7 +15,7 @@ bash ops/mac-deploy.sh
 
 Skript bitta SSH ulanishini ochadi. Mac OpenAI Symphony nightly, Codex CLI va gh Linux fayllarini rasmiy GitHub Releases orqali olib, SHA-256 qiymatlarini tekshiradi. VPS da deploy foydalanuvchisining ~/tezroq-install katalogiga yuboradi. Xizmatlar alohida tezroq-bot foydalanuvchisi bilan ishlaydi. U sudo va docker guruhlariga qo‘shilmaydi.
 
-Terminalda faqat shu repo uchun Contents, Pull requests va Workflows yozish, Actions va Checks o‘qish vakolatli GitHub tokenini, Codex qurilma tasdig‘ini va Linear kalitini kiriting. Kalitlar xizmat foydalanuvchisining ~/.config/tezroq katalogida 0600 bilan saqlanadi. Git transporti talab qilinmaydi. api.github.com, api.linear.app va Codex tarmoq ulanishi zarur. API yopiq bo‘lsa jarayon to‘xtaydi. Go, Node, pnpm va rootless Docker tegishli ilova sinovlari uchun kerak bo‘ladi.
+Terminalda faqat shu repo uchun Contents, Pull requests va Workflows yozish, Actions va Checks o‘qish vakolatli GitHub tokenini, Codex qurilma tasdig‘ini va Linear kalitini kiriting. Kalitlar xizmat foydalanuvchisining ~/.config/tezroq katalogida 0600 bilan saqlanadi. Git transporti talab qilinmaydi. api.github.com, api.linear.app va Codex tarmoq ulanishi zarur. API yopiq bo‘lsa jarayon to‘xtaydi. ops/vps-toolchain.sh har deployda bubblewrap, uning AppArmor profili (Ubuntu 24.04 user namespace cheklovi uchun), make, mahkamlangan Go, Node va pnpm versiyalarini SHA-256 tekshiruvi bilan /usr/local ga o‘rnatadi. Rootless Docker keyingi ilova sinovlari uchun alohida kerak bo‘ladi.
 
 Serverda xizmatlar holatini ko‘rish uchun deploy foydalanuvchisidan quyidagini bajaring.
 

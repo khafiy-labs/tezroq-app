@@ -9,6 +9,7 @@ fi
 [[ $(getent passwd "$account" | cut -d: -f6) == "$home" ]]
 [[ $(id -Gn "$account") == "$account" ]]
 sudo -n install -d -m 700 -o "$account" -g "$account" "$home/bin" "$home/runner"
+bash "$(dirname "$0")/vps-toolchain.sh"
 mode=${1:-codex}
 apps="symphony gh"
 if [[ $mode == claude ]]; then apps=gh; fi
