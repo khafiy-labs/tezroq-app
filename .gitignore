@@ -10,3 +10,4 @@ coverage/
 .DS_Store
 .symphony/
 .codex/auth.json
+__pycache__/

@@ -1,0 +1,254 @@
+[
+  {
+    "parent": "KHA-2",
+    "requires": [],
+    "children": [
+      "KHA-21",
+      "KHA-20",
+      "KHA-23"
+    ]
+  },
+  {
+    "parent": "KHA-3",
+    "requires": [
+      "KHA-2"
+    ],
+    "children": [
+      "KHA-24",
+      "KHA-22",
+      "KHA-26"
+    ]
+  },
+  {
+    "parent": "KHA-4",
+    "requires": [
+      "KHA-3"
+    ],
+    "children": [
+      "KHA-28",
+      "KHA-31",
+      "KHA-30"
+    ]
+  },
+  {
+    "parent": "KHA-5",
+    "requires": [
+      "KHA-4"
+    ],
+    "children": [
+      "KHA-25",
+      "KHA-39",
+      "KHA-37"
+    ]
+  },
+  {
+    "parent": "KHA-6",
+    "requires": [
+      "KHA-5"
+    ],
+    "children": [
+      "KHA-38",
+      "KHA-33",
+      "KHA-36"
+    ]
+  },
+  {
+    "parent": "KHA-7",
+    "requires": [
+      "KHA-6"
+    ],
+    "children": [
+      "KHA-40",
+      "KHA-47",
+      "KHA-50"
+    ]
+  },
+  {
+    "parent": "KHA-8",
+    "requires": [
+      "KHA-3",
+      "KHA-5",
+      "KHA-6",
+      "KHA-7"
+    ],
+    "children": [
+      "KHA-43",
+      "KHA-52",
+      "KHA-59",
+      "KHA-56"
+    ]
+  },
+  {
+    "parent": "KHA-9",
+    "requires": [
+      "KHA-4",
+      "KHA-5",
+      "KHA-6",
+      "KHA-7",
+      "KHA-8"
+    ],
+    "children": [
+      "KHA-58",
+      "KHA-57",
+      "KHA-55",
+      "KHA-71"
+    ]
+  },
+  {
+    "parent": "KHA-10",
+    "requires": [
+      "KHA-7",
+      "KHA-8",
+      "KHA-9"
+    ],
+    "children": [
+      "KHA-35",
+      "KHA-27",
+      "KHA-29"
+    ]
+  },
+  {
+    "parent": "KHA-11",
+    "requires": [
+      "KHA-10"
+    ],
+    "children": [
+      "KHA-34",
+      "KHA-32",
+      "KHA-41"
+    ]
+  },
+  {
+    "parent": "KHA-12",
+    "requires": [
+      "KHA-10",
+      "KHA-8"
+    ],
+    "children": [
+      "KHA-53",
+      "KHA-49",
+      "KHA-46"
+    ]
+  },
+  {
+    "parent": "KHA-13",
+    "requires": [
+      "KHA-11",
+      "KHA-12"
+    ],
+    "children": [
+      "KHA-44",
+      "KHA-61",
+      "KHA-62",
+      "KHA-63"
+    ]
+  },
+  {
+    "parent": "KHA-14",
+    "requires": [
+      "KHA-13"
+    ],
+    "children": [
+      "KHA-64",
+      "KHA-60",
+      "KHA-80",
+      "KHA-75"
+    ]
+  },
+  {
+    "parent": "KHA-15",
+    "requires": [
+      "KHA-13",
+      "KHA-14"
+    ],
+    "children": [
+      "KHA-73",
+      "KHA-79",
+      "KHA-77"
+    ]
+  },
+  {
+    "parent": "KHA-16",
+    "requires": [
+      "KHA-9",
+      "KHA-10",
+      "KHA-11",
+      "KHA-12",
+      "KHA-13",
+      "KHA-14",
+      "KHA-15"
+    ],
+    "children": [
+      "KHA-81",
+      "KHA-85",
+      "KHA-82"
+    ]
+  },
+  {
+    "parent": "KHA-17",
+    "requires": [
+      "KHA-4",
+      "KHA-8",
+      "KHA-9",
+      "KHA-10",
+      "KHA-11",
+      "KHA-12",
+      "KHA-13",
+      "KHA-14",
+      "KHA-15",
+      "KHA-16"
+    ],
+    "children": [
+      "KHA-83",
+      "KHA-84",
+      "KHA-86",
+      "KHA-87"
+    ]
+  },
+  {
+    "parent": "KHA-18",
+    "requires": [
+      "KHA-2",
+      "KHA-3",
+      "KHA-4",
+      "KHA-5",
+      "KHA-6",
+      "KHA-7",
+      "KHA-8",
+      "KHA-9",
+      "KHA-10",
+      "KHA-11",
+      "KHA-12",
+      "KHA-13",
+      "KHA-14",
+      "KHA-15",
+      "KHA-16",
+      "KHA-17"
+    ],
+    "children": [
+      "KHA-54",
+      "KHA-48",
+      "KHA-51",
+      "KHA-42",
+      "KHA-45",
+      "KHA-65",
+      "KHA-67",
+      "KHA-68"
+    ]
+  },
+  {
+    "parent": "KHA-19",
+    "requires": [
+      "KHA-18"
+    ],
+    "children": [
+      "KHA-69",
+      "KHA-66",
+      "KHA-74",
+      "KHA-72",
+      "KHA-78",
+      "KHA-70",
+      "KHA-76"
+    ]
+  }
+]
