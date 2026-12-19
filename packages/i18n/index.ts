@@ -1,0 +1,31 @@
+const uz = {
+	admin: "Boshqaruv",
+	storefront: "Vitrina",
+	home: "Bosh sahifa",
+	orders: "Buyurtmalar",
+	products: "Mahsulotlar",
+	catalog: "Katalog",
+	cart: "Savatcha",
+	skip: "Asosiy mazmunga o‘tish",
+	language: "Til",
+	dark: "Qorong‘i rejim",
+	missing: "Sahifa topilmadi",
+	welcome: "Do‘konni boshqarish uchun bo‘lim tanlang.",
+	empty: "Hozircha bu yerda hech narsa yo‘q.",
+};
+const ru: typeof uz = {
+	admin: "Управление",
+	storefront: "Витрина",
+	home: "Главная",
+	orders: "Заказы",
+	products: "Товары",
+	catalog: "Каталог",
+	cart: "Корзина",
+	skip: "Перейти к содержимому",
+	language: "Язык",
+	dark: "Тёмный режим",
+	missing: "Страница не найдена",
+	welcome: "Выберите раздел для управления магазином.",
+	empty: "Здесь пока ничего нет.",
+};
+export const messages = { "uz-Latn": uz, ru };

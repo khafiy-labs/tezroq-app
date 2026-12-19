@@ -1,0 +1,49 @@
+import { test, expect } from "@playwright/test";
+for (const [app, link, title, missing] of [
+	["admin", "/orders", "Заказы", "/cart"],
+	["storefront", "/cart", "Корзина", "/orders"],
+] as const) {
+	for (const width of [360, 390, 768, 1440]) {
+		test(`${app} navigation at ${width}`, async ({ page }) => {
+			const origin = `https://${app}.test`;
+			await page.route(origin + "/**", (route) => {
+				const path = new URL(route.request().url()).pathname;
+				const file = path.startsWith("/assets/") ? path : "/index.html";
+				return route.fulfill({ path: `apps/${app}/dist${file}` });
+			});
+			await page.setViewportSize({ width, height: 800 });
+			await page.goto(origin);
+			const main = page.getByRole("main");
+			await expect(main).toBeVisible();
+			const press = (key: string) => page.keyboard.press(key);
+			await press("Tab");
+			await expect(page.getByText("Asosiy mazmunga o‘tish")).toBeFocused();
+			await press("Tab");
+			await press("ArrowDown");
+			await expect(page.locator("html")).toHaveAttribute("lang", "ru");
+			await press("Tab");
+			const light = await main.evaluate(
+				(el) => getComputedStyle(el).backgroundColor,
+			);
+			await press("Space");
+			await expect(main).not.toHaveCSS("background-color", light);
+			await press("Tab");
+			await press("Tab");
+			await press("Enter");
+			await expect(page).toHaveURL(origin + link);
+			await expect(main).toBeFocused();
+			await expect(page.getByRole("heading")).toHaveText(title);
+			await expect(page.locator('[aria-current="page"]')).toHaveText(title);
+			expect(
+				await page.evaluate(() => document.documentElement.scrollWidth),
+			).toBe(width);
+			await page.reload();
+			await expect(page.locator('[aria-current="page"]')).toHaveAttribute(
+				"href",
+				link,
+			);
+			await page.goto(origin + missing);
+			await expect(page.getByRole("heading")).toHaveText("Sahifa topilmadi");
+		});
+	}
+}
