@@ -1,7 +1,9 @@
 package database
 
 import (
+	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -125,16 +127,19 @@ func checkRoles(t *testing.T, p *pgxpool.Pool, url string) {
 			unknown = append(unknown, code)
 		}
 	}
-	if len(codes) != 23 || len(unknown) > 0 {
+	if len(codes) != 24 || len(unknown) > 0 {
 		t.Fatalf("owner lacks %v of %d permissions", unknown, len(codes))
 	}
 
 	router := chi.NewRouter()
-	store.Handler{DB: p, Origin: origin}.Register(router)
+	objects := &fakeMedia{}
+	handler := store.Handler{DB: p, Origin: origin, Media: objects}
+	handler.Register(router)
 	call := func(method, path, user, body string) (int, map[string]any) {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Origin", origin)
+		req.Header.Set("Content-Type", "image/webp")
 		req.AddCookie(&http.Cookie{Name: "__Host-session", Value: "role-" + user})
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
@@ -147,6 +152,37 @@ func checkRoles(t *testing.T, p *pgxpool.Pool, url string) {
 		if code, out := call("POST", "/api/v1/session/store", u, body); code != 200 {
 			t.Fatalf("%s cannot switch to Atlas Chilonzor: %d %v", u, code, out)
 		}
+	}
+	base := "/api/v1/stores/" + seedChil + "/media/"
+	if code, _ := call("POST", base+"uploads", "seller", ""); code != 403 {
+		t.Fatal("seller upload", code)
+	}
+	code, out := call("POST", base+"uploads", "multi", "")
+	if code != 201 {
+		t.Fatal("reservation", code, out)
+	}
+	path := base + out["id"].(string)
+	raw, _ := hex.DecodeString("524946461e000000574542505650384c110000002f000000000750b18675acff8188e87f0000")
+	if code, _ := call("POST", path+"/complete", "multi", string(raw)); code != 200 {
+		t.Fatal("complete", code)
+	}
+	if code, out := call("GET", path, "admin", ""); code != 404 || out["url"] != nil || objects.signed != 2 {
+		t.Fatal("foreign media", code)
+	}
+	if code, _ := call("GET", path, "multi", ""); code != 200 {
+		t.Fatal("owner", code)
+	}
+	_, pending := call("POST", base+"uploads", "multi", "")
+	if _, err := admin.Exec(ctx, "UPDATE tezroq.media SET expires_at=now() WHERE id=$1", pending["id"]); err != nil {
+		t.Fatal(err)
+	}
+	objects.fail = true
+	if handler.Cleanup(ctx) == nil {
+		t.Fatal("lost cleanup error")
+	}
+	objects.fail = false
+	if err := handler.Cleanup(ctx); err != nil || objects.deleted != 2 {
+		t.Fatal("cleanup retry", err, objects.deleted)
 	}
 	errCode := func(out map[string]any) string {
 		e, _ := out["error"].(map[string]any)
@@ -214,4 +250,19 @@ func checkRoles(t *testing.T, p *pgxpool.Pool, url string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+type fakeMedia struct {
+	signed, deleted int
+	fail            bool
+}
+
+func (*fakeMedia) Put(context.Context, string, string, []byte) error { return nil }
+func (f *fakeMedia) URL(context.Context, string) (string, error)     { f.signed++; return "temporary", nil }
+func (f *fakeMedia) Delete(context.Context, string) error {
+	if f.fail {
+		return context.DeadlineExceeded
+	}
+	f.deleted++
+	return nil
 }

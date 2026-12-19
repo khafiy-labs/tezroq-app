@@ -79,8 +79,28 @@ func main() {
 	}
 	svc.Register(handler)
 	handler.Post("/api/v1/organizations", organization.Create(pool, origin))
-	store.Handler{DB: pool, Origin: origin}.Register(handler)
-	server := &http.Server{Addr: ":8080", Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+	stores := store.Handler{DB: pool, Origin: origin}
+	if bucket := integrations.PrivateBucket(ctx); bucket != nil {
+		stores.Media = bucket
+		go func() {
+			tick := time.NewTicker(5 * time.Second)
+			defer tick.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-tick.C:
+					c, cancel := context.WithTimeout(ctx, 15*time.Second)
+					if stores.Cleanup(c) != nil {
+						log.Print("media cleanup failed")
+					}
+					cancel()
+				}
+			}
+		}()
+	}
+	stores.Register(handler)
+	server := &http.Server{Addr: ":8080", Handler: handler, ReadTimeout: 35 * time.Second, ReadHeaderTimeout: 5 * time.Second}
 	done := make(chan struct{})
 	go func() {
 		<-ctx.Done()
