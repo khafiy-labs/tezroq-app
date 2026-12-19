@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 )
 
@@ -106,6 +107,7 @@ var (
 	errOrigin       = &apiError{status: 403, code: "INVALID_ORIGIN"}
 	errNotFound     = &apiError{status: 404, code: "STORE_NOT_FOUND"}
 	errNoStore      = &apiError{status: 409, code: "STORE_NOT_SELECTED"}
+	errForbidden    = &apiError{status: 403, code: "FORBIDDEN"}
 )
 
 // Handler serves the store endpoints for sellers.
@@ -233,17 +235,28 @@ func (h Handler) switchStore(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// active scopes tx to the session's store or reports why it cannot.
-func active(ctx context.Context, tx pgx.Tx, userID string, s *login.Seller) error {
+// active scopes tx to the session's store, loads the member and checks that
+// it holds action somewhere in the store.
+func active(ctx context.Context, tx pgx.Tx, userID string, s *login.Seller, action access.Action) (access.Member, error) {
 	if s.StoreID == "" || userID == "" {
-		return errNoStore
+		return access.Member{}, errNoStore
 	}
 	err := Scope(ctx, tx, userID, s.OrganizationID, s.StoreID)
 	if errors.Is(err, ErrNotMember) {
 		// Membership was removed after the switch.
-		return errNoStore
+		return access.Member{}, errNoStore
 	}
-	return err
+	if err != nil {
+		return access.Member{}, err
+	}
+	m, err := access.Load(ctx, tx, s.OrganizationID, s.StoreID, userID)
+	if errors.Is(err, access.ErrNotMember) {
+		return m, errNoStore
+	}
+	if err == nil && !m.Allows(action) {
+		err = errForbidden
+	}
+	return m, err
 }
 
 // read loads the scoped store. The WHERE clause repeats what RLS enforces.
@@ -259,7 +272,7 @@ func read(ctx context.Context, tx pgx.Tx, organizationID, storeID string) (Setti
 
 func (h Handler) get(w http.ResponseWriter, r *http.Request) {
 	h.seller(w, r, false, func(tx pgx.Tx, userID string, s *login.Seller) (any, error) {
-		if err := active(r.Context(), tx, userID, s); err != nil {
+		if _, err := active(r.Context(), tx, userID, s, access.StoreRead); err != nil {
 			return nil, err
 		}
 		return read(r.Context(), tx, s.OrganizationID, s.StoreID)
@@ -294,7 +307,7 @@ func (h Handler) update(w http.ResponseWriter, r *http.Request) {
 	}
 	h.seller(w, r, true, func(tx pgx.Tx, userID string, s *login.Seller) (any, error) {
 		ctx := r.Context()
-		if err := active(ctx, tx, userID, s); err != nil {
+		if _, err := active(ctx, tx, userID, s, access.StoreSettingsUpdate); err != nil {
 			return nil, err
 		}
 		_, err := tx.Exec(ctx, `UPDATE tezroq.stores SET slug = coalesce($1, slug),
@@ -328,11 +341,18 @@ var errBranchNotFound = &apiError{status: 404, code: "BRANCH_NOT_FOUND"}
 func (h Handler) branches(w http.ResponseWriter, r *http.Request) {
 	h.seller(w, r, false, func(tx pgx.Tx, userID string, s *login.Seller) (any, error) {
 		ctx := r.Context()
-		if err := active(ctx, tx, userID, s); err != nil {
+		m, err := active(ctx, tx, userID, s, access.BranchRead)
+		if err != nil {
 			return nil, err
 		}
+		// A branch-scoped member lists only its own branches.
+		var scoped []string
+		if m.Permissions[access.BranchRead] == access.ScopeBranch {
+			scoped = m.BranchList()
+		}
 		rows, err := tx.Query(ctx, `SELECT id::text, name FROM tezroq.branches
- WHERE organization_id = $1::uuid AND store_id = $2::uuid ORDER BY name, id LIMIT 200`, s.OrganizationID, s.StoreID)
+ WHERE organization_id = $1::uuid AND store_id = $2::uuid AND ($3::uuid[] IS NULL OR id = ANY($3::uuid[]))
+ ORDER BY name, id LIMIT 200`, s.OrganizationID, s.StoreID, scoped)
 		if err != nil {
 			return nil, err
 		}
@@ -349,14 +369,16 @@ func (h Handler) branch(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "branch_id")
 	h.seller(w, r, false, func(tx pgx.Tx, userID string, s *login.Seller) (any, error) {
 		ctx := r.Context()
-		if err := active(ctx, tx, userID, s); err != nil {
+		m, err := active(ctx, tx, userID, s, access.BranchRead)
+		if err != nil {
 			return nil, err
 		}
-		if !uuidPattern.MatchString(id) {
+		// A branch outside the member's scope looks the same as a missing one.
+		if !uuidPattern.MatchString(id) || !m.Can(access.BranchRead, access.Target{BranchID: id}) {
 			return nil, errBranchNotFound
 		}
 		var b Branch
-		err := tx.QueryRow(ctx, `SELECT id::text, name FROM tezroq.branches
+		err = tx.QueryRow(ctx, `SELECT id::text, name FROM tezroq.branches
  WHERE organization_id = $1::uuid AND store_id = $2::uuid AND id = $3::uuid`, s.OrganizationID, s.StoreID, id).Scan(&b.ID, &b.Name)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, errBranchNotFound

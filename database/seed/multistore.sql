@@ -1,13 +1,20 @@
 -- Disposable multi-store fixture for local development and tests.
 -- Two organizations, three stores, five branches and one seller with
--- memberships in all three stores. Run as a superuser (RLS is forced for
+-- memberships in all three stores. Atlas Chilonzor also has one member of
+-- every other standard role; the seller and the warehouse keeper are limited
+-- to one branch each. Run as a superuser (RLS is forced for
 -- everyone else): make seed. Fixed IDs make it idempotent and referable.
 BEGIN;
 
 INSERT INTO tezroq.users (id, email) VALUES
     ('a0000000-0000-4000-8000-000000000001', 'multi@example.org'),
     ('a0000000-0000-4000-8000-000000000002', 'atlas@example.org'),
-    ('a0000000-0000-4000-8000-000000000003', 'bahor@example.org')
+    ('a0000000-0000-4000-8000-000000000003', 'bahor@example.org'),
+    ('a0000000-0000-4000-8000-000000000004', 'chilonzor-admin@example.org'),
+    ('a0000000-0000-4000-8000-000000000005', 'chilonzor-seller@example.org'),
+    ('a0000000-0000-4000-8000-000000000006', 'chilonzor-warehouse@example.org'),
+    ('a0000000-0000-4000-8000-000000000007', 'chilonzor-finance@example.org'),
+    ('a0000000-0000-4000-8000-000000000008', 'chilonzor-courier@example.org')
 ON CONFLICT DO NOTHING;
 
 INSERT INTO tezroq.organizations (id, name) VALUES
@@ -41,7 +48,17 @@ INSERT INTO tezroq.memberships (organization_id, store_id, user_id, role) VALUES
     ('b0000000-0000-4000-8000-000000000002', 'c0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000001', 'owner'),
     ('b0000000-0000-4000-8000-000000000001', 'c0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000002', 'owner'),
     ('b0000000-0000-4000-8000-000000000001', 'c0000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000002', 'owner'),
-    ('b0000000-0000-4000-8000-000000000002', 'c0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000003', 'owner')
+    ('b0000000-0000-4000-8000-000000000002', 'c0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000003', 'owner'),
+    ('b0000000-0000-4000-8000-000000000001', 'c0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000004', 'admin'),
+    ('b0000000-0000-4000-8000-000000000001', 'c0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000005', 'seller'),
+    ('b0000000-0000-4000-8000-000000000001', 'c0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000006', 'warehouse'),
+    ('b0000000-0000-4000-8000-000000000001', 'c0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000007', 'finance'),
+    ('b0000000-0000-4000-8000-000000000001', 'c0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000008', 'courier')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO tezroq.member_scopes (organization_id, store_id, user_id, branch_id) VALUES
+    ('b0000000-0000-4000-8000-000000000001', 'c0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000005', 'd0000000-0000-4000-8000-000000000001'),
+    ('b0000000-0000-4000-8000-000000000001', 'c0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000006', 'd0000000-0000-4000-8000-000000000002')
 ON CONFLICT DO NOTHING;
 
 COMMIT;
