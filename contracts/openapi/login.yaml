@@ -142,3 +142,156 @@ paths:
           headers:
             X-Request-ID:
               schema: {type: string}
+  /auth/refresh:
+    post:
+      operationId: refreshSession
+      summary: Rotate the session for one hour (active session, no pagination)
+      security:
+        - session: []
+      parameters:
+        - in: header
+          name: Origin
+          required: true
+          schema: {type: string, example: https://example.org}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, example: {}}
+      responses:
+        '204':
+          description: Cookie replaced
+          headers:
+            Set-Cookie:
+              schema: {type: string}
+            X-Request-ID:
+              schema: {type: string}
+        '400':
+          description: Malformed JSON
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '401':
+          description: Missing, expired or revoked session
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '403':
+          description: Missing or mismatched origin
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '429':
+          description: Request limit exceeded
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '503':
+          description: Service unavailable
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+  /auth/logout:
+    post:
+      operationId: logout
+      summary: Expire the current session (active session, no pagination)
+      security:
+        - session: []
+      parameters:
+        - in: header
+          name: Origin
+          required: true
+          schema: {type: string, example: https://example.org}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, example: {}}
+      responses:
+        '204':
+          description: Cookie cleared
+          headers:
+            Set-Cookie:
+              schema: {type: string}
+            X-Request-ID:
+              schema: {type: string}
+        '400':
+          description: Malformed JSON
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '401':
+          description: Missing, expired or revoked session
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '403':
+          description: Missing or mismatched origin
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '429':
+          description: Request limit exceeded
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '503':
+          description: Service unavailable
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+  /auth/logout-all:
+    post:
+      operationId: logoutAll
+      summary: Expire all sessions for this provider and identity (active session, no pagination)
+      security:
+        - session: []
+      parameters:
+        - in: header
+          name: Origin
+          required: true
+          schema: {type: string, example: https://example.org}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, example: {}}
+      responses:
+        '204':
+          description: Cookie cleared
+          headers:
+            Set-Cookie:
+              schema: {type: string}
+            X-Request-ID:
+              schema: {type: string}
+        '400':
+          description: Malformed JSON
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '401':
+          description: Missing, expired or revoked session
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '403':
+          description: Missing or mismatched origin
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '429':
+          description: Request limit exceeded
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '503':
+          description: Service unavailable
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-session

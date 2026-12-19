@@ -59,7 +59,7 @@ const res=await fetch("/api/v1/auth/email/verify",{method:"POST",headers:{"Conte
 document.body.textContent=res.ok?"Kirish muvaffaqiyatli":"Havola yaroqsiz";
 }</script>`))
 	})
-	for _, path := range []string{"email/request", "email/verify", "telegram"} {
+	for _, path := range []string{"email/request", "email/verify", "telegram", "refresh", "logout", "logout-all"} {
 		r.Post("/api/v1/auth/"+path, func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(s.handle(w, r, path))
 		})
@@ -70,7 +70,8 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) in
 	if !s.allow(r.RemoteAddr) {
 		return 429
 	}
-	if origin := r.Header.Get("Origin"); origin != "" && origin != s.Origin {
+	sessionAction := path == "refresh" || path == "logout" || path == "logout-all"
+	if origin := r.Header.Get("Origin"); (sessionAction && origin == "") || (origin != "" && origin != s.Origin) {
 		return 403
 	}
 	if strings.TrimSpace(strings.SplitN(r.Header.Get("Content-Type"), ";", 2)[0]) != "application/json" {
@@ -85,7 +86,32 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) in
 	defer cancel()
 	secret := rand.Text()
 	var tag pgconn.CommandTag
+	maxAge := 3600
 	switch path {
+	case "refresh", "logout", "logout-all":
+		cookie, e := r.Cookie("__Host-session")
+		if e != nil || cookie.Value == "" {
+			return 401
+		}
+		current := digest(cookie.Value)
+		switch path {
+		case "refresh":
+			tag, err = s.DB.Exec(ctx, `UPDATE tezroq.sessions SET digest=$2, expires_at=now()+interval '1 hour'
+ WHERE digest=$1 AND expires_at>now()`, current, digest(secret))
+		case "logout":
+			tag, err = s.DB.Exec(ctx, `UPDATE tezroq.sessions SET expires_at=now()
+ WHERE digest=$1 AND expires_at>now()`, current)
+		case "logout-all":
+			// Preserve proof uniqueness after revocation. Lock the authorizing session before revoking siblings.
+			tag, err = s.DB.Exec(ctx, `WITH active AS (
+ SELECT provider,external_id FROM tezroq.sessions WHERE digest=$1 AND expires_at>now() FOR UPDATE
+ ) UPDATE tezroq.sessions s SET expires_at=now() FROM active a
+ WHERE s.provider=a.provider AND s.external_id=a.external_id AND s.expires_at>now()`, current)
+		}
+		if path != "refresh" {
+			secret = ""
+			maxAge = -1
+		}
 	case "email/request":
 		if !s.Address(input.Email) {
 			return 422
@@ -114,9 +140,9 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) in
 	if err != nil {
 		return 503
 	}
-	if tag.RowsAffected() != 1 {
+	if tag.RowsAffected() == 0 {
 		return 401
 	}
-	http.SetCookie(w, &http.Cookie{Name: "__Host-session", Value: secret, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 3600})
+	http.SetCookie(w, &http.Cookie{Name: "__Host-session", Value: secret, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: maxAge})
 	return 204
 }
