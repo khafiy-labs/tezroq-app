@@ -2,7 +2,9 @@ package pricing
 
 import (
 	"math"
+	"slices"
 	"testing"
+	"time"
 )
 
 func TestCalculate(t *testing.T) {
@@ -41,5 +43,48 @@ func TestReject(t *testing.T) {
 		if _, err := b.Calculate(items); err == nil {
 			t.Error(items)
 		}
+	}
+}
+
+func TestDiscounts(t *testing.T) {
+	now := time.Unix(100, 0)
+	b := Book{"cake": {"kg", "UZS", 18000000, map[string]Extra{"decor": {3000000, true}}}}
+	ten := &Discount{BasisPoints: 1000, Starts: now, Ends: now.Add(time.Hour)}
+	lines := []OrderLine{{"a", Selection{"cake", "kg", "1.25", []string{"decor"}}, ten}}
+	q, err := b.CalculateDiscounted(lines, nil, now)
+	total := q.Total + 2000000
+	if err != nil || total != 24950000 || total/2 != 12475000 {
+		t.Fatal(q, err)
+	}
+	for _, at := range []time.Time{now.Add(-1), ten.Ends} {
+		if _, err := b.CalculateDiscounted(lines, nil, at); err == nil {
+			t.Fatal(at)
+		}
+	}
+	for _, bad := range []Discount{{}, {Minor: -1}, {Minor: 22950001}, {BasisPoints: 10001}, {Minor: 1, BasisPoints: 1}, {Ends: now}} {
+		if _, err := b.CalculateDiscounted(lines, &bad, now); err == nil {
+			t.Fatal(bad)
+		}
+	}
+}
+
+func TestAllocation(t *testing.T) {
+	b := Book{"v": {"pcs", "UZS", 1, nil}}
+	line := func(id, n string) OrderLine { return OrderLine{id, Selection{"v", "pcs", n, nil}, nil} }
+	lines := []OrderLine{line("b", "5"), line("a", "4"), line("z", "6")}
+	lines[0].Discount = &Discount{BasisPoints: 1000} // 0.5 rounds to 1
+	// Net weights 4,4,6. Two remaining units go to z then a.
+	q, err := b.CalculateDiscounted(lines, &Discount{Minor: 2}, time.Unix(100, 0))
+	if err != nil || q.Total != 12 || !slices.Equal(q.Lines, []int64{4, 3, 5}) {
+		t.Fatal(q, err)
+	}
+	lines[1].ID = "b"
+	if _, err := b.CalculateDiscounted(lines, nil, time.Now()); err == nil {
+		t.Fatal("duplicate ID")
+	}
+	b["v"] = Rate{"pcs", "UZS", math.MaxInt64, nil}
+	q, err = b.CalculateDiscounted([]OrderLine{line("a", "1")}, &Discount{BasisPoints: 10000}, time.Now())
+	if err != nil || q.Total != 0 || q.Lines[0] != 0 {
+		t.Fatal(q, err)
 	}
 }
