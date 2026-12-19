@@ -115,6 +115,7 @@ var (
 // Handler serves the store endpoints for sellers.
 type Handler struct {
 	DB     *pgxpool.Pool
+	Media  Objects
 	Origin string
 }
 
@@ -127,6 +128,7 @@ func (h Handler) Register(r chi.Router) {
 	r.Get("/api/v1/branches", h.branches)
 	r.Get("/api/v1/branches/{branch_id}", h.branch)
 	h.registerStaff(r)
+	h.registerMedia(r)
 	r.Get("/api/v1/stores/{store_id}/effective-config", h.config)
 	r.Get("/api/v1/stores/{store_id}/settings", h.config)
 	r.Patch("/api/v1/stores/{store_id}/settings", h.config)
@@ -134,6 +136,9 @@ func (h Handler) Register(r chi.Router) {
 
 // seller runs fn in one transaction with the authenticated seller.
 func (h Handler) seller(w http.ResponseWriter, r *http.Request, write bool, fn func(pgx.Tx, string, *login.Seller) (any, error)) {
+	h.sellerStatus(w, r, write, http.StatusOK, fn)
+}
+func (h Handler) sellerStatus(w http.ResponseWriter, r *http.Request, write bool, status int, fn func(pgx.Tx, string, *login.Seller) (any, error)) {
 	if write && (h.Origin == "" || r.Header.Get("Origin") != h.Origin) {
 		fail(w, errOrigin)
 		return
@@ -176,7 +181,7 @@ func (h Handler) seller(w http.ResponseWriter, r *http.Request, write bool, fn f
 		fail(w, err)
 		return
 	}
-	reply(w, http.StatusOK, out)
+	reply(w, status, out)
 }
 
 func (h Handler) list(w http.ResponseWriter, r *http.Request) {

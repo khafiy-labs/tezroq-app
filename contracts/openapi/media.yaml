@@ -1,0 +1,61 @@
+openapi: 3.1.0
+info:
+  title: Seller media
+  version: 1.0.0
+  description: Active store, media.write and upload ownership required. POST requires LOGIN_ORIGIN. Reservations expire after 24 hours. Signed links expire after five minutes.
+servers: [{url: /api/v1}]
+security: [{seller: []}]
+components:
+  securitySchemes:
+    seller: {type: apiKey, in: cookie, name: __Host-session}
+  parameters:
+    store: &store {in: path, name: store_id, required: true, schema: {type: string, format: uuid}}
+    id: &id {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+    origin: &origin {in: header, name: Origin, required: true, schema: {type: string, format: uri}}
+  responses:
+    Links: &links
+      description: Temporary private links
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [id, url, preview_url]
+            properties:
+              id: {type: string, format: uuid}
+              url: {type: string, format: uri}
+              preview_url: {type: string, format: uri}
+    Error: &error
+      description: Session (401), permission or origin (403), store or ownership (404), state (409), invalid image (422), storage (503)
+      content:
+        application/json:
+          example: {error: {code: FORBIDDEN}}
+paths:
+  /stores/{store_id}/media/uploads:
+    post:
+      parameters: [*store, *origin]
+      responses:
+        '201':
+          description: Reserved upload
+          content:
+            application/json:
+              schema: {type: object, required: [id], properties: {id: {type: string, format: uuid}}}
+        default: *error
+  /stores/{store_id}/media/{id}/complete:
+    post:
+      parameters: [*store, *id, *origin]
+      requestBody:
+        required: true
+        description: Raw image up to 10 MiB, 8192 per side and 16 million pixels
+        content:
+          image/jpeg: {}
+          image/png: {}
+          image/webp: {}
+      responses:
+        '200': *links
+        default: *error
+  /stores/{store_id}/media/{id}:
+    get:
+      parameters: [*store, *id]
+      responses:
+        '200': *links
+        default: *error

@@ -19,6 +19,7 @@ const (
 	BranchRead          Action = "branch.read"
 	CatalogRead         Action = "catalog.read"
 	CatalogWrite        Action = "catalog.write"
+	MediaWrite          Action = "media.write"
 	ProductCostRead     Action = "product.cost_read"
 	OrderRead           Action = "order.read"
 	OrderCreate         Action = "order.create"
