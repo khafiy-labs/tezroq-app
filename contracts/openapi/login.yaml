@@ -1,0 +1,144 @@
+openapi: 3.1.0
+info:
+  title: Tezroq login
+  version: 1.0.0
+servers:
+  - url: /api/v1
+security: []
+paths:
+  /auth/email/request:
+    post:
+      operationId: emailLogin
+      summary: Public email/request (no pagination)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: {type: string, example: seller@example.org}
+      responses:
+        '202':
+          description: Email accepted
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '422':
+          description: Invalid mailbox
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '400':
+          description: Malformed JSON
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '403':
+          description: Origin denied
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '429':
+          description: Request limit exceeded
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '503':
+          description: Service unavailable
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+  /auth/email/verify:
+    post:
+      operationId: tokenLogin
+      summary: Public email/verify (no pagination)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: {type: string, example: invalid}
+      responses:
+        '204':
+          description: Session created
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+            Set-Cookie:
+              schema: {type: string}
+        '401':
+          description: Expired or invalid proof
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '400':
+          description: Malformed JSON
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '403':
+          description: Origin denied
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '429':
+          description: Request limit exceeded
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '503':
+          description: Service unavailable
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+  /auth/telegram:
+    post:
+      operationId: initDataLogin
+      summary: Public telegram (no pagination)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [initData]
+              properties:
+                initData: {type: string, example: invalid}
+      responses:
+        '204':
+          description: Session created
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+            Set-Cookie:
+              schema: {type: string}
+        '401':
+          description: Expired or invalid proof
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '400':
+          description: Malformed JSON
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '403':
+          description: Origin denied
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '429':
+          description: Request limit exceeded
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '503':
+          description: Service unavailable
+          headers:
+            X-Request-ID:
+              schema: {type: string}
