@@ -65,7 +65,9 @@ for service in $services; do
     exec_cmd="$(command -v symphony) --i-understand-that-this-will-be-running-without-the-usual-guardrails $root/WORKFLOW.md"
     # /run/user/UID is read-only inside the Codex sandbox; pnpm 12 puts its
     # store operation locks there and fails with "Read-only file system".
-    extra="UnsetEnvironment=XDG_RUNTIME_DIR"
+    # $HOME is read-only there too, so Go caches go to /tmp.
+    extra="UnsetEnvironment=XDG_RUNTIME_DIR
+Environment=GOCACHE=/tmp/tezroq-go/cache GOMODCACHE=/tmp/tezroq-go/mod"
   fi
   cat >"$HOME/.config/systemd/user/tezroq-$service.service" <<UNIT
 [Unit]
