@@ -1,7 +1,10 @@
 package database
 
 import (
+	"errors"
 	"fmt"
+
+	"github.com/jackc/pgx/v5/pgconn"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -46,10 +49,17 @@ func checkCatalog(t *testing.T, p *pgxpool.Pool) {
 		}
 	}
 	count(full, 12)
-	product.Variants = product.Variants[:11]
-	for i := range product.Variants {
-		product.Variants[i].SKU = "small-" + product.Variants[i].SKU
+	axes := []catalog.Axis{{Name: "color", Values: []string{"red", "blue", "black"}}, {Name: "size", Values: []string{"S", "M", "L", "XL"}}}
+	total, err := catalog.Count(axes)
+	must(err)
+	var choices []catalog.Choice
+	for i := range total {
+		if i != 6 {
+			choices = append(choices, catalog.Choice{Index: i, SKU: fmt.Sprintf("small-%d", i)})
+		}
 	}
+	product.Variants, err = catalog.Select(axes, choices)
+	must(err)
 	id, err := w.Create(ctx, product)
 	must(err)
 	count(id, 11)
@@ -86,12 +96,22 @@ func checkCatalog(t *testing.T, p *pgxpool.Pool) {
 	if w.Transition(ctx, id, "published") == nil {
 		t.Fatal("republished archive")
 	}
+	sub, err := tx.Begin(ctx)
+	must(err)
+	_, err = sub.Exec(ctx, `WITH ids AS (SELECT gen_random_uuid() a,gen_random_uuid() b)
+ INSERT INTO tezroq.categories(organization_id,store_id,id,name,parent_id)
+ SELECT $1::uuid,$2::uuid,a,'A',b FROM ids UNION ALL SELECT $1,$2,b,'B',a FROM ids`, seedAtlas, seedChil)
+	var cause *pgconn.PgError
+	if !errors.As(err, &cause) || cause.Code != "23514" || cause.Message != "category cycle" {
+		t.Fatalf("cycle: %v", err)
+	}
+	must(sub.Rollback(ctx))
 	product.Variants = nil
 	product.SKU = "simple"
 	simple, err := w.Create(ctx, product)
 	must(err)
 	count(simple, 1)
-	if _, err = w.Create(ctx, product); err == nil {
-		t.Fatal("duplicate SKU")
+	if _, err = w.Create(ctx, product); !errors.As(err, &cause) || cause.Code != "23505" {
+		t.Fatalf("duplicate SKU: %v", err)
 	}
 }
