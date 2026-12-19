@@ -3,7 +3,11 @@
 package pricing
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"math"
 	"math/big"
 	"regexp"
 	"sort"
@@ -32,9 +36,10 @@ type Selection struct {
 }
 
 type Quote struct {
-	Currency string
-	Lines    []int64
-	Total    int64
+	Gross, LineDiscounts, OrderDiscounts []int64
+	Currency                             string
+	Lines                                []int64
+	Total                                int64
 }
 
 var quantity = regexp.MustCompile(`^[0-9]{1,14}(\.[0-9]{1,6})?$`)
@@ -147,6 +152,8 @@ func (b Book) CalculateDiscounted(lines []OrderLine, order *Discount, now time.T
 		if err != nil {
 			return Quote{}, err
 		}
+		q.Gross = append(q.Gross, q.Lines[i])
+		q.LineDiscounts = append(q.LineDiscounts, off)
 		q.Lines[i] -= off
 		q.Total -= off
 	}
@@ -154,6 +161,7 @@ func (b Book) CalculateDiscounted(lines []OrderLine, order *Discount, now time.T
 	if err != nil {
 		return Quote{}, err
 	}
+	q.OrderDiscounts = make([]int64, len(lines))
 	if off > 0 {
 		q.allocate(lines, off)
 	}
@@ -170,6 +178,7 @@ func (q *Quote) allocate(lines []OrderLine, off int64) {
 	for i, net := range q.Lines {
 		product := new(big.Int).Mul(big.NewInt(net), big.NewInt(off))
 		whole, rem := new(big.Int).QuoRem(product, big.NewInt(q.Total), new(big.Int))
+		q.OrderDiscounts[i] = whole.Int64()
 		q.Lines[i] -= whole.Int64()
 		left -= whole.Int64()
 		ranks[i] = share{i, rem.Int64()}
@@ -182,7 +191,58 @@ func (q *Quote) allocate(lines []OrderLine, off int64) {
 		return a.remainder > b.remainder
 	})
 	for _, r := range ranks[:left] {
+		q.OrderDiscounts[r.index]++
 		q.Lines[r.index]--
 	}
 	q.Total -= off
+}
+
+var ErrPriceChanged = errors.New("PRICE_CHANGED")
+
+// Terms are resolved by the server, including delivery in minor units.
+type Terms struct {
+	Lines                []OrderLine
+	Discount             *Discount
+	Delivery, AdvanceBPS int64
+}
+
+type Estimate struct {
+	Merchandise              Quote
+	Delivery, Total, Advance int64
+	Version                  string
+}
+
+// Estimate binds the version to the selections and their priced breakdown.
+func (b Book) Estimate(t Terms, now time.Time) (Estimate, error) {
+	q, err := b.CalculateDiscounted(t.Lines, t.Discount, now)
+	if err != nil {
+		return Estimate{}, err
+	}
+	if t.Delivery < 0 || t.Delivery > math.MaxInt64-q.Total || t.AdvanceBPS < 0 || t.AdvanceBPS > 10000 {
+		return Estimate{}, errors.New("invalid delivery or advance")
+	}
+	e := Estimate{Merchandise: q, Delivery: t.Delivery, Total: q.Total + t.Delivery}
+	if t.AdvanceBPS > 0 {
+		e.Advance, err = (&Discount{BasisPoints: t.AdvanceBPS}).amount(e.Total, now)
+		if err != nil {
+			return Estimate{}, err
+		}
+	}
+	data, err := json.Marshal([]any{t, e})
+	if err != nil {
+		return Estimate{}, err
+	}
+	digest := sha256.Sum256(data)
+	e.Version = hex.EncodeToString(digest[:])
+	return e, nil
+}
+
+// Confirm recomputes from current server terms. On conflict present the
+// returned estimate and wait for explicit acceptance of its version.
+func (b Book) Confirm(t Terms, now time.Time, acceptedVersion string) (Estimate, error) {
+	e, err := b.Estimate(t, now)
+	if err == nil && acceptedVersion != e.Version {
+		return e, ErrPriceChanged
+	}
+	return e, err
 }
