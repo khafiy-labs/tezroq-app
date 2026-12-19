@@ -9,11 +9,14 @@ fi
 [[ $(getent passwd "$account" | cut -d: -f6) == "$home" ]]
 [[ $(id -Gn "$account") == "$account" ]]
 sudo -n install -d -m 700 -o "$account" -g "$account" "$home/bin" "$home/runner"
-for app in symphony codex gh; do
+mode=${1:-codex}
+apps="symphony codex gh"
+if [[ $mode == claude ]]; then apps=gh; fi
+for app in $apps; do
   sudo -n install -m 755 "bin/$app" "$home/bin/$app"
 done
 sudo -n -Hu "$account" tar xzf - -C "$home/runner" --no-same-owner < source.tar.gz
 sudo -n loginctl enable-linger "$account"
 uidnum=$(id -u "$account")
 sudo -n systemctl start "user@$uidnum.service"
-sudo -n -Hu "$account" env "XDG_RUNTIME_DIR=/run/user/$uidnum" "PATH=$home/bin:/usr/local/bin:/usr/bin:/bin" bash "$home/runner/ops/install.sh"
+sudo -n -Hu "$account" env "XDG_RUNTIME_DIR=/run/user/$uidnum" "PATH=$home/bin:/usr/local/bin:/usr/bin:/bin" bash "$home/runner/ops/install.sh" "$mode"

@@ -19,7 +19,7 @@ def graphql(query, **variables):
 
 def snapshot():
     data = graphql('''query($id:String!){project(id:$id){issues(first:150){
-      pageInfo{hasNextPage} nodes{id identifier state{name} parent{identifier}
+      pageInfo{hasNextPage} nodes{id identifier title description state{name} parent{identifier}
       team{states{nodes{id name}}}}}}}''', id=PROJECT)['project']['issues']
     if data['pageInfo']['hasNextPage']:
         raise RuntimeError('Project exceeds snapshot limit')
@@ -37,7 +37,7 @@ def decide(rows, previous):
                 return 'hold', child
             if states[child]=='Done':
                 continue
-            if states[parent]!='Backlog' or active-{child}:
+            if states[parent] not in ("Backlog","In Progress") or active-{child,parent}:
                 return 'hold', child
             if child in active:
                 return 'working', child
@@ -45,7 +45,7 @@ def decide(rows, previous):
                 return 'hold', child
             return 'Todo', child
         if states[parent]!='Done':
-            return ('Done' if states[parent]=='Backlog' else 'hold'), parent
+            return ('Done' if states[parent] in ("Backlog","In Progress") else 'hold'), parent
     return 'complete', ''
 
 def merged(key):
@@ -71,7 +71,9 @@ def tick():
         tmp.replace(MARKER)
     if action=='working':
         return
-    row = rows[key]
+    change(rows[key], action)
+
+def change(row, action):
     state = next(s['id'] for s in row['team']['states']['nodes'] if s['name']==action)
     result = graphql('''mutation($id:String!,$state:String!){
       issueUpdate(id:$id,input:{stateId:$state}){success}}''', id=row['id'], state=state)

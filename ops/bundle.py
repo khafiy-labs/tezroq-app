@@ -35,6 +35,7 @@ if __name__=='__main__':
     cpu = {'x86_64':'x86_64','aarch64':'arm64'}[sys.argv[1]]
     arch = 'amd64' if cpu=='x86_64' else 'arm64'
     triple = ('x86_64' if arch=='amd64' else 'aarch64')+'-unknown-linux-musl'
-    get('openai/symphony','tags/nightly',r'symphony-.*linux_'+cpu,'symphony')
-    get('openai/codex','latest',r'codex-'+triple+r'\.tar\.gz','codex',r'(?:\./)?codex-'+triple)
+    if sys.argv[2:3] != ["claude"]:
+        get('openai/symphony','tags/nightly',r'symphony-.*linux_'+cpu,'symphony')
+        get('openai/codex','latest',r'codex-'+triple+r'\.tar\.gz','codex',r'(?:\./)?codex-'+triple)
     get('cli/cli','latest',r'gh_[0-9.]+_linux_'+arch+r'\.tar\.gz','gh',r'[^/]+/bin/gh')

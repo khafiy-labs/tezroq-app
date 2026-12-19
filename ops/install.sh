@@ -3,12 +3,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
 [[ $EUID != 0 && $root != *" "* ]] || { echo "Use a dedicated non-root Linux user and path without spaces"; exit 1; }
-for cmd in git gh symphony codex python3 systemctl; do command -v "$cmd" >/dev/null || { echo "Missing: $cmd"; exit 1; }; done
+mode=${1:-codex}
+export mode
+for cmd in git gh python3 systemctl; do command -v "$cmd" >/dev/null || { echo "Missing: $cmd"; exit 1; }; done
 python3 -m unittest discover -s ops
 mkdir -p "$HOME/.config/systemd/user" "$HOME/.config/tezroq"
 python3 - <<'CHECK'
-import socket
-for host in ('api.github.com','api.linear.app','chatgpt.com'):
+import os, socket
+for host in ('api.github.com','api.linear.app','api.anthropic.com' if os.environ['mode']=='claude' else 'chatgpt.com'):
     with socket.create_connection((host,443),timeout=10):
         print(host,'reachable')
 CHECK
@@ -22,7 +24,11 @@ if [[ ! -s "$ghfile" ]]; then
   unset token
 fi
 export GH_TOKEN="$(sed -n 's/^GH_TOKEN=//p' "$ghfile")"
-codex login status || codex login --device-auth
+if [[ $mode == claude ]]; then
+  source ops/claude-install.sh
+else
+  codex login status || codex login --device-auth
+fi
 secret="$HOME/.config/tezroq/linear.env"
 if [[ ! -s "$secret" ]]; then
   umask 077
@@ -36,13 +42,19 @@ chmod 600 "$secret"
 gh api repos/khafiy-labs/tezroq-app/commits/main --jq .sha
 
 gh api repos/khafiy-labs/tezroq-app --jq .permissions.push | grep -x true
-codex login status
 LINEAR_API_KEY="$(sed -n 's/^LINEAR_API_KEY=//p' "$secret")" python3 ops/dispatch.py --check
 export PATH
-for service in queue symphony; do
+services="queue symphony"
+if [[ $mode == claude ]]; then services="queue claude"; fi
+for service in $services; do
+  extra=""
   if [[ $service == queue ]]; then
     dir="$root"
     exec_cmd="$(command -v python3) $root/ops/dispatch.py"
+  elif [[ $service == claude ]]; then
+    dir="$root"
+    exec_cmd="$(command -v python3) $root/ops/claude_worker.py"
+    extra="EnvironmentFile=%h/.config/tezroq/claude.env"
   else
     dir="$root"
     exec_cmd="$(command -v symphony) --i-understand-that-this-will-be-running-without-the-usual-guardrails $root/WORKFLOW.md"
@@ -55,6 +67,7 @@ WorkingDirectory=$dir
 Environment="PATH=$PATH"
 EnvironmentFile=%h/.config/tezroq/linear.env
 EnvironmentFile=%h/.config/tezroq/github.env
+$extra
 ExecStart=$exec_cmd
 Restart=on-failure
 RestartSec=30
@@ -64,10 +77,16 @@ WantedBy=default.target
 UNIT
 done
 systemctl --user daemon-reload
-systemctl --user enable tezroq-symphony tezroq-queue
-systemctl --user restart tezroq-symphony
+worker=symphony
+other=claude
+if [[ $mode == claude ]]; then worker=claude; other=symphony; fi
+if systemctl --user cat "tezroq-$other" >/dev/null 2>&1; then
+  systemctl --user disable --now "tezroq-$other"
+fi
+systemctl --user enable "tezroq-$worker" tezroq-queue
+systemctl --user restart "tezroq-$worker"
 sleep 5
-systemctl --user is-active tezroq-symphony
+systemctl --user is-active "tezroq-$worker"
 systemctl --user restart tezroq-queue
 systemctl --user is-active tezroq-queue
 loginctl show-user "$USER" -p Linger

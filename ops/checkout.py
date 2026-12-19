@@ -4,8 +4,8 @@ import base64, hashlib, json, pathlib, subprocess
 def api(path):
     return json.loads(subprocess.check_output(['gh','api','repos/khafiy-labs/tezroq-app/'+path],timeout=45))
 
-def checkout():
-    head = api('commits/main')['sha']
+def checkout(head=None):
+    head = head or api('commits/main')['sha']
     tree = api('git/trees/'+head+'?recursive=1')
     if tree['truncated']:
         raise RuntimeError('Truncated tree')

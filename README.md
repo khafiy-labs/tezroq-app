@@ -28,3 +28,18 @@ sudo -Hu tezroq-bot env XDG_RUNTIME_DIR=/run/user/$(id -u tezroq-bot) systemctl 
 Bitta VPS va bitta dispatcher ishlating. Parallel ravishda boshqa avtomatizatsiya yoki qo‘lda Todo vazifalarini boshlamang. ops/queue.json 18 bosqich va 68 ishni B raqami bilan tartiblaydi. Dastlab KHA-21 olinadi. Dispatcher har daqiqada holatni o‘qiydi. Faol vazifa Backlog ga qaytsa navbat to‘xtaydi. Muammo bartaraf etilgach o‘sha vazifani Todo ga o‘tkazing. Oldingi vazifa Done bo‘lishi va codex/KHA-XX tarmog‘idan main ga PR qo‘shilgani tasdiqlanishi kerak. Bosqichning barcha bolalari tugagach bosh vazifa yopiladi.
 
 Test, uch urinish, tekshiruvlar va merge siyosati WORKFLOW.md orqali agentga beriladi. Majburiy GitHub tekshiruvlarini repository rulesets orqali qo‘shimcha mustahkamlash mumkin. To‘xtatish uchun `systemctl --user disable --now tezroq-queue tezroq-symphony` ishlating. Navbat testi uchun `python3 -m unittest discover -s ops` buyrug‘ini bajaring.
+
+## Claude Pro rejimi
+
+Mac’da rasmiy Claude Code orqali `claude setup-token` bajaring. Keyin repozitoriy ichida `bash ops/mac-deploy.sh claude` buyrug‘ini ishlating. Tokenni VPS so‘raganda yashirin maydonga kiriting. Xizmat avvalgi GitHub va Linear kalitlarini qayta ishlatadi. Claude rejimida Codex avtorizatsiyasi talab qilinmaydi. VPS’da claude.ai, Anthropic yuklash serverlari va api.anthropic.com ochiq bo‘lishi kerak.
+
+Navbat tezroq-queue va tezroq-claude orqali yuradi. Faqat bir agentni ishlating. Claude Pro OAuth ishlatiladi. Qo‘shimcha pullik sarfni istamasangiz Anthropic hisobida extra usage ni o‘chiring. GitHub Actions daqiqalari alohida hisoblanadi. Claude tahrirlash vositalaridan foydalanadi. Buyruq bajarish va CI testlari GitHub Actions orqali amalga oshiriladi. GitHub Actions o‘chirilgan yoki majburiy tekshiruv muvaffaqiyatsiz bo‘lsa kod qo‘shilmaydi.
+
+Login yoki limit xatosida navbat Backlog da kutadi. Sabab bartaraf etilganda vazifani Todo ga qaytaring. Uchta muvaffaqiyatsiz CI urinishidan so‘ng PRni qo‘lda ko‘rib chiqing. Tashqi qurilma va real staging dalillari zarur bo‘lsa ularni alohida tekshiring. Xizmatni tekshirish yoki to‘xtatish uchun VPS’da quyidagi buyruqlardan foydalaning.
+
+```bash
+sudo -Hu tezroq-bot env XDG_RUNTIME_DIR=/run/user/$(id -u tezroq-bot) systemctl --user status tezroq-claude tezroq-queue
+sudo -Hu tezroq-bot env XDG_RUNTIME_DIR=/run/user/$(id -u tezroq-bot) systemctl --user disable --now tezroq-queue tezroq-claude
+```
+
+Codex ruxsati olingach vazifa tugagan paytda Mac’da `bash ops/mac-deploy.sh codex` orqali rejimni almashtiring.

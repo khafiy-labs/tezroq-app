@@ -19,7 +19,9 @@ remote() {
 cpu=$(remote "$host" 'set -e; sudo -n true; command -v git python3 systemctl >/dev/null; uname -m')
 mkdir "$tmp/bin"
 here=$PWD
-(cd "$tmp/bin"; python3 "$here/ops/bundle.py" "$cpu")
+mode=${1:-codex}
+[[ $mode == codex || $mode == claude ]] || exit 2
+(cd "$tmp/bin"; python3 "$here/ops/bundle.py" "$cpu" "$mode")
 git archive --format=tar HEAD | gzip > "$tmp/source.tar.gz"
 remote "$host" 'set -eu; umask 077; mkdir -p "$HOME/tezroq-install"; tar xzf - -C "$HOME/tezroq-install"; cd "$HOME/tezroq-install"; tar xzf source.tar.gz' < <(COPYFILE_DISABLE=1 tar czf - -C "$tmp" bin source.tar.gz)
-remote -t "$host" 'cd "$HOME/tezroq-install" && bash ops/vps.sh'
+remote -t "$host" "cd ~/tezroq-install && bash ops/vps.sh $mode"
