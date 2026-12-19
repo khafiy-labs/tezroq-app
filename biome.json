@@ -1,0 +1,5 @@
+{
+	"files": {
+		"includes": ["*.json", "tests/**", "apps/**", "packages/**"]
+	}
+}

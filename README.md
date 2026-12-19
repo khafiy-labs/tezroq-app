@@ -43,3 +43,13 @@ sudo -Hu tezroq-bot env XDG_RUNTIME_DIR=/run/user/$(id -u tezroq-bot) systemctl 
 ```
 
 Codex ruxsati olingach vazifa tugagan paytda Mac’da `bash ops/mac-deploy.sh codex` orqali rejimni almashtiring.
+
+## Local development
+
+Use GNU Make, Go 1.27.5 with a C compiler for race tests, Node.js 26.15.1
+and pnpm 12.30.1. From the repository root run `make bootstrap && make verify`.
+Bootstrap checks .env.example directly and leaves any local .env untouched.
+
+Run `make format` to apply formatting. Verification runs `make lint`,
+`make format-check`, `make typecheck` and `make test`. Add frontend
+workspaces under apps/ or packages/ and extend the root tsconfig.json.
