@@ -198,6 +198,17 @@ func (h Handler) invite(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
+		_, data, entitled, err := snapshot(ctx, tx, s)
+		if err != nil {
+			return nil, err
+		}
+		effective, err := data.resolve()
+		if err != nil {
+			return nil, err
+		}
+		if !capabilities(m, entitled, effective)[inviteAction] {
+			return nil, errForbidden
+		}
 		if err := checkRole(ctx, tx, input.Role); err != nil {
 			return nil, err
 		}

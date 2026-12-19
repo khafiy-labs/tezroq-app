@@ -98,7 +98,7 @@ paths:
           content: {application/json: {schema: {$ref: '#/components/schemas/Invitation'}}}
         '400': {description: INVALID_JSON, $ref: '#/components/responses/Error'}
         '401': {$ref: '#/components/responses/Error'}
-        '403': {description: INVALID_ORIGIN or FORBIDDEN, $ref: '#/components/responses/Error'}
+        '403': {description: INVALID_ORIGIN or FORBIDDEN (requires staff.manage and current plan and configuration for staff.invite), $ref: '#/components/responses/Error'}
         '409': {description: 'ALREADY_MEMBER, INVITATION_PENDING (field email) or STORE_NOT_SELECTED', $ref: '#/components/responses/Error'}
         '422': {description: 'INVALID_STAFF with field email, role or branch_ids', $ref: '#/components/responses/Error'}
   /staff/invitations/{invitation_id}:

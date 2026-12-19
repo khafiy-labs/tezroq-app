@@ -27,6 +27,7 @@ components:
         reservation: {type: boolean}
         made_to_order: {type: boolean}
         stock: {type: boolean}
+        staff_invite: {type: boolean, default: true, description: Template or store only. Missing values inherit.}
         warehouse_id: {type: string, format: uuid}
         resource_type: {type: string}
         unit: {type: string}
@@ -232,6 +233,11 @@ paths:
                   schema_version: {const: 1}
                   layers: {$ref: '#/components/schemas/Layers'}
                   effective: {$ref: '#/components/schemas/Layer'}
+                  capabilities:
+                    type: object
+                    description: Menu hints for this snapshot. Missing actions are disabled. The API rechecks on use.
+                    properties:
+                      staff.invite: {type: boolean}
         '401': {description: Unauthorized}
         '403': {description: Forbidden}
         '404': {description: Store not active}
