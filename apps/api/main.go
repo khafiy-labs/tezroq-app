@@ -12,7 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
-	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/database"
 )
 
 func health(ping func(context.Context) error) http.Handler {
@@ -41,14 +41,12 @@ func health(ping func(context.Context) error) http.Handler {
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	handler := health(func(ctx context.Context) error {
-		conn, err := pgx.Connect(ctx, os.Getenv("DATABASE_URL"))
-		if err != nil {
-			return err
-		}
-		defer conn.Close(ctx)
-		return conn.Ping(ctx)
-	})
+	pool, err := database.Open(ctx, os.Getenv("DATABASE_URL"), 5*time.Second)
+	if err != nil {
+		log.Fatal("invalid database configuration")
+	}
+	defer pool.Close()
+	handler := health(pool.Ping)
 	server := &http.Server{Addr: ":8080", Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	done := make(chan struct{})
 	go func() {

@@ -1,0 +1,10 @@
+version: "2"
+sql:
+  - engine: postgresql
+    schema: database/migrations
+    queries: database/queries
+    gen:
+      go:
+        package: dbsql
+        out: database/dbsql
+        sql_package: pgx/v5
