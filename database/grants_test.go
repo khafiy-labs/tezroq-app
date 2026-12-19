@@ -77,6 +77,10 @@ func TestRuntimeGrants(t *testing.T) {
 			t.Run("roles", func(t *testing.T) { checkRoles(t, runtime, u.String()) })
 			t.Run("staff", func(t *testing.T) { checkStaff(t, runtime, u.String()) })
 		}
+		if role == Worker {
+			u.User = urlpkg.User("postgres")
+			t.Run("events", func(t *testing.T) { checkEvents(t, runtime, u.String()) })
+		}
 		runtime.Close()
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/khafiy-labs/tezroq-app/database"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/events"
 )
 
 func main() {
@@ -19,6 +20,7 @@ func main() {
 		log.Fatal("worker database unavailable")
 	}
 	defer pool.Close()
-	// Job processing starts in B07.
-	<-ctx.Done()
+	if err := events.Run(ctx, pool); err != nil {
+		log.Fatal("event worker stopped")
+	}
 }
