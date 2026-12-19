@@ -1,0 +1,136 @@
+openapi: 3.1.0
+info: {title: Tezroq stores, version: 1.0.0}
+servers: [{url: /api/v1}]
+components:
+  securitySchemes:
+    seller: {type: apiKey, in: cookie, name: __Host-session}
+  parameters:
+    Origin:
+      name: Origin
+      in: header
+      required: true
+      description: Must equal LOGIN_ORIGIN (CSRF check for writes)
+      schema: {type: string, format: uri}
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code]
+          properties:
+            code: {type: string}
+            field: {type: string}
+    Settings:
+      type: object
+      required: [organization_id, store_id, name, slug, time_zone, locale, currency]
+      properties:
+        organization_id: {type: string, format: uuid}
+        store_id: {type: string, format: uuid}
+        name: {type: string, example: Atlas}
+        slug: {type: string, pattern: '^[a-z0-9]([a-z0-9-]{1,61}[a-z0-9])$', example: atlas}
+        time_zone: {type: string, description: IANA zone, example: Asia/Tashkent}
+        locale: {type: string, enum: [uz-Latn, ru]}
+        currency: {type: string, pattern: '^[A-Z]{3}$', example: UZS}
+  responses:
+    Unauthorized:
+      description: UNAUTHORIZED (active email session required)
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    NotSelected:
+      description: STORE_NOT_SELECTED (no active store or membership removed)
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+security: [{seller: []}]
+paths:
+  /stores:
+    get:
+      operationId: listStores
+      summary: Stores the seller is a member of, by name (at most 200, no pagination)
+      responses:
+        '200':
+          description: Store list with the active store marked
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [stores]
+                properties:
+                  stores:
+                    type: array
+                    maxItems: 200
+                    items:
+                      type: object
+                      required: [organization_id, store_id, name, slug, role, active]
+                      properties:
+                        organization_id: {type: string, format: uuid}
+                        store_id: {type: string, format: uuid}
+                        name: {type: string}
+                        slug: {type: string}
+                        role: {type: string, example: owner}
+                        active: {type: boolean}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /session/store:
+    post:
+      operationId: switchStore
+      summary: Make a store the active one for this session
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [organization_id, store_id]
+              properties:
+                organization_id: {type: string, format: uuid}
+                store_id: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Settings of the newly active store
+          content: {application/json: {schema: {$ref: '#/components/schemas/Settings'}}}
+        '400': {description: INVALID_JSON}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {description: INVALID_ORIGIN}
+        '404': {description: STORE_NOT_FOUND (unknown store or no membership; indistinguishable)}
+  /store:
+    get:
+      operationId: getStore
+      summary: Settings of the active store
+      responses:
+        '200':
+          description: Active store settings
+          content: {application/json: {schema: {$ref: '#/components/schemas/Settings'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/NotSelected'}
+    patch:
+      operationId: updateStore
+      summary: Change slug, time zone, locale or currency of the active store
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                slug: {type: string}
+                time_zone: {type: string}
+                locale: {type: string, enum: [uz-Latn, ru]}
+                currency: {type: string}
+      responses:
+        '200':
+          description: Updated settings
+          content: {application/json: {schema: {$ref: '#/components/schemas/Settings'}}}
+        '400': {description: INVALID_JSON}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {description: INVALID_ORIGIN}
+        '409':
+          description: SLUG_TAKEN (field slug) or STORE_NOT_SELECTED
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '422':
+          description: INVALID_SETTING with the offending field
+          content:
+            application/json:
+              example: {error: {code: INVALID_SETTING, field: time_zone}}

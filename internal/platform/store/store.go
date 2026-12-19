@@ -1,0 +1,316 @@
+// Package store lists a seller's stores, switches the active store and
+// manages its public slug and local settings.
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"regexp"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+)
+
+// ErrNotMember means the user has no membership in the requested store.
+var ErrNotMember = errors.New("store membership not found")
+
+// Scope sets the RLS tenant context for the rest of tx after checking that
+// userID is a member of the store. set_config(..., true) behaves like
+// SET LOCAL, so the context ends with the transaction and never leaks to the
+// next user of the pooled connection. app.user_id is cleared again so that
+// tenant queries only see the active store.
+func Scope(ctx context.Context, tx pgx.Tx, userID, organizationID, storeID string) error {
+	if _, err := tx.Exec(ctx, "SELECT set_config('app.user_id', $1, true)", userID); err != nil {
+		return err
+	}
+	var member bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM tezroq.memberships
+ WHERE organization_id = $1::uuid AND store_id = $2::uuid AND user_id = $3::uuid)`,
+		organizationID, storeID, userID).Scan(&member)
+	if err != nil {
+		return err
+	}
+	if !member {
+		return ErrNotMember
+	}
+	_, err = tx.Exec(ctx, `SELECT set_config('app.user_id', '', true),
+ set_config('app.organization_id', $1, true), set_config('app.store_id', $2, true)`, organizationID, storeID)
+	return err
+}
+
+// Settings is the active store as returned by the API.
+type Settings struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+	Name           string `json:"name"`
+	Slug           string `json:"slug"`
+	TimeZone       string `json:"time_zone"`
+	Locale         string `json:"locale"`
+	Currency       string `json:"currency"`
+}
+
+// Summary is one store in the seller's switch list.
+type Summary struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+	Name           string `json:"name"`
+	Slug           string `json:"slug"`
+	Role           string `json:"role"`
+	Active         bool   `json:"active"`
+}
+
+var (
+	slugPattern     = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{1,61}[a-z0-9])$`)
+	doubleHyphen    = regexp.MustCompile(`--`)
+	currencyPattern = regexp.MustCompile(`^[A-Z]{3}$`)
+	uuidPattern     = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	locales         = map[string]bool{"uz-Latn": true, "ru": true}
+)
+
+type apiError struct {
+	status int
+	code   string
+	field  string
+}
+
+func (e *apiError) Error() string { return e.code }
+
+func reply(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if body != nil {
+		json.NewEncoder(w).Encode(body)
+	}
+}
+
+func fail(w http.ResponseWriter, err error) {
+	var e *apiError
+	if !errors.As(err, &e) {
+		e = &apiError{status: 500, code: "STORE_FAILED"}
+	}
+	body := map[string]string{"code": e.code}
+	if e.field != "" {
+		body["field"] = e.field
+	}
+	reply(w, e.status, map[string]any{"error": body})
+}
+
+var (
+	errUnauthorized = &apiError{status: 401, code: "UNAUTHORIZED"}
+	errOrigin       = &apiError{status: 403, code: "INVALID_ORIGIN"}
+	errNotFound     = &apiError{status: 404, code: "STORE_NOT_FOUND"}
+	errNoStore      = &apiError{status: 409, code: "STORE_NOT_SELECTED"}
+)
+
+// Handler serves the store endpoints for sellers.
+type Handler struct {
+	DB     *pgxpool.Pool
+	Origin string
+}
+
+// Register mounts the store routes.
+func (h Handler) Register(r chi.Router) {
+	r.Get("/api/v1/stores", h.list)
+	r.Post("/api/v1/session/store", h.switchStore)
+	r.Get("/api/v1/store", h.get)
+	r.Patch("/api/v1/store", h.update)
+}
+
+// seller runs fn in one transaction with the authenticated seller.
+func (h Handler) seller(w http.ResponseWriter, r *http.Request, write bool, fn func(pgx.Tx, string, *login.Seller) (any, error)) {
+	if write && (h.Origin == "" || r.Header.Get("Origin") != h.Origin) {
+		fail(w, errOrigin)
+		return
+	}
+	cookie, err := r.Cookie("__Host-session")
+	if err != nil || cookie.Value == "" {
+		fail(w, errUnauthorized)
+		return
+	}
+	var out any
+	err = pgx.BeginFunc(r.Context(), h.DB, func(tx pgx.Tx) error {
+		s, err := login.ActiveSeller(r.Context(), tx, cookie.Value)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errUnauthorized
+		}
+		if err != nil {
+			return err
+		}
+		var userID string
+		err = tx.QueryRow(r.Context(), "SELECT id::text FROM tezroq.users WHERE email=$1", s.Email).Scan(&userID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			// A verified email without any store yet.
+			userID = ""
+		} else if err != nil {
+			return err
+		}
+		selected := s
+		out, err = fn(tx, userID, &s)
+		if err == nil && s != selected {
+			return login.SelectStore(r.Context(), tx, cookie.Value, s.OrganizationID, s.StoreID)
+		}
+		return err
+	})
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, http.StatusOK, out)
+}
+
+func (h Handler) list(w http.ResponseWriter, r *http.Request) {
+	h.seller(w, r, false, func(tx pgx.Tx, userID string, s *login.Seller) (any, error) {
+		stores := []Summary{}
+		if userID == "" {
+			return map[string]any{"stores": stores}, nil
+		}
+		ctx := r.Context()
+		if _, err := tx.Exec(ctx, "SELECT set_config('app.user_id', $1, true)", userID); err != nil {
+			return nil, err
+		}
+		rows, err := tx.Query(ctx, `SELECT s.organization_id::text, s.id::text, s.name, s.slug, m.role
+ FROM tezroq.memberships m
+ JOIN tezroq.stores s ON s.organization_id = m.organization_id AND s.id = m.store_id
+ WHERE m.user_id = $1::uuid ORDER BY s.name, s.id LIMIT 200`, userID)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var x Summary
+			if err := rows.Scan(&x.OrganizationID, &x.StoreID, &x.Name, &x.Slug, &x.Role); err != nil {
+				return nil, err
+			}
+			x.Active = x.OrganizationID == s.OrganizationID && x.StoreID == s.StoreID
+			stores = append(stores, x)
+		}
+		return map[string]any{"stores": stores}, rows.Err()
+	})
+}
+
+func decode(w http.ResponseWriter, r *http.Request, v any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	dec.DisallowUnknownFields()
+	if dec.Decode(v) != nil || dec.Decode(new(any)) != io.EOF {
+		return &apiError{status: 400, code: "INVALID_JSON"}
+	}
+	return nil
+}
+
+func (h Handler) switchStore(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		OrganizationID string `json:"organization_id"`
+		StoreID        string `json:"store_id"`
+	}
+	if err := decode(w, r, &input); err != nil {
+		fail(w, err)
+		return
+	}
+	if !uuidPattern.MatchString(input.OrganizationID) || !uuidPattern.MatchString(input.StoreID) {
+		fail(w, errNotFound)
+		return
+	}
+	h.seller(w, r, true, func(tx pgx.Tx, userID string, s *login.Seller) (any, error) {
+		if userID == "" {
+			return nil, errNotFound
+		}
+		err := Scope(r.Context(), tx, userID, input.OrganizationID, input.StoreID)
+		if errors.Is(err, ErrNotMember) {
+			return nil, errNotFound
+		}
+		if err != nil {
+			return nil, err
+		}
+		s.OrganizationID, s.StoreID = input.OrganizationID, input.StoreID
+		return read(r.Context(), tx, input.OrganizationID, input.StoreID)
+	})
+}
+
+// active scopes tx to the session's store or reports why it cannot.
+func active(ctx context.Context, tx pgx.Tx, userID string, s *login.Seller) error {
+	if s.StoreID == "" || userID == "" {
+		return errNoStore
+	}
+	err := Scope(ctx, tx, userID, s.OrganizationID, s.StoreID)
+	if errors.Is(err, ErrNotMember) {
+		// Membership was removed after the switch.
+		return errNoStore
+	}
+	return err
+}
+
+// read loads the scoped store. The WHERE clause repeats what RLS enforces.
+func read(ctx context.Context, tx pgx.Tx, organizationID, storeID string) (Settings, error) {
+	var x Settings
+	err := tx.QueryRow(ctx, `SELECT organization_id::text, id::text, name, slug, time_zone, locale, currency
+ FROM tezroq.stores WHERE organization_id = $1::uuid AND id = $2::uuid`, organizationID, storeID).Scan(&x.OrganizationID, &x.StoreID, &x.Name, &x.Slug, &x.TimeZone, &x.Locale, &x.Currency)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return x, errNoStore
+	}
+	return x, err
+}
+
+func (h Handler) get(w http.ResponseWriter, r *http.Request) {
+	h.seller(w, r, false, func(tx pgx.Tx, userID string, s *login.Seller) (any, error) {
+		if err := active(r.Context(), tx, userID, s); err != nil {
+			return nil, err
+		}
+		return read(r.Context(), tx, s.OrganizationID, s.StoreID)
+	})
+}
+
+func (h Handler) update(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Slug     *string `json:"slug"`
+		TimeZone *string `json:"time_zone"`
+		Locale   *string `json:"locale"`
+		Currency *string `json:"currency"`
+	}
+	if err := decode(w, r, &input); err != nil {
+		fail(w, err)
+		return
+	}
+	for _, c := range []struct {
+		value *string
+		ok    func(string) bool
+		field string
+	}{
+		{input.Slug, func(v string) bool { return slugPattern.MatchString(v) && !doubleHyphen.MatchString(v) }, "slug"},
+		{input.TimeZone, func(v string) bool { return v != "" && len(v) <= 64 }, "time_zone"},
+		{input.Locale, func(v string) bool { return locales[v] }, "locale"},
+		{input.Currency, currencyPattern.MatchString, "currency"},
+	} {
+		if c.value != nil && !c.ok(*c.value) {
+			fail(w, &apiError{status: 422, code: "INVALID_SETTING", field: c.field})
+			return
+		}
+	}
+	h.seller(w, r, true, func(tx pgx.Tx, userID string, s *login.Seller) (any, error) {
+		ctx := r.Context()
+		if err := active(ctx, tx, userID, s); err != nil {
+			return nil, err
+		}
+		_, err := tx.Exec(ctx, `UPDATE tezroq.stores SET slug = coalesce($1, slug),
+ time_zone = coalesce($2, time_zone), locale = coalesce($3, locale), currency = coalesce($4, currency)
+ WHERE organization_id = $5::uuid AND id = $6::uuid`,
+			input.Slug, input.TimeZone, input.Locale, input.Currency, s.OrganizationID, s.StoreID)
+		var pg *pgconn.PgError
+		if errors.As(err, &pg) {
+			switch {
+			case pg.Code == "23505" && pg.ConstraintName == "stores_slug":
+				return nil, &apiError{status: 409, code: "SLUG_TAKEN", field: "slug"}
+			case pg.Code == "23514" && pg.ColumnName == "time_zone":
+				return nil, &apiError{status: 422, code: "INVALID_SETTING", field: "time_zone"}
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+		return read(ctx, tx, s.OrganizationID, s.StoreID)
+	})
+}

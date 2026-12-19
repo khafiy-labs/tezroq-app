@@ -1,0 +1,221 @@
+package database
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
+)
+
+const (
+	orgOne   = "10000000-0000-4000-8000-000000000001"
+	orgTwo   = "10000000-0000-4000-8000-000000000002"
+	alpha    = "20000000-0000-4000-8000-000000000001"
+	beta     = "20000000-0000-4000-8000-000000000002"
+	gamma    = "20000000-0000-4000-8000-000000000003"
+	sellerA  = "30000000-0000-4000-8000-00000000000a"
+	sellerB  = "30000000-0000-4000-8000-00000000000b"
+	nobody   = "20000000-0000-4000-8000-0000000000ff"
+	cookieA  = "store-seller-a"
+	cookieB  = "store-seller-b"
+	origin   = "https://example.org"
+	noOrigin = ""
+)
+
+func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
+	ctx := t.Context()
+	admin, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal("cannot inspect disposable database")
+	}
+	defer admin.Close(ctx)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := admin.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	session := func(cookie, email string) {
+		h := sha256.Sum256([]byte(cookie))
+		exec("INSERT INTO tezroq.sessions(digest,provider,external_id) VALUES ($1,'email',$2)", h[:], email)
+	}
+	exec(`INSERT INTO tezroq.users(id,email) VALUES ($1,'a@example.org'),($2,'b@example.org')`, sellerA, sellerB)
+	exec(`INSERT INTO tezroq.organizations(id,name) VALUES ($1,'One'),($2,'Two')`, orgOne, orgTwo)
+	exec(`INSERT INTO tezroq.stores(organization_id,id,name,slug) VALUES
+ ($1,$3,'Alpha','alpha'),($1,$4,'Beta','beta'),($2,$5,'Gamma','gamma')`, orgOne, orgTwo, alpha, beta, gamma)
+	exec(`INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role) VALUES
+ ($1,$3,$5,'owner'),($1,$4,$5,'owner'),($2,$6,$7,'owner')`, orgOne, orgTwo, alpha, beta, sellerA, gamma, sellerB)
+	session(cookieA, "a@example.org")
+	session(cookieB, "b@example.org")
+
+	router := chi.NewRouter()
+	store.Handler{DB: p, Origin: origin}.Register(router)
+	call := func(method, path, cookie, from, body string, want int) map[string]any {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if from != "" {
+			req.Header.Set("Origin", from)
+		}
+		if cookie != "" {
+			req.AddCookie(&http.Cookie{Name: "__Host-session", Value: cookie})
+		}
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("%s %s %s: got %d want %d: %s", method, path, body, w.Code, want, w.Body)
+		}
+		out := map[string]any{}
+		json.Unmarshal(w.Body.Bytes(), &out)
+		return out
+	}
+	code := func(out map[string]any) string {
+		e, _ := out["error"].(map[string]any)
+		return e["code"].(string) + "/" + func() string { f, _ := e["field"].(string); return f }()
+	}
+	switchTo := func(cookie, org, id string, want int) map[string]any {
+		t.Helper()
+		return call("POST", "/api/v1/session/store", cookie, origin, `{"organization_id":"`+org+`","store_id":"`+id+`"}`, want)
+	}
+	names := func(cookie string) (list []string) {
+		t.Helper()
+		for _, s := range call("GET", "/api/v1/stores", cookie, noOrigin, "", 200)["stores"].([]any) {
+			x := s.(map[string]any)
+			name := x["name"].(string)
+			if x["active"].(bool) {
+				name += "*"
+			}
+			list = append(list, name)
+		}
+		return list
+	}
+
+	// Authentication, CSRF origin and the no-store state.
+	call("GET", "/api/v1/stores", "", noOrigin, "", 401)
+	call("GET", "/api/v1/store", "missing", noOrigin, "", 401)
+	call("POST", "/api/v1/session/store", cookieA, noOrigin, `{"organization_id":"`+orgOne+`","store_id":"`+alpha+`"}`, 403)
+	if got := code(call("GET", "/api/v1/store", cookieA, noOrigin, "", 409)); got != "STORE_NOT_SELECTED/" {
+		t.Fatal(got)
+	}
+	if got := strings.Join(names(cookieA), ","); got != "Alpha,Beta" {
+		t.Fatalf("seller A stores: %s", got)
+	}
+	if got := strings.Join(names(cookieB), ","); got != "Gamma" {
+		t.Fatalf("seller B stores: %s", got)
+	}
+
+	// Another tenant's store, an unknown store and a mismatched pair look the same.
+	for _, target := range [][2]string{{orgTwo, gamma}, {orgOne, nobody}, {orgTwo, alpha}, {"bad", "id"}} {
+		if got := code(switchTo(cookieA, target[0], target[1], 404)); got != "STORE_NOT_FOUND/" {
+			t.Fatal(got)
+		}
+	}
+	switchTo(cookieB, orgOne, alpha, 404)
+
+	// Switch to Alpha: defaults come from the configuration.
+	got := switchTo(cookieA, orgOne, alpha, 200)
+	if got["slug"] != "alpha" || got["time_zone"] != "Asia/Tashkent" || got["locale"] != "uz-Latn" || got["currency"] != "UZS" {
+		t.Fatalf("defaults: %v", got)
+	}
+	if got := strings.Join(names(cookieA), ","); got != "Alpha*,Beta" {
+		t.Fatalf("active marker: %s", got)
+	}
+
+	// Slugs are unique across stores and tenants; settings are validated.
+	for body, want := range map[string]string{
+		`{"slug":"beta"}`:              "SLUG_TAKEN/slug",
+		`{"slug":"gamma"}`:             "SLUG_TAKEN/slug",
+		`{"slug":"Bad Slug"}`:          "INVALID_SETTING/slug",
+		`{"slug":"a--b"}`:              "INVALID_SETTING/slug",
+		`{"time_zone":"Mars/Base"}`:    "INVALID_SETTING/time_zone",
+		`{"locale":"en"}`:              "INVALID_SETTING/locale",
+		`{"currency":"usd"}`:           "INVALID_SETTING/currency",
+		`{"store_id":"` + gamma + `"}`: "INVALID_JSON/",
+	} {
+		status := map[string]int{"SLUG_TAKEN/slug": 409, "INVALID_JSON/": 400}[want]
+		if status == 0 {
+			status = 422
+		}
+		if got := code(call("PATCH", "/api/v1/store", cookieA, origin, body, status)); got != want {
+			t.Fatalf("%s: %s", body, got)
+		}
+	}
+	call("PATCH", "/api/v1/store", cookieA, noOrigin, `{"locale":"ru"}`, 403)
+	got = call("PATCH", "/api/v1/store", cookieA, origin, `{"slug":"alpha-shop","time_zone":"Europe/Moscow","locale":"ru","currency":"USD"}`, 200)
+	if got["slug"] != "alpha-shop" || got["time_zone"] != "Europe/Moscow" || got["locale"] != "ru" || got["currency"] != "USD" || got["store_id"] != alpha {
+		t.Fatalf("update: %v", got)
+	}
+
+	// After switching to Beta only Beta's data is visible; Alpha keeps its settings.
+	got = switchTo(cookieA, orgOne, beta, 200)
+	if got["store_id"] != beta || got["slug"] != "beta" || got["locale"] != "uz-Latn" {
+		t.Fatalf("beta: %v", got)
+	}
+	got = call("GET", "/api/v1/store", cookieA, noOrigin, "", 200)
+	if got["store_id"] != beta || got["time_zone"] != "Asia/Tashkent" {
+		t.Fatalf("beta read: %v", got)
+	}
+	var alphaSlug string
+	if err := admin.QueryRow(ctx, "SELECT slug FROM tezroq.stores WHERE id=$1", alpha).Scan(&alphaSlug); err != nil || alphaSlug != "alpha-shop" {
+		t.Fatalf("alpha changed: %s %v", alphaSlug, err)
+	}
+
+	// The tenant context ends with the transaction on a reused pooled connection.
+	conn, err := p.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Release()
+	// Report from the callback by returning, so the transaction and the
+	// connection are always released.
+	err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+		if err := store.Scope(ctx, tx, sellerA, orgOne, alpha); err != nil {
+			return err
+		}
+		var scoped, other int
+		if err := tx.QueryRow(ctx, "SELECT count(*), count(*) FILTER (WHERE id<>$1) FROM tezroq.stores", alpha).Scan(&scoped, &other); err != nil {
+			return err
+		}
+		if scoped != 1 || other != 0 {
+			return fmt.Errorf("scope sees %d stores, %d foreign", scoped, other)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings string
+	var n int
+	err = conn.QueryRow(ctx, `SELECT current_setting('app.organization_id', true) || current_setting('app.store_id', true) ||
+ current_setting('app.user_id', true), (SELECT count(*) FROM tezroq.stores)`).Scan(&settings, &n)
+	if err != nil || settings != "" || n != 0 {
+		t.Fatalf("tenant context leaked: %q %d %v", settings, n, err)
+	}
+	err = pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error { return store.Scope(ctx, tx, sellerB, orgOne, alpha) })
+	if err != store.ErrNotMember {
+		t.Fatalf("non-member scope: %v", err)
+	}
+
+	// Removing the membership closes the active store immediately.
+	exec("DELETE FROM tezroq.memberships WHERE store_id=$1 AND user_id=$2", beta, sellerA)
+	if got := code(call("GET", "/api/v1/store", cookieA, noOrigin, "", 409)); got != "STORE_NOT_SELECTED/" {
+		t.Fatal(got)
+	}
+	if got := strings.Join(names(cookieA), ","); got != "Alpha" {
+		t.Fatalf("after removal: %s", got)
+	}
+
+	// Creating an organization selects the new store for that session.
+	var selected bool
+	h := sha256.Sum256([]byte("fixture"))
+	if err := admin.QueryRow(ctx, "SELECT store_id IS NOT NULL FROM tezroq.sessions WHERE digest=$1", h[:]).Scan(&selected); err != nil || !selected {
+		t.Fatalf("new organization not selected: %v", err)
+	}
+}

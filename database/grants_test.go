@@ -72,6 +72,7 @@ func TestRuntimeGrants(t *testing.T) {
 			t.Run("login", func(t *testing.T) { checkLogin(t, runtime) })
 			u.User = urlpkg.User("postgres")
 			t.Run("organization", func(t *testing.T) { checkOrganization(t, runtime, u.String()) })
+			t.Run("store", func(t *testing.T) { checkStore(t, runtime, u.String()) })
 		}
 		runtime.Close()
 	}
