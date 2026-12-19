@@ -1,0 +1,49 @@
+openapi: 3.1.0
+info: {title: Tezroq organizations, version: 1.0.0}
+servers: [{url: /api/v1}]
+components:
+  securitySchemes:
+    seller: {type: apiKey, in: cookie, name: __Host-session}
+paths:
+  /organizations:
+    post:
+      operationId: createOrganization
+      summary: Create a store owned by the active email seller (no pagination)
+      security: [{seller: []}]
+      parameters:
+        - name: Origin
+          in: header
+          required: true
+          schema: {type: string, format: uri}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: {type: string, minLength: 1, example: Atlas}
+      responses:
+        '201':
+          description: Organization, store, main branch, default warehouse and owner created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [organization_id, store_id]
+                properties:
+                  organization_id: {type: string, format: uuid}
+                  store_id: {type: string, format: uuid}
+        '400':
+          description: Invalid JSON or blank name
+          content:
+            application/json:
+              example: {error: {code: INVALID_NAME}}
+        '401':
+          description: UNAUTHORIZED (active email session required)
+        '403':
+          description: INVALID_ORIGIN
+        '500':
+          description: CREATE_FAILED

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"io"
 	"net"
@@ -148,4 +149,12 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) in
 	}
 	http.SetCookie(w, &http.Cookie{Name: "__Host-session", Value: secret, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: maxAge})
 	return 204
+}
+
+// SellerEmail locks the active seller session until the operation completes.
+func SellerEmail(ctx context.Context, tx pgx.Tx, cookie string) (string, error) {
+	var email string
+	err := tx.QueryRow(ctx, `SELECT external_id FROM tezroq.sessions
+ WHERE digest=$1 AND provider='email' AND expires_at>now() FOR SHARE`, digest(cookie)).Scan(&email)
+	return email, err
 }
