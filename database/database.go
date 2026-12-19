@@ -32,7 +32,34 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	return err
 }
 
-func Open(ctx context.Context, url string, timeout time.Duration) (*pgxpool.Pool, error) {
+// Role budgets total 74 of the local server's 100 slots, leaving 26 for
+// reserved connections and operations. Keep these in sync with compose.yaml.
+const (
+	API      = "tezroq_api"
+	Worker   = "tezroq_worker"
+	Migrator = "tezroq_migrate"
+)
+
+func poolLimit(role, replicas string) (int32, error) {
+	var slots int
+	switch role {
+	case API:
+		slots = 48
+	case Worker:
+		slots = 24
+	case Migrator:
+		slots = 2
+	default:
+		return 0, errors.New("unknown database role")
+	}
+	n, err := strconv.Atoi(replicas)
+	if err != nil || n < 1 || n > slots {
+		return 0, errors.New("invalid replica count for database budget")
+	}
+	return int32(slots / n), nil
+}
+
+func Open(ctx context.Context, url, role, replicas string, timeout time.Duration) (*pgxpool.Pool, error) {
 	if timeout < time.Millisecond {
 		return nil, errors.New("query timeout below one millisecond")
 	}
@@ -40,10 +67,21 @@ func Open(ctx context.Context, url string, timeout time.Duration) (*pgxpool.Pool
 	if err != nil {
 		return nil, err
 	}
+	if cfg.ConnConfig.User != role {
+		return nil, errors.New("unexpected database user")
+	}
+	cfg.MaxConns, err = poolLimit(role, replicas)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.MinConns > cfg.MaxConns || cfg.MinIdleConns > cfg.MaxConns {
+		return nil, errors.New("pool minimum exceeds budget")
+	}
 	cfg.ConnConfig.RuntimeParams["statement_timeout"] = strconv.FormatInt(timeout.Milliseconds(), 10)
 	return pgxpool.NewWithConfig(ctx, cfg)
 }
 
+// Keep external HTTP calls outside fn. Dispatch side effects after successful commit.
 // WithinTx owns the transaction. Callers must leave commit and rollback to it.
 func WithinTx(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) (err error) {
 	tx, err := pool.Begin(ctx)

@@ -30,7 +30,7 @@ func TestPostgres(t *testing.T) {
 	for _, path := range []string{"empty", "previous"} {
 		t.Run(path, func(t *testing.T) {
 			name := fmt.Sprintf("kha24_%d", time.Now().UnixNano())
-			if _, err := admin.Exec(ctx, "CREATE DATABASE "+name); err != nil {
+			if _, err := admin.Exec(ctx, "CREATE DATABASE "+name+" OWNER tezroq_migrate"); err != nil {
 				t.Fatal(err)
 			}
 			defer func() {
@@ -43,7 +43,8 @@ func TestPostgres(t *testing.T) {
 				t.Fatal("invalid test URL")
 			}
 			u.Path = "/" + name
-			pool, err := Open(ctx, u.String(), 2*time.Second)
+			u.User = urlpkg.User(Migrator)
+			pool, err := Open(ctx, u.String(), Migrator, "1", 2*time.Second)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -68,6 +69,29 @@ func TestPostgres(t *testing.T) {
 			}
 			if err := Migrate(ctx, pool); err != nil {
 				t.Fatal(err)
+			}
+			for _, role := range []string{API, Worker} {
+				u.User = urlpkg.User(role)
+				runtime, err := Open(ctx, u.String(), role, "3", 2*time.Second)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer runtime.Close()
+				var safe bool
+				err = runtime.QueryRow(ctx, `SELECT NOT rolsuper AND NOT rolbypassrls
+ AND NOT pg_has_role(current_user,'tezroq_migrate','MEMBER')
+ AND rolconnlimit=$1 AND NOT has_schema_privilege('tezroq','CREATE')
+ FROM pg_roles WHERE rolname=current_user`, runtime.Config().MaxConns*3).Scan(&safe)
+				if err != nil || !safe {
+					t.Fatalf("unsafe role %s or wrong budget: %v", role, err)
+				}
+				for _, sql := range []string{"CREATE TABLE public.forbidden(id int)", "SELECT * FROM goose_db_version"} {
+					_, err = runtime.Exec(ctx, sql)
+					var denied *pgconn.PgError
+					if !errors.As(err, &denied) || denied.Code != "42501" {
+						t.Fatalf("%s expected permission denied: %v", role, err)
+					}
+				}
 			}
 			if ok, err := dbsql.New(pool).IsPrimary(ctx); err != nil || !ok {
 				t.Fatalf("primary=%v err=%v", ok, err)
@@ -107,5 +131,19 @@ func TestPostgres(t *testing.T) {
 				t.Fatal("closed pool accepted query")
 			}
 		})
+	}
+}
+
+func TestPoolLimit(t *testing.T) {
+	for _, tc := range []struct {
+		role, n string
+		want    int32
+	}{
+		{API, "5", 9}, {Worker, "3", 8}, {Migrator, "1", 2}, {Worker, "25", 0}, {API, "0", 0}, {API, "bad", 0}, {"postgres", "1", 0},
+	} {
+		got, err := poolLimit(tc.role, tc.n)
+		if got != tc.want || (err != nil) != (tc.want == 0) {
+			t.Errorf("%+v got %d %v", tc, got, err)
+		}
 	}
 }

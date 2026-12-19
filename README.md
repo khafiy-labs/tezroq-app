@@ -53,3 +53,21 @@ Bootstrap checks .env.example directly and leaves any local .env untouched.
 Run `make format` to apply formatting. Verification runs `make lint`,
 `make format-check`, `make typecheck` and `make test`. Add frontend
 workspaces under apps/ or packages/ and extend the root tsconfig.json.
+
+## PostgreSQL roles and pools
+
+Fresh local Compose clusters install the roles in compose.yaml. For an existing
+local cluster without these roles, apply the roles SQL once as the administrator
+in the postgres database. Transfer any existing tezroq schema, readiness view
+and Goose metadata ownership to tezroq_migrate before upgrading. Run Goose
+with that login only. Local trust authentication is for isolated development.
+For integration tests use a disposable Compose cluster and set TEST_DATABASE_URL
+to its admin URL so the tests can create temporary databases owned by the migrator.
+
+Set API_REPLICAS and WORKER_REPLICAS to peak concurrent counts including rollout
+overlap (default one each). Compose passes the corresponding count as DB_REPLICAS
+alongside the service-specific DATABASE_URL. Each process gets the role limit
+divided by its replica count, rounded down. Three API replicas get 16 each
+and two workers get 12 each. With two migration slots that leaves 26 of 100
+for operations and reserved slots. Counts above the role limit fail startup.
+Keep HTTP calls outside WithinTx and send side effects only after commit.
