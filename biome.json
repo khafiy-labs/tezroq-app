@@ -1,5 +1,11 @@
 {
 	"files": {
-		"includes": ["*.json", "tests/**", "apps/**", "packages/**"]
+		"includes": [
+			"*.json",
+			"tests/**",
+			"apps/**",
+			"packages/**",
+			"!!apps/*/dist"
+		]
 	}
 }
