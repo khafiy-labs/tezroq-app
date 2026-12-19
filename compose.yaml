@@ -28,6 +28,15 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+  migrate:
+    build: .local-bin
+    command: /migrate
+    profiles: [tools]
+    environment:
+      DATABASE_URL: postgres://tezroq_migrate@postgres/postgres?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
   worker:
     build: .local-bin
     command: /worker

@@ -3,6 +3,7 @@
 Run `make bootstrap && make up && make verify` from the repository root
 with Docker Compose v2+ on the same architecture as the Go toolchain.
 Use `COMPOSE_PROFILES=redis make up` for optional Redis.
+`make up` applies migrations as tezroq_migrate; rerun them with `make migrate`.
 The worker waits for shutdown until job processing is added in B07.
 
 Only use disposable test data. PostgreSQL trusts the private Compose

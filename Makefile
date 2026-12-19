@@ -26,12 +26,17 @@ test:
 verify: dependencies build lint format-check typecheck test
 
 COMPOSE_PROJECT ?= tezroq
-.PHONY: up down
+.PHONY: up down migrate
 up:
 	mkdir -p .local-bin
-	CGO_ENABLED=0 GOOS=linux go build -trimpath -o .local-bin/ ./apps/api ./apps/worker
+	CGO_ENABLED=0 GOOS=linux go build -trimpath -o .local-bin/ ./apps/api ./apps/worker ./apps/migrate
 	cp infra/Dockerfile .local-bin/
 	docker compose -p $(COMPOSE_PROJECT) up --build --wait
+	$(MAKE) migrate
+
+# Applies embedded Goose migrations as tezroq_migrate. Run after up; repeatable.
+migrate:
+	docker compose -p $(COMPOSE_PROJECT) run --rm --build migrate
 
 down:
 	docker compose -p $(COMPOSE_PROJECT) down
