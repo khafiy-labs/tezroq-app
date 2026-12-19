@@ -124,6 +124,30 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 	if got["slug"] != "alpha" || got["time_zone"] != "Asia/Tashkent" || got["locale"] != "uz-Latn" || got["currency"] != "UZS" {
 		t.Fatalf("defaults: %v", got)
 	}
+	path := "/api/v1/stores/" + alpha + "/settings"
+	edit := func(body string, status int) map[string]any {
+		return call("PATCH", path, cookieA, origin, body, status)
+	}
+	proposal := `{"schema_version":1,"expected_version":0,"layers":{"template":{"made_to_order":true,"preparation_duration":60},"variant":{"preparation_duration":120}}`
+	preview := edit(proposal+`,"preview":true}`, 200)
+	if preview["effective"].(map[string]any)["preparation_duration"] != float64(120) {
+		t.Fatal(preview)
+	}
+	if call("GET", path, cookieA, noOrigin, "", 200)["version"] != float64(0) {
+		t.Fatal("preview persisted")
+	}
+	if got := code(edit(`{"schema_version":1,"expected_version":0,"layers":{"store":{"reservation":true}}}`, 422)); got != "INVALID_CONFIG/resource_type" {
+		t.Fatal(got)
+	}
+	edit(proposal+"}", 200)
+	edit(proposal+"}", 409)
+	edit(`{"schema_version":1,"expected_version":1,"restore_version":0}`, 200)
+	edit(`{"schema_version":1,"expected_version":2,"restore_version":1}`, 200)
+	restored := call("GET", "/api/v1/stores/"+alpha+"/effective-config", cookieA, noOrigin, "", 200)
+	if restored["version"] != float64(3) || restored["effective"].(map[string]any)["made_to_order"] != true {
+		t.Fatal(restored)
+	}
+	call("GET", "/api/v1/stores/"+gamma+"/settings", cookieA, noOrigin, "", 404)
 	if got := strings.Join(names(cookieA), ","); got != "Alpha*,Beta" {
 		t.Fatalf("active marker: %s", got)
 	}
