@@ -38,5 +38,6 @@ func ConsumeProduct(ctx context.Context, tx pgx.Tx, org, storeID string) error {
 	if tag.RowsAffected() == 0 {
 		return ErrProductLimit
 	}
-	return nil
+	_, err = tx.Exec(ctx, `INSERT INTO tezroq.outbox (organization_id,store_id,kind) VALUES ($1,$2,'product.quota_consumed.v1')`, org, storeID)
+	return err
 }
