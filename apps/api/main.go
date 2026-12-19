@@ -41,7 +41,7 @@ func health(ping func(context.Context) error) http.Handler {
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	pool, err := database.Open(ctx, os.Getenv("DATABASE_URL"), 5*time.Second)
+	pool, err := database.Open(ctx, os.Getenv("DATABASE_URL"), database.API, os.Getenv("DB_REPLICAS"), 5*time.Second)
 	if err != nil {
 		log.Fatal("invalid database configuration")
 	}

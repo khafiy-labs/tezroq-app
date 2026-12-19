@@ -3,6 +3,9 @@ services:
     image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     environment:
       POSTGRES_HOST_AUTH_METHOD: trust
+    configs:
+      - source: roles
+        target: /docker-entrypoint-initdb.d/roles.sql
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
       interval: 2s
@@ -19,7 +22,8 @@ services:
     build: .local-bin
     command: /api
     environment:
-      DATABASE_URL: postgres://postgres@postgres/postgres?sslmode=disable
+      DATABASE_URL: postgres://tezroq_api@postgres/postgres?sslmode=disable
+      DB_REPLICAS: "${API_REPLICAS:-1}"
     ports: ["127.0.0.1:18080:8080"]
     depends_on:
       postgres:
@@ -27,3 +31,21 @@ services:
   worker:
     build: .local-bin
     command: /worker
+    environment:
+      DATABASE_URL: postgres://tezroq_worker@postgres/postgres?sslmode=disable
+      DB_REPLICAS: "${WORKER_REPLICAS:-1}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+configs:
+  roles:
+    content: |
+      BEGIN;
+      CREATE ROLE tezroq_migrate LOGIN CONNECTION LIMIT 2;
+      CREATE ROLE tezroq_api LOGIN NOSUPERUSER NOBYPASSRLS CONNECTION LIMIT 48;
+      CREATE ROLE tezroq_worker LOGIN NOSUPERUSER NOBYPASSRLS CONNECTION LIMIT 24;
+      REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+      GRANT CREATE ON DATABASE postgres TO tezroq_migrate;
+      GRANT CREATE ON SCHEMA public TO tezroq_migrate;
+      COMMIT;
