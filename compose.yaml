@@ -1,0 +1,29 @@
+services:
+  postgres:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  storage:
+    image: chrislusf/seaweedfs@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
+    command: server -s3 -dir=/data -ip=storage
+    ports: ["127.0.0.1:18333:8333"]
+  redis:
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    profiles: [redis]
+  api:
+    build: .local-bin
+    command: /api
+    environment:
+      DATABASE_URL: postgres://postgres@postgres/postgres?sslmode=disable
+    ports: ["127.0.0.1:18080:8080"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+  worker:
+    build: .local-bin
+    command: /worker
