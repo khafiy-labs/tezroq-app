@@ -420,6 +420,15 @@ func (h Handler) accept(w http.ResponseWriter, r *http.Request) {
  set_config('app.organization_id', $1, true), set_config('app.store_id', $2, true)`, org, store); err != nil {
 			return nil, err
 		}
+		var userID string
+		err = tx.QueryRow(ctx, `WITH ins AS (INSERT INTO tezroq.users (email) VALUES ($1) ON CONFLICT (email) DO NOTHING RETURNING id)
+ SELECT id::text FROM ins UNION ALL SELECT id::text FROM tezroq.users WHERE email = $1 LIMIT 1`, s.Email).Scan(&userID)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(ctx, "SELECT set_config('app.actor_id',$1,true)", userID); err != nil {
+			return nil, err
+		}
 		var role string
 		var branches []string
 		err = tx.QueryRow(ctx, `UPDATE tezroq.invitations SET accepted_at = now()
@@ -429,12 +438,6 @@ func (h Handler) accept(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, errInvitationNotFound
 		}
-		if err != nil {
-			return nil, err
-		}
-		var userID string
-		err = tx.QueryRow(ctx, `WITH ins AS (INSERT INTO tezroq.users (email) VALUES ($1) ON CONFLICT (email) DO NOTHING RETURNING id)
- SELECT id::text FROM ins UNION ALL SELECT id::text FROM tezroq.users WHERE email = $1 LIMIT 1`, s.Email).Scan(&userID)
 		if err != nil {
 			return nil, err
 		}

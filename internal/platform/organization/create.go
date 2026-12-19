@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
@@ -80,6 +81,7 @@ func provision(ctx context.Context, tx pgx.Tx, email, name string, ids *result) 
 	}
 	batch := new(pgx.Batch)
 	batch.Queue("INSERT INTO tezroq.users(email) VALUES ($1) ON CONFLICT (email) DO NOTHING", email)
+	batch.Queue(`SELECT set_config('app.actor_id',id::text,true), set_config('app.request_id',$2,true) FROM tezroq.users WHERE email=$1`, email, middleware.GetReqID(ctx))
 	batch.Queue("INSERT INTO tezroq.organizations(id,name) VALUES ($1,$2)", ids.Organization, name)
 	batch.Queue("INSERT INTO tezroq.stores(organization_id,id,name) VALUES ($1,$2,$3)", ids.Organization, ids.Store, name)
 	batch.Queue("INSERT INTO tezroq.branches(organization_id,store_id,id,name) VALUES ($1,$2,$3,'Asosiy filial')", ids.Organization, ids.Store, branch)

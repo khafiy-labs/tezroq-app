@@ -11,6 +11,7 @@ import (
 	"regexp"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -155,6 +156,11 @@ func (h Handler) seller(w http.ResponseWriter, r *http.Request, write bool, fn f
 			userID = ""
 		} else if err != nil {
 			return err
+		}
+		if write {
+			if _, err := tx.Exec(r.Context(), `SELECT set_config('app.actor_id',$1,true), set_config('app.request_id',$2,true)`, userID, middleware.GetReqID(r.Context())); err != nil {
+				return err
+			}
 		}
 		selected := s
 		out, err = fn(tx, userID, &s)

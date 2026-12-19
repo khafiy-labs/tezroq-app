@@ -22,7 +22,14 @@ import (
 
 func health(ping func(context.Context) error) chi.Router {
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID)
+	// Do not persist caller-supplied values as audit correlation IDs.
+	r.Use(func(next http.Handler) http.Handler {
+		identified := middleware.RequestID(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			r.Header.Del("X-Request-ID")
+			identified.ServeHTTP(w, r)
+		})
+	})
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-Request-ID", middleware.GetReqID(r.Context()))

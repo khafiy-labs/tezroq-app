@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -75,11 +76,13 @@ func checkStaff(t *testing.T, p *pgxpool.Pool, url string) {
 	}
 
 	router := chi.NewRouter()
+	router.Use(middleware.RequestID)
 	store.Handler{DB: p, Origin: origin}.Register(router)
 	call := func(method, path, user, body string) (int, map[string]any) {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Origin", origin)
+		req.Header.Set("X-Request-ID", "staff-test")
 		req.AddCookie(&http.Cookie{Name: "__Host-session", Value: "staff-" + user})
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
@@ -145,6 +148,25 @@ func checkStaff(t *testing.T, p *pgxpool.Pool, url string) {
 
 	// One-time invitation for a seller limited to branch d1.
 	out = invite("admin", emails["new"], "seller", d1)
+	var recorded bool
+	err = admin.QueryRow(ctx, `SELECT EXISTS (
+ SELECT FROM tezroq.audit_log a JOIN tezroq.invitations i
+ ON (a.organization_id,a.store_id,a.resource_id)=(i.organization_id,i.store_id,i.id)
+ WHERE a.organization_id=$1 AND a.store_id=$2 AND a.actor_id=$3
+ AND a.request_id='staff-test' AND a.created_at <= clock_timestamp()
+ AND a.resource='invitations' AND a.action='INSERT'
+ AND a.diff->'role'->>'after'='seller'
+ AND a.diff - ARRAY['role','branch_ids','accepted_at','revoked_at'] = '{}'::jsonb)`,
+		seedAtlas, seedChil, seedStaff["admin"]).Scan(&recorded)
+	if err != nil || !recorded {
+		t.Fatalf("missing sanitized invitation event: %v", err)
+	}
+	for _, stmt := range []string{"UPDATE tezroq.audit_log SET diff='{}'", "DELETE FROM tezroq.audit_log", "INSERT INTO tezroq.audit_log DEFAULT VALUES"} {
+		var denied *pgconn.PgError
+		if _, err := p.Exec(ctx, stmt); !errors.As(err, &denied) || denied.Code != "42501" {
+			t.Fatalf("expected audit permission denial: %v", err)
+		}
+	}
 	token, _ := out["token"].(string)
 	if len(token) != 43 {
 		t.Fatalf("invitation reply %v", out)
@@ -314,6 +336,7 @@ func checkStaff(t *testing.T, p *pgxpool.Pool, url string) {
 			defer wg.Done()
 			req := httptest.NewRequest("PATCH", "/api/v1/staff/"+c[1], strings.NewReader(`{"role":"admin"}`))
 			req.Header.Set("Origin", origin)
+			req.Header.Set("X-Request-ID", "staff-test")
 			req.AddCookie(&http.Cookie{Name: "__Host-session", Value: "staff-" + c[0]})
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, req)
