@@ -1,12 +1,18 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
-type Field = {
+export type Field = {
 	name: string;
 	label: string;
-	kind: "text" | "money" | "quantity";
+	when?: { field: string; equals: string | boolean };
 	required?: boolean;
-};
+} & (
+	| { kind: "text" | "number"; min?: number; max?: number }
+	| { kind: "date" | "time"; min?: string; max?: string }
+	| { kind: "select" | "multi-select"; options: string[] }
+	| { kind: "money" | "quantity" | "checkbox" | "image" }
+);
+
 type Input = Pick<Field, "name" | "required"> & { id?: string };
 export function MoneyInput(props: Input) {
 	return (
@@ -29,20 +35,88 @@ export function QuantityInput(props: Input) {
 	);
 }
 export function FieldRenderer({ field }: { field: Field }) {
-	const { label, kind, ...input } = field;
-	const props = { ...input, id: useId() };
+	const { label, kind, name, required } = field;
+	const props = { name, required, id: useId() };
+	function control() {
+		switch (kind) {
+			case "money":
+				return <MoneyInput {...props} />;
+			case "quantity":
+				return <QuantityInput {...props} />;
+			case "text":
+				return (
+					<input
+						{...props}
+						pattern=".*\S.*"
+						minLength={field.min}
+						maxLength={field.max}
+					/>
+				);
+			case "number":
+			case "date":
+			case "time":
+				return (
+					<input
+						{...props}
+						type={kind}
+						min={field.min}
+						max={field.max}
+						step={kind === "number" ? "any" : undefined}
+					/>
+				);
+			case "checkbox":
+				return <input {...props} type="checkbox" />;
+			case "image":
+				return <input {...props} type="file" accept="image/*" />;
+			case "select":
+			case "multi-select":
+				return (
+					<select {...props} multiple={kind === "multi-select"}>
+						{kind === "select" && <option value="" />}
+						{field.options.map((value) => (
+							<option key={value} value={value}>
+								{value}
+							</option>
+						))}
+					</select>
+				);
+			default:
+				throw new Error("Unknown field kind");
+		}
+	}
 	return (
 		<label htmlFor={props.id}>
 			{label}
-			{kind === "money" ? (
-				<MoneyInput {...props} />
-			) : kind === "quantity" ? (
-				<QuantityInput {...props} />
-			) : (
-				<input {...props} pattern=".*\S.*" />
-			)}
+			{control()}
 		</label>
 	);
+}
+
+export function visibleFields(fields: Field[], data: FormData) {
+	const schema = new Map(fields.map((field) => [field.name, field]));
+	if (schema.size !== fields.length) throw new Error("Duplicate field");
+	const visible = new Map<string, boolean>();
+	const visiting = new Set<string>();
+	function visit({ name, when }: Field): boolean {
+		if (visiting.has(name)) throw new Error("Cyclic dependency");
+		const cached = visible.get(name);
+		if (cached !== undefined) return cached;
+		let show = true;
+		if (when) {
+			const parent = schema.get(when.field);
+			if (!parent) throw new Error("Unknown dependency");
+			visiting.add(name);
+			show =
+				visit(parent) &&
+				(typeof when.equals === "boolean"
+					? data.has(parent.name) === when.equals
+					: data.getAll(parent.name).includes(when.equals));
+			visiting.delete(name);
+		}
+		visible.set(name, show);
+		return show;
+	}
+	return fields.filter(visit);
 }
 export function DynamicForm({
 	fields,
@@ -53,14 +127,26 @@ export function DynamicForm({
 	children: ReactNode;
 	onSubmit: (data: FormData) => void;
 }) {
+	const [values, setValues] = useState(() => new FormData());
+	const shown = visibleFields(fields, values);
 	return (
 		<form
+			onChange={(event) => {
+				const data = new FormData(event.currentTarget);
+				const active = new FormData();
+				for (const field of visibleFields(fields, data)) {
+					for (const value of data.getAll(field.name))
+						active.append(field.name, value);
+				}
+				setValues(active);
+			}}
+			onReset={() => setValues(new FormData())}
 			onSubmit={(event) => {
 				event.preventDefault();
 				onSubmit(new FormData(event.currentTarget));
 			}}
 		>
-			{fields.map((field) => (
+			{shown.map((field) => (
 				<FieldRenderer key={field.name} field={field} />
 			))}
 			{children}
