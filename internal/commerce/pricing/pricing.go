@@ -1,4 +1,4 @@
-// Package pricing computes pre-discount merchandise totals for catalog,
+// Package pricing computes merchandise totals for catalog,
 // cart, manual orders and checkout from a server-owned store price book.
 package pricing
 
@@ -6,7 +6,9 @@ import (
 	"errors"
 	"math/big"
 	"regexp"
+	"sort"
 	"strings"
+	"time"
 )
 
 type Book map[string]Rate // variant ID, including the default variant
@@ -90,4 +92,97 @@ func (r Rate) line(item Selection) (*big.Int, error) {
 	amount.Add(amount, big.NewRat(1, 2))
 	rounded := new(big.Int).Quo(amount.Num(), amount.Denom())
 	return rounded.Add(rounded, once), nil
+}
+
+// Discount is a server-selected rule. Exactly one value must be positive.
+// Starts is inclusive, Ends exclusive. Zero timestamps are unbounded.
+type Discount struct {
+	Minor, BasisPoints int64
+	Starts, Ends       time.Time
+}
+
+// A single optional rule per line and one per order prevent stacking.
+type OrderLine struct {
+	ID        string
+	Selection Selection
+	Discount  *Discount
+}
+
+func (d *Discount) amount(base int64, now time.Time) (int64, error) {
+	if d == nil {
+		return 0, nil
+	}
+	if now.IsZero() || (!d.Starts.IsZero() && now.Before(d.Starts)) || (!d.Ends.IsZero() && !now.Before(d.Ends)) {
+		return 0, errors.New("inactive discount")
+	}
+	if d.Minor < 0 || d.Minor > base || d.BasisPoints < 0 || d.BasisPoints > 10000 || (d.Minor == 0) == (d.BasisPoints == 0) {
+		return 0, errors.New("invalid discount")
+	}
+	if d.Minor != 0 {
+		return d.Minor, nil
+	}
+	// Round the discount half up without overflowing the intermediate product.
+	n := new(big.Int).Mul(big.NewInt(base), big.NewInt(d.BasisPoints))
+	n.Add(n, big.NewInt(5000))
+	return n.Quo(n, big.NewInt(10000)).Int64(), nil
+}
+
+// CalculateDiscounted returns net merchandise in input order, before delivery.
+func (b Book) CalculateDiscounted(lines []OrderLine, order *Discount, now time.Time) (Quote, error) {
+	items := make([]Selection, len(lines))
+	seen := map[string]bool{}
+	for i, l := range lines {
+		if strings.TrimSpace(l.ID) == "" || seen[l.ID] {
+			return Quote{}, errors.New("invalid line ID")
+		}
+		seen[l.ID] = true
+		items[i] = l.Selection
+	}
+	q, err := b.Calculate(items)
+	if err != nil {
+		return Quote{}, err
+	}
+	for i, l := range lines {
+		off, err := l.Discount.amount(q.Lines[i], now)
+		if err != nil {
+			return Quote{}, err
+		}
+		q.Lines[i] -= off
+		q.Total -= off
+	}
+	off, err := order.amount(q.Total, now)
+	if err != nil {
+		return Quote{}, err
+	}
+	if off > 0 {
+		q.allocate(lines, off)
+	}
+	return q, nil
+}
+
+func (q *Quote) allocate(lines []OrderLine, off int64) {
+	type share struct {
+		index     int
+		remainder int64
+	}
+	ranks := make([]share, len(lines))
+	left := off
+	for i, net := range q.Lines {
+		product := new(big.Int).Mul(big.NewInt(net), big.NewInt(off))
+		whole, rem := new(big.Int).QuoRem(product, big.NewInt(q.Total), new(big.Int))
+		q.Lines[i] -= whole.Int64()
+		left -= whole.Int64()
+		ranks[i] = share{i, rem.Int64()}
+	}
+	sort.Slice(ranks, func(i, j int) bool {
+		a, b := ranks[i], ranks[j]
+		if a.remainder == b.remainder {
+			return lines[a.index].ID < lines[b.index].ID
+		}
+		return a.remainder > b.remainder
+	})
+	for _, r := range ranks[:left] {
+		q.Lines[r.index]--
+	}
+	q.Total -= off
 }
