@@ -75,6 +75,7 @@ func TestRuntimeGrants(t *testing.T) {
 			t.Run("store", func(t *testing.T) { checkStore(t, runtime, u.String()) })
 			t.Run("multistore", func(t *testing.T) { checkMultiStore(t, runtime, u.String()) })
 			t.Run("roles", func(t *testing.T) { checkRoles(t, runtime, u.String()) })
+			t.Run("staff", func(t *testing.T) { checkStaff(t, runtime, u.String()) })
 		}
 		runtime.Close()
 	}

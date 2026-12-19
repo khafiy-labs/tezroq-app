@@ -68,7 +68,7 @@ type Member struct {
 	Branches map[string]bool
 }
 
-// ErrNotMember means the user has no membership in the scoped store.
+// ErrNotMember means the user has no active membership in the scoped store.
 var ErrNotMember = errors.New("access: not a member")
 
 // Allows reports whether the member holds the action at all, before any
@@ -113,14 +113,34 @@ func (m Member) BranchList() []string {
 	return ids
 }
 
+// Known reports whether role is in the catalog.
+func Known(ctx context.Context, tx pgx.Tx, role string) (bool, error) {
+	var ok bool
+	err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM tezroq.roles WHERE code = $1)", role).Scan(&ok)
+	return ok, err
+}
+
+// Branched reports whether a role takes a branch scope: it holds at least one
+// permission with ScopeBranch.
+func Branched(ctx context.Context, tx pgx.Tx, role string) (bool, error) {
+	var ok bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM tezroq.role_permissions
+ WHERE role = $1 AND scope = 'branch')`, role).Scan(&ok)
+	return ok, err
+}
+
+// Privileged reports whether granting the role, or changing a member or an
+// invitation that has it, also needs RoleManage.
+func Privileged(role string) bool { return role == "owner" || role == "admin" }
+
 // Load reads the member from a transaction that already carries the tenant
 // context of organizationID and storeID (store.Scope). The WHERE clauses
 // repeat what RLS enforces.
 func Load(ctx context.Context, tx pgx.Tx, organizationID, storeID, userID string) (Member, error) {
 	m := Member{UserID: userID, Permissions: map[Action]Scope{}}
 	err := tx.QueryRow(ctx, `SELECT role FROM tezroq.memberships
- WHERE organization_id = $1::uuid AND store_id = $2::uuid AND user_id = $3::uuid`,
-		organizationID, storeID, userID).Scan(&m.Role)
+ WHERE organization_id = $1::uuid AND store_id = $2::uuid AND user_id = $3::uuid
+ AND blocked_at IS NULL`, organizationID, storeID, userID).Scan(&m.Role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return m, ErrNotMember
 	}

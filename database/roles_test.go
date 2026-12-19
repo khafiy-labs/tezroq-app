@@ -188,7 +188,7 @@ func checkRoles(t *testing.T, p *pgxpool.Pool, url string) {
 		t.Errorf("courier reads store: %d", code)
 	}
 
-	// RLS alone hides another store's branch scopes.
+	// RLS alone hides and protects another store's branch scopes.
 	err = pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error {
 		if err := store.Scope(ctx, tx, seedMulti, seedAtlas, seedYunus); err != nil {
 			return err
@@ -206,8 +206,8 @@ func checkRoles(t *testing.T, p *pgxpool.Pool, url string) {
 			return err
 		}
 		defer sp.Rollback(ctx)
-		if _, err := sp.Exec(ctx, "INSERT INTO tezroq.member_scopes VALUES ($1, $2, $3, $4)", seedAtlas, seedYunus, seedMulti, seedBranches[seedYunus][0]); err == nil {
-			return fmt.Errorf("api role wrote member_scopes")
+		if _, err := sp.Exec(ctx, "INSERT INTO tezroq.member_scopes VALUES ($1, $2, $3, $4)", seedAtlas, seedChil, seedStaff["seller"], d2); err == nil {
+			return fmt.Errorf("api role wrote another store's member_scopes")
 		}
 		return nil
 	})

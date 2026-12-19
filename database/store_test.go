@@ -203,7 +203,9 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 		t.Fatalf("non-member scope: %v", err)
 	}
 
-	// Removing the membership closes the active store immediately.
+	// Removing the membership closes the active store immediately. Beta
+	// gets a second owner first: a store never loses its last owner.
+	exec("INSERT INTO tezroq.memberships VALUES ($1, $2, $3, 'owner')", orgOne, beta, sellerB)
 	exec("DELETE FROM tezroq.memberships WHERE store_id=$1 AND user_id=$2", beta, sellerA)
 	if got := code(call("GET", "/api/v1/store", cookieA, noOrigin, "", 409)); got != "STORE_NOT_SELECTED/" {
 		t.Fatal(got)
