@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -102,4 +103,22 @@ func WithinTx(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) (e
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// WithinRetryableTx runs fn in up to three fresh transactions on serialization
+// failure or deadlock. Only opt in if all reads and writes can be replayed.
+// As with WithinTx, leave transaction control to the helper and defer external
+// effects until it returns successfully.
+func WithinRetryableTx(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) error {
+	const maxAttempts = 3
+	for attempt := 1; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := WithinTx(ctx, pool, fn)
+		var pgErr *pgconn.PgError
+		if attempt == maxAttempts || !errors.As(err, &pgErr) || (pgErr.Code != "40001" && pgErr.Code != "40P01") {
+			return err
+		}
+	}
 }

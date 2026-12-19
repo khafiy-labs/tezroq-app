@@ -118,6 +118,38 @@ func TestPostgres(t *testing.T) {
 					t.Fatalf("rows=%d err=%v", count, err)
 				}
 			}
+			for index, tc := range []struct {
+				code               string
+				failures, attempts int
+			}{
+				{"40001", 1, 2},
+				{"40P01", 2, 3},
+				{"40001", 3, 3},
+				{"23505", 1, 1},
+			} {
+				attempts := 0
+				id := 10 + index
+				err := WithinRetryableTx(ctx, pool, func(tx pgx.Tx) error {
+					attempts++
+					if _, err := tx.Exec(ctx, "INSERT INTO probe VALUES ($1)", id); err != nil {
+						return err
+					}
+					if attempts <= tc.failures {
+						_, err := tx.Exec(ctx, fmt.Sprintf("DO $$ BEGIN RAISE EXCEPTION 'injected' USING ERRCODE = '%s'; END $$", tc.code))
+						return fmt.Errorf("after insert: %w", err)
+					}
+					return nil
+				})
+				wantRows := tc.attempts - tc.failures
+				var conflict *pgconn.PgError
+				if attempts != tc.attempts || (wantRows == 1 && err != nil) || (wantRows == 0 && (!errors.As(err, &conflict) || conflict.Code != tc.code)) {
+					t.Fatalf("%s attempts=%d err=%v", tc.code, attempts, err)
+				}
+				var rows int
+				if err := pool.QueryRow(ctx, "SELECT count(*) FROM probe WHERE id=$1", id).Scan(&rows); err != nil || rows != wantRows {
+					t.Fatalf("%s rows=%d want=%d err=%v", tc.code, rows, wantRows, err)
+				}
+			}
 			_, err = pool.Exec(ctx, "SELECT pg_sleep(10)")
 			var pgErr *pgconn.PgError
 			if !errors.As(err, &pgErr) || pgErr.Code != "57014" {
