@@ -1,3 +1,4 @@
+import { ProductExample } from "./example";
 import {
 	createRootRoute,
 	createRoute,
@@ -74,7 +75,11 @@ export function mount(
 				</nav>
 				<main id="content" ref={main} tabIndex={-1}>
 					<h1>{title}</h1>
-					{page && <p>{page === "home" ? t.welcome : t.empty}</p>}
+					{page === "products" ? (
+						<ProductExample ru={lang === "ru"} />
+					) : (
+						page && <p>{page === "home" ? t.welcome : t.empty}</p>
+					)}
 				</main>
 			</>
 		);

@@ -88,3 +88,53 @@ h1 {
 .skip:focus {
 	top: 1rem;
 }
+.example {
+	overflow-wrap: anywhere;
+}
+.example form {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+	align-items: start;
+	gap: 1rem;
+	margin: 1.5rem 0;
+}
+.example label {
+	min-width: 0;
+	margin-inline-end: 0.5rem;
+}
+.example input:not([type="checkbox"]),
+.example dialog {
+	background: var(--panel);
+	color: inherit;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	padding: 0.65rem;
+	font: inherit;
+}
+.example input:not([type="checkbox"]) {
+	display: block;
+	box-sizing: border-box;
+	width: 100%;
+	margin-top: 0.4rem;
+}
+.example table {
+	width: 100%;
+	text-align: start;
+	margin-top: 1rem;
+}
+.example th,
+.example td {
+	text-align: start;
+	padding: 0.5rem;
+	border-bottom: 1px solid var(--border);
+}
+.example button[type="submit"],
+.badge {
+	background: var(--accent);
+	color: var(--panel);
+	border-radius: var(--radius);
+	padding: 0.5rem;
+}
+.example dialog::backdrop {
+	background: #0007;
+}
