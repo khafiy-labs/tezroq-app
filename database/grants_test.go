@@ -68,6 +68,9 @@ func TestRuntimeGrants(t *testing.T) {
 		if _, err := runtime.Exec(ctx, "DELETE FROM tezroq.grant_probe WHERE id = $1", id); err != nil {
 			t.Fatalf("%s cannot delete: %v", role, err)
 		}
+		if role == API {
+			t.Run("login", func(t *testing.T) { checkLogin(t, runtime) })
+		}
 		runtime.Close()
 	}
 }

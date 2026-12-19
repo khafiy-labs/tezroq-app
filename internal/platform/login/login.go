@@ -1,0 +1,122 @@
+package login
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+type DB interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}
+type Service struct {
+	DB      DB
+	Send    func(string, string) error
+	Address func(string) bool
+	Buyer   func(string, time.Time) (string, []byte)
+	Origin  string
+	mu      sync.Mutex
+	minute  int64
+	counts  map[string]int
+}
+
+func (s *Service) allow(remote string) bool {
+	host, _, _ := net.SplitHostPort(remote)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if m := time.Now().Unix() / 60; s.counts == nil || s.minute != m {
+		s.minute = m
+		s.counts = make(map[string]int)
+	}
+	if s.counts[host] >= 20 || len(s.counts) >= 10000 {
+		return false
+	}
+	s.counts[host]++
+	return true
+}
+
+func digest(v string) []byte { h := sha256.Sum256([]byte(v)); return h[:] }
+
+func (s *Service) Register(r chi.Router) {
+	r.Get("/login", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Write([]byte(`<!doctype html><title>Tezroq</title><button>Kirish</button><script>
+const token=location.hash.slice(1);
+history.replaceState(null,"","/login");
+document.querySelector("button").onclick=async()=>{
+const res=await fetch("/api/v1/auth/email/verify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token})});
+document.body.textContent=res.ok?"Kirish muvaffaqiyatli":"Havola yaroqsiz";
+}</script>`))
+	})
+	for _, path := range []string{"email/request", "email/verify", "telegram"} {
+		r.Post("/api/v1/auth/"+path, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(s.handle(w, r, path))
+		})
+	}
+}
+
+func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) int {
+	if !s.allow(r.RemoteAddr) {
+		return 429
+	}
+	if origin := r.Header.Get("Origin"); origin != "" && origin != s.Origin {
+		return 403
+	}
+	if strings.TrimSpace(strings.SplitN(r.Header.Get("Content-Type"), ";", 2)[0]) != "application/json" {
+		return 400
+	}
+	var input struct{ Email, Token, InitData string }
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16384))
+	if err != nil || json.Unmarshal(data, &input) != nil {
+		return 400
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	secret := rand.Text()
+	var tag pgconn.CommandTag
+	switch path {
+	case "email/request":
+		if !s.Address(input.Email) {
+			return 422
+		}
+		if s.Send == nil {
+			return 503
+		}
+		_, err = s.DB.Exec(ctx, "INSERT INTO tezroq.login_links(digest,email) VALUES ($1,$2)", digest(secret), input.Email)
+		if err != nil || s.Send(input.Email, s.Origin+"/login#"+secret) != nil {
+			return 503
+		}
+		return 202
+	case "email/verify":
+		tag, err = s.DB.Exec(ctx, `WITH used AS (
+ DELETE FROM tezroq.login_links WHERE digest=$1 AND expires_at>now() RETURNING email
+ ) INSERT INTO tezroq.sessions(digest,provider,external_id)
+ SELECT $2,'email',email FROM used`, digest(input.Token), digest(secret))
+	case "telegram":
+		id, proof := s.Buyer(input.InitData, time.Now())
+		if id == "" {
+			return 401
+		}
+		tag, err = s.DB.Exec(ctx, `INSERT INTO tezroq.sessions(digest,provider,external_id,telegram_proof)
+ VALUES ($1,'telegram',$2,$3) ON CONFLICT(telegram_proof) DO NOTHING`, digest(secret), id, proof)
+	}
+	if err != nil {
+		return 503
+	}
+	if tag.RowsAffected() != 1 {
+		return 401
+	}
+	http.SetCookie(w, &http.Cookie{Name: "__Host-session", Value: secret, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 3600})
+	return 204
+}

@@ -3,8 +3,11 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/khafiy-labs/tezroq-app/internal/integrations"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
@@ -15,7 +18,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/database"
 )
 
-func health(ping func(context.Context) error) http.Handler {
+func health(ping func(context.Context) error) chi.Router {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(func(next http.Handler) http.Handler {
@@ -47,6 +50,25 @@ func main() {
 	}
 	defer pool.Close()
 	handler := health(pool.Ping)
+	origin := os.Getenv("LOGIN_ORIGIN")
+	u, e := url.Parse(origin)
+	if origin != "" && (e != nil || u.Host == "" || origin != "https://"+u.Host) {
+		log.Fatal("invalid LOGIN_ORIGIN")
+	}
+	svc := login.Service{DB: pool, Origin: origin, Address: integrations.Address, Buyer: func(raw string, now time.Time) (string, []byte) {
+		return integrations.Telegram(os.Getenv("TELEGRAM_BOT_TOKEN"), raw, now)
+	}}
+	if origin != "" {
+		switch os.Getenv("LOGIN_MAIL") {
+		case "local":
+			if dir := os.Getenv("LOGIN_DIR"); dir != "" && os.Getenv("APP_ENV") == "local" {
+				svc.Send = integrations.Local(dir)
+			}
+		case "smtp":
+			svc.Send = integrations.SMTP(os.Getenv("SMTP_HOST"), os.Getenv("SMTP_USER"), os.Getenv("SMTP_PASSWORD"), os.Getenv("SMTP_FROM"))
+		}
+	}
+	svc.Register(handler)
 	server := &http.Server{Addr: ":8080", Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	done := make(chan struct{})
 	go func() {
