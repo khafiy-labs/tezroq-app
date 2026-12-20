@@ -50,6 +50,7 @@ func checkMultiStore(t *testing.T, p *pgxpool.Pool, url string) {
 		}
 	}
 	t.Run("catalog", func(t *testing.T) { checkCatalog(t, p) })
+	t.Run("reservations", func(t *testing.T) { checkReservations(t, p, admin) })
 	t.Run("product quota", func(t *testing.T) { checkQuota(t, p, admin) })
 	var counts string
 	err = admin.QueryRow(ctx, `SELECT format('%s/%s/%s/%s', count(DISTINCT s.organization_id), count(DISTINCT s.id),
