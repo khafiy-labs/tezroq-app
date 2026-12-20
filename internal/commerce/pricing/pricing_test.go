@@ -115,3 +115,19 @@ func TestConfirm(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFractionalDiscountPartialReturn(t *testing.T) {
+	book := Book{"cake": {Unit: "kg", Currency: "UZS", Minor: 101}}
+	lines := []OrderLine{
+		{ID: "returned", Selection: Selection{VariantID: "cake", Unit: "kg", Quantity: "0.25"}},
+		{ID: "kept", Selection: Selection{VariantID: "cake", Unit: "kg", Quantity: "0.75"}},
+	}
+	q, err := book.CalculateDiscounted(lines, &Discount{Minor: 7}, time.Unix(100, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Rounded gross amounts 25 and 76 receive 2 and 5 minor units of discount.
+	if q.Total != 94 || !slices.Equal(q.Lines, []int64{23, 71}) || q.Total-q.Lines[0] != q.Lines[1] {
+		t.Fatalf("partial return does not reconcile: %+v", q)
+	}
+}
