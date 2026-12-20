@@ -1,0 +1,132 @@
+package inventory
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"regexp"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
+)
+
+var (
+	ErrStock    = errors.New("insufficient stock or reserved quantity")
+	ErrConflict = errors.New("inventory key reused with different request")
+	ErrPending  = errors.New("inventory request in progress")
+	ErrInvalid  = errors.New("invalid inventory movement")
+	decimal     = regexp.MustCompile(`^(0|[1-9][0-9]{0,13})(\.[0-9]{1,6})?$`)
+)
+
+type Movement struct {
+	Kind, Warehouse, Destination, Variant string
+	// Quantity is an absolute physical total for count and a positive amount otherwise.
+	Quantity string
+}
+
+// Apply uses a savepoint so a failed transfer never leaves a partial movement.
+func Apply(ctx context.Context, tx pgx.Tx, actor, org, shop, key string, m Movement) error {
+	if !decimal.MatchString(m.Quantity) || (m.Kind != "count" && strings.Trim(m.Quantity, "0.") == "") ||
+		strings.TrimSpace(key) == "" || len(key) > 128 || (m.Kind == "transfer") != (m.Destination != "") {
+		return ErrInvalid
+	}
+	return pgx.BeginFunc(ctx, tx, func(t pgx.Tx) error {
+		if err := store.Scope(ctx, t, actor, org, shop); err != nil {
+			return err
+		}
+		member, err := access.Load(ctx, t, org, shop, actor)
+		if err != nil {
+			return err
+		}
+		sites := []string{m.Warehouse}
+		if m.Kind == "transfer" {
+			sites = append(sites, m.Destination)
+		}
+		for i, w := range sites {
+			var branch string
+			if err = t.QueryRow(ctx, `SELECT id,branch_id FROM tezroq.warehouses WHERE organization_id=$1 AND store_id=$2 AND id=$3`, org, shop, w).Scan(&sites[i], &branch); err != nil {
+				return err
+			}
+			if !member.Can(access.InventoryAdjust, access.Target{BranchID: branch}) {
+				return errors.New("inventory.adjust required")
+			}
+		}
+		if len(sites) == 2 && sites[0] == sites[1] {
+			return ErrInvalid
+		}
+		body, _ := json.Marshal(m)
+		hash := sha256.Sum256(body)
+		var locked bool
+		if err = t.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))`, strings.Join([]string{org, shop, actor, m.Kind, key}, "/")).Scan(&locked); err != nil {
+			return err
+		}
+		if !locked {
+			return ErrPending
+		}
+		var prior []byte
+		err = t.QueryRow(ctx, `SELECT request_hash FROM tezroq.stock_movements WHERE organization_id=$1 AND store_id=$2 AND actor_id=$3 AND kind=$4 AND request_key=$5 LIMIT 1`, org, shop, actor, m.Kind, key).Scan(&prior)
+		if err == nil {
+			if !bytes.Equal(prior, hash[:]) {
+				return ErrConflict
+			}
+			return nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		source := sites[0]
+		if len(sites) == 2 && sites[1] < source {
+			sites[0], sites[1] = sites[1], sites[0]
+		}
+		for _, site := range sites {
+			args := []any{org, shop, site, m.Variant}
+			if _, err = t.Exec(ctx, `INSERT INTO tezroq.stock_balances(organization_id,store_id,warehouse_id,variant_id) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`, args...); err != nil {
+				return err
+			}
+			hand, held := "0", "0"
+			switch m.Kind {
+			case "receipt", "return":
+				hand = m.Quantity
+			case "issue":
+				hand = "-" + m.Quantity
+			case "transfer":
+				hand = m.Quantity
+				if site == source {
+					hand = "-" + hand
+				}
+			case "count":
+				if err = t.QueryRow(ctx, `SELECT ($5::text::numeric-on_hand)::text FROM tezroq.stock_balances
+ WHERE organization_id=$1 AND store_id=$2 AND warehouse_id=$3 AND variant_id=$4 FOR UPDATE`, append(args, m.Quantity)...).Scan(&hand); err != nil {
+					return err
+				}
+			case "reserve":
+				held = m.Quantity
+			case "release":
+				held = "-" + m.Quantity
+			case "handover":
+				hand = "-" + m.Quantity
+				held = hand
+			default:
+				return ErrInvalid
+			}
+			tag, err := t.Exec(ctx, `WITH changed AS (
+ UPDATE tezroq.stock_balances SET on_hand=on_hand+$5::text::numeric,reserved=reserved+$6::text::numeric
+ WHERE organization_id=$1 AND store_id=$2 AND warehouse_id=$3 AND variant_id=$4
+ AND reserved+$6::text::numeric>=0 AND on_hand+$5::text::numeric>=reserved+$6::text::numeric
+ RETURNING organization_id,store_id,warehouse_id,variant_id)
+ INSERT INTO tezroq.stock_movements(organization_id,store_id,warehouse_id,variant_id,hand_delta,reserved_delta,actor_id,kind,request_key,request_hash)
+ SELECT changed.*,$5::text::numeric,$6::text::numeric,$7,$8,$9,$10 FROM changed`, append(args, hand, held, actor, m.Kind, key, hash[:])...)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 1 {
+				return ErrStock
+			}
+		}
+		return nil
+	})
+}

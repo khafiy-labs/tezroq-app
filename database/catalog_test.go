@@ -49,6 +49,7 @@ func checkCatalog(t *testing.T, p *pgxpool.Pool) {
 		}
 	}
 	count(full, 12)
+	t.Run("inventory", func(t *testing.T) { checkInventory(t, tx, full) })
 	axes := []catalog.Axis{{Name: "color", Values: []string{"red", "blue", "black"}}, {Name: "size", Values: []string{"S", "M", "L", "XL"}}}
 	total, err := catalog.Count(axes)
 	must(err)
