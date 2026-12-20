@@ -84,4 +84,5 @@ func TestRuntimeGrants(t *testing.T) {
 		}
 		runtime.Close()
 	}
+	t.Run("checkout", func(t *testing.T) { checkCheckout(t, u.String()) })
 }

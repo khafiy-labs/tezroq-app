@@ -34,6 +34,10 @@ type Movement struct {
 
 // Apply uses a savepoint so a failed transfer never leaves a partial movement.
 func Apply(ctx context.Context, tx pgx.Tx, actor, org, shop, key string, m Movement) error {
+	return apply(ctx, tx, actor, org, shop, key, m, access.InventoryAdjust)
+}
+
+func apply(ctx context.Context, tx pgx.Tx, actor, org, shop, key string, m Movement, permission access.Action) error {
 	if !decimal.MatchString(m.Quantity) || (m.Kind != "count" && strings.Trim(m.Quantity, "0.") == "") ||
 		strings.TrimSpace(key) == "" || len(key) > 128 || (m.Kind == "transfer") != (m.Destination != "") {
 		return ErrInvalid
@@ -55,8 +59,8 @@ func Apply(ctx context.Context, tx pgx.Tx, actor, org, shop, key string, m Movem
 			if err = t.QueryRow(ctx, `SELECT id,branch_id FROM tezroq.warehouses WHERE organization_id=$1 AND store_id=$2 AND id=$3`, org, shop, w).Scan(&sites[i], &branch); err != nil {
 				return err
 			}
-			if !member.Can(access.InventoryAdjust, access.Target{BranchID: branch}) {
-				return errors.New("inventory.adjust required")
+			if !member.Can(permission, access.Target{BranchID: branch}) {
+				return errors.New(string(permission) + " required")
 			}
 		}
 		if len(sites) == 2 && sites[0] == sites[1] {
@@ -147,6 +151,10 @@ func Reserve(ctx context.Context, tx pgx.Tx, actor, org, shop string, lines []Re
 
 // ReserveWithTTL uses database time. A retry never extends the original deadline.
 func ReserveWithTTL(ctx context.Context, tx pgx.Tx, actor, org, shop string, lines []ReservationLine, ttl time.Duration) error {
+	return reserveWithTTL(ctx, tx, actor, org, shop, lines, ttl, access.InventoryAdjust, nil)
+}
+
+func reserveWithTTL(ctx context.Context, tx pgx.Tx, actor, org, shop string, lines []ReservationLine, ttl time.Duration, permission access.Action, result *string) error {
 	if ttl.Microseconds() <= 0 || len(lines) == 0 {
 		return ErrInvalid
 	}
@@ -169,7 +177,7 @@ func ReserveWithTTL(ctx context.Context, tx pgx.Tx, actor, org, shop string, lin
 	return pgx.BeginFunc(ctx, tx, func(t pgx.Tx) error {
 		for _, line := range ordered {
 			m := Movement{Kind: "reserve", Warehouse: line.Warehouse, Variant: line.Variant, Quantity: line.Quantity}
-			if err := Apply(ctx, t, actor, org, shop, line.Key, m); err != nil {
+			if err := apply(ctx, t, actor, org, shop, line.Key, m, permission); err != nil {
 				return err
 			}
 		}
@@ -181,9 +189,12 @@ func ReserveWithTTL(ctx context.Context, tx pgx.Tx, actor, org, shop string, lin
  ON CONFLICT DO NOTHING RETURNING id`, org, shop, actor, hash[:], ttl.Microseconds()).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			var active bool
-			if err = t.QueryRow(ctx, `SELECT status='active' AND expires_at>clock_timestamp() FROM tezroq.reservations
- WHERE organization_id=$1 AND store_id=$2 AND actor_id=$3 AND batch_hash=$4`, org, shop, actor, hash[:]).Scan(&active); err != nil {
+			if err = t.QueryRow(ctx, `SELECT id,status='active' AND expires_at>clock_timestamp() FROM tezroq.reservations
+ WHERE organization_id=$1 AND store_id=$2 AND actor_id=$3 AND batch_hash=$4`, org, shop, actor, hash[:]).Scan(&id, &active); err != nil {
 				return err
+			}
+			if result != nil {
+				*result = id
 			}
 			if !active {
 				return ErrConflict
@@ -192,6 +203,9 @@ func ReserveWithTTL(ctx context.Context, tx pgx.Tx, actor, org, shop string, lin
 		}
 		if err != nil {
 			return err
+		}
+		if result != nil {
+			*result = id
 		}
 		for _, line := range ordered {
 			tag, err := t.Exec(ctx, `INSERT INTO tezroq.reservation_items(organization_id,store_id,reservation_id,movement_id)
@@ -207,4 +221,14 @@ func ReserveWithTTL(ctx context.Context, tx pgx.Tx, actor, org, shop string, lin
 		}
 		return nil
 	})
+}
+
+// ReserveOrder permits only holds, with order access checked at every warehouse.
+func ReserveOrder(ctx context.Context, tx pgx.Tx, actor, org, shop string, lines []ReservationLine) (string, error) {
+	var id string
+	err := reserveWithTTL(ctx, tx, actor, org, shop, lines, 15*time.Minute, access.OrderCreate, &id)
+	if err != nil {
+		return "", err
+	}
+	return id, nil
 }
