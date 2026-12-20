@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -27,12 +28,26 @@ type layer struct {
 	Unit        *string `json:"unit,omitempty"`
 	Resource    *string `json:"resource_type,omitempty"`
 }
+type storefront struct {
+	Color   string `json:"color"`
+	Logo    string `json:"logo"`
+	Open    bool   `json:"open"`
+	Name    bool   `json:"require_name"`
+	Phone   bool   `json:"require_phone"`
+	Product string `json:"product_link"`
+}
+
+var colorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+var logoPattern = regexp.MustCompile(`^https://[a-zA-Z0-9.-]+/[a-zA-Z0-9_./-]+$`)
+var productPattern = regexp.MustCompile(`^https://t\.me/[a-zA-Z0-9_]+(/[a-zA-Z0-9_]+)?\?startapp=[a-zA-Z0-9_-]{1,512}$`)
+
 type layers struct {
-	Template layer  `json:"template"`
-	Store    layer  `json:"store"`
-	Category layer  `json:"category"`
-	Product  layer  `json:"product"`
-	Variant  timing `json:"variant"`
+	Storefront *storefront `json:"storefront,omitempty"`
+	Template   layer       `json:"template"`
+	Store      layer       `json:"store"`
+	Category   layer       `json:"category"`
+	Product    layer       `json:"product"`
+	Variant    timing      `json:"variant"`
 }
 
 func overlay[T any](dst **T, src *T) {
@@ -44,6 +59,11 @@ func overlay[T any](dst **T, src *T) {
 func invalidConfig(field string) error { return &apiError{422, "INVALID_CONFIG", field} }
 
 func (l layers) resolve() (layer, error) {
+	if v := l.Storefront; v != nil {
+		if !colorPattern.MatchString(v.Color) || len(v.Logo) > 512 || (v.Logo != "" && !logoPattern.MatchString(v.Logo)) || (v.Product != "" && !productPattern.MatchString(v.Product)) {
+			return layer{}, invalidConfig("storefront")
+		}
+	}
 	if l.Category.Invite != nil || l.Product.Invite != nil {
 		return layer{}, invalidConfig("staff_invite")
 	}

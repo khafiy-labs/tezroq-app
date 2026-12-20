@@ -129,3 +129,53 @@ test("dashboard separates handovers, advances and yesterday", async ({
 	await expect(page.locator("li")).toHaveText("advance · 200");
 	await expect(page.getByText(/Kam qoldiq/)).toHaveCount(0);
 });
+
+test("seller storefront preview and versioned save", async ({ page }) => {
+	let body: unknown;
+	await page.route("**/stores/a/settings", (route) => {
+		const edit = route.request().method() === "PATCH";
+		if (edit) body = route.request().postDataJSON();
+		return route.fulfill({
+			json: {
+				version: edit ? 4 : 3,
+				layers: edit
+					? route.request().postDataJSON().layers
+					: { store: { ttl: 900 } },
+			},
+		});
+	});
+	await page.route("https://cdn.test/logo.png", (r) => r.abort());
+	await page.goto(origin + "/design");
+	await expect(page.getByText("Yopiq", { exact: true })).toBeVisible();
+	await page.getByLabel("Rang").fill("#cc0022");
+	await page.getByLabel("Logotip").fill("https://cdn.test/logo.png");
+	await page.getByLabel("Do‘kon ochiq").check();
+	await page.getByLabel("Ism majburiy").uncheck();
+	const link = "https://t.me/demo_bot/shop?startapp=shirt";
+	await page.getByLabel("Mahsulot havolasi").fill(link);
+	await expect(page.locator("main img")).toHaveAttribute(
+		"src",
+		"https://cdn.test/logo.png",
+	);
+	await expect(page.locator("main a")).toHaveAttribute("href", link);
+	await expect(page.locator("input[type=tel]")).toBeEnabled();
+	await expect(page.locator("input[type=tel]")).toHaveAttribute("required", "");
+	expect(body).toBeUndefined();
+	await page.getByText("Saqlash", { exact: true }).click();
+	await expect(page.getByText("Saqlandi")).toBeVisible();
+	expect(body).toEqual({
+		expected_version: 3,
+		schema_version: 1,
+		layers: {
+			store: { ttl: 900 },
+			storefront: {
+				color: "#cc0022",
+				logo: "https://cdn.test/logo.png",
+				open: true,
+				require_name: false,
+				require_phone: true,
+				product_link: link,
+			},
+		},
+	});
+});

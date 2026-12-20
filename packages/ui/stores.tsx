@@ -5,7 +5,7 @@ import {
 	useMutation,
 	useQuery,
 } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 
 type Language = "uz-Latn" | "ru";
 type Store = {
@@ -230,4 +230,194 @@ function Dashboard({
 			</div>
 		);
 	return <Overview create={create} ru={lang === "ru"} data={query.data} />;
+}
+
+const defaults = {
+	color: "#126755",
+	logo: "",
+	open: false,
+	require_name: true,
+	require_phone: true,
+	product_link: "",
+};
+type Settings = { version: number; layers: { storefront?: typeof defaults } };
+export function Design({ lang }: { lang: Language }) {
+	const ru = lang === "ru";
+	const [source, setSource] = useState<{
+		path: string;
+		name: string;
+		settings: Settings;
+	}>();
+	const [draft, setDraft] = useState(defaults);
+	const [error, setError] = useState<Error>();
+	const [busy, setBusy] = useState(false);
+	const [saved, setSaved] = useState(false);
+	const [loading, setLoading] = useState(true);
+	useEffect(() => {
+		if (!loading) return;
+		const controller = new AbortController();
+		const signal = controller.signal;
+		async function load() {
+			const { stores } = await request<{ stores: Store[] }>("stores", {
+				signal,
+			});
+			const store = stores.find((s) => s.active);
+			if (!store) throw new ApiError(403);
+			const path = "stores/" + store.store_id + "/settings";
+			const settings = await request<Settings>(path, { signal });
+			setSource({ path, name: store.name, settings });
+			setDraft(settings.layers.storefront ?? defaults);
+		}
+		load().catch((e) => {
+			if (!signal.aborted) {
+				setLoading(false);
+				setError(e);
+			}
+		});
+		return () => controller.abort();
+	}, [loading]);
+	if (error)
+		return (
+			<Failure
+				error={error}
+				lang={lang}
+				retry={() => {
+					setSource(undefined);
+					setError(undefined);
+					setLoading(true);
+				}}
+			/>
+		);
+	if (!source) return <p aria-busy="true">…</p>;
+	const { path, name, settings } = source;
+	const fields = [
+		["open", "Do‘kon ochiq", "Магазин открыт"],
+		["require_name", "Ism majburiy", "Имя обязательно"],
+		["require_phone", "Telefon majburiy", "Телефон обязателен"],
+	] as const;
+	const validLink =
+		/^https:\/\/t\.me\/\w+(\/\w+)?\?startapp=[\w-]{1,512}$/.test(
+			draft.product_link,
+		);
+	return (
+		<section className="cards">
+			<form
+				onChange={() => setSaved(false)}
+				onSubmit={async (e) => {
+					e.preventDefault();
+					setBusy(true);
+					try {
+						const result = await request<Settings>(path, {
+							method: "PATCH",
+							headers: { "Content-Type": "application/json" },
+							body: JSON.stringify({
+								expected_version: settings.version,
+								schema_version: 1,
+								layers: { ...settings.layers, storefront: draft },
+							}),
+						});
+						setSource({ path, name, settings: result });
+						setSaved(true);
+					} catch (e) {
+						setLoading(false);
+						setError(e as Error);
+					} finally {
+						setBusy(false);
+					}
+				}}
+			>
+				<fieldset disabled={busy}>
+					<legend>{name}</legend>
+					<p>
+						<label>
+							{ru ? "Цвет" : "Rang"}{" "}
+							<input
+								type="color"
+								value={draft.color}
+								onChange={(e) => setDraft({ ...draft, color: e.target.value })}
+							/>
+						</label>
+					</p>
+					<p>
+						<label>
+							{ru ? "Логотип" : "Logotip"} (HTTPS){" "}
+							<input
+								type="url"
+								maxLength={512}
+								value={draft.logo}
+								onChange={(e) => setDraft({ ...draft, logo: e.target.value })}
+							/>
+						</label>
+					</p>
+					{fields.map(([key, uz, rus]) => (
+						<p key={key}>
+							<label>
+								<input
+									type="checkbox"
+									checked={draft[key]}
+									onChange={(e) =>
+										setDraft({ ...draft, [key]: e.target.checked })
+									}
+								/>{" "}
+								{ru ? rus : uz}
+							</label>
+						</p>
+					))}
+					<label>
+						{ru ? "Ссылка на товар" : "Mahsulot havolasi"}{" "}
+						<input
+							type="url"
+							placeholder="https://t.me/bot?startapp=..."
+							value={draft.product_link}
+							onChange={(e) =>
+								setDraft({ ...draft, product_link: e.target.value })
+							}
+						/>
+					</label>
+					<p>
+						<button disabled={!!draft.product_link && !validLink} type="submit">
+							{ru ? "Сохранить" : "Saqlash"}
+						</button>
+					</p>
+					{saved && <output>{ru ? "Сохранено" : "Saqlandi"}</output>}
+				</fieldset>
+			</form>
+			<div style={{ borderTop: "6px solid " + draft.color }}>
+				<h2>{ru ? "Предпросмотр" : "Oldindan ko‘rish"}</h2>
+				{/^https:\/\/[a-zA-Z0-9.-]+\/[a-zA-Z0-9_./-]+$/.test(draft.logo) && (
+					<img
+						src={draft.logo}
+						width={64}
+						referrerPolicy="no-referrer"
+						alt={name}
+					/>
+				)}
+				<h3>{name}</h3>
+				<p>
+					{draft.open ? (ru ? "Открыто" : "Ochiq") : ru ? "Закрыто" : "Yopiq"}
+				</p>
+				{validLink && (
+					<a href={draft.product_link} target="_blank" rel="noreferrer">
+						{ru ? "Товар" : "Mahsulot"}
+					</a>
+				)}
+				<p>
+					<label>
+						{ru ? "Имя" : "Ism"} {draft.require_name && "*"}
+						<input required={draft.require_name} disabled={!draft.open} />
+					</label>
+				</p>
+				<p>
+					<label>
+						{ru ? "Телефон" : "Telefon"} {draft.require_phone && "*"}
+						<input
+							type="tel"
+							required={draft.require_phone}
+							disabled={!draft.open}
+						/>
+					</label>
+				</p>
+			</div>
+		</section>
+	);
 }

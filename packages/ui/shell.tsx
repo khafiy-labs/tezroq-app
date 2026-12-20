@@ -1,5 +1,5 @@
 import { Menu, extra } from "./admin";
-import { StorePanel } from "./stores";
+import { StorePanel, Design } from "./stores";
 import { ProductExample } from "./example";
 import {
 	createRootRoute,
@@ -102,7 +102,9 @@ export function mount(
 					{app === "admin" && (page === "menu" || page === "home") && (
 						<Menu ru={lang === "ru"} t={t} />
 					)}
-					{page === "products" ? (
+					{page === "design" ? (
+						<Design lang={lang} />
+					) : page === "products" ? (
 						<ProductExample ru={lang === "ru"} />
 					) : (
 						page &&
