@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
 )
 
@@ -99,6 +100,54 @@ func checkCheckout(t *testing.T, dsn string) {
  AND (SELECT count(*) FROM tezroq.stock_movements WHERE request_key LIKE 'checkout/%')=1`, first).Scan(&ok))
 	if !ok {
 		t.Fatal("expected one checkout and no partial writes")
+	}
+	rec := payment.Recorder{Organization: seedAtlas, Store: seedChil, Actor: seedMulti}
+	must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
+		for _, method := range []string{"cash", "bank"} {
+			m := payment.Manual{Amount: payment.Amount{Order: first, Currency: "UZS", Minor: 50}, Method: method, Reference: "receipt-image"}
+			if _, err := rec.Record(ctx, tx, method, m); !errors.Is(err, payment.ErrInvalid) {
+				return errors.New("unconfirmed payment accepted")
+			}
+			m.Confirmed = true
+			id, err := rec.Record(ctx, tx, method, m)
+			if err != nil {
+				return err
+			}
+			again, err := rec.Record(ctx, tx, method, m)
+			if err != nil {
+				return err
+			}
+			if again != id {
+				return errors.New("manual duplicate")
+			}
+			m.Minor++
+			if _, err = rec.Record(ctx, tx, method, m); !errors.Is(err, payment.ErrConflict) {
+				return errors.New("changed request accepted")
+			}
+		}
+		f := payment.Fake{Recorder: rec, Secret: make([]byte, 32)}
+		e := payment.Event{Amount: payment.Amount{Order: first, Currency: "UZS", Minor: 100}, Merchant: seedChil, Transaction: "sandbox", Status: "succeeded"}
+		if _, err := f.Callback(ctx, tx, e.Amount, e, nil); !errors.Is(err, payment.ErrInvalid) {
+			return errors.New("unsigned callback accepted")
+		}
+		id, err := f.Callback(ctx, tx, e.Amount, e, f.Sign(e))
+		if err != nil {
+			return err
+		}
+		replay, err := f.Callback(ctx, tx, e.Amount, e, f.Sign(e))
+		if err != nil {
+			return err
+		}
+		if id != replay {
+			return errors.New("duplicate callback")
+		}
+		return nil
+	}))
+	must(admin.QueryRow(ctx, `SELECT count(*)=3 AND sum(amount_minor)=200 AND
+ (SELECT count(*) FROM tezroq.outbox WHERE order_id=$1 AND kind='payment.recorded.v1')=3
+ FROM tezroq.payments WHERE order_id=$1`, first).Scan(&ok))
+	if !ok {
+		t.Fatal("receipt or event mismatch")
 	}
 	var before, after string
 	snapshot := func(dst *string) {

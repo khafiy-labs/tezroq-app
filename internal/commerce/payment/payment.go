@@ -1,0 +1,127 @@
+// Package payment records receipts inside the caller's transaction.
+// Roll back on any error. Neither adapter contacts a payment network.
+package payment
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
+)
+
+var (
+	ErrInvalid  = errors.New("invalid or unconfirmed receipt")
+	ErrConflict = errors.New("payment reference conflict or amount exceeds balance")
+	ErrDenied   = errors.New("payment permission required")
+)
+
+// Recorder is built from trusted tenant and operator context.
+type Recorder struct{ Organization, Store, Actor string }
+type Amount struct {
+	Order, Currency string
+	Minor           int64
+}
+type Manual struct {
+	Amount
+	Method, Reference string
+	Confirmed         bool
+}
+
+func (r Recorder) Record(ctx context.Context, tx pgx.Tx, key string, m Manual) (string, error) {
+	if !m.Confirmed || (m.Method != "cash" && m.Method != "bank") {
+		return "", ErrInvalid
+	}
+	return r.save(ctx, tx, key, m.Method, m.Reference, m.Amount)
+}
+
+// Fake uses the store UUID as merchant and a per-store sandbox secret.
+// Expected amount and order come from the trusted payment intent.
+type Fake struct {
+	Recorder
+	Secret []byte
+}
+type Event struct {
+	Amount
+	Merchant, Transaction, Status string
+}
+
+func (f Fake) Sign(e Event) []byte {
+	b, _ := json.Marshal(e)
+	mac := hmac.New(sha256.New, f.Secret)
+	mac.Write(b)
+	return mac.Sum(nil)
+}
+func (f Fake) valid(expected Amount, e Event, sig []byte) bool {
+	return len(f.Secret) >= 32 && e.Merchant == f.Store && e.Amount == expected && e.Status == "succeeded" && hmac.Equal(sig, f.Sign(e))
+}
+func (f Fake) Callback(ctx context.Context, tx pgx.Tx, expected Amount, e Event, sig []byte) (string, error) {
+	if !f.valid(expected, e, sig) {
+		return "", ErrInvalid
+	}
+	return f.save(ctx, tx, e.Transaction, "fake", e.Transaction, e.Amount)
+}
+func validRef(v string) bool {
+	return len(v) > 0 && len(v) <= 128 && strings.TrimSpace(v) == v && utf8.ValidString(v)
+}
+func (r Recorder) save(ctx context.Context, t pgx.Tx, key, method, source string, a Amount) (string, error) {
+	if !validRef(key) || !validRef(source) || a.Minor <= 0 {
+		return "", ErrInvalid
+	}
+	org, shop, actor := r.Organization, r.Store, r.Actor
+	if err := store.Scope(ctx, t, actor, org, shop); err != nil {
+		return "", err
+	}
+	m, err := access.Load(ctx, t, org, shop, actor)
+	if err != nil {
+		return "", err
+	}
+	var branch, currency string
+	var total int64
+	err = t.QueryRow(ctx, `SELECT branch_id,currency,total FROM tezroq.orders
+ WHERE organization_id=$1 AND store_id=$2 AND id=$3 AND branch_id IS NOT NULL FOR UPDATE`, org, shop, a.Order).Scan(&branch, &currency, &total)
+	if err != nil {
+		return "", err
+	}
+	if !m.Can(access.FinanceRecord, access.Target{BranchID: branch}) {
+		return "", ErrDenied
+	}
+	if currency != a.Currency {
+		return "", ErrInvalid
+	}
+	var id string
+	var same bool
+	err = t.QueryRow(ctx, `SELECT id,order_id=$4 AND amount_minor=$5 AND method=$6 AND source=$7
+ FROM tezroq.payments WHERE organization_id=$1 AND store_id=$2 AND
+ ((method='fake' AND $6='fake' AND source=$7) OR
+ (method<>'fake' AND $6<>'fake' AND actor_id=$3 AND request_key=$8))`, org, shop, actor, a.Order, a.Minor, method, source, key).Scan(&id, &same)
+	if err == nil {
+		if !same {
+			return "", ErrConflict
+		}
+		return id, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
+	err = t.QueryRow(ctx, `INSERT INTO tezroq.payments
+ (organization_id,store_id,actor_id,order_id,amount_minor,method,source,request_key,currency)
+ SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9
+ WHERE (SELECT coalesce(sum(amount_minor),0) FROM tezroq.payments
+ WHERE organization_id=$1 AND store_id=$2 AND order_id=$4) <= $10::bigint
+ ON CONFLICT DO NOTHING RETURNING id`, org, shop, actor, a.Order, a.Minor, method, source, key, currency, total-a.Minor).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrConflict
+	}
+	if err != nil {
+		return "", err
+	}
+	_, err = t.Exec(ctx, `INSERT INTO tezroq.outbox(organization_id,store_id,kind,order_id) VALUES($1,$2,'payment.recorded.v1',$3)`, org, shop, a.Order)
+	return id, err
+}
