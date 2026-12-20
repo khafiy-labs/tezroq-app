@@ -18,6 +18,19 @@ type Disbursement struct {
 }
 
 func (r Recorder) Post(ctx context.Context, t pgx.Tx, d Disbursement) (string, error) {
+	return r.post(ctx, t, d, false)
+}
+
+// ReserveRefund commits capacity without moving cash or inventory.
+// Confirm with Post using the same actor, source, payment, reason and amount.
+func (r Recorder) ReserveRefund(ctx context.Context, t pgx.Tx, d Disbursement) (string, error) {
+	if d.Kind != "refund" {
+		return "", ErrInvalid
+	}
+	return r.post(ctx, t, d, true)
+}
+
+func (r Recorder) post(ctx context.Context, t pgx.Tx, d Disbursement, reserve bool) (string, error) {
 	if !validRef(d.Source) || !validRef(d.Reason) {
 		return "", ErrInvalid
 	}
@@ -43,7 +56,7 @@ func (r Recorder) Post(ctx context.Context, t pgx.Tx, d Disbursement) (string, e
 		err = t.QueryRow(ctx, `SELECT o.branch_id,p.method,p.currency,p.amount_minor,
  CASE WHEN o.status='completed' THEN 'returns' ELSE 'advance' END
  FROM tezroq.payments p JOIN tezroq.orders o ON (o.organization_id,o.store_id,o.id)=(p.organization_id,p.store_id,p.order_id)
- WHERE p.organization_id=$1 AND p.store_id=$2 AND p.id=$3 FOR UPDATE OF o`, org, shop, d.Payment).Scan(&d.Branch, &d.Register, &d.Currency, &available, &account)
+ WHERE p.organization_id=$1 AND p.store_id=$2 AND p.id=$3 FOR UPDATE OF o,p`, org, shop, d.Payment).Scan(&d.Branch, &d.Register, &d.Currency, &available, &account)
 	case "reversal":
 		if d.Original == "" || d.Payment != "" || d.Minor != 0 {
 			return "", ErrInvalid
@@ -79,14 +92,38 @@ func (r Recorder) Post(ctx context.Context, t pgx.Tx, d Disbursement) (string, e
 		return "", err
 	}
 	if d.Kind == "refund" {
+		// A matching immutable disbursement consumes the hold permanently.
+		err = t.QueryRow(ctx, `SELECT id,actor_id=$4 AND payment_id=$5 AND amount_minor=$6 AND reason=$7
+ FROM tezroq.refund_holds WHERE organization_id=$1 AND store_id=$2 AND source=$3`, org, shop, d.Source, r.Actor, d.Payment, d.Minor, d.Reason).Scan(&id, &same)
+		if err == nil {
+			if !same {
+				return "", ErrConflict
+			}
+			if reserve {
+				return id, nil
+			}
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return "", err
+		}
 		var used int64
-		err = t.QueryRow(ctx, `SELECT coalesce(sum(CASE WHEN kind='refund' THEN amount_minor ELSE -amount_minor END),0)
- FROM tezroq.disbursements WHERE organization_id=$1 AND store_id=$2 AND payment_id=$3`, org, shop, d.Payment).Scan(&used)
+		err = t.QueryRow(ctx, `SELECT (SELECT coalesce(sum(h.amount_minor),0) FROM tezroq.refund_holds h
+ WHERE h.organization_id=$1 AND h.store_id=$2 AND h.payment_id=$3 AND h.source<>$4
+ AND NOT EXISTS (SELECT FROM tezroq.disbursements d WHERE d.organization_id=$1 AND d.store_id=$2 AND d.kind='refund' AND d.source=h.source AND d.payment_id=h.payment_id))
+ + coalesce(sum(CASE WHEN kind='refund' THEN amount_minor ELSE -amount_minor END),0)
+ FROM tezroq.disbursements WHERE organization_id=$1 AND store_id=$2 AND payment_id=$3`, org, shop, d.Payment, d.Source).Scan(&used)
 		if err != nil {
 			return "", err
 		}
 		if d.Minor > available-used {
 			return "", ErrConflict
+		}
+		if reserve {
+			err = t.QueryRow(ctx, `INSERT INTO tezroq.refund_holds(organization_id,store_id,source,actor_id,payment_id,amount_minor,reason)
+ VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING RETURNING id`, org, shop, d.Source, r.Actor, d.Payment, d.Minor, d.Reason).Scan(&id)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return "", ErrConflict
+			}
+			return id, err
 		}
 	}
 	err = t.QueryRow(ctx, `INSERT INTO tezroq.disbursements
