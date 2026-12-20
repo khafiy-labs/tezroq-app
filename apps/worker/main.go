@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/khafiy-labs/tezroq-app/database"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/events"
 )
 
@@ -20,6 +21,20 @@ func main() {
 		log.Fatal("worker database unavailable")
 	}
 	defer pool.Close()
+	go func() {
+		ticker := time.NewTicker(10 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if inventory.Sweep(ctx, pool) != nil {
+					log.Print("reservation sweep failed")
+				}
+			}
+		}
+	}()
 	if err := events.Run(ctx, pool); err != nil {
 		log.Fatal("event worker stopped")
 	}
