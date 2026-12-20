@@ -45,6 +45,7 @@ func TestRuntimeGrants(t *testing.T) {
 	if err := Migrate(ctx, owner); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("row level security", func(t *testing.T) { checkRowSecurity(t, owner) })
 	if _, err := owner.Exec(ctx, "CREATE TABLE tezroq.grant_probe(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, note text)"); err != nil {
 		t.Fatal(err)
 	}
