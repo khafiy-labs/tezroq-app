@@ -31,7 +31,7 @@ func checkCheckout(t *testing.T, dsn string) {
 	defer pool.Close()
 	var variant, warehouse string
 	must(admin.QueryRow(ctx, `SELECT variant_id,warehouse_id FROM tezroq.stock_balances WHERE store_id=$1 AND on_hand>reserved LIMIT 1`, seedChil).Scan(&variant, &warehouse))
-	s := cart.Service{Scope: cart.Scope{OrganizationID: seedAtlas, StoreID: seedChil, Currency: "UZS"}, Book: pricing.Book{variant: {Currency: "UZS", Unit: "pcs", Minor: 200}}}
+	s := cart.Service{Scope: cart.Scope{OrganizationID: seedAtlas, StoreID: seedChil, Currency: "UZS"}, Book: pricing.Book{variant: {Currency: "UZS", Unit: "pcs", Minor: 45_000_000}}}
 	d, err := s.Manual([]cart.ManualLine{{ID: "a", Item: pricing.Selection{VariantID: variant, Quantity: "1", Unit: "pcs"}}})
 	must(err)
 	r := cart.CheckoutRequest{Draft: d, Warehouse: warehouse, Address: "old", Contact: "fixture", PricingRevision: d.Estimate.Version}
@@ -94,7 +94,7 @@ func checkCheckout(t *testing.T, dsn string) {
 		t.Fatalf("expected conflict: %v", err)
 	}
 	var ok bool
-	must(admin.QueryRow(ctx, `SELECT (SELECT count(*) FROM tezroq.orders WHERE total=200)=1
+	must(admin.QueryRow(ctx, `SELECT (SELECT count(*) FROM tezroq.orders WHERE total=45000000)=1
  AND (SELECT count(*) FROM tezroq.order_history WHERE order_id=$1)=1
  AND (SELECT count(*) FROM tezroq.outbox WHERE order_id=$1)=1
  AND (SELECT count(*) FROM tezroq.stock_movements WHERE request_key LIKE 'checkout/%')=1`, first).Scan(&ok))
@@ -103,8 +103,14 @@ func checkCheckout(t *testing.T, dsn string) {
 	}
 	rec := payment.Recorder{Organization: seedAtlas, Store: seedChil, Actor: seedMulti}
 	must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
-		for _, method := range []string{"cash", "bank"} {
-			m := payment.Manual{Amount: payment.Amount{Order: first, Currency: "UZS", Minor: 50}, Method: method, Reference: "receipt-image"}
+		for _, method := range []string{"bank", "cash"} {
+			// Exercise the bank adapter without retaining a third receipt.
+			if method == "bank" {
+				if _, err := tx.Exec(ctx, "SAVEPOINT bank_test"); err != nil {
+					return err
+				}
+			}
+			m := payment.Manual{Amount: payment.Amount{Order: first, Currency: "UZS", Minor: 22_500_000}, Method: method, Reference: "receipt-image"}
 			if _, err := rec.Record(ctx, tx, method, m); !errors.Is(err, payment.ErrInvalid) {
 				return errors.New("unconfirmed payment accepted")
 			}
@@ -124,9 +130,14 @@ func checkCheckout(t *testing.T, dsn string) {
 			if _, err = rec.Record(ctx, tx, method, m); !errors.Is(err, payment.ErrConflict) {
 				return errors.New("changed request accepted")
 			}
+			if method == "bank" {
+				if _, err := tx.Exec(ctx, "ROLLBACK TO bank_test"); err != nil {
+					return err
+				}
+			}
 		}
 		f := payment.Fake{Recorder: rec, Secret: make([]byte, 32)}
-		e := payment.Event{Amount: payment.Amount{Order: first, Currency: "UZS", Minor: 100}, Merchant: seedChil, Transaction: "sandbox", Status: "succeeded"}
+		e := payment.Event{Amount: payment.Amount{Order: first, Currency: "UZS", Minor: 22_500_000}, Merchant: seedChil, Transaction: "sandbox", Status: "succeeded"}
 		if _, err := f.Callback(ctx, tx, e.Amount, e, nil); !errors.Is(err, payment.ErrInvalid) {
 			return errors.New("unsigned callback accepted")
 		}
@@ -143,15 +154,15 @@ func checkCheckout(t *testing.T, dsn string) {
 		}
 		return nil
 	}))
-	must(admin.QueryRow(ctx, `SELECT count(*)=3 AND sum(amount_minor)=200 AND
- (SELECT count(*) FROM tezroq.outbox WHERE order_id=$1 AND kind='payment.recorded.v1')=3
+	must(admin.QueryRow(ctx, `SELECT count(*)=2 AND sum(amount_minor)=45000000 AND
+ (SELECT count(*) FROM tezroq.outbox WHERE order_id=$1 AND kind='payment.recorded.v1')=2
  FROM tezroq.payments WHERE order_id=$1`, first).Scan(&ok))
 	if !ok {
 		t.Fatal("receipt or event mismatch")
 	}
 	var before, after string
 	snapshot := func(dst *string) {
-		must(admin.QueryRow(ctx, `SELECT row_to_json(i)::text FROM tezroq.order_items i JOIN tezroq.orders o ON o.id=i.order_id WHERE o.id=$1 AND o.source='manual' AND o.policy_version=$2 AND i.unit_price=200 AND i.gross-i.discount=200 AND i.variant_id=$3`, first, r.SettingsVersion, variant).Scan(dst))
+		must(admin.QueryRow(ctx, `SELECT row_to_json(i)::text FROM tezroq.order_items i JOIN tezroq.orders o ON o.id=i.order_id WHERE o.id=$1 AND o.source='manual' AND o.policy_version=$2 AND i.unit_price=45000000 AND i.gross-i.discount=45000000 AND i.variant_id=$3`, first, r.SettingsVersion, variant).Scan(dst))
 	}
 	snapshot(&before)
 	_, err = admin.Exec(ctx, `UPDATE tezroq.products SET status='archived',name='changed',cost_minor=999 WHERE id=(SELECT product_id FROM tezroq.variants WHERE id=$1)`, variant)
@@ -177,7 +188,7 @@ func checkCheckout(t *testing.T, dsn string) {
 	if !ok {
 		t.Fatal("incorrect revision history")
 	}
-	facts := cart.OrderFacts{SlotAvailable: true, Paid: 200, Fulfillment: "picked_up"}
+	facts := cart.OrderFacts{SlotAvailable: true, Paid: 45_000_000, Fulfillment: "picked_up"}
 	// Roll back the cancellation so the same reserved order can exercise handover.
 	rollback := errors.New("rollback cancellation fixture")
 	err = WithinTx(ctx, pool, func(tx pgx.Tx) error {
@@ -231,5 +242,38 @@ func checkCheckout(t *testing.T, dsn string) {
  AND (SELECT previous_status='ready' AND status='completed' AND assignee=$2 AND address='new' FROM tezroq.order_history WHERE order_id=$1 AND version=7)`, first, seedMulti).Scan(&ok))
 	if !ok {
 		t.Fatal("incorrect handover or history")
+	}
+
+	var receipt, branch string
+	must(admin.QueryRow(ctx, `SELECT p.id,o.branch_id FROM tezroq.payments p JOIN tezroq.orders o ON o.id=p.order_id WHERE p.order_id=$1 AND method='cash'`, first).Scan(&receipt, &branch))
+	must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
+		refund := payment.Disbursement{Kind: "refund", Payment: receipt, Minor: 5_000_000, Source: "return", Reason: "partial"}
+		for range 2 {
+			if _, err := rec.Post(ctx, tx, refund); err != nil {
+				return err
+			}
+		}
+		refund.Source = "too much"
+		refund.Minor = 22_500_000
+		if _, err := rec.Post(ctx, tx, refund); !errors.Is(err, payment.ErrConflict) {
+			return errors.New("over-refund accepted")
+		}
+		id, err := rec.Post(ctx, tx, payment.Disbursement{Kind: "expense", Branch: branch, Currency: "UZS", Register: "cash", Minor: 100, Source: "paper", Reason: "supplies"})
+		if err != nil {
+			return err
+		}
+		_, err = rec.Post(ctx, tx, payment.Disbursement{Kind: "reversal", Original: id, Source: "correct", Reason: "wrong register"})
+		if err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `SELECT count(*)=12 AND sum(debit_minor)=sum(credit_minor)
+ AND sum(debit_minor-credit_minor) FILTER(WHERE account IN ('cash','fake'))=40000000
+ AND sum(credit_minor) FILTER(WHERE account='sales')=45000000
+ AND sum(credit_minor-debit_minor) FILTER(WHERE account='advance')=0
+ AND sum(debit_minor-credit_minor) FILTER(WHERE account='expense')=0
+ FROM tezroq.journal_lines WHERE store_id=$1 AND currency='UZS'`, seedChil).Scan(&ok)
+	}))
+	if !ok {
+		t.Fatal("expected balanced journal and net receipts of 400,000 UZS")
 	}
 }
