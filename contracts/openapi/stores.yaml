@@ -279,6 +279,33 @@ paths:
     get:
       summary: Resolve the active snapshot with store.read
       responses: *configResponses
+  /stores/{store_id}/events:
+    parameters: *storeParams
+    get:
+      summary: Live dashboard events of the active store (server-sent events)
+      description: >
+        Requires store.read on the active store. Each event is the outbox
+        record of this store only: `id` is the event id, `event` its kind and
+        `data` a JSON object. Order events need store-wide order.read, payment
+        and refund events finance.read, stock and inventory events
+        inventory.read. Access is checked again on every poll (about once a
+        second); when the session expires or the membership or permission is
+        gone, the server sends `event: closed` with `{"code": ...}` and ends
+        the stream. A comment line keeps an idle stream alive every 15 seconds.
+      responses:
+        '200':
+          description: Event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              example: |
+                id: 00000000-0000-4000-8000-000000000001
+                event: order.created.v1
+                data: {"id":"00000000-0000-4000-8000-000000000001","kind":"order.created.v1","order_id":"00000000-0000-4000-8000-000000000002","created_at":"2026-12-20T10:00:00Z"}
+        '401': {description: No active seller session}
+        '403': {description: The store is not the active store, or store.read is missing}
+        '409': {description: No active store selected}
   /stores/{store_id}/reports/sales:
     parameters: *storeParams
     get:

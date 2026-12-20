@@ -77,6 +77,7 @@ func TestRuntimeGrants(t *testing.T) {
 			t.Run("multistore", func(t *testing.T) { checkMultiStore(t, runtime, u.String()) })
 			t.Run("roles", func(t *testing.T) { checkRoles(t, runtime, u.String()) })
 			t.Run("staff", func(t *testing.T) { checkStaff(t, runtime, u.String()) })
+			t.Run("stream", func(t *testing.T) { checkStream(t, runtime, u.String()) })
 		}
 		if role == Worker {
 			u.User = urlpkg.User("postgres")
