@@ -37,6 +37,8 @@ func checkCheckout(t *testing.T, dsn string) {
 	d, err := s.Manual([]cart.ManualLine{{ID: "a", Item: pricing.Selection{VariantID: variant, Quantity: "1", Unit: "pcs"}}})
 	must(err)
 	r := cart.CheckoutRequest{Draft: d, Warehouse: warehouse, Address: "old", Contact: "fixture", PricingRevision: d.Estimate.Version}
+	s.Rates = cart.DeliveryRates{Zones: map[string]int64{"east": 100}, FreeFrom: 45_000_000}
+	r.Delivery = &cart.Delivery{Phone: "900000001", Zone: "east"}
 	r.Profile = &customer.Profile{Name: "Test", Phone: "90 000 00 00", Tags: []string{"new"}, Consents: map[string]bool{"marketing": false}}
 	must(admin.QueryRow(ctx, "SELECT coalesce(max(version),0) FROM tezroq.settings_versions WHERE store_id=$1", seedChil).Scan(&r.SettingsVersion))
 	run := func() (string, error) {
@@ -121,9 +123,9 @@ func checkCheckout(t *testing.T, dsn string) {
  AND (SELECT count(*) FROM tezroq.customer_orders h
  JOIN tezroq.customers c ON (c.organization_id,c.id)=(h.organization_id,h.customer_id)
  JOIN tezroq.customer_channels p ON p.organization_id=c.organization_id AND p.customer_id=c.id
- JOIN tezroq.addresses a ON a.organization_id=c.organization_id AND a.customer_id=c.id
+ JOIN tezroq.orders o ON o.id=h.order_id AND o.recipient_phone='+998900000001' AND o.delivery_zone='east' AND o.delivery_minor=0
  JOIN tezroq.consents s ON s.organization_id=c.organization_id AND s.customer_id=c.id
- WHERE h.order_id=$1 AND p.kind='phone' AND p.value='+998900000000' AND NOT s.granted AND c.tags[1]='new' AND c.source='manual')=1
+ WHERE h.order_id=$1 AND NOT EXISTS (SELECT FROM tezroq.addresses a WHERE a.organization_id=c.organization_id AND a.customer_id=c.id) AND p.kind='phone' AND p.value='+998900000000' AND NOT s.granted AND c.tags[1]='new' AND c.source='manual')=1
  AND (SELECT count(*) FROM tezroq.outbox WHERE order_id=$1)=1
  AND (SELECT count(*) FROM tezroq.stock_movements WHERE request_key LIKE 'checkout/%')=1`, first).Scan(&ok))
 	if !ok {
@@ -257,7 +259,7 @@ func checkCheckout(t *testing.T, dsn string) {
 	if !ok {
 		t.Fatal("incorrect revision history")
 	}
-	facts := cart.OrderFacts{SlotAvailable: true, Paid: 45_000_000, Fulfillment: "picked_up"}
+	facts := cart.OrderFacts{SlotAvailable: true, Paid: 45_000_000, Fulfillment: "delivered"}
 	// Roll back the cancellation so the same reserved order can exercise handover.
 	rollback := errors.New("rollback cancellation fixture")
 	err = WithinTx(ctx, pool, func(tx pgx.Tx) error {
@@ -298,12 +300,31 @@ func checkCheckout(t *testing.T, dsn string) {
 		}))
 	}
 	step("skip", "ready", 2, 409)
+	contact := func(assigned bool) {
+		t.Helper()
+		must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
+			c, e := s.AssignedContact(ctx, tx, seedMulti, first)
+			if !assigned && errors.Is(e, pgx.ErrNoRows) {
+				return nil
+			}
+			if e != nil {
+				return e
+			}
+			if !assigned || c.Phone != "+998900000001" || c.Address != "new" {
+				return errors.New("unexpected courier access")
+			}
+			return nil
+		}))
+	}
+	contact(false)
 	step("assign", "", 2, 200)
+	contact(true)
 	step("confirm", "confirmed", 3, 200)
 	step("prepare", "processing", 4, 200)
 	step("ready", "ready", 5, 200)
 	step("finish", "completed", 6, 200)
 	step("finish", "completed", 6, 200)
+	contact(false)
 	step("again", "completed", 7, 409)
 	step("cancel", "cancelled", 7, 409)
 	must(admin.QueryRow(ctx, `SELECT (SELECT count(*) FROM tezroq.stock_movements WHERE kind='handover' AND request_key LIKE 'order/%' AND hand_delta=-1 AND reserved_delta=-1)=1

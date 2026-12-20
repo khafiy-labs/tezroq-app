@@ -8,7 +8,7 @@ import (
 )
 
 func TestSharedDraft(t *testing.T) {
-	s := Service{Scope{"org", "store", "UZS"}, pricing.Book{
+	s := Service{Scope: Scope{"org", "store", "UZS"}, Book: pricing.Book{
 		"a": {Unit: "kg", Currency: "UZS", Minor: 100, Extras: map[string]pricing.Extra{"box": {Minor: 20}}},
 		"b": {Unit: "kg", Currency: "USD", Minor: 100},
 	}}
@@ -25,7 +25,7 @@ func TestSharedDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, scope := range []Scope{{"other", "store", "UZS"}, {"org", "other", "UZS"}, {"org", "store", "USD"}} {
-		other := Service{scope, s.Book}
+		other := Service{Scope: scope, Book: s.Book}
 		if other.Put(&c, "2", item) != ErrScope {
 			t.Fatal(scope)
 		}

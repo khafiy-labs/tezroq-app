@@ -28,6 +28,7 @@ var (
 // CheckoutRequest includes the server-prepared draft. Only its selections and
 // source participate in the request hash, never a freshly computed estimate.
 type CheckoutRequest struct {
+	Delivery                            *Delivery         `json:",omitempty"`
 	CustomerID                          string            `json:",omitempty"`
 	Profile                             *customer.Profile `json:",omitempty"`
 	Draft                               Draft
@@ -94,9 +95,22 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		if currency != s.Scope.Currency || version != r.SettingsVersion {
 			return ErrConfig
 		}
-		estimate, err := s.Book.Confirm(pricing.Terms{Lines: r.Draft.Lines}, time.Now().UTC(), r.PricingRevision)
+		estimate, err := s.QuoteCheckout(r, time.Now().UTC())
 		if err != nil {
 			return err
+		}
+		if estimate.Version != r.PricingRevision {
+			return pricing.ErrPriceChanged
+		}
+		var phone, zone string
+		buyerAddress := r.Address
+		if r.Delivery != nil {
+			phone, err = customer.NormalizePhone(r.Delivery.Phone)
+			if err != nil {
+				return err
+			}
+			zone = r.Delivery.Zone
+			buyerAddress = ""
 		}
 		if estimate.Merchandise.Currency != currency {
 			return ErrScope
@@ -126,12 +140,12 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		if err != nil {
 			return err
 		}
-		_, err = t.Exec(ctx, `INSERT INTO tezroq.orders(organization_id,store_id,id,actor_id,request_key,request_hash,contact,currency,total,reservation_id,media_ids,source,policy_version,pricing_revision,branch_id)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::text[]::uuid[],'{}'),$12,$13,$14,$15)`, org, shop, id, actor, key, hash[:], r.Contact, currency, estimate.Total, reservation, r.Media, r.Draft.Source, version, estimate.Version, branch)
+		_, err = t.Exec(ctx, `INSERT INTO tezroq.orders(organization_id,store_id,id,actor_id,request_key,request_hash,contact,currency,total,reservation_id,media_ids,source,policy_version,pricing_revision,branch_id,recipient_phone,delivery_zone,delivery_minor)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::text[]::uuid[],'{}'),$12,$13,$14,$15,nullif($16,''),nullif($17,''),$18)`, org, shop, id, actor, key, hash[:], r.Contact, currency, estimate.Total, reservation, r.Media, r.Draft.Source, version, estimate.Version, branch, phone, zone, estimate.Delivery)
 		if err != nil {
 			return err
 		}
-		if err = customer.Record(ctx, t, org, shop, id, r.CustomerID, r.Draft.Source, r.Contact, r.Address, r.Profile); err != nil {
+		if err = customer.Record(ctx, t, org, shop, id, r.CustomerID, r.Draft.Source, r.Contact, buyerAddress, r.Profile); err != nil {
 			return err
 		}
 		if err = saveItems(ctx, t, id, r.Draft, estimate.Merchandise, s.Book); err != nil {
