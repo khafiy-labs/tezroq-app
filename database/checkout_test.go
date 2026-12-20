@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
@@ -36,6 +37,7 @@ func checkCheckout(t *testing.T, dsn string) {
 	d, err := s.Manual([]cart.ManualLine{{ID: "a", Item: pricing.Selection{VariantID: variant, Quantity: "1", Unit: "pcs"}}})
 	must(err)
 	r := cart.CheckoutRequest{Draft: d, Warehouse: warehouse, Address: "old", Contact: "fixture", PricingRevision: d.Estimate.Version}
+	r.Profile = &customer.Profile{Name: "Test", Phone: "90 000 00 00", Tags: []string{"new"}, Consents: map[string]bool{"marketing": false}}
 	must(admin.QueryRow(ctx, "SELECT coalesce(max(version),0) FROM tezroq.settings_versions WHERE store_id=$1", seedChil).Scan(&r.SettingsVersion))
 	run := func() (string, error) {
 		var id string
@@ -90,6 +92,25 @@ func checkCheckout(t *testing.T, dsn string) {
 			t.Fatal("inconsistent order")
 		}
 	}
+	// The same contact may belong to multiple people and organizations.
+	must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
+		for _, org := range []string{seedAtlas, seedBahor} {
+			if _, err := tx.Exec(ctx, "SELECT set_config('app.organization_id',$1,true)", org); err != nil {
+				return err
+			}
+			if _, err := customer.Create(ctx, tx, org, "manual", r.Contact, "", r.Profile); err != nil {
+				return err
+			}
+			var count int
+			if err := tx.QueryRow(ctx, `SELECT count(DISTINCT customer_id) FROM tezroq.customer_channels WHERE kind='phone' AND value='+998900000000'`).Scan(&count); err != nil {
+				return err
+			}
+			if (org == seedAtlas && count != 2) || (org == seedBahor && count != 1) {
+				return errors.New("profile merge or tenant leak")
+			}
+		}
+		return nil
+	}))
 	r.Contact = "changed"
 	if _, err = run(); !errors.Is(err, cart.ErrConflict) {
 		t.Fatalf("expected conflict: %v", err)
@@ -97,6 +118,12 @@ func checkCheckout(t *testing.T, dsn string) {
 	var ok bool
 	must(admin.QueryRow(ctx, `SELECT (SELECT count(*) FROM tezroq.orders WHERE total=45000000)=1
  AND (SELECT count(*) FROM tezroq.order_history WHERE order_id=$1)=1
+ AND (SELECT count(*) FROM tezroq.customer_orders h
+ JOIN tezroq.customers c ON (c.organization_id,c.id)=(h.organization_id,h.customer_id)
+ JOIN tezroq.customer_channels p ON p.organization_id=c.organization_id AND p.customer_id=c.id
+ JOIN tezroq.addresses a ON a.organization_id=c.organization_id AND a.customer_id=c.id
+ JOIN tezroq.consents s ON s.organization_id=c.organization_id AND s.customer_id=c.id
+ WHERE h.order_id=$1 AND p.kind='phone' AND p.value='+998900000000' AND NOT s.granted AND c.tags[1]='new' AND c.source='manual')=1
  AND (SELECT count(*) FROM tezroq.outbox WHERE order_id=$1)=1
  AND (SELECT count(*) FROM tezroq.stock_movements WHERE request_key LIKE 'checkout/%')=1`, first).Scan(&ok))
 	if !ok {

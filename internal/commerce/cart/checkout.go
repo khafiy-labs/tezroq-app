@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
@@ -27,6 +28,8 @@ var (
 // CheckoutRequest includes the server-prepared draft. Only its selections and
 // source participate in the request hash, never a freshly computed estimate.
 type CheckoutRequest struct {
+	CustomerID                          string            `json:",omitempty"`
+	Profile                             *customer.Profile `json:",omitempty"`
 	Draft                               Draft
 	Address                             string `json:",omitempty"`
 	Warehouse, Contact, PricingRevision string
@@ -126,6 +129,9 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		_, err = t.Exec(ctx, `INSERT INTO tezroq.orders(organization_id,store_id,id,actor_id,request_key,request_hash,contact,currency,total,reservation_id,media_ids,source,policy_version,pricing_revision,branch_id)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::text[]::uuid[],'{}'),$12,$13,$14,$15)`, org, shop, id, actor, key, hash[:], r.Contact, currency, estimate.Total, reservation, r.Media, r.Draft.Source, version, estimate.Version, branch)
 		if err != nil {
+			return err
+		}
+		if err = customer.Record(ctx, t, org, shop, id, r.CustomerID, r.Draft.Source, r.Contact, r.Address, r.Profile); err != nil {
 			return err
 		}
 		if err = saveItems(ctx, t, id, r.Draft, estimate.Merchandise, s.Book); err != nil {
