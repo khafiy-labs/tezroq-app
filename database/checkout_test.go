@@ -103,6 +103,46 @@ func checkCheckout(t *testing.T, dsn string) {
 		t.Fatal("expected one checkout and no partial writes")
 	}
 	rec := payment.Recorder{Organization: seedAtlas, Store: seedChil, Actor: seedMulti}
+	for _, status := range []string{"active", "released"} {
+		t.Run("late payment/"+status, func(t *testing.T) {
+			tx, err := admin.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback(ctx)
+			check := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, err = tx.Exec(ctx, `UPDATE tezroq.reservations SET expires_at=clock_timestamp()-interval '1 minute',status=$2
+ WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, first, status)
+			check(err)
+			_, err = tx.Exec(ctx, "SET LOCAL ROLE tezroq_api")
+			check(err)
+			f := payment.Fake{Recorder: rec, Secret: make([]byte, 32)}
+			e := payment.Event{Amount: payment.Amount{Order: first, Currency: "UZS", Minor: 45_000_000}, Merchant: seedChil, Transaction: "late", Status: "succeeded"}
+			for range 2 {
+				_, err = f.Callback(ctx, tx, e.Amount, e, f.Sign(e))
+				check(err)
+			}
+			_, err = tx.Exec(ctx, "RESET ROLE")
+			check(err)
+			var valid bool
+			var reservation string
+			check(tx.QueryRow(ctx, `SELECT reservation_id,status='pending' AND stock_review_at IS NOT NULL
+ AND (SELECT count(*) FROM tezroq.outbox WHERE order_id=$1 AND kind='order.stock_review_required.v1')=1
+ AND (SELECT sum(amount_minor) FROM tezroq.payments WHERE order_id=$1)=45000000
+ FROM tezroq.orders WHERE id=$1`, first).Scan(&reservation, &valid))
+			if !valid {
+				t.Fatal("expected pending order, one receipt and one review")
+			}
+			if err := inventory.TransitionOrder(ctx, tx, seedAtlas, seedChil, reservation, seedMulti, "confirmed"); !errors.Is(err, inventory.ErrStock) {
+				t.Fatalf("confirmation: %v", err)
+			}
+		})
+	}
 	must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
 		for _, method := range []string{"bank", "cash"} {
 			// Exercise the bank adapter without retaining a third receipt.
@@ -156,6 +196,7 @@ func checkCheckout(t *testing.T, dsn string) {
 		return nil
 	}))
 	must(admin.QueryRow(ctx, `SELECT count(*)=2 AND sum(amount_minor)=45000000 AND
+ (SELECT stock_review_at IS NULL FROM tezroq.orders WHERE id=$1) AND
  (SELECT count(*) FROM tezroq.outbox WHERE order_id=$1 AND kind='payment.recorded.v1')=2
  FROM tezroq.payments WHERE order_id=$1`, first).Scan(&ok))
 	if !ok {

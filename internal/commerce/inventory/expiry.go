@@ -40,6 +40,9 @@ func expire(ctx context.Context, tx pgx.Tx, org, shop, id string) error {
 	if _, err := tx.Exec(ctx, `SELECT set_config('app.organization_id',$1,true),set_config('app.store_id',$2,true)`, org, shop); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(ctx, "SELECT tezroq.lock_reservation_order($1,$2,$3)", org, shop, id); err != nil {
+		return err
+	}
 	// The conditional transition serializes competing workers and rolls back with the ledger.
 	tag, err := tx.Exec(ctx, `UPDATE tezroq.reservations SET status='released'
  WHERE organization_id=$1 AND store_id=$2 AND id=$3 AND status='active' AND expires_at<=clock_timestamp()`, org, shop, id)
