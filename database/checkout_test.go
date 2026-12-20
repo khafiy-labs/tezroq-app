@@ -6,6 +6,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/integrations/webhook"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -224,6 +225,10 @@ func checkCheckout(t *testing.T, dsn string) {
 		if err != nil {
 			return err
 		}
+		e.Status = "pending"
+		if _, err := f.Callback(ctx, tx, e.Amount, e, f.Sign(e)); !errors.Is(err, payment.ErrInvalid) {
+			return errors.New("stale callback accepted after success")
+		}
 		if id != replay {
 			return errors.New("duplicate callback")
 		}
@@ -243,6 +248,17 @@ func checkCheckout(t *testing.T, dsn string) {
 	snapshot(&before)
 	_, err = admin.Exec(ctx, `UPDATE tezroq.products SET status='archived',name='changed',cost_minor=999 WHERE id=(SELECT product_id FROM tezroq.variants WHERE id=$1)`, variant)
 	must(err)
+	// Replay the original request after the price, field options and plan change.
+	oldBook := s.Book
+	s.Book = pricing.Book{variant: {Currency: "UZS", Unit: "pcs", Minor: 99, Extras: map[string]pricing.Extra{"new": {Minor: 10}}}}
+	must(execOK(admin.Exec(ctx, "UPDATE tezroq.stores SET product_limit=0 WHERE id=$1", seedChil)))
+	r.Contact = "fixture"
+	replay, err := run()
+	must(err)
+	if replay != first {
+		t.Fatal("changed catalog created another order")
+	}
+	s.Book = oldBook
 	snapshot(&after)
 	if before != after {
 		t.Fatal("archive changed snapshot")
@@ -591,6 +607,35 @@ func checkCheckout(t *testing.T, dsn string) {
 	if !ok {
 		t.Fatal("missing audited merge")
 	}
+	// T02. Race independent orders for the one physically returned unit.
+	const attempts = 50
+	start := make(chan struct{})
+	outcomes := make(chan error, attempts)
+	for i := range attempts {
+		go func() {
+			<-start
+			outcomes <- WithinTx(ctx, pool, func(tx pgx.Tx) error {
+				_, err := s.Checkout(ctx, tx, seedMulti, "last-"+strconv.Itoa(i), r)
+				return err
+			})
+		}()
+	}
+	close(start)
+	wins := 0
+	for range attempts {
+		if err := <-outcomes; err == nil {
+			wins++
+		} else if !errors.Is(err, inventory.ErrStock) {
+			t.Errorf("unexpected checkout rejection: %v", err)
+		}
+	}
+	must(admin.QueryRow(ctx, `SELECT on_hand=reserved AND reserved>=1
+ AND (SELECT count(*) FROM tezroq.orders WHERE request_key LIKE 'last-%')=1
+ FROM tezroq.stock_balances WHERE variant_id=$1 AND warehouse_id=$2`, variant, warehouse).Scan(&ok))
+	if wins != 1 || !ok {
+		t.Fatalf("last unit: wins=%d, balance and order count valid=%v", wins, ok)
+	}
+
 }
 
 func execOK(_ pgconn.CommandTag, err error) error { return err }
