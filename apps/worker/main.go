@@ -22,6 +22,20 @@ func main() {
 	}
 	defer pool.Close()
 	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if _, err := pool.Exec(ctx, "SELECT tezroq.prepare_export()"); err != nil {
+					log.Print("sales export failed")
+				}
+			}
+		}
+	}()
+	go func() {
 		ticker := time.NewTicker(time.Hour)
 		defer ticker.Stop()
 		for {

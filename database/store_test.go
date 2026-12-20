@@ -2,6 +2,7 @@ package database
 
 import (
 	"crypto/sha256"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -253,10 +254,31 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 		t.Fatalf("non-member scope: %v", err)
 	}
 
+	base := "/api/v1/stores/" + beta
+	call("POST", base+"/exports?day=invalid", cookieA, origin, "", 400)
+	job := call("POST", base+"/exports?day=2026-03-01", cookieA, origin, "", 202)
+	exportPath := base + "/jobs/" + job["id"].(string)
+	call("GET", exportPath+"/download", cookieA, noOrigin, "", 409)
+	exec(`UPDATE tezroq.stores SET name='=SUM(1,2)"' WHERE id=$1`, beta)
+	exec("SELECT tezroq.prepare_export()")
+	if call("GET", exportPath, cookieA, noOrigin, "", 200)["status"] != "ready" {
+		t.Fatal("export not ready")
+	}
+	req := httptest.NewRequest("GET", exportPath+"/download", nil)
+	req.AddCookie(&http.Cookie{Name: "__Host-session", Value: cookieA})
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	records, parseErr := csv.NewReader(rec.Body).ReadAll()
+	if parseErr != nil || len(records) != 2 || len(records[1]) != 7 || records[1][0] != `'=SUM(1,2)"` || records[1][3] != "0" {
+		t.Fatal("unsafe or incorrect export")
+	}
+	exec("UPDATE tezroq.stores SET name='Beta' WHERE id=$1", beta)
+
 	// Removing the membership closes the active store immediately. Beta
 	// gets a second owner first: a store never loses its last owner.
 	exec("INSERT INTO tezroq.memberships VALUES ($1, $2, $3, 'owner')", orgOne, beta, sellerB)
 	exec("DELETE FROM tezroq.memberships WHERE store_id=$1 AND user_id=$2", beta, sellerA)
+	call("GET", exportPath+"/download", cookieA, noOrigin, "", 409)
 	if got := code(call("GET", "/api/v1/store", cookieA, noOrigin, "", 409)); got != "STORE_NOT_SELECTED/" {
 		t.Fatal(got)
 	}
