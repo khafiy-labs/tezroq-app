@@ -1,0 +1,40 @@
+groups:
+  - name: tezroq
+    interval: 15s
+    rules:
+      - alert: TezroqAPI
+        expr: sum(rate(tezroq_http_requests_total{status=~"5.."}[5m])) / sum(rate(tezroq_http_requests_total[5m])) > 0.01
+        labels:
+          severity: warning
+        annotations:
+          runbook: docs/incidents.md#api
+      - alert: TezroqOutbox
+        expr: tezroq_oldest_pending_seconds > 120
+        labels:
+          severity: warning
+        annotations:
+          runbook: docs/incidents.md#outbox
+      - alert: TezroqDisk
+        expr: tezroq_disk_used_ratio > 0.8
+        labels:
+          severity: warning
+        annotations:
+          runbook: docs/incidents.md#disk
+      - alert: TezroqStock
+        expr: tezroq_stock_discrepancies > 0
+        labels:
+          severity: critical
+        annotations:
+          runbook: docs/incidents.md#stock
+      - alert: TezroqJournal
+        expr: tezroq_journal_discrepancies > 0
+        labels:
+          severity: critical
+        annotations:
+          runbook: docs/incidents.md#journal
+      - alert: TezroqTenant
+        expr: tezroq_tenant_violations > 0
+        labels:
+          severity: critical
+        annotations:
+          runbook: docs/incidents.md#tenant
