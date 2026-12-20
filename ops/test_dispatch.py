@@ -15,7 +15,7 @@ class Queue(unittest.TestCase):
                 self.rows[c] = {'state':{'name':'Backlog'},'parent':{'identifier':p}}
 
     def test_all(self):
-        self.assertEqual(len(self.rows),86)
+        self.assertEqual(len(self.rows),92)
         for stage in PLAN:
             for child in stage['children']:
                 self.assertEqual(decide(self.rows,''),('Todo',child))
