@@ -215,9 +215,23 @@
     ]
   },
   {
-    "parent": "KHA-19",
+    "parent": "KHA-89",
     "requires": [
       "KHA-18"
+    ],
+    "children": [
+      "KHA-90",
+      "KHA-91",
+      "KHA-92",
+      "KHA-93",
+      "KHA-94"
+    ]
+  },
+  {
+    "parent": "KHA-19",
+    "requires": [
+      "KHA-18",
+      "KHA-89"
     ],
     "children": [
       "KHA-69",
