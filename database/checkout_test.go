@@ -1,9 +1,13 @@
 package database
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"github.com/go-chi/chi/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations/webhook"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strconv"
@@ -637,6 +641,100 @@ func checkCheckout(t *testing.T, dsn string) {
 		t.Fatalf("last unit: wins=%d, balance and order count valid=%v", wins, ok)
 	}
 
+	t.Run("HTTP T03", func(t *testing.T) {
+		digest := sha256.Sum256([]byte("cart-test"))
+		must(execOK(admin.Exec(ctx, `INSERT INTO tezroq.sessions(digest,provider,external_id,organization_id,store_id) VALUES($1,'email','multi@example.org',$2,$3)`, digest[:], seedAtlas, seedChil)))
+		must(execOK(admin.Exec(ctx, "UPDATE tezroq.stock_balances SET on_hand=on_hand+1 WHERE warehouse_id=$1 AND variant_id=$2", warehouse, variant)))
+		must(execOK(admin.Exec(ctx, "UPDATE tezroq.variants SET price_minor=45000000 WHERE id=$1", variant)))
+		must(execOK(admin.Exec(ctx, "UPDATE tezroq.products SET status='published',unit='pcs' WHERE id=(SELECT product_id FROM tezroq.variants WHERE id=$1)", variant)))
+		router := chi.NewRouter()
+		cart.Register(router, store.Handler{DB: pool, Origin: origin})
+		call := func(method, path, key, body string) *httptest.ResponseRecorder {
+			req := httptest.NewRequest(method, "/api/v1/stores/"+seedChil+"/"+path, strings.NewReader(body))
+			req.AddCookie(&http.Cookie{Name: "__Host-session", Value: "cart-test"})
+			req.Header.Set("Origin", origin)
+			req.Header.Set("Idempotency-Key", key)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			return w
+		}
+		data := map[string]any{"lines": []cart.ManualLine{{ID: "a", Item: pricing.Selection{VariantID: variant, Unit: "pcs", Quantity: "1"}}}, "warehouse": warehouse, "contact": "fixture"}
+		encode := func() string { b, e := json.Marshal(data); must(e); return string(b) }
+		data["shared"] = true
+		cartResponse := call("POST", "carts", "", encode())
+		if cartResponse.Code != 201 {
+			t.Fatalf("cart %d %s", cartResponse.Code, cartResponse.Body)
+		}
+		var saved map[string]any
+		must(json.Unmarshal(cartResponse.Body.Bytes(), &saved))
+		cartPath := "carts/" + saved["cart_id"].(string)
+		if w := call("GET", cartPath, "", ""); w.Code != 200 {
+			t.Fatalf("cart read %d", w.Code)
+		}
+		data["expected_version"] = 1
+		if w := call("PUT", cartPath+"/items/a", "", encode()); w.Code != 200 {
+			t.Fatalf("cart edit %d %s", w.Code, w.Body)
+		}
+		delete(data, "lines")
+		data["expected_version"] = 2
+		data["cart_id"] = saved["cart_id"]
+		preview := call("POST", "checkout/preview", "", encode())
+		if preview.Code != 200 {
+			t.Fatalf("preview %d %s", preview.Code, preview.Body)
+		}
+		var quote map[string]any
+		must(json.Unmarshal(preview.Body.Bytes(), &quote))
+		for _, k := range []string{"pricing_revision", "settings_version"} {
+			data[k] = quote[k]
+		}
+		body := encode()
+		responses := make(chan *httptest.ResponseRecorder, 20)
+		for range 20 {
+			go func() { responses <- call("POST", "checkout", "http-sale", body) }()
+		}
+		var id string
+		created := 0
+		for range 20 {
+			w := <-responses
+			if w.Code == 201 {
+				created++
+			} else if w.Code != 200 {
+				t.Fatalf("checkout %d %s", w.Code, w.Body)
+			}
+			var out map[string]string
+			must(json.Unmarshal(w.Body.Bytes(), &out))
+			if id == "" {
+				id = out["order_id"]
+			}
+			if id == "" || id != out["order_id"] {
+				t.Fatal("different orders")
+			}
+		}
+		if created != 1 {
+			t.Fatalf("created %d", created)
+		}
+		data["contact"] = "changed"
+		if w := call("POST", "checkout", "http-sale", encode()); w.Code != 409 {
+			t.Fatalf("reuse %d", w.Code)
+		}
+		path := "orders/" + id
+		for _, c := range []struct {
+			method, path, key, body string
+			want                    int
+		}{
+			{"GET", "orders", "", "", 200}, {"GET", path, "", "", 200},
+			{"PATCH", path + "/address", "edit-http", `{"address":"new","reason":"move","expected_version":99}`, 409},
+			{"POST", path + "/transitions", "spoof", `{"expected_version":1,"status":"completed","reason":"test","paid":45000000}`, 422},
+			{"POST", path + "/transitions", "confirm-http", `{"expected_version":1,"status":"confirmed","reason":"test"}`, 200},
+			{"POST", path + "/transitions", "stale", `{"expected_version":1,"status":"processing","reason":"test"}`, 409},
+			{"POST", path + "/transitions", "process-http", `{"expected_version":2,"status":"processing","reason":"test"}`, 200},
+			{"POST", path + "/transitions", "ready-http", `{"expected_version":3,"status":"ready","reason":"test"}`, 200},
+			{"POST", path + "/transitions", "unpaid-http", `{"expected_version":4,"status":"completed","reason":"test"}`, 409},
+		} {
+			if w := call(c.method, c.path, c.key, c.body); w.Code != c.want {
+				t.Fatalf("%s %d %s", c.key, w.Code, w.Body)
+			}
+		}
+	})
 }
-
 func execOK(_ pgconn.CommandTag, err error) error { return err }

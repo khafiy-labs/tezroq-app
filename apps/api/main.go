@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/catalog"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations/webhook"
@@ -104,6 +105,7 @@ func main() {
 	}
 	stores.Register(handler)
 	catalog.Register(handler, stores)
+	cart.Register(handler, stores)
 	server := &http.Server{Addr: ":8080", Handler: handler, ReadTimeout: 35 * time.Second, ReadHeaderTimeout: 5 * time.Second}
 	done := make(chan struct{})
 	go func() {
