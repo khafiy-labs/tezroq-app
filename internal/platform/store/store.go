@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -131,6 +132,9 @@ func (h Handler) Register(r chi.Router) {
 	h.registerStaff(r)
 	h.registerMedia(r)
 	r.Get("/api/v1/stores/{store_id}/dashboard", h.dashboard)
+	r.Post("/api/v1/stores/{store_id}/exports", h.export)
+	r.Get("/api/v1/stores/{store_id}/jobs/{id}", h.export)
+	r.Get("/api/v1/stores/{store_id}/jobs/{id}/download", h.export)
 	r.Get("/api/v1/stores/{store_id}/reports/sales", h.salesReport)
 	r.Get("/api/v1/stores/{store_id}/effective-config", h.config)
 	r.Get("/api/v1/stores/{store_id}/settings", h.config)
@@ -182,6 +186,13 @@ func (h Handler) sellerStatus(w http.ResponseWriter, r *http.Request, write bool
 	})
 	if err != nil {
 		fail(w, err)
+		return
+	}
+	if data, ok := out.(exportCSV); ok {
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", "attachment; filename=sales.csv")
+		w.Header().Set("Cache-Control", "private, no-store")
+		_, _ = w.Write([]byte(data))
 		return
 	}
 	reply(w, status, out)
@@ -487,3 +498,64 @@ func (h Handler) salesReport(w http.ResponseWriter, r *http.Request) {
 }
 
 var reportCursor = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+type exportCSV string
+
+func (h Handler) export(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	create := r.Method == http.MethodPost
+	status := 200
+	if create {
+		status = 202
+	}
+	h.sellerStatus(w, r, create, status, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
+		if chi.URLParam(r, "store_id") != s.StoreID {
+			return nil, errForbidden
+		}
+		m, err := active(ctx, tx, user, s, access.ReportExport)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range []access.Action{access.ReportExport, access.ReportRead, access.FinanceRead} {
+			if m.Permissions[a] != access.ScopeStore {
+				return nil, errForbidden
+			}
+		}
+		id := chi.URLParam(r, "id")
+		if create {
+			day, err := time.Parse(time.DateOnly, r.URL.Query().Get("day"))
+			if err != nil || day.Year() == 0 {
+				return nil, &apiError{status: 400, code: "INVALID_REPORT_FILTER"}
+			}
+			err = tx.QueryRow(ctx, `INSERT INTO tezroq.sales_exports(organization_id,store_id,requester,business_day)
+ VALUES($1,$2,$3,$4) RETURNING id::text`, s.OrganizationID, s.StoreID, user, day).Scan(&id)
+			return map[string]string{"id": id, "status": "pending"}, err
+		}
+		missing := &apiError{status: 404, code: "EXPORT_NOT_FOUND"}
+		if !reportCursor.MatchString(id) {
+			return nil, missing
+		}
+		if _, err = tx.Exec(ctx, "SELECT set_config('app.actor_id',$1,true)", user); err != nil {
+			return nil, err
+		}
+		var data *string
+		err = tx.QueryRow(ctx, `SELECT csv FROM tezroq.sales_exports WHERE organization_id=$1 AND store_id=$2 AND requester=$3 AND id=$4`, s.OrganizationID, s.StoreID, user, id).Scan(&data)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, missing
+		}
+		if err != nil {
+			return nil, err
+		}
+		if strings.HasSuffix(r.URL.Path, "/download") {
+			if data == nil {
+				return nil, &apiError{status: 409, code: "EXPORT_PENDING"}
+			}
+			return exportCSV(*data), nil
+		}
+		state := "pending"
+		if data != nil {
+			state = "ready"
+		}
+		return map[string]string{"id": id, "status": state}, nil
+	})
+}

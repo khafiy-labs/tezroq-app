@@ -305,3 +305,49 @@ paths:
         '400': {description: INVALID_REPORT_FILTER}
         '401': {description: UNAUTHORIZED}
         '403': {description: FORBIDDEN}
+  /stores/{store_id}/exports:
+    parameters: *storeParams
+    post:
+      summary: Queue a daily sales CSV with store-wide report.export, report.read and finance.read
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {name: day, in: query, required: true, schema: {type: string, format: date}}
+      responses:
+        '202':
+          description: Queued for processing in the store time zone
+          content: &exportJob
+            application/json:
+              schema:
+                type: object
+                required: [id, status]
+                properties:
+                  id: {type: string, format: uuid}
+                  status: {enum: [pending, ready]}
+        '400': {description: INVALID_REPORT_FILTER}
+        '401': {description: UNAUTHORIZED}
+        '403': {description: FORBIDDEN}
+  /stores/{store_id}/jobs/{id}:
+    parameters: &jobParams
+      - {name: store_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      summary: Check own job with current export permissions
+      responses:
+        '200': {description: Export status, content: *exportJob}
+        '401': {description: UNAUTHORIZED}
+        '403': {description: FORBIDDEN}
+        '404': {description: EXPORT_NOT_FOUND}
+  /stores/{store_id}/jobs/{id}/download:
+    parameters: *jobParams
+    get:
+      summary: Download own CSV with current export permissions
+      responses:
+        '200':
+          description: Store, local day, currency and sales, receipts, refunds and expenses in minor units
+          content:
+            text/csv:
+              schema: {type: string}
+        '401': {description: UNAUTHORIZED}
+        '403': {description: FORBIDDEN}
+        '404': {description: EXPORT_NOT_FOUND}
+        '409': {description: EXPORT_PENDING or STORE_NOT_SELECTED}

@@ -392,6 +392,14 @@ func checkCheckout(t *testing.T, dsn string) {
 	must(err)
 	checkDay("2026-01-01", `{"sales_minor":"0","receipts_minor":"45000000","journal_warning":false}`)
 	checkDay("2026-01-02", `{"sales_minor":"45000000","receipts_minor":"0","refunds_minor":"5000000","expenses_minor":"0","cost_minor":"123","cost_incomplete":false,"customers":[{"orders":1,"sales_minor":"45000000"}],"journal_warning":false}`)
+	_, err = txReport.Exec(ctx, `INSERT INTO tezroq.sales_exports(organization_id,store_id,requester,business_day)
+ SELECT $1,$2,id,'2026-01-02' FROM tezroq.users LIMIT 1`, seedAtlas, seedChil)
+	must(err)
+	must(txReport.QueryRow(ctx, "SELECT tezroq.prepare_export()").Scan(&ok))
+	must(txReport.QueryRow(ctx, `SELECT strpos(csv,',2026-01-02,UZS,45000000,0,5000000,0')>0 FROM tezroq.sales_exports WHERE store_id=$1`, seedChil).Scan(&ok))
+	if !ok {
+		t.Fatal("export differs from midnight totals")
+	}
 	_, err = txReport.Exec(ctx, "UPDATE tezroq.order_history SET previous_status=NULL,created_at=now()-interval '1 day' WHERE order_id=$1 AND status='completed'", first)
 	must(err)
 	_, err = txReport.Exec(ctx, "SET LOCAL ROLE tezroq_worker")
