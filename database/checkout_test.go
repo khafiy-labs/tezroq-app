@@ -453,11 +453,14 @@ func checkCheckout(t *testing.T, dsn string) {
 	if stock() != stockBefore+1 {
 		t.Fatal("physical return must restock exactly once")
 	}
+	// The staff concurrency test leaves either fixture user as the sole owner.
+	var ownerID string
+	must(admin.QueryRow(ctx, "SELECT user_id FROM tezroq.memberships WHERE store_id=$1 AND role='owner' AND blocked_at IS NULL", seedChil).Scan(&ownerID))
 	var target string
 	must(admin.QueryRow(ctx, "DELETE FROM tezroq.customer_orders WHERE order_id=$1 RETURNING customer_id", first).Scan(&target))
 	must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
 		for _, want := range []int{1, 0} {
-			n, e := customer.Backfill(ctx, tx, seedMulti, seedAtlas, seedChil)
+			n, e := customer.Backfill(ctx, tx, ownerID, seedAtlas, seedChil)
 			if e != nil {
 				return e
 			}
@@ -475,7 +478,7 @@ func checkCheckout(t *testing.T, dsn string) {
 		if _, e := customer.MergeHistory(ctx, tx, variant, seedAtlas, seedChil, "denied", src, target); e == nil {
 			return errors.New("nonmember merged")
 		}
-		n, e := customer.MergeHistory(ctx, tx, seedMulti, seedAtlas, seedChil, "merge-test", src, target)
+		n, e := customer.MergeHistory(ctx, tx, ownerID, seedAtlas, seedChil, "merge-test", src, target)
 		if e != nil {
 			return e
 		}
@@ -486,7 +489,7 @@ func checkCheckout(t *testing.T, dsn string) {
 	}))
 	must(admin.QueryRow(ctx, `SELECT count(*)=1 FROM tezroq.audit_log a JOIN tezroq.customer_orders h
  ON a.resource_id=h.customer_id AND a.store_id=h.store_id AND a.organization_id=h.organization_id
- WHERE h.order_id=$1 AND a.request_id='merge-test' AND a.actor_id=$2 AND h.customer_id=$3`, first, seedMulti, target).Scan(&ok))
+ WHERE h.order_id=$1 AND a.request_id='merge-test' AND a.actor_id=$2 AND h.customer_id=$3`, first, ownerID, target).Scan(&ok))
 	if !ok {
 		t.Fatal("missing audited merge")
 	}
