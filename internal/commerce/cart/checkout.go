@@ -28,6 +28,7 @@ var (
 // CheckoutRequest includes the server-prepared draft. Only its selections and
 // source participate in the request hash, never a freshly computed estimate.
 type CheckoutRequest struct {
+	Slot                                *inventory.SlotRequest `json:",omitempty"`
 	httpHash                            *[32]byte
 	Delivery                            *Delivery         `json:",omitempty"`
 	CustomerID                          string            `json:",omitempty"`
@@ -140,7 +141,12 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		for i, line := range r.Draft.Lines {
 			lines[i] = inventory.ReservationLine{Key: fmt.Sprintf("checkout/%s/%d", id, i), Warehouse: r.Warehouse, Variant: line.Selection.VariantID, Quantity: line.Selection.Quantity}
 		}
-		reservation, err := inventory.ReserveOrder(ctx, t, actor, org, shop, lines)
+		var reservation string
+		if r.Slot != nil {
+			reservation, err = inventory.ReserveScheduledOrder(ctx, t, actor, org, shop, lines, *r.Slot)
+		} else {
+			reservation, err = inventory.ReserveOrder(ctx, t, actor, org, shop, lines)
+		}
 		if err != nil {
 			return err
 		}

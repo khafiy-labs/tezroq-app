@@ -152,10 +152,10 @@ func Reserve(ctx context.Context, tx pgx.Tx, actor, org, shop string, lines []Re
 
 // ReserveWithTTL uses database time. A retry never extends the original deadline.
 func ReserveWithTTL(ctx context.Context, tx pgx.Tx, actor, org, shop string, lines []ReservationLine, ttl time.Duration) error {
-	return reserveWithTTL(ctx, tx, actor, org, shop, lines, ttl, access.InventoryAdjust, nil)
+	return reserveWithTTL(ctx, tx, actor, org, shop, lines, ttl, access.InventoryAdjust, nil, nil)
 }
 
-func reserveWithTTL(ctx context.Context, tx pgx.Tx, actor, org, shop string, lines []ReservationLine, ttl time.Duration, permission access.Action, result *string) error {
+func reserveWithTTL(ctx context.Context, tx pgx.Tx, actor, org, shop string, lines []ReservationLine, ttl time.Duration, permission access.Action, result *string, slot *SlotRequest) error {
 	if ttl.Microseconds() <= 0 || len(lines) == 0 {
 		return ErrInvalid
 	}
@@ -183,11 +183,29 @@ func reserveWithTTL(ctx context.Context, tx pgx.Tx, actor, org, shop string, lin
 			}
 		}
 		body, _ := json.Marshal(ordered)
+		var slotID, units any
+		if slot != nil {
+			slotID, units = slot.ID, slot.Units
+			body, _ = json.Marshal(struct {
+				Lines []ReservationLine
+				Slot  SlotRequest
+			}{ordered, *slot})
+			// Serialize capacity checks. A competing snapshot transaction must
+			// retry instead of reading stale occupancy after waiting.
+			tag, err := t.Exec(ctx, `UPDATE tezroq.calendar_slots SET revision=revision+1
+ WHERE organization_id=$1 AND store_id=$2 AND id=$3 AND starts_at>clock_timestamp()`, org, shop, slot.ID)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 1 {
+				return ErrCapacity
+			}
+		}
 		hash := sha256.Sum256(body)
 		var id string
-		err := t.QueryRow(ctx, `INSERT INTO tezroq.reservations(organization_id,store_id,actor_id,batch_hash,expires_at)
- VALUES($1,$2,$3,$4,clock_timestamp()+$5::bigint*interval '1 microsecond')
- ON CONFLICT DO NOTHING RETURNING id`, org, shop, actor, hash[:], ttl.Microseconds()).Scan(&id)
+		err := t.QueryRow(ctx, `INSERT INTO tezroq.reservations(organization_id,store_id,actor_id,batch_hash,expires_at,slot_id,slot_units)
+ VALUES($1,$2,$3,$4,clock_timestamp()+$5::bigint*interval '1 microsecond',$6,$7)
+ ON CONFLICT DO NOTHING RETURNING id`, org, shop, actor, hash[:], ttl.Microseconds(), slotID, units).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			var active bool
 			if err = t.QueryRow(ctx, `SELECT id,status='active' AND expires_at>clock_timestamp() FROM tezroq.reservations
@@ -208,6 +226,20 @@ func reserveWithTTL(ctx context.Context, tx pgx.Tx, actor, org, shop string, lin
 		if result != nil {
 			*result = id
 		}
+		if slot != nil {
+			var fits bool
+			err = t.QueryRow(ctx, `SELECT sum(r.slot_units)<=s.capacity
+ FROM tezroq.calendar_slots s JOIN tezroq.reservations r
+ ON (r.organization_id,r.store_id,r.slot_id)=(s.organization_id,s.store_id,s.id)
+ WHERE s.organization_id=$1 AND s.store_id=$2 AND s.id=$3 AND r.status<>'released'
+ GROUP BY s.capacity`, org, shop, slot.ID).Scan(&fits)
+			if err != nil {
+				return err
+			}
+			if !fits {
+				return ErrCapacity
+			}
+		}
 		for _, line := range ordered {
 			tag, err := t.Exec(ctx, `INSERT INTO tezroq.reservation_items(organization_id,store_id,reservation_id,movement_id)
  SELECT organization_id,store_id,$3,id FROM tezroq.stock_movements
@@ -227,8 +259,31 @@ func reserveWithTTL(ctx context.Context, tx pgx.Tx, actor, org, shop string, lin
 // ReserveOrder permits only holds, with order access checked at every warehouse.
 func ReserveOrder(ctx context.Context, tx pgx.Tx, actor, org, shop string, lines []ReservationLine) (string, error) {
 	var id string
-	err := reserveWithTTL(ctx, tx, actor, org, shop, lines, 15*time.Minute, access.OrderCreate, &id)
+	err := reserveWithTTL(ctx, tx, actor, org, shop, lines, 15*time.Minute, access.OrderCreate, &id, nil)
 	if err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+var ErrCapacity = errors.New("calendar slot unavailable")
+
+// SlotRequest uses the configured slot's smallest whole capacity unit.
+type SlotRequest struct {
+	ID    string
+	Units int64
+}
+
+// ReserveScheduledOrder holds stock and calendar capacity under one order
+// reservation. Expiry and cancellation free both via the same status change.
+func ReserveScheduledOrder(ctx context.Context, tx pgx.Tx, actor, org, shop string, lines []ReservationLine, slot SlotRequest) (string, error) {
+	var key pgtype.UUID
+	if key.Scan(slot.ID) != nil || slot.Units <= 0 {
+		return "", ErrInvalid
+	}
+	slot.ID = key.String()
+	var id string
+	if err := reserveWithTTL(ctx, tx, actor, org, shop, lines, 15*time.Minute, access.OrderCreate, &id, &slot); err != nil {
 		return "", err
 	}
 	return id, nil

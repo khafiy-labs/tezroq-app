@@ -297,10 +297,24 @@ func checkCheckout(t *testing.T, dsn string) {
 		defer func() { must(execOK(admin.Exec(ctx, bump, seedChil, variant, warehouse, -1))) }()
 		err := WithinTx(ctx, pool, func(tx pgx.Tx) error {
 			fresh := r
+			if err := store.Scope(ctx, tx, seedMulti, seedAtlas, seedChil); err != nil {
+				return err
+			}
+			fresh.Slot = &inventory.SlotRequest{Units: 1}
+			if err := tx.QueryRow(ctx, `INSERT INTO tezroq.calendar_slots(organization_id,store_id,starts_at,capacity) VALUES($1,$2,now()+interval '1 day',1) RETURNING id`, seedAtlas, seedChil).Scan(&fresh.Slot.ID); err != nil {
+				return err
+			}
 			fresh.Media = nil
 			order, err := s.Checkout(ctx, tx, seedMulti, "closed-order", fresh)
 			if err != nil {
 				return err
+			}
+			var linked bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM tezroq.orders o JOIN tezroq.reservations r ON r.id=o.reservation_id WHERE o.id=$1 AND r.slot_id=$2)`, order, fresh.Slot.ID).Scan(&linked); err != nil {
+				return err
+			}
+			if !linked {
+				return errors.New("missing slot reservation")
 			}
 			partial := payment.Manual{Amount: payment.Amount{Order: order, Currency: "UZS", Minor: 1000}, Method: "cash", Reference: "partial", Confirmed: true}
 			paid, err := rec.Record(ctx, tx, "partial", partial)
