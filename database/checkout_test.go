@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
 )
@@ -26,7 +27,7 @@ func checkCheckout(t *testing.T, dsn string) {
 	u, err := url.Parse(dsn)
 	must(err)
 	u.User = url.User(API)
-	pool, err := Open(ctx, u.String(), API, "1", 2*time.Second)
+	pool, err := Open(ctx, u.String(), API, "2", 2*time.Second)
 	must(err)
 	defer pool.Close()
 	var variant, warehouse string
@@ -275,5 +276,57 @@ func checkCheckout(t *testing.T, dsn string) {
 	}))
 	if !ok {
 		t.Fatal("expected balanced journal and net receipts of 400,000 UZS")
+	}
+	// T05: only 175,000 UZS remains on the cash receipt.
+	stock := func() int64 {
+		var n int64
+		must(admin.QueryRow(ctx, `SELECT on_hand::bigint FROM tezroq.stock_balances WHERE warehouse_id=$1 AND variant_id=$2`, warehouse, variant).Scan(&n))
+		return n
+	}
+	stockBefore := stock()
+	type holdResult struct {
+		d   payment.Disbursement
+		err error
+	}
+	holds := make(chan holdResult, 2)
+	for _, source := range []string{"hold-a", "hold-b"} {
+		go func() {
+			d := payment.Disbursement{Kind: "refund", Payment: receipt, Minor: 10_000_000, Source: source, Reason: "return"}
+			err := WithinTx(ctx, pool, func(tx pgx.Tx) error {
+				_, err := rec.ReserveRefund(ctx, tx, d)
+				return err
+			})
+			holds <- holdResult{d, err}
+		}()
+	}
+	a, b := <-holds, <-holds
+	if a.err != nil {
+		a, b = b, a
+	}
+	must(a.err)
+	if !errors.Is(b.err, payment.ErrConflict) {
+		t.Fatalf("expected competing hold conflict, got %v", b.err)
+	}
+	must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
+		if _, err := rec.Post(ctx, tx, b.d); !errors.Is(err, payment.ErrConflict) {
+			return errors.New("pending hold ignored")
+		}
+		if _, err := rec.Post(ctx, tx, a.d); err != nil {
+			return err
+		}
+		b.d.Minor = 7_500_000
+		_, err := rec.Post(ctx, tx, b.d)
+		return err
+	}))
+	if stock() != stockBefore {
+		t.Fatal("refund changed inventory")
+	}
+	for range 2 {
+		must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
+			return inventory.Apply(ctx, tx, seedMulti, seedAtlas, seedChil, "received/"+first, inventory.Movement{Kind: "return", Warehouse: warehouse, Variant: variant, Quantity: "1"})
+		}))
+	}
+	if stock() != stockBefore+1 {
+		t.Fatal("physical return must restock exactly once")
 	}
 }
