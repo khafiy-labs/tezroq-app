@@ -241,12 +241,19 @@ func (s Service) Get(ctx context.Context, tx pgx.Tx, id string) (Quote, error) {
 
 // Convert runs when an order is confirmed, in the same transaction: an
 // accepted quote becomes converted and opens its single production task.
-// Orders without a quote are left alone.
+// Scheduled orders without a quote also enter production on confirmation.
 func Convert(ctx context.Context, tx pgx.Tx, org, shop, order string) error {
 	_, err := tx.Exec(ctx, `WITH q AS (
  UPDATE tezroq.quotes SET status='converted' WHERE organization_id=$1 AND store_id=$2 AND order_id=$3 AND status='accepted'
  RETURNING organization_id,store_id,order_id)
- INSERT INTO tezroq.production_tasks(organization_id,store_id,order_id) SELECT * FROM q ON CONFLICT DO NOTHING`, org, shop, order)
+ INSERT INTO tezroq.production_tasks(organization_id,store_id,order_id) SELECT * FROM q
+ UNION ALL
+ SELECT o.organization_id,o.store_id,o.id FROM tezroq.orders o
+ JOIN tezroq.reservations r ON (r.organization_id,r.store_id,r.id)=(o.organization_id,o.store_id,o.reservation_id)
+ WHERE o.organization_id=$1 AND o.store_id=$2 AND o.id=$3 AND o.status='confirmed'
+ AND r.slot_id IS NOT NULL AND r.status='confirmed'
+ AND NOT EXISTS (SELECT FROM tezroq.quotes WHERE order_id=o.id)
+ ON CONFLICT DO NOTHING`, org, shop, order)
 	return err
 }
 
