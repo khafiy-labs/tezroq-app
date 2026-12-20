@@ -61,7 +61,7 @@ func failure(r *http.Request, status int, err error) error {
 
 func Register(router chi.Router, h store.Handler) {
 	slots := make(chan struct{}, 64)
-	for _, route := range []string{"POST carts", "GET carts/{id}", "PUT carts/{id}/items/{line_id}", "POST checkout/preview", "POST checkout", "POST orders", "GET orders", "GET orders/{id}", "POST orders/{id}/transitions", "PATCH orders/{id}/address"} {
+	for _, route := range append(customerRoutes, "POST carts", "GET carts/{id}", "PUT carts/{id}/items/{line_id}", "POST checkout/preview", "POST checkout", "POST orders", "GET orders", "GET orders/{id}", "POST orders/{id}/transitions", "PATCH orders/{id}/address") {
 		method, path, _ := strings.Cut(route, " ")
 		router.MethodFunc(method, "/api/v1/stores/{store_id}/"+path, func(w http.ResponseWriter, r *http.Request) {
 			select {
@@ -90,6 +90,10 @@ func Register(router chi.Router, h store.Handler) {
 					return d.Decode(v) == nil && d.Decode(new(any)) == io.EOF
 				}
 				id, key := chi.URLParam(r, "id"), r.Header.Get("Idempotency-Key")
+				if strings.HasPrefix(path, "customers") || strings.HasPrefix(path, "deliveries") {
+					out, err := svc.customerHTTP(r, tx, m, path, id, decode)
+					return out, failure(r, 0, err)
+				}
 				switch route {
 				case "GET orders", "GET orders/{id}":
 					out, err := readOrders(r, tx, m, id)

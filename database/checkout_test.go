@@ -765,6 +765,49 @@ func checkCheckout(t *testing.T, dsn string) {
 				t.Fatalf("%s %d %s", c.key, w.Code, w.Body)
 			}
 		}
+		session = "customer-owner"
+		ownerDigest := sha256.Sum256([]byte(session))
+		must(execOK(admin.Exec(ctx, `INSERT INTO tezroq.sessions(digest,provider,external_id,organization_id,store_id) SELECT $1,'email',email,$2,$3 FROM tezroq.users WHERE id=$4`, ownerDigest[:], seedAtlas, seedChil, ownerID)))
+		var buyer, foreign string
+		must(admin.QueryRow(ctx, "SELECT customer_id FROM tezroq.customer_orders WHERE order_id=$1", id).Scan(&buyer))
+		must(admin.QueryRow(ctx, "INSERT INTO tezroq.customers(organization_id,display_name,source) VALUES($1,'foreign','manual') RETURNING id", seedBahor).Scan(&foreign))
+		profile := "customers/" + buyer
+		check := func(method, path, body string, want int) string {
+			t.Helper()
+			w := call(method, path, "", body)
+			if w.Code != want {
+				t.Fatalf("%s got %d want %d", path, w.Code, want)
+			}
+			return w.Body.String()
+		}
+		check("GET", "customers/"+foreign, "", 404)
+		check("GET", profile, "", 200)
+		check("GET", profile+"/orders", "", 200)
+		check("GET", "customers?q=fixture", "", 200)
+		check("GET", "customers?limit=101", "", 422)
+		for i, grant := range []bool{false, true, false} {
+			if i > 0 {
+				check("POST", profile+"/consent", `{"granted":`+strconv.FormatBool(grant)+"}", 201)
+			}
+			if strings.Contains(check("GET", "customers/export", "", 200), buyer) != grant {
+				t.Fatal("marketing consent ignored")
+			}
+		}
+		session = "delivery-test"
+		var courier string
+		must(admin.QueryRow(ctx, `INSERT INTO tezroq.users(id,email) VALUES(gen_random_uuid(),'delivery-test@example.org') RETURNING id`).Scan(&courier))
+		must(execOK(admin.Exec(ctx, `INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role) VALUES($1,$2,$3,'courier')`, seedAtlas, seedChil, courier)))
+		courierDigest := sha256.Sum256([]byte(session))
+		must(execOK(admin.Exec(ctx, `INSERT INTO tezroq.sessions(digest,provider,external_id,organization_id,store_id) VALUES($1,'email','delivery-test@example.org',$2,$3)`, courierDigest[:], seedAtlas, seedChil)))
+		must(execOK(admin.Exec(ctx, "UPDATE tezroq.orders SET recipient_phone='+998900000002' WHERE id=$1", id)))
+		destination := "deliveries/" + id + "/contact"
+		check("GET", profile, "", 403)
+		check("GET", destination, "", 404)
+		must(execOK(admin.Exec(ctx, "UPDATE tezroq.order_history SET assignee=$1,address='test' WHERE order_id=$2 AND version=4", courier, id)))
+		if !strings.Contains(check("GET", "deliveries", "", 200), id) || !strings.Contains(check("GET", destination, "", 200), "+998900000002") {
+			t.Fatal("assigned destination missing")
+		}
+		session = "cart-test"
 		checkMoney := func(method, path, key, body string, want int) string {
 			t.Helper()
 			w := call(method, path, key, body)
