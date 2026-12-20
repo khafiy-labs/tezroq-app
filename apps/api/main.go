@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
+	"github.com/khafiy-labs/tezroq-app/internal/integrations/webhook"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/organization"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
@@ -78,6 +79,7 @@ func main() {
 		}
 	}
 	svc.Register(handler)
+	handler.Post("/api/v1/webhooks/telegram/{bot_ref}", webhook.Telegram(pool, os.Getenv("TELEGRAM_BOT_ID"), os.Getenv("TELEGRAM_WEBHOOK_SECRET")))
 	handler.Post("/api/v1/organizations", organization.Create(pool, origin))
 	stores := store.Handler{DB: pool, Origin: origin}
 	if bucket := integrations.PrivateBucket(ctx); bucket != nil {

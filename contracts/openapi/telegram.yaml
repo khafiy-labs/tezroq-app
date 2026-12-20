@@ -1,0 +1,52 @@
+openapi: 3.1.0
+info:
+  title: Telegram seller callbacks
+  version: 1.0.0
+servers:
+  - url: /api/v1
+components:
+  securitySchemes:
+    webhookSecret:
+      type: apiKey
+      in: header
+      name: X-Telegram-Bot-Api-Secret-Token
+paths:
+  /webhooks/telegram/{bot_ref}:
+    post:
+      summary: Start processing a confirmed order with current order.update permission
+      security:
+        - webhookSecret: []
+      parameters:
+        - in: path
+          name: bot_ref
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [update_id, callback_query]
+              properties:
+                update_id: { type: integer, minimum: 0 }
+                callback_query:
+                  type: object
+                  required: [from, data]
+                  properties:
+                    from:
+                      type: object
+                      required: [id]
+                      properties:
+                        id: { type: integer, minimum: 1 }
+                    data:
+                      type: string
+                      example: process:00000000-0000-4000-8000-000000000001:4
+      responses:
+        '200': { description: Applied or previously processed for this bot }
+        '400': { description: Invalid update or unsupported callback }
+        '401': { description: Unknown bot or invalid secret }
+        '403': { description: Missing seller link or current permission }
+        '404': { description: Order unavailable }
+        '409': { description: Stale version or incompatible status }
+        '500': { description: Retry after database failure }
