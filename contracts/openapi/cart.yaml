@@ -1,0 +1,147 @@
+openapi: 3.1.0
+info: {title: Tezroq seller carts and orders, version: 1.0.0}
+servers: [{url: /api/v1}]
+security: [{session: []}]
+paths:
+  /stores/{store_id}/carts:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string}}
+    post:
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Basket'}}}}
+      responses:
+        '201': {description: 'Cart ID and version'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/carts/{id}:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      responses:
+        '200': {description: 'Cart lines and version'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/carts/{id}/items/{line_id}:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {name: line_id, in: path, required: true, schema: {type: string}}
+    put:
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Basket'}}}}
+      responses:
+        '200': {description: 'Updated cart version'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/checkout/preview:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string}}
+    post:
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Basket'}}}}
+      responses:
+        '200': {description: 'Currency, total_minor and delivery_minor as strings, pricing_revision and settings_version'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/checkout:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string}}
+    post:
+      parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Basket'}}}}
+      responses:
+        '200': {description: Same order_id on replay}
+        '201': {description: 'Order ID'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/orders:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string}}
+    get:
+      responses:
+        '200': {description: 'Visible orders with status and version'}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Basket'}}}}
+      responses:
+        '200': {description: Same order_id on replay}
+        '201': {description: 'Manual order ID'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/orders/{id}:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      responses:
+        '200': {description: 'Order with frozen lines and current address'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/orders/{id}/address:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    patch:
+      parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Address'}}}}
+      responses:
+        '200': {description: 'Address updated'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/orders/{id}/transitions:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Transition'}}}}
+      responses:
+        '200': {description: 'Transition recorded'}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    session: {type: apiKey, in: cookie, name: __Host-session}
+  responses:
+    Error:
+      description: Authentication (401), permission (403), hidden resource (404), stale revision or key conflict (409), invalid input (422), overload (429)
+  schemas:
+    Basket:
+      type: object
+      description: Share by cart_id within the selected store. Supply cart_id and expected_version or inline lines. PUT takes one line and expected_version. Checkout needs warehouse, contact and both revisions from preview.
+      properties:
+        shared: {type: boolean}
+        cart_id: {type: string, format: uuid}
+        expected_version: {type: integer}
+        warehouse: {type: string, format: uuid}
+        contact: {type: string}
+        address: {type: string}
+        delivery:
+          type: object
+          properties:
+            phone: {type: string}
+            zone: {type: string}
+        media: {type: array, items: {type: string, format: uuid}}
+        pricing_revision: {type: string}
+        settings_version: {type: integer}
+        lines:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            properties:
+              ID: {type: string}
+              Item:
+                type: object
+                properties:
+                  VariantID: {type: string, format: uuid}
+                  Quantity: {type: string}
+                  Unit: {type: string}
+                  Extras: {type: array, items: {type: string}}
+    Address:
+      type: object
+      required: [address, reason, expected_version]
+      properties:
+        address: {type: string}
+        reason: {type: string}
+        expected_version: {type: integer}
+    Transition:
+      type: object
+      additionalProperties: false
+      required: [reason, expected_version]
+      properties:
+        reason: {type: string}
+        expected_version: {type: integer}
+        status: {enum: [confirmed, processing, ready, completed, cancelled]}
+        assignee: {type: string, format: uuid}
+        note: {type: string}

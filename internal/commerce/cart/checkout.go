@@ -28,6 +28,7 @@ var (
 // CheckoutRequest includes the server-prepared draft. Only its selections and
 // source participate in the request hash, never a freshly computed estimate.
 type CheckoutRequest struct {
+	httpHash                            *[32]byte
 	Delivery                            *Delivery         `json:",omitempty"`
 	CustomerID                          string            `json:",omitempty"`
 	Profile                             *customer.Profile `json:",omitempty"`
@@ -51,6 +52,9 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		return "", err
 	}
 	hash := sha256.Sum256(body)
+	if r.httpHash != nil {
+		hash = *r.httpHash
+	}
 	var id string
 	err = pgx.BeginFunc(ctx, tx, func(t pgx.Tx) error {
 		if err := store.Scope(ctx, t, actor, org, shop); err != nil {
@@ -140,8 +144,8 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		if err != nil {
 			return err
 		}
-		_, err = t.Exec(ctx, `INSERT INTO tezroq.orders(organization_id,store_id,id,actor_id,request_key,request_hash,contact,currency,total,reservation_id,media_ids,source,policy_version,pricing_revision,branch_id,recipient_phone,delivery_zone,delivery_minor)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::text[]::uuid[],'{}'),$12,$13,$14,$15,nullif($16,''),nullif($17,''),$18)`, org, shop, id, actor, key, hash[:], r.Contact, currency, estimate.Total, reservation, r.Media, r.Draft.Source, version, estimate.Version, branch, phone, zone, estimate.Delivery)
+		_, err = t.Exec(ctx, `INSERT INTO tezroq.orders(organization_id,store_id,id,actor_id,request_key,request_hash,contact,currency,total,reservation_id,media_ids,source,policy_version,pricing_revision,branch_id,recipient_phone,delivery_zone,delivery_minor,required_advance)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::text[]::uuid[],'{}'),$12,$13,$14,$15,nullif($16,''),nullif($17,''),$18,least($9::bigint,(SELECT advance_minor FROM tezroq.stores WHERE id=$2)))`, org, shop, id, actor, key, hash[:], r.Contact, currency, estimate.Total, reservation, r.Media, r.Draft.Source, version, estimate.Version, branch, phone, zone, estimate.Delivery)
 		if err != nil {
 			return err
 		}

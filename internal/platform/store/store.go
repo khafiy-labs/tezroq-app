@@ -201,6 +201,9 @@ func (h Handler) SellerStatus(w http.ResponseWriter, r *http.Request, write bool
 		_, _ = w.Write([]byte(data))
 		return
 	}
+	if response, ok := out.(interface{ HTTPStatus() int }); ok {
+		status = response.HTTPStatus()
+	}
 	reply(w, status, out)
 }
 
