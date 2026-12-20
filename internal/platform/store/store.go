@@ -123,6 +123,8 @@ type Handler struct {
 	DB     *pgxpool.Pool
 	Media  Objects
 	Origin string
+	// EventInterval is how often the dashboard stream polls; zero means 1s.
+	EventInterval time.Duration
 }
 
 // Register mounts the store routes.
@@ -136,6 +138,7 @@ func (h Handler) Register(r chi.Router) {
 	h.registerStaff(r)
 	h.registerMedia(r)
 	r.Get("/api/v1/stores/{store_id}/dashboard", h.dashboard)
+	r.Get("/api/v1/stores/{store_id}/events", h.events)
 	r.Post("/api/v1/stores/{store_id}/exports", h.export)
 	r.Get("/api/v1/stores/{store_id}/jobs/{id}", h.export)
 	r.Get("/api/v1/stores/{store_id}/jobs/{id}/download", h.export)
