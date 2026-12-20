@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -59,6 +60,14 @@ func TestCoreBoundaries(t *testing.T) {
 		file, err := parser.ParseFile(files, path, nil, 0)
 		if err != nil {
 			return err
+		}
+		if !strings.HasPrefix(path, "../internal/industries/") {
+			for _, imp := range file.Imports {
+				name, err := strconv.Unquote(imp.Path.Value)
+				if err != nil || strings.HasSuffix(name, "/internal/industries") {
+					t.Errorf("%s: keep templates outside core", path)
+				}
+			}
 		}
 		ast.Inspect(file, func(n ast.Node) bool {
 			if industryBranch(n) {

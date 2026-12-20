@@ -102,3 +102,42 @@ Hali bajarilmagan. T11 — parallel slotlarda limit va eski taklifga 409.
 [§8](core.md) bo‘yicha A kiyimda bron tugashi va qayta sotuv,
 B qandolatda quvvat, avans va ikki to‘lov, C mebelda taklif versiyasi,
 takroriy tasdiq, yopiq rasm va yakuniy qarz tekshiriladi.
+
+## B18 · KHA-76 · 2026-12-20
+
+Asos — main `a619af2a7ba1777bf0965e94324ba116b3b810c1` va KHA-76 sinov
+o‘zgarishlari. Mahalliy PostgreSQL 17 da `TEST_DATABASE_URL` alohida
+klasterga yo‘naltirildi. `go test -count=1 -v ./database` 74,702 s da o‘tdi.
+Har satr alohida bazada B17 tekshiruvlarini umumiy test do‘konlarida
+bajaradi, keyin shu bazada §8 ssenariysini bajaradi. Masalan, faqat
+mebel uchun `go test -count=1 -v ./database -run '^TestRuntimeGrants$/^furniture$'`.
+
+| Shablon v1 | B17 va §8 | T07 tiklanishi | Tekshirilgan natija (so‘m) |
+| --- | --- | --- | --- |
+| clothing | o‘tdi, 24,29 s | 156 ms | Qora M uchun bitta bron, 15 daqiqadan so‘ng bo‘shadi. Olib ketilgach qoldiq va bron 0, tushum 249 000. |
+| confectionery | o‘tdi, 21,71 s | 161 ms | 8 + 2 kg dan so‘ng ortiqcha 1 kg rad etildi. 225 000 avans, bitta savdo, ikki to‘lov, jami 450 000. |
+| furniture | o‘tdi, 21,25 s | 142 ms | Eski taklif 409, ikki qabuldan bitta buyurtma. 1 350 000 avansdan so‘ng ishlab chiqarish, 3 150 000 qoldiq to‘landi. Yopiq rasmga kirish tekshirildi. |
+
+Har safar T07 da ikki ish tugadi, bitta kvitansiya yozildi, navbat
+bo‘shadi. T11 slot poygasi umumiy ombor sinovida, eskirgan taklif esa
+mebel ssenariysida tekshirildi. Har do‘konda birinchi sozlama versiyasi
+yaratildi. Boshqa do‘konlarning barcha saqlangan versiyalari oldin va
+keyin bir xil. Mebel uchun boshlang‘ich PATCH takrori 409 qaytardi.
+
+### Modul chegarasi va qolgan ishlar
+
+[ADR-001](adr/ADR-001.md) amal qiladi. Shablon nomlari va demo qiymatlar
+`internal/industries` ichida qoladi. Testlar `industries.New` orqali
+sozlamalarni oladi, do‘konga `expected_version=0` bilan yozadi va modul
+parametrlarini mos adapterga uzatadi. Yadroga soha sharti qo‘shilmadi.
+`TestCoreBoundaries` endi yadrodan shablon paketiga bevosita importni ham
+rad etadi. Ishlaydigan yo‘llar yuqoridagi uch minimal ssenariy bilan cheklangan.
+
+- Testlarda do‘kon va sessiya tayyorlanadi. Mebel uchun dastlabki
+  sozlamasiz Yunusobod do‘koni ishlatiladi. Shablon tanlashdan boshlab
+  to‘liq brauzer oqimi va barcha modul parametrlarini saqlash ochiq.
+- Murakkab komplektlar, davriy buyurtmalar, haqiqiy to‘lov va kuryer
+  provayderlari P2 rejasida qoladi.
+- Mahalliy k6 va T12 umumiy sintetik ma’lumotdan foydalanadi. Har soha
+  uchun alohida staging yuklamasi, media omborini tiklash va avvalgi
+  image bilan moslikni tekshirish kerak. Production qarori o‘zgarmadi.
