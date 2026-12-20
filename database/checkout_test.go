@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
@@ -262,6 +263,57 @@ func checkCheckout(t *testing.T, dsn string) {
 	facts := cart.OrderFacts{SlotAvailable: true, Paid: 45_000_000, Fulfillment: "delivered"}
 	// Roll back the cancellation so the same reserved order can exercise handover.
 	rollback := errors.New("rollback cancellation fixture")
+	t.Run("payment after cancellation", func(t *testing.T) {
+		// Extra stock lets a second order reserve the same fixture variant; the
+		// whole order rolls back, so only this counter needs restoring.
+		const bump = `UPDATE tezroq.stock_balances SET on_hand=on_hand+$4 WHERE store_id=$1 AND variant_id=$2 AND warehouse_id=$3`
+		must(execOK(admin.Exec(ctx, bump, seedChil, variant, warehouse, 1)))
+		defer func() { must(execOK(admin.Exec(ctx, bump, seedChil, variant, warehouse, -1))) }()
+		err := WithinTx(ctx, pool, func(tx pgx.Tx) error {
+			fresh := r
+			fresh.Media = nil
+			order, err := s.Checkout(ctx, tx, seedMulti, "closed-order", fresh)
+			if err != nil {
+				return err
+			}
+			partial := payment.Manual{Amount: payment.Amount{Order: order, Currency: "UZS", Minor: 1000}, Method: "cash", Reference: "partial", Confirmed: true}
+			paid, err := rec.Record(ctx, tx, "partial", partial)
+			if err != nil {
+				return err
+			}
+			got, err := s.TransitionOrder(ctx, tx, seedMulti, "closed-cancel", cart.Transition{OrderID: order, ExpectedVersion: 1, Status: "cancelled", Reason: "customer request"}, cart.OrderFacts{Paid: 1000})
+			if err != nil {
+				return err
+			}
+			if got != 200 {
+				t.Fatalf("cancellation: got %d", got)
+			}
+			if again, err := rec.Record(ctx, tx, "partial", partial); err != nil || again != paid {
+				t.Errorf("replay after cancellation: id %q err %v", again, err)
+			}
+			late := partial
+			late.Reference = "late"
+			if _, err := rec.Record(ctx, tx, "late", late); !errors.Is(err, payment.ErrClosed) {
+				t.Errorf("manual payment on cancelled order: %v", err)
+			}
+			f := payment.Fake{Recorder: rec, Secret: make([]byte, 32)}
+			e := payment.Event{Amount: late.Amount, Merchant: seedChil, Transaction: "closed", Status: "succeeded"}
+			if _, err := f.Callback(ctx, tx, e.Amount, e, f.Sign(e)); !errors.Is(err, payment.ErrClosed) {
+				t.Errorf("callback on cancelled order: %v", err)
+			}
+			var n int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM tezroq.payments WHERE order_id=$1`, order).Scan(&n); err != nil {
+				return err
+			}
+			if n != 1 {
+				t.Errorf("cancelled order has %d payments, want 1", n)
+			}
+			return rollback
+		})
+		if !errors.Is(err, rollback) {
+			t.Fatal(err)
+		}
+	})
 	err = WithinTx(ctx, pool, func(tx pgx.Tx) error {
 		got, err := s.TransitionOrder(ctx, tx, seedMulti, "cancel-paid", cart.Transition{OrderID: first, ExpectedVersion: 2, Status: "cancelled", Reason: "customer request"}, facts)
 		if err != nil {
@@ -502,3 +554,5 @@ func checkCheckout(t *testing.T, dsn string) {
 		t.Fatal("missing audited merge")
 	}
 }
+
+func execOK(_ pgconn.CommandTag, err error) error { return err }
