@@ -147,6 +147,12 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 	if dashboard["finance"] != true || dashboard["orders"] != true || dashboard["stock"] != true || dashboard["items"] == nil {
 		t.Fatal("missing owner dashboard")
 	}
+	reportPath := "/api/v1/stores/" + alpha + "/reports/sales?day="
+	if got := call("GET", reportPath+"2026-03-01", cookieA, noOrigin, "", 200); got["journal_warning"] != false || got["sales_minor"] != "0" {
+		t.Fatal("empty daily report")
+	}
+	call("GET", reportPath+"2026-02-29", cookieA, noOrigin, "", 400)
+	call("GET", "/api/v1/stores/"+gamma+"/reports/sales?day=2026-03-01", cookieA, noOrigin, "", 403)
 	call("GET", "/api/v1/stores/"+gamma+"/dashboard", cookieA, noOrigin, "", 403)
 	restored := call("GET", "/api/v1/stores/"+alpha+"/effective-config", cookieA, noOrigin, "", 200)
 	if restored["version"] != float64(3) || restored["effective"].(map[string]any)["made_to_order"] != true {

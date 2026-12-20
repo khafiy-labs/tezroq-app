@@ -268,3 +268,40 @@ paths:
     get:
       summary: Resolve the active snapshot with store.read
       responses: *configResponses
+  /stores/{store_id}/reports/sales:
+    parameters: *storeParams
+    get:
+      summary: Daily store totals and 25 buyers ordered by UUID
+      description: Requires store-wide report.read, customer.read and product.cost_read. Totals cover the whole local day in store currency. Refund and expense reversals reduce their respective totals.
+      parameters:
+        - {name: day, in: query, required: true, schema: {type: string, format: date}}
+        - {name: cursor, in: query, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Minor units as decimal strings. Missing costs are excluded and flagged.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  day: {type: string, format: date}
+                  currency: {type: string}
+                  sales_minor: {type: string}
+                  receipts_minor: {type: string}
+                  refunds_minor: {type: string}
+                  expenses_minor: {type: string}
+                  cost_minor: {type: string}
+                  cost_incomplete: {type: boolean}
+                  journal_warning: {type: boolean}
+                  customers:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string, format: uuid}
+                        orders: {type: integer}
+                        sales_minor: {type: string}
+                  next_cursor: {type: [string, 'null']}
+        '400': {description: INVALID_REPORT_FILTER}
+        '401': {description: UNAUTHORIZED}
+        '403': {description: FORBIDDEN}
