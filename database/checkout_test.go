@@ -2,7 +2,11 @@ package database
 
 import (
 	"errors"
+	"github.com/go-chi/chi/v5"
+	"github.com/khafiy-labs/tezroq-app/internal/integrations/webhook"
+	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -320,7 +324,41 @@ func checkCheckout(t *testing.T, dsn string) {
 	step("assign", "", 2, 200)
 	contact(true)
 	step("confirm", "confirmed", 3, 200)
-	step("prepare", "processing", 4, 200)
+	router := chi.NewRouter()
+	router.Post("/{bot_ref}", webhook.Telegram(pool, "42", "fixture"))
+	send := func(secret string, want int, fresh ...bool) {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/42", strings.NewReader(`{"update_id":7,"callback_query":{"from":{"id":9},"data":"process:`+first+`:4"}}`))
+		if len(fresh) > 0 {
+			r = httptest.NewRequest("POST", "/42", strings.NewReader(`{"update_id":8,"callback_query":{"from":{"id":9},"data":"process:`+first+`:5"}}`))
+		}
+		r.Header.Set("X-Telegram-Bot-Api-Secret-Token", secret)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("telegram got %d want %d", w.Code, want)
+		}
+	}
+	send("wrong", 401)
+	send("fixture", 403)
+	var linked string
+	must(admin.QueryRow(ctx, `INSERT INTO tezroq.users(email) VALUES('callback@example.invalid') RETURNING id`).Scan(&linked))
+	_, err = admin.Exec(ctx, `INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role) VALUES($1,$2,$3,'finance')`, seedAtlas, seedChil, linked)
+	must(err)
+	_, err = admin.Exec(ctx, `INSERT INTO tezroq.telegram_sellers VALUES(42,9,$1,$2,$3)`, seedAtlas, seedChil, linked)
+	must(err)
+	send("fixture", 403)
+	_, err = admin.Exec(ctx, `UPDATE tezroq.memberships SET role='seller' WHERE user_id=$1`, linked)
+	must(err)
+	send("fixture", 200)
+	_, err = admin.Exec(ctx, `UPDATE tezroq.memberships SET blocked_at=now() WHERE user_id=$1`, linked)
+	must(err)
+	send("fixture", 200)
+	send("fixture", 403, true)
+	must(admin.QueryRow(ctx, `SELECT count(*)=1 FROM tezroq.telegram_updates WHERE bot_id=42 AND update_id=7`).Scan(&ok))
+	if !ok {
+		t.Fatal("missing Telegram receipt")
+	}
 	step("ready", "ready", 5, 200)
 	step("finish", "completed", 6, 200)
 	step("finish", "completed", 6, 200)
