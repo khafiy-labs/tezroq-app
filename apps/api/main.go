@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/catalog"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations/webhook"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
@@ -106,6 +108,11 @@ func main() {
 	stores.Register(handler)
 	catalog.Register(handler, stores)
 	cart.Register(handler, stores)
+	var sandbox payment.Sandbox
+	if raw := os.Getenv("PAYMENT_SANDBOX"); raw != "" && json.Unmarshal([]byte(raw), &sandbox) != nil {
+		log.Fatal("invalid PAYMENT_SANDBOX")
+	}
+	payment.Register(handler, stores, sandbox)
 	server := &http.Server{Addr: ":8080", Handler: handler, ReadTimeout: 35 * time.Second, ReadHeaderTimeout: 5 * time.Second}
 	done := make(chan struct{})
 	go func() {

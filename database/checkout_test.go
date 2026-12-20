@@ -2,6 +2,7 @@ package database
 
 import (
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"github.com/go-chi/chi/v5"
@@ -649,9 +650,11 @@ func checkCheckout(t *testing.T, dsn string) {
 		must(execOK(admin.Exec(ctx, "UPDATE tezroq.products SET status='published',unit='pcs' WHERE id=(SELECT product_id FROM tezroq.variants WHERE id=$1)", variant)))
 		router := chi.NewRouter()
 		cart.Register(router, store.Handler{DB: pool, Origin: origin})
+		payment.Register(router, store.Handler{DB: pool, Origin: origin}, payment.Sandbox{})
+		session := "cart-test"
 		call := func(method, path, key, body string) *httptest.ResponseRecorder {
 			req := httptest.NewRequest(method, "/api/v1/stores/"+seedChil+"/"+path, strings.NewReader(body))
-			req.AddCookie(&http.Cookie{Name: "__Host-session", Value: "cart-test"})
+			req.AddCookie(&http.Cookie{Name: "__Host-session", Value: session})
 			req.Header.Set("Origin", origin)
 			req.Header.Set("Idempotency-Key", key)
 			w := httptest.NewRecorder()
@@ -735,6 +738,60 @@ func checkCheckout(t *testing.T, dsn string) {
 				t.Fatalf("%s %d %s", c.key, w.Code, w.Body)
 			}
 		}
+		checkMoney := func(method, path, key, body string, want int) string {
+			t.Helper()
+			w := call(method, path, key, body)
+			if w.Code != want {
+				t.Fatalf("%s %s: %d %s", path, key, w.Code, w.Body)
+			}
+			if want != 201 {
+				return ""
+			}
+			var out map[string]string
+			must(json.Unmarshal(w.Body.Bytes(), &out))
+			if out["id"] == "" {
+				t.Fatal("missing id")
+			}
+			return out["id"]
+		}
+		cash := `{"amount_minor":"100","currency":"UZS","method":"cash","reference":"http-cash","confirmed":true}`
+		checkMoney("POST", "orders/"+first+"/payments", "closed", cash, 409)
+		checkMoney("POST", path+"/payments", "bad", "{}", 422)
+		pid := checkMoney("POST", path+"/payments", "http-pay", cash, 201)
+		if checkMoney("POST", path+"/payments", "http-pay", cash, 201) != pid {
+			t.Fatal("duplicate payment")
+		}
+		refunds := "payments/" + pid + "/refunds"
+		refund := `{"amount_minor":"100","currency":"UZS","reason":"return"}`
+		checkMoney("POST", refunds+"/confirm", "missing-hold", refund, 409)
+		checkMoney("POST", refunds, "over", strings.Replace(refund, "100", "101", 1), 409)
+		checkMoney("POST", refunds, "http-refund", refund, 201)
+		checkMoney("POST", refunds+"/confirm", "http-refund", refund, 201)
+		exp := checkMoney("POST", "expenses", "http-exp", `{"branch_id":"`+branch+`","register":"cash","currency":"UZS","amount_minor":"5","reason":"paper"}`, 201)
+		checkMoney("POST", "journal/"+exp+"/reversals", "http-undo", `{"reason":"duplicate"}`, 201)
+		checkMoney("GET", "journal?limit=1", "", "", 200)
+
+		sandbox := payment.Sandbox{Fake: payment.Fake{Recorder: rec, Secret: make([]byte, 32)}, Expected: payment.Amount{Order: id, Currency: "UZS", Minor: 10}}
+		callbacks := chi.NewRouter()
+		payment.Register(callbacks, store.Handler{DB: pool}, sandbox)
+		event := payment.Event{Amount: sandbox.Expected, Merchant: seedChil, Transaction: "http-event", Status: "succeeded"}
+		for range 2 {
+			req := httptest.NewRequest("POST", "/api/v1/webhooks/payments/sandbox/"+seedChil, strings.NewReader(`{"order_id":"`+id+`","amount_minor":"10","currency":"UZS","transaction":"http-event","status":"succeeded"}`))
+			req.Header.Set("X-Signature", hex.EncodeToString(sandbox.Sign(event)))
+			w := httptest.NewRecorder()
+			callbacks.ServeHTTP(w, req)
+			if w.Code != 200 {
+				t.Fatal(w.Code, w.Body)
+			}
+		}
+		session = "payment-seller"
+		sellerDigest := sha256.Sum256([]byte(session))
+		must(execOK(admin.Exec(ctx, `INSERT INTO tezroq.users(email) VALUES('payment-seller@example.invalid')`)))
+		must(execOK(admin.Exec(ctx, `INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role) SELECT $1,$2,id,'seller' FROM tezroq.users WHERE email='payment-seller@example.invalid'`, seedAtlas, seedChil)))
+		must(execOK(admin.Exec(ctx, `INSERT INTO tezroq.sessions(digest,provider,external_id,organization_id,store_id) VALUES($1,'email','payment-seller@example.invalid',$2,$3)`, sellerDigest[:], seedAtlas, seedChil)))
+		checkMoney("GET", "journal", "", "", 403)
+		checkMoney("POST", path+"/payments", "http-pay", cash, 403)
+
 	})
 }
 func execOK(_ pgconn.CommandTag, err error) error { return err }
