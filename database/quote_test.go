@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
+	"github.com/khafiy-labs/tezroq-app/internal/industries"
 	"github.com/khafiy-labs/tezroq-app/internal/modules/quote"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
@@ -45,17 +46,45 @@ func checkQuotes(t *testing.T, dsn string) {
 	defer pool.Close()
 	svc := quote.Service{Organization: seedAtlas, Store: yunusobod, Actor: seedMulti}
 	in := func(fn func(tx pgx.Tx) error) error { return WithinTx(ctx, pool, fn) }
-	week := time.Now().Add(7 * 24 * time.Hour)
+	template, err := industries.New("furniture", 1, warehouse, time.Now())
+	must(err)
+	offers := template.Demo.Quotes
+	week := offers[1].ValidUntil
+	percent := template.Modules["prepayment"]["percent"].(int)
+
+	var image string
+	must(admin.QueryRow(ctx, `INSERT INTO tezroq.media(organization_id,store_id,owner_id,mime,expires_at)
+ VALUES($1,$2,$3,'image/png',NULL) RETURNING id`, seedAtlas, yunusobod, seedMulti).Scan(&image))
+	request := template.Demo.Product + " 2,4 x 2,2 m, image=" + image
+	checkImage := func(actor, shop string, want bool) {
+		t.Helper()
+		var visible bool
+		must(in(func(tx pgx.Tx) error {
+			if err := store.Scope(ctx, tx, actor, seedAtlas, shop); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "SELECT set_config('app.actor_id',$1,true)", actor); err != nil {
+				return err
+			}
+			return tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM tezroq.media WHERE id=$1 AND mime='image/png')", image).Scan(&visible)
+		}))
+		if visible != want {
+			t.Fatalf("image visibility = %t, want %t", visible, want)
+		}
+	}
+	checkImage(seedMulti, yunusobod, true)
+	checkImage(seedAtlasUser, yunusobod, false)
+	checkImage(seedMulti, seedChil, false)
 
 	var id string
 	must(in(func(tx pgx.Tx) (e error) {
-		id, e = svc.Request(ctx, tx, warehouse, "+998901112233", "Shkaf 2,4 x 2,2 m, rasm bo‘yicha")
+		id, e = svc.Request(ctx, tx, warehouse, "+998901112233", request)
 		return
 	}))
 	offer := func(expected int, total int64) (int, error) {
 		var v int
 		err := in(func(tx pgx.Tx) (e error) {
-			v, e = svc.Quote(ctx, tx, id, expected, quote.Offer{Total: total, AdvancePercent: 30, ValidUntil: week})
+			v, e = svc.Quote(ctx, tx, id, expected, quote.Offer{Total: total, AdvancePercent: percent, ValidUntil: week})
 			return
 		})
 		return v, err
@@ -68,13 +97,13 @@ func checkQuotes(t *testing.T, dsn string) {
 		})
 		return order, err
 	}
-	if v, err := offer(0, 400_000_000); err != nil || v != 1 {
+	if v, err := offer(0, offers[0].AmountMinor); err != nil || v != 1 {
 		t.Fatalf("first offer: %d %v", v, err)
 	}
 	if _, err := offer(0, 450_000_000); !errors.Is(err, quote.ErrStale) {
 		t.Fatalf("T11 offer on a stale version: %v", err)
 	}
-	if v, err := offer(1, 450_000_000); err != nil || v != 2 {
+	if v, err := offer(1, offers[1].AmountMinor); err != nil || v != 2 {
 		t.Fatalf("second offer: %d %v", v, err)
 	}
 	if _, err := accept(1); !errors.Is(err, quote.ErrStale) {
@@ -117,10 +146,11 @@ func checkQuotes(t *testing.T, dsn string) {
 		}))
 		paid += minor
 	}
+	fulfillment := "in_transit"
 	move := func(key, status string, version int64, want int) {
 		t.Helper()
 		must(in(func(tx pgx.Tx) error {
-			facts := cart.OrderFacts{Paid: paid, RequiredAdvance: 135_000_000, SlotAvailable: true, Fulfillment: "picked_up"}
+			facts := cart.OrderFacts{Paid: paid, RequiredAdvance: 135_000_000, SlotAvailable: true, Fulfillment: fulfillment}
 			got, e := orderSvc.TransitionOrder(ctx, tx, seedMulti, key, cart.Transition{OrderID: order, ExpectedVersion: version, Status: status, Reason: "fixture"}, facts)
 			if e == nil && got != want {
 				t.Errorf("%s got %d want %d", key, got, want)
@@ -171,6 +201,8 @@ func checkQuotes(t *testing.T, dsn string) {
 	move("quote-ready", "ready", 3, 200)
 	move("quote-early-finish", "completed", 4, 409)
 	pay("quote-rest", 315_000_000)
+	move("quote-before-delivery", "completed", 4, 409)
+	fulfillment = "delivered"
 	move("quote-finish", "completed", 4, 200)
 	must(admin.QueryRow(ctx, `SELECT o.status='completed' AND (SELECT sum(amount_minor) FROM tezroq.payments WHERE order_id=$1)=o.total
  FROM tezroq.orders o WHERE o.id=$1`, order).Scan(&ok))
@@ -218,7 +250,7 @@ func checkQuotes(t *testing.T, dsn string) {
 		return w.Body.String()
 	}
 	got := call("GET", "/quotes/"+id, "", 200)
-	if !strings.Contains(got, `"status":"converted"`) || !strings.Contains(got, `"required_advance_minor":135000000`) || !strings.Contains(got, task) {
+	if !strings.Contains(got, request) || !strings.Contains(got, `"status":"converted"`) || !strings.Contains(got, `"required_advance_minor":135000000`) || !strings.Contains(got, task) {
 		t.Fatalf("quote read: %s", got)
 	}
 	call("POST", "/quotes/"+id+"/accept", `{"version":1}`, 409)
