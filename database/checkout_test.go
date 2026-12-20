@@ -397,4 +397,41 @@ func checkCheckout(t *testing.T, dsn string) {
 	if stock() != stockBefore+1 {
 		t.Fatal("physical return must restock exactly once")
 	}
+	var target string
+	must(admin.QueryRow(ctx, "DELETE FROM tezroq.customer_orders WHERE order_id=$1 RETURNING customer_id", first).Scan(&target))
+	must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
+		for _, want := range []int{1, 0} {
+			n, e := customer.Backfill(ctx, tx, seedMulti, seedAtlas, seedChil)
+			if e != nil {
+				return e
+			}
+			if n != want {
+				return errors.New("unexpected backfill count")
+			}
+		}
+		var src string
+		if e := tx.QueryRow(ctx, "SELECT customer_id FROM tezroq.customer_orders WHERE order_id=$1", first).Scan(&src); e != nil {
+			return e
+		}
+		if src == target {
+			return errors.New("matched by contact")
+		}
+		if _, e := customer.MergeHistory(ctx, tx, variant, seedAtlas, seedChil, "denied", src, target); e == nil {
+			return errors.New("nonmember merged")
+		}
+		n, e := customer.MergeHistory(ctx, tx, seedMulti, seedAtlas, seedChil, "merge-test", src, target)
+		if e != nil {
+			return e
+		}
+		if n != 1 {
+			return errors.New("expected one moved order")
+		}
+		return nil
+	}))
+	must(admin.QueryRow(ctx, `SELECT count(*)=1 FROM tezroq.audit_log a JOIN tezroq.customer_orders h
+ ON a.resource_id=h.customer_id AND a.store_id=h.store_id AND a.organization_id=h.organization_id
+ WHERE h.order_id=$1 AND a.request_id='merge-test' AND a.actor_id=$2 AND h.customer_id=$3`, first, seedMulti, target).Scan(&ok))
+	if !ok {
+		t.Fatal("missing audited merge")
+	}
 }
