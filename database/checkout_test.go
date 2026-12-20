@@ -366,6 +366,41 @@ func checkCheckout(t *testing.T, dsn string) {
 	if !ok {
 		t.Fatal("expected balanced journal and net receipts of 400,000 UZS")
 	}
+	// Move fixture events across Tashkent midnight without changing subsequent tests.
+	txReport, err := admin.Begin(ctx)
+	must(err)
+	defer txReport.Rollback(ctx)
+	for _, stmt := range []string{
+		"UPDATE tezroq.stores SET time_zone='Asia/Tashkent',currency='UZS' WHERE id=$1",
+		"UPDATE tezroq.payments SET created_at='2026-01-01 18:59:58Z' WHERE store_id=$1",
+		"UPDATE tezroq.disbursements SET created_at='2026-01-01 19:00:01Z' WHERE store_id=$1",
+		"UPDATE tezroq.order_items SET cost_minor=123 WHERE store_id=$1",
+		"UPDATE tezroq.order_history SET created_at='2026-01-01 18:59:59Z' WHERE store_id=$1 AND status='completed'",
+	} {
+		_, err = txReport.Exec(ctx, stmt, seedChil)
+		must(err)
+	}
+	checkDay := func(day, expected string) {
+		t.Helper()
+		must(txReport.QueryRow(ctx, "SELECT tezroq.daily_report($1,$2,$3::text::date) @> $4::jsonb", seedAtlas, seedChil, day, expected).Scan(&ok))
+		if !ok {
+			t.Fatal("unexpected report for", day)
+		}
+	}
+	checkDay("2026-01-01", `{"sales_minor":"45000000","receipts_minor":"45000000","journal_warning":false}`)
+	_, err = txReport.Exec(ctx, "UPDATE tezroq.order_history SET created_at='2026-01-01 19:00:00Z' WHERE order_id=$1 AND status='completed'", first)
+	must(err)
+	checkDay("2026-01-01", `{"sales_minor":"0","receipts_minor":"45000000","journal_warning":false}`)
+	checkDay("2026-01-02", `{"sales_minor":"45000000","receipts_minor":"0","refunds_minor":"5000000","expenses_minor":"0","cost_minor":"123","cost_incomplete":false,"customers":[{"orders":1,"sales_minor":"45000000"}],"journal_warning":false}`)
+	_, err = txReport.Exec(ctx, "UPDATE tezroq.order_history SET previous_status=NULL,created_at=now()-interval '1 day' WHERE order_id=$1 AND status='completed'", first)
+	must(err)
+	_, err = txReport.Exec(ctx, "SET LOCAL ROLE tezroq_worker")
+	must(err)
+	must(txReport.QueryRow(ctx, "SELECT EXISTS(SELECT FROM tezroq.report_alerts() WHERE shop_id=$1)", seedChil).Scan(&ok))
+	if !ok {
+		t.Fatal("missing journal alert")
+	}
+	must(txReport.Rollback(ctx))
 	// T05: only 175,000 UZS remains on the cash receipt.
 	stock := func() int64 {
 		var n int64

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -130,6 +131,7 @@ func (h Handler) Register(r chi.Router) {
 	h.registerStaff(r)
 	h.registerMedia(r)
 	r.Get("/api/v1/stores/{store_id}/dashboard", h.dashboard)
+	r.Get("/api/v1/stores/{store_id}/reports/sales", h.salesReport)
 	r.Get("/api/v1/stores/{store_id}/effective-config", h.config)
 	r.Get("/api/v1/stores/{store_id}/settings", h.config)
 	r.Patch("/api/v1/stores/{store_id}/settings", h.config)
@@ -456,3 +458,32 @@ ORDER BY 1,4,2`, s.OrganizationID, s.StoreID, settings.TimeZone, settings.Curren
 		return map[string]any{"currency": settings.Currency, "items": items, "orders": orders, "finance": finance, "stock": stock, "actions": m.Permissions}, nil
 	})
 }
+
+func (h Handler) salesReport(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	h.seller(w, r, false, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
+		if chi.URLParam(r, "store_id") != s.StoreID {
+			return nil, errForbidden
+		}
+		m, err := active(ctx, tx, user, s, access.ReportRead)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range []access.Action{access.ReportRead, access.ProductCostRead, access.CustomerRead} {
+			if m.Permissions[a] != access.ScopeStore {
+				return nil, errForbidden
+			}
+		}
+		q := r.URL.Query()
+		day, err := time.Parse(time.DateOnly, q.Get("day"))
+		cursor := q.Get("cursor")
+		if err != nil || day.Year() == 0 || (cursor != "" && !reportCursor.MatchString(cursor)) {
+			return nil, &apiError{status: 400, code: "INVALID_REPORT_FILTER"}
+		}
+		var result json.RawMessage
+		err = tx.QueryRow(ctx, "SELECT tezroq.daily_report($1,$2,$3,$4)", s.OrganizationID, s.StoreID, day, cursor).Scan(&result)
+		return result, err
+	})
+}
+
+var reportCursor = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")

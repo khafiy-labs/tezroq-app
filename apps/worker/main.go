@@ -22,6 +22,32 @@ func main() {
 	}
 	defer pool.Close()
 	go func() {
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			rows, err := pool.Query(ctx, "SELECT shop_id::text,day_checked::text FROM tezroq.report_alerts()")
+			if err == nil {
+				for rows.Next() {
+					var shop, day string
+					if err = rows.Scan(&shop, &day); err != nil {
+						break
+					}
+					log.Printf("CRITICAL journal discrepancy store=%s day=%s", shop, day)
+				}
+				rows.Close()
+				err = rows.Err()
+			}
+			if err != nil {
+				log.Print("daily report reconciliation failed")
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+	go func() {
 		ticker := time.NewTicker(10 * time.Second)
 		defer ticker.Stop()
 		for {
