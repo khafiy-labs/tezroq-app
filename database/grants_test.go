@@ -79,6 +79,7 @@ func TestRuntimeGrants(t *testing.T) {
 		}
 		if role == Worker {
 			u.User = urlpkg.User("postgres")
+			t.Run("expiry", func(t *testing.T) { checkExpiry(t, runtime, u.String()) })
 			t.Run("events", func(t *testing.T) { checkEvents(t, runtime, u.String()) })
 		}
 		runtime.Close()

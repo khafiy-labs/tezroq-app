@@ -1,0 +1,77 @@
+package inventory
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Sweep retries overdue batches independently, including those missed during downtime.
+func Sweep(ctx context.Context, p *pgxpool.Pool) error {
+	rows, err := p.Query(ctx, `SELECT organization_id,store_id,id FROM tezroq.reservations
+ WHERE status='active' AND expires_at<=statement_timestamp() ORDER BY expires_at,id LIMIT 100`)
+	if err != nil {
+		return err
+	}
+	type batch struct{ org, shop, id string }
+	batches, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (batch, error) {
+		var b batch
+		err := row.Scan(&b.org, &b.shop, &b.id)
+		return b, err
+	})
+	if err != nil {
+		return err
+	}
+	var first error
+	for _, b := range batches {
+		err = pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error {
+			return expire(ctx, tx, b.org, b.shop, b.id)
+		})
+		if err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
+func expire(ctx context.Context, tx pgx.Tx, org, shop, id string) error {
+	if _, err := tx.Exec(ctx, `SELECT set_config('app.organization_id',$1,true),set_config('app.store_id',$2,true)`, org, shop); err != nil {
+		return err
+	}
+	// The conditional transition serializes competing workers and rolls back with the ledger.
+	tag, err := tx.Exec(ctx, `UPDATE tezroq.reservations SET status='released'
+ WHERE organization_id=$1 AND store_id=$2 AND id=$3 AND status='active' AND expires_at<=clock_timestamp()`, org, shop, id)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	rows, err := tx.Query(ctx, `SELECT m.id FROM tezroq.reservation_items i JOIN tezroq.stock_movements m
+ ON (m.organization_id,m.store_id,m.id)=(i.organization_id,i.store_id,i.movement_id)
+ WHERE i.organization_id=$1 AND i.store_id=$2 AND i.reservation_id=$3 ORDER BY m.warehouse_id,m.variant_id`, org, shop, id)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return ErrInvalid
+	}
+	for _, mid := range ids {
+		tag, err = tx.Exec(ctx, `WITH released AS (
+ UPDATE tezroq.stock_balances b SET reserved=b.reserved-m.reserved_delta FROM tezroq.stock_movements m
+ WHERE m.organization_id=$1 AND m.store_id=$2 AND m.id=$3 AND m.kind='reserve'
+ AND (b.organization_id,b.store_id,b.warehouse_id,b.variant_id)=(m.organization_id,m.store_id,m.warehouse_id,m.variant_id)
+ AND b.reserved>=m.reserved_delta RETURNING m.*)
+ INSERT INTO tezroq.stock_movements(organization_id,store_id,warehouse_id,variant_id,actor_id,kind,request_key,request_hash,hand_delta,reserved_delta)
+ SELECT organization_id,store_id,warehouse_id,variant_id,actor_id,'release','expiry/'||id,request_hash,0,-reserved_delta FROM released`, org, shop, mid)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return ErrStock
+		}
+	}
+	return nil
+}

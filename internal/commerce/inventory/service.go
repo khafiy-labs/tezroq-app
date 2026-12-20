@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -141,7 +142,12 @@ type ReservationLine struct {
 
 // Reserve rolls back all lines on failure, even if the caller commits tx.
 func Reserve(ctx context.Context, tx pgx.Tx, actor, org, shop string, lines []ReservationLine) error {
-	if len(lines) == 0 {
+	return ReserveWithTTL(ctx, tx, actor, org, shop, lines, 15*time.Minute)
+}
+
+// ReserveWithTTL uses database time. A retry never extends the original deadline.
+func ReserveWithTTL(ctx context.Context, tx pgx.Tx, actor, org, shop string, lines []ReservationLine, ttl time.Duration) error {
+	if ttl.Microseconds() <= 0 || len(lines) == 0 {
 		return ErrInvalid
 	}
 	ordered := slices.Clone(lines)
@@ -158,13 +164,45 @@ func Reserve(ctx context.Context, tx pgx.Tx, actor, org, shop string, lines []Re
 		ordered[i].Warehouse, ordered[i].Variant = w.String(), v.String()
 	}
 	slices.SortFunc(ordered, func(a, b ReservationLine) int {
-		return cmp.Or(cmp.Compare(a.Warehouse, b.Warehouse), cmp.Compare(a.Variant, b.Variant))
+		return cmp.Or(cmp.Compare(a.Warehouse, b.Warehouse), cmp.Compare(a.Variant, b.Variant), cmp.Compare(a.Key, b.Key))
 	})
 	return pgx.BeginFunc(ctx, tx, func(t pgx.Tx) error {
 		for _, line := range ordered {
 			m := Movement{Kind: "reserve", Warehouse: line.Warehouse, Variant: line.Variant, Quantity: line.Quantity}
 			if err := Apply(ctx, t, actor, org, shop, line.Key, m); err != nil {
 				return err
+			}
+		}
+		body, _ := json.Marshal(ordered)
+		hash := sha256.Sum256(body)
+		var id string
+		err := t.QueryRow(ctx, `INSERT INTO tezroq.reservations(organization_id,store_id,actor_id,batch_hash,expires_at)
+ VALUES($1,$2,$3,$4,clock_timestamp()+$5::bigint*interval '1 microsecond')
+ ON CONFLICT DO NOTHING RETURNING id`, org, shop, actor, hash[:], ttl.Microseconds()).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			var active bool
+			if err = t.QueryRow(ctx, `SELECT status='active' AND expires_at>clock_timestamp() FROM tezroq.reservations
+ WHERE organization_id=$1 AND store_id=$2 AND actor_id=$3 AND batch_hash=$4`, org, shop, actor, hash[:]).Scan(&active); err != nil {
+				return err
+			}
+			if !active {
+				return ErrConflict
+			}
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		for _, line := range ordered {
+			tag, err := t.Exec(ctx, `INSERT INTO tezroq.reservation_items(organization_id,store_id,reservation_id,movement_id)
+ SELECT organization_id,store_id,$3,id FROM tezroq.stock_movements
+ WHERE organization_id=$1 AND store_id=$2 AND actor_id=$4 AND kind='reserve' AND request_key=$5
+ ON CONFLICT DO NOTHING`, org, shop, id, actor, line.Key)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 1 {
+				return ErrConflict
 			}
 		}
 		return nil

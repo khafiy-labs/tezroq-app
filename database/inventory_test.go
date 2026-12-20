@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -174,4 +175,46 @@ func checkReservations(t *testing.T, p *pgxpool.Pool, admin *pgx.Conn) {
 		t.Fatalf("got %d successful reservations, want 1", wins)
 	}
 	check(1)
+	lines[0].Quantity = "1"
+	for _, ttl := range []time.Duration{time.Hour, 2 * time.Hour} {
+		err = WithinTx(ctx, p, func(tx pgx.Tx) error {
+			return inventory.ReserveWithTTL(ctx, tx, seedMulti, seedAtlas, seedChil, lines[:2], ttl)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	tag, err := admin.Exec(ctx, `UPDATE tezroq.reservations SET status='confirmed', expires_at=clock_timestamp()-interval '1 minute' WHERE expires_at BETWEEN clock_timestamp()+interval '59 minutes' AND clock_timestamp()+interval '60 minutes'`)
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("custom deadline changed on retry: %v %v", tag, err)
+	}
+}
+
+func checkExpiry(t *testing.T, p *pgxpool.Pool, url string) {
+	ctx := t.Context()
+	admin, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal("test connection failed")
+	}
+	defer admin.Close(ctx)
+	if err = inventory.Sweep(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	tag, err := admin.Exec(ctx, `UPDATE tezroq.reservations SET expires_at=clock_timestamp()-interval '1 minute'
+ WHERE status='active' AND expires_at BETWEEN clock_timestamp()+interval '14 minutes' AND clock_timestamp()+interval '15 minutes'`)
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("default deadline: %v, %v", tag, err)
+	}
+	for range 2 {
+		if err = inventory.Sweep(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var ok bool
+	err = admin.QueryRow(ctx, `SELECT count(*)=1 AND bool_and(b.on_hand=1 AND b.reserved=0 AND m.reserved_delta=-1)
+ FROM tezroq.stock_movements m JOIN tezroq.stock_balances b USING(organization_id,store_id,warehouse_id,variant_id)
+ WHERE m.kind='release' AND m.request_key LIKE 'expiry/%'`).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatalf("expected one release and restored availability: %v", err)
+	}
 }
