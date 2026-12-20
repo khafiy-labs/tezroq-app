@@ -20,6 +20,7 @@ var (
 	ErrInvalid  = errors.New("invalid or unconfirmed receipt")
 	ErrConflict = errors.New("payment reference conflict or amount exceeds balance")
 	ErrDenied   = errors.New("payment permission required")
+	ErrClosed   = errors.New("order is cancelled or completed")
 )
 
 // Recorder is built from trusted tenant and operator context.
@@ -82,10 +83,10 @@ func (r Recorder) save(ctx context.Context, t pgx.Tx, key, method, source string
 	if err != nil {
 		return "", err
 	}
-	var branch, currency string
+	var branch, currency, status string
 	var total int64
-	err = t.QueryRow(ctx, `SELECT branch_id,currency,total FROM tezroq.orders
- WHERE organization_id=$1 AND store_id=$2 AND id=$3 AND branch_id IS NOT NULL FOR UPDATE`, org, shop, a.Order).Scan(&branch, &currency, &total)
+	err = t.QueryRow(ctx, `SELECT branch_id,currency,total,status FROM tezroq.orders
+ WHERE organization_id=$1 AND store_id=$2 AND id=$3 AND branch_id IS NOT NULL FOR UPDATE`, org, shop, a.Order).Scan(&branch, &currency, &total, &status)
 	if err != nil {
 		return "", err
 	}
@@ -109,6 +110,11 @@ func (r Recorder) save(ctx context.Context, t pgx.Tx, key, method, source string
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
+	}
+	// A replay above still returns the receipt recorded before the order closed.
+	// The order row lock keeps a concurrent transition from closing it mid-insert.
+	if status == "cancelled" || status == "completed" {
+		return "", ErrClosed
 	}
 	err = t.QueryRow(ctx, `INSERT INTO tezroq.payments
  (organization_id,store_id,actor_id,order_id,amount_minor,method,source,request_key,currency)
