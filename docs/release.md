@@ -1,0 +1,104 @@
+# B17 · P0 topshirish hisoboti
+
+2026-12-20 · main `60c7d793e1270efb94695f8b5034ac5d4084a7f7`
+
+**Qaror — production chiqarilishi to‘xtatilsin.** B17 bo‘yicha sinovdan
+o‘tgan oqimlarda tenantlar aralashuvi, pul yoki qoldiq tafovuti va boshqa
+jiddiy xato aniqlanmadi. Bu xulosa quyidagi mahalliy sinovlar bilan
+cheklangan. 50 so‘rov/s da uch operatsiya §7.1 maqsadidan sekin.
+To‘liq staging va xaridor oqimi tasdiqlanmaguncha relizni ochmang.
+
+## P0 dalillari
+
+2026-12-20 kuni jamlangan natijalar. Har satrda avvalgi sinovning
+commit va PR raqami berilgan. Ular hisobot commitida qayta o‘lchanmagan.
+
+| Sinov | Muhit va manba | Kuzatilgan natija |
+|---|---|---|
+| T01, T10 | PostgreSQL [#56](https://github.com/khafiy-labs/tezroq-app/pull/56) 2a4b3c74 | Begona ro‘yxat, detal, tahrir, fayl, eksport va worker ajratilgan. Dashboard 403. Huquq bekor qilinganda ochiq sessiyada o‘qish va yozish darhol rad etildi. |
+| T02, T03 | PostgreSQL 17 [#57](https://github.com/khafiy-labs/tezroq-app/pull/57) 7b30c4f2 | 50 parallel so‘rovdan 1 buyurtma. 20 takrorda bitta ID, o‘zgargan so‘rovda cart.ErrConflict. |
+| T04, T05, T06, T08, T09 | PostgreSQL 17 #57 7b30c4f2 | Callback, parallel refund, snapshot, chegirma va kasr hisoblari o‘tdi. 1000 qadamda balans mos. |
+| T07 | PostgreSQL va test adapteri [#59](https://github.com/khafiy-labs/tezroq-app/pull/59) 6b5c5a81 | 373 ms ichida 1 hodisa, 2 ish bajarildi, 0 qoldi, 1 kvitansiya. Telegram 503 dan keyin 200 bilan tiklandi. |
+| T12 | [Mahalliy WAL mashqi](../tests/restore.sh) [#62](https://github.com/khafiy-labs/tezroq-app/pull/62) dc025bbb | 5000 buyurtma. RPO 4,455 s ≤ 900 s, RTO 4,231 s ≤ 7200 s. Nazorat buyurtmasi, jurnal, qoldiq, fayl va test provayderi mos, dubl yo‘q. |
+| Signallar | promtool [#63](https://github.com/khafiy-labs/tezroq-app/pull/63) 1d1612d3 | 6 qoida o‘tdi. Tashqi exporter va jonli xabar tasdiqlanmagan. |
+| Migratsiya va qaytish | [Docker, PostgreSQL 17](rehearsal.md) 11554b47 → 322779f5 → 11554b47 | Kengaygan sxemada ikkala versiya ishladi. DB sinovlari 26,690 va 25,759 s. |
+
+### Yuklama
+
+[PR #61](https://github.com/khafiy-labs/tezroq-app/pull/61) d3360876 ·
+`sh tests/load/run.sh` · mahalliy Docker, konteynerga 1 CPU va 1 GiB,
+k6 48 VU, har bosqich 30 s. [v1](../tests/load/v1.sql) — 10 do‘kon,
+10 ming mahsulot, 30 ming variant, 50 ming buyurtma. Migratsiya
+indekslari, jumladan product_list va product_status ishlatilgan.
+
+| So‘rov/s | Xato | p95 / p99 ms | DB pool jami kutish |
+|---|---|---|---|
+| 20 | 0/601 | 66,41 / 129,63 | 79 ms |
+| 50 | 0/1501 | 141,39 / 452 | 3821 ms |
+
+Invariant buzilishi, deadlock, tashlangan iteratsiya va yakuniy outbox
+qoldig‘i 0. 50 so‘rov/s da p95 (ms) katalog 95, qidiruv 90, qoldiq 98.
+Checkout 393 > 300, dashboard 306 > 300, oddiy API 144 > 100.
+KHA-95 da sekin SQL va pool kutishini tekshirib, §7.1 to‘liq
+100/200 profilini alohida k6 bilan, sovuq va issiq keshda takrorlang.
+Mahalliy adapterlar va qisqa profil staging quvvatini tasdiqlamaydi.
+
+## Sxema va API
+
+[ADR-001](adr/ADR-001.md) bo‘yicha Platform tashkilot, do‘kon va
+ruxsatlarni, Commerce katalog, buyurtma va to‘lovni boshqaradi.
+Quyida [migratsiyalar](../database/migrations) asosidagi asosiy aloqalar.
+Tenant chegarasi organization_id, do‘kon doirasi store_id bilan tekshiriladi.
+
+```mermaid
+erDiagram
+    organizations ||--o{ stores : owns
+    stores ||--o{ branches : operates
+    stores ||--o{ products : lists
+    products ||--o{ variants : offers
+    stores ||--o{ orders : receives
+    orders ||--o{ order_history : records
+    orders ||--o{ payments : collects
+```
+
+[Health](../contracts/openapi/health.yaml) uchun lokal API misoli.
+Liveness 200, readiness PostgreSQL javob bersa 200, aks holda 503.
+
+```sh
+curl -i "$API/health/live"
+curl -i "$API/health/ready"
+```
+
+[Sotuvchi](../contracts/openapi/stores.yaml) sessiyasi bilan brauzerda
+`GET /api/v1/stores/{store_id}/effective-config` orqali
+[amaldagi sozlama](../internal/platform/store/config.go)ni o‘qing.
+store_id o‘rniga ruxsatli do‘kon UUID sini qo‘ying.
+
+## §9.3 bo‘yicha topshirish va ochiq bandlar
+
+1. [README](../README.md) va [Makefile](../Makefile) — make bootstrap,
+   make up, make seed, make verify. Toza muhitda to‘liq qabul CI orqali.
+2. ER va modul egaligi yuqorida. OpenAPI qisman tayyor. B17A da savdo
+   HTTP oqimi, T03 uchun 409 va KHA-92 webhook yuklamasi tekshirilsin.
+3. [DB regressiyasi](../database) va T01–T10 dalillari mavjud.
+   Har bir qoida, permission va migratsiyaning to‘liq qamrovi
+   tasdiqlanmagan. SSE izolyatsiyasi KHA-88 da ochiq.
+   Mini App: test bot va qurilma sinovi kutilmoqda (B16).
+4. [Demo seed](../database/seed/multistore.sql) va test adapterlari bor.
+   Uch biznes uchun alohida seedlar P1 da topshiriladi.
+5. O‘lchovlar yuqorida. KHA-95 da staging tiklash, migratsiya,
+   eski image’ga qaytish va to‘liq HTTP oqimi dalillari kerak.
+6. [Incident yo‘riqnomasi](incidents.md) va [qaytish mashqi](rehearsal.md)
+   mavjud. To‘lov/refund tafovuti, tiqilgan ish va muddati o‘tgan bron
+   bo‘yicha alohida tartiblar to‘liqligi tasdiqlanmagan.
+7. Haqiqiy to‘lov yopiq. Merchant modeli, provider shartlari, fiskal
+   jarayon, saqlash joyi va muddatlari bo‘yicha alohida tasdiq kerak.
+8. B18 yakunida ishlaydigan va rejalangan mexanizmlar hamda texnik
+   qarz ro‘yxati bilan qarorni yangilang.
+
+## P1 · B18 uchun alohida sinovlar
+
+Hali bajarilmagan. T11 — parallel slotlarda limit va eski taklifga 409.
+[§8](core.md) bo‘yicha A kiyimda bron tugashi va qayta sotuv,
+B qandolatda quvvat, avans va ikki to‘lov, C mebelda taklif versiyasi,
+takroriy tasdiq, yopiq rasm va yakuniy qarz tekshiriladi.
