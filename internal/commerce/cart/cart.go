@@ -16,6 +16,7 @@ type Scope struct{ OrganizationID, StoreID, Currency string }
 type Service struct {
 	Scope Scope
 	Book  pricing.Book
+	Rates DeliveryRates
 }
 
 type Cart struct {
