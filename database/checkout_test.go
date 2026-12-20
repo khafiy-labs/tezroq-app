@@ -675,6 +675,7 @@ func checkCheckout(t *testing.T, dsn string) {
 		must(execOK(admin.Exec(ctx, "UPDATE tezroq.variants SET price_minor=45000000 WHERE id=$1", variant)))
 		must(execOK(admin.Exec(ctx, "UPDATE tezroq.products SET status='published',unit='pcs' WHERE id=(SELECT product_id FROM tezroq.variants WHERE id=$1)", variant)))
 		router := chi.NewRouter()
+		inventory.Register(router, store.Handler{DB: pool, Origin: origin})
 		cart.Register(router, store.Handler{DB: pool, Origin: origin})
 		payment.Register(router, store.Handler{DB: pool, Origin: origin}, payment.Sandbox{})
 		session := "cart-test"
@@ -810,6 +811,56 @@ func checkCheckout(t *testing.T, dsn string) {
 				t.Fatal(w.Code, w.Body)
 			}
 		}
+
+		stockPath := "inventory/movements"
+		checkMoney("GET", "inventory?warehouse_id=e0000000-0000-4000-8000-000000000002", "", "", 404)
+		receiptBody := `{"kind":"receipt","warehouse_id":"` + warehouse + `","variant_id":"` + variant + `","quantity":"1"}`
+		for range 2 {
+			if w := call("POST", stockPath, "stock-one", receiptBody); w.Code != 201 || !strings.Contains(w.Body.String(), variant) {
+				t.Fatalf("receipt %d %s", w.Code, w.Body)
+			}
+		}
+		checkMoney("POST", stockPath, "stock-one", strings.Replace(receiptBody, `"1"`, `"2"`, 1), 409)
+		checkMoney("POST", stockPath, "", receiptBody, 422)
+		for _, suffix := range []string{"", "/movements", "/reservations", "/stock-reviews"} {
+			w := call("GET", "inventory"+suffix+"?warehouse_id="+warehouse, "", "")
+			if w.Code != 200 || !strings.Contains(w.Body.String(), "next_cursor") {
+				t.Fatalf("inventory %s %d %s", suffix, w.Code, w.Body)
+			}
+		}
+		var total string
+		must(admin.QueryRow(ctx, "SELECT (reserved+1)::text FROM tezroq.stock_balances WHERE warehouse_id=$1 AND variant_id=$2", warehouse, variant).Scan(&total))
+		countBody := strings.Replace(strings.Replace(receiptBody, "receipt", "count", 1), `"1"`, `"`+total+`"`, 1)
+		if w := call("POST", stockPath, "stock-count", countBody); w.Code != 201 {
+			t.Fatalf("count %d", w.Code)
+		}
+		results := make(chan int, 12)
+		for i := range 12 {
+			go func() {
+				body := receiptBody
+				if i%2 == 0 {
+					body = strings.Replace(body, "receipt", "issue", 1)
+				}
+				results <- call("POST", stockPath, "stock-race-"+strconv.Itoa(i), body).Code
+			}()
+		}
+		for range 12 {
+			if code := <-results; code != 201 && code != 409 {
+				t.Errorf("stock race %d", code)
+			}
+		}
+		var valid bool
+		must(admin.QueryRow(ctx, `SELECT on_hand>=reserved AND reserved>=0 AND (SELECT count(*) FROM tezroq.stock_movements WHERE request_key='stock-one')=1 FROM tezroq.stock_balances WHERE warehouse_id=$1 AND variant_id=$2`, warehouse, variant).Scan(&valid))
+		if !valid {
+			t.Fatal("stock invariant or receipt replay")
+		}
+		session = "keeper-test"
+		keeper := sha256.Sum256([]byte(session))
+		must(execOK(admin.Exec(ctx, `INSERT INTO tezroq.sessions(digest,provider,external_id,organization_id,store_id) VALUES($1,'email','chilonzor-warehouse@example.org',$2,$3)`, keeper[:], seedAtlas, seedChil)))
+		checkMoney("POST", stockPath, "stock-one", receiptBody, 403)
+		checkMoney("GET", "inventory?warehouse_id="+warehouse, "", "", 403)
+		session = "unknown"
+		checkMoney("GET", "inventory?warehouse_id="+warehouse, "", "", 401)
 		session = "payment-seller"
 		sellerDigest := sha256.Sum256([]byte(session))
 		must(execOK(admin.Exec(ctx, `INSERT INTO tezroq.users(email) VALUES('payment-seller@example.invalid')`)))
