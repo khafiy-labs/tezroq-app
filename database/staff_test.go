@@ -112,6 +112,19 @@ func checkStaff(t *testing.T, p *pgxpool.Pool, url string) {
 	}
 	d1, d2 := seedBranches[seedChil][0], seedBranches[seedChil][1]
 
+	// T01: the dashboard refresh endpoint must deny foreign requests even
+	// when the client negotiates SSE. There is no dedicated stream yet.
+	req := httptest.NewRequest("GET", "/api/v1/stores/"+seedBahorSt+"/dashboard", nil)
+	req.Header.Set("Accept", "text/event-stream")
+	req.AddCookie(&http.Cookie{Name: "__Host-session", Value: "staff-multi"})
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	var rejection map[string]any
+	if rec.Code != 403 || strings.Contains(rec.Header().Get("Content-Type"), "text/event-stream") ||
+		json.Unmarshal(rec.Body.Bytes(), &rejection) != nil || len(rejection) != 1 || code(rejection) != "FORBIDDEN" {
+		t.Fatal("T01 foreign dashboard must return only a denial")
+	}
+
 	// Listing and changing staff needs staff.manage.
 	expect("GET", "/api/v1/staff", "seller", "", 403, "FORBIDDEN")
 	out := expect("GET", "/api/v1/staff", "admin", "", 200, "")
@@ -272,6 +285,15 @@ func checkStaff(t *testing.T, p *pgxpool.Pool, url string) {
 		t.Fatalf("owner grants admin: %v", out)
 	}
 	expect("GET", "/api/v1/staff", "new", "", 200, "")
+
+	// T10: repeat the successful read with the same session after demotion.
+	expect("PATCH", staff, "multi", `{"role":"finance"}`, 200, "")
+	denied := expect("GET", "/api/v1/staff", "new", "", 403, "FORBIDDEN")
+	if len(denied) != 1 {
+		t.Fatal("T10 unexpected data beside error")
+	}
+	expect("PATCH", "/api/v1/staff/"+seedStaff["warehouse"], "new", `{"role":"courier"}`, 403, "FORBIDDEN")
+	expect("PATCH", staff, "multi", `{"role":"admin"}`, 200, "")
 
 	// Removal.
 	expect("DELETE", "/api/v1/staff/"+seedStaff["courier"], "seller", "", 403, "FORBIDDEN")

@@ -48,6 +48,34 @@ func checkCatalog(t *testing.T, p *pgxpool.Pool) {
 			t.Fatalf("variants %d want %d", n, want)
 		}
 	}
+	// T01: even an actor who belongs to both organizations must switch scope.
+	var exportID string
+	must(tx.QueryRow(ctx, `INSERT INTO tezroq.sales_exports(organization_id,store_id,requester,business_day)
+ VALUES($1,$2,$3,current_date) RETURNING id`, seedAtlas, seedChil, seedMulti).Scan(&exportID))
+	mustCheck := func(visible bool) {
+		t.Helper()
+		var listed, detail, file, export bool
+		must(tx.QueryRow(ctx, `SELECT
+ EXISTS(SELECT FROM tezroq.products WHERE store_id=$1),
+ EXISTS(SELECT FROM tezroq.products WHERE id=$2 AND status='draft'),
+ EXISTS(SELECT FROM tezroq.media WHERE id=$3),
+ EXISTS(SELECT FROM tezroq.sales_exports WHERE id=$4)`, seedChil, full, image, exportID).Scan(&listed, &detail, &file, &export))
+		if listed != visible || detail != visible || file != visible || export != visible {
+			t.Fatalf("T01 expected visibility %t, list/detail/file/export %t/%t/%t/%t", visible, listed, detail, file, export)
+		}
+	}
+	mustCheck(true)
+	_, err = catalog.Open(ctx, tx, seedMulti, seedBahor, seedBahorSt)
+	must(err)
+	mustCheck(false)
+	tag, err := tx.Exec(ctx, "UPDATE tezroq.products SET status='archived' WHERE id=$1", full)
+	must(err)
+	if tag.RowsAffected() != 0 {
+		t.Fatal("T01 foreign edit succeeded")
+	}
+	w, err = catalog.Open(ctx, tx, seedMulti, seedAtlas, seedChil)
+	must(err)
+	mustCheck(true)
 	count(full, 12)
 	t.Run("inventory", func(t *testing.T) { checkInventory(t, tx, full) })
 	axes := []catalog.Axis{{Name: "color", Values: []string{"red", "blue", "black"}}, {Name: "size", Values: []string{"S", "M", "L", "XL"}}}

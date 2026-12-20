@@ -106,6 +106,10 @@ VALUES($1,$2,$3,'ru',true)`, seedAtlas, seedChil, seedMulti); err != nil {
 	replay := func(store, request string) error {
 		return events.Replay(ctx, p, job, seedAtlas, store, seedMulti, request)
 	}
+	if events.Replay(ctx, p, job, seedBahor, seedBahorSt, seedMulti, "foreign") == nil {
+		t.Fatal("T01 foreign worker replay succeeded")
+	}
+	wait("discarded", 8)
 	if replay(seedYunus, "wrong") == nil || replay(seedChil, "") == nil {
 		t.Fatal("invalid replay")
 	}
