@@ -3,10 +3,13 @@ package database
 import (
 	"errors"
 	"math/rand/v2"
+	"slices"
 	"strconv"
+	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 )
 
@@ -92,4 +95,83 @@ func checkInventory(t *testing.T, tx pgx.Tx, product string) {
 	for range 1000 {
 		apply(kinds[rng.IntN(len(kinds))], 1+rng.IntN(10))
 	}
+}
+
+func checkReservations(t *testing.T, p *pgxpool.Pool, admin *pgx.Conn) {
+	ctx := t.Context()
+	const warehouse = "e0000000-0000-4000-8000-000000000001"
+	var ids []string
+	err := admin.QueryRow(ctx, `WITH category AS (
+ INSERT INTO tezroq.categories(organization_id,store_id,name) VALUES($1,$2,'Reservations') RETURNING id
+ ), products AS (
+ INSERT INTO tezroq.products(organization_id,store_id,category_id,name,unit)
+ SELECT $1,$2,id,'Item '||n,'pcs' FROM category CROSS JOIN generate_series(1,3) n RETURNING id,name
+ ), variants AS (
+ INSERT INTO tezroq.variants(organization_id,store_id,product_id,sku,combination)
+ SELECT $1,$2,id,name,'{}' FROM products RETURNING id
+ ) SELECT array_agg(id::text ORDER BY id) FROM variants`, seedAtlas, seedChil).Scan(&ids)
+	if err != nil || len(ids) != 3 {
+		t.Fatalf("fixture: %v", err)
+	}
+	var lines []inventory.ReservationLine
+	for i, id := range ids {
+		lines = append(lines, inventory.ReservationLine{Key: "batch-" + strconv.Itoa(i), Warehouse: warehouse, Variant: id, Quantity: "1"})
+	}
+	lines[2].Quantity = "2" // Last in lock order, after two successful updates.
+	slices.Reverse(lines)
+	err = WithinTx(ctx, p, func(tx pgx.Tx) error {
+		for i, id := range ids {
+			m := inventory.Movement{Kind: "receipt", Warehouse: warehouse, Variant: id, Quantity: "1"}
+			if err := inventory.Apply(ctx, tx, seedMulti, seedAtlas, seedChil, "setup-"+strconv.Itoa(i), m); err != nil {
+				return err
+			}
+		}
+		if err := inventory.Reserve(ctx, tx, seedMulti, seedAtlas, seedChil, lines); !errors.Is(err, inventory.ErrStock) {
+			t.Errorf("expected insufficient stock, got %v", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(want int) {
+		t.Helper()
+		var ok bool
+		err := admin.QueryRow(ctx, `SELECT count(*)=3 AND bool_and(on_hand=1 AND reserved=CASE WHEN variant_id=$1 THEN $2::int ELSE 0 END)
+ AND (SELECT count(*) FROM tezroq.stock_movements WHERE kind='reserve' AND variant_id::text=ANY($3))=$2::int
+ FROM tezroq.stock_balances WHERE variant_id::text=ANY($3)`, ids[0], want, ids).Scan(&ok)
+		if err != nil || !ok {
+			t.Fatalf("balances or ledger differ from %d reservations: %v", want, err)
+		}
+	}
+	check(0)
+	const attempts = 50
+	start := make(chan struct{})
+	results := make(chan error, attempts)
+	var ready sync.WaitGroup
+	ready.Add(attempts)
+	for i := range attempts {
+		go func() {
+			line := inventory.ReservationLine{Key: "race-" + strconv.Itoa(i), Warehouse: warehouse, Variant: ids[0], Quantity: "1"}
+			ready.Done()
+			<-start
+			results <- WithinTx(ctx, p, func(tx pgx.Tx) error {
+				return inventory.Reserve(ctx, tx, seedMulti, seedAtlas, seedChil, []inventory.ReservationLine{line})
+			})
+		}()
+	}
+	ready.Wait()
+	close(start)
+	wins := 0
+	for range attempts {
+		if err := <-results; err == nil {
+			wins++
+		} else if !errors.Is(err, inventory.ErrStock) {
+			t.Errorf("unexpected reservation error: %v", err)
+		}
+	}
+	if wins != 1 {
+		t.Fatalf("got %d successful reservations, want 1", wins)
+	}
+	check(1)
 }

@@ -2,14 +2,17 @@ package inventory
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
@@ -125,6 +128,43 @@ func Apply(ctx context.Context, tx pgx.Tx, actor, org, shop, key string, m Movem
 			}
 			if tag.RowsAffected() != 1 {
 				return ErrStock
+			}
+		}
+		return nil
+	})
+}
+
+// ReservationLine carries a distinct, stable movement key for retries.
+type ReservationLine struct {
+	Key, Warehouse, Variant, Quantity string
+}
+
+// Reserve rolls back all lines on failure, even if the caller commits tx.
+func Reserve(ctx context.Context, tx pgx.Tx, actor, org, shop string, lines []ReservationLine) error {
+	if len(lines) == 0 {
+		return ErrInvalid
+	}
+	ordered := slices.Clone(lines)
+	keys := make(map[string]bool, len(lines))
+	for i, line := range ordered {
+		if keys[line.Key] {
+			return ErrInvalid
+		}
+		keys[line.Key] = true
+		var w, v pgtype.UUID
+		if w.Scan(line.Warehouse) != nil || v.Scan(line.Variant) != nil {
+			return ErrInvalid
+		}
+		ordered[i].Warehouse, ordered[i].Variant = w.String(), v.String()
+	}
+	slices.SortFunc(ordered, func(a, b ReservationLine) int {
+		return cmp.Or(cmp.Compare(a.Warehouse, b.Warehouse), cmp.Compare(a.Variant, b.Variant))
+	})
+	return pgx.BeginFunc(ctx, tx, func(t pgx.Tx) error {
+		for _, line := range ordered {
+			m := Movement{Kind: "reserve", Warehouse: line.Warehouse, Variant: line.Variant, Quantity: line.Quantity}
+			if err := Apply(ctx, t, actor, org, shop, line.Key, m); err != nil {
+				return err
 			}
 		}
 		return nil
