@@ -185,27 +185,6 @@
     ]
   },
   {
-    "parent": "KHA-17",
-    "requires": [
-      "KHA-4",
-      "KHA-8",
-      "KHA-9",
-      "KHA-10",
-      "KHA-11",
-      "KHA-12",
-      "KHA-13",
-      "KHA-14",
-      "KHA-15",
-      "KHA-16"
-    ],
-    "children": [
-      "KHA-86",
-      "KHA-87",
-      "KHA-83",
-      "KHA-84"
-    ]
-  },
-  {
     "parent": "KHA-18",
     "requires": [
       "KHA-2",
@@ -222,8 +201,7 @@
       "KHA-13",
       "KHA-14",
       "KHA-15",
-      "KHA-16",
-      "KHA-17"
+      "KHA-16"
     ],
     "children": [
       "KHA-54",
@@ -249,6 +227,27 @@
       "KHA-78",
       "KHA-70",
       "KHA-76"
+    ]
+  },
+  {
+    "parent": "KHA-17",
+    "requires": [
+      "KHA-4",
+      "KHA-8",
+      "KHA-9",
+      "KHA-10",
+      "KHA-11",
+      "KHA-12",
+      "KHA-13",
+      "KHA-14",
+      "KHA-15",
+      "KHA-16"
+    ],
+    "children": [
+      "KHA-86",
+      "KHA-87",
+      "KHA-83",
+      "KHA-84"
     ]
   }
 ]
