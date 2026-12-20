@@ -188,6 +188,75 @@ func checkReservations(t *testing.T, p *pgxpool.Pool, admin *pgx.Conn) {
 	if err != nil || tag.RowsAffected() != 1 {
 		t.Fatalf("custom deadline changed on retry: %v %v", tag, err)
 	}
+	t.Run("T11", func(t *testing.T) {
+		var slot string
+		if err := admin.QueryRow(ctx, `INSERT INTO tezroq.calendar_slots(organization_id,store_id,starts_at,capacity)
+ VALUES($1,$2,now()+interval '1 day',2) RETURNING id`, seedAtlas, seedChil).Scan(&slot); err != nil {
+			t.Fatal(err)
+		}
+		book := func(i int) error {
+			var result error
+			err := WithinTx(ctx, p, func(tx pgx.Tx) error {
+				line := inventory.ReservationLine{Key: "scheduled-" + strconv.Itoa(i), Warehouse: warehouse, Variant: ids[1+i%2], Quantity: "1"}
+				_, result = inventory.ReserveScheduledOrder(ctx, tx, seedMulti, seedAtlas, seedChil, []inventory.ReservationLine{line}, inventory.SlotRequest{ID: slot, Units: 2})
+				return nil // Commit even on rejection to verify savepoint rollback.
+			})
+			if err != nil {
+				return err
+			}
+			return result
+		}
+		if err := book(0); !errors.Is(err, inventory.ErrStock) {
+			t.Fatalf("expected stock rejection: %v", err)
+		}
+		if err := WithinTx(ctx, p, func(tx pgx.Tx) error {
+			for i, id := range ids[1:] {
+				if err := inventory.Apply(ctx, tx, seedMulti, seedAtlas, seedChil, "calendar-"+strconv.Itoa(i), inventory.Movement{Kind: "receipt", Warehouse: warehouse, Variant: id, Quantity: "50"}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		start := make(chan struct{})
+		type outcome struct {
+			i   int
+			err error
+		}
+		done := make(chan outcome, attempts)
+		for i := range attempts {
+			go func() { <-start; done <- outcome{i, book(i)} }()
+		}
+		close(start)
+		winner := -1
+		for range attempts {
+			r := <-done
+			if r.err == nil {
+				if winner >= 0 {
+					t.Error("oversold slot")
+				}
+				winner = r.i
+			} else if !errors.Is(r.err, inventory.ErrCapacity) {
+				t.Errorf("unexpected rejection: %v", r.err)
+			}
+		}
+		if winner < 0 {
+			t.Fatal("no winner")
+		}
+		if err := book(winner); err != nil {
+			t.Fatal(err)
+		}
+		var ok bool
+		if err := admin.QueryRow(ctx, `SELECT sum(reserved)=3 AND
+ (SELECT count(*)=1 FROM tezroq.reservations WHERE slot_id=$1)
+ FROM tezroq.stock_balances WHERE variant_id::text=ANY($2)`, slot, ids[1:]).Scan(&ok); err != nil || !ok {
+			t.Fatalf("partial hold: %v", err)
+		}
+		if _, err := admin.Exec(ctx, "UPDATE tezroq.reservations SET status='confirmed' WHERE slot_id=$1", slot); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func checkExpiry(t *testing.T, p *pgxpool.Pool, url string) {
