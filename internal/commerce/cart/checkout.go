@@ -28,6 +28,7 @@ var (
 // source participate in the request hash, never a freshly computed estimate.
 type CheckoutRequest struct {
 	Draft                               Draft
+	Address                             string `json:",omitempty"`
 	Warehouse, Contact, PricingRevision string
 	SettingsVersion                     int64
 	Media                               []string
@@ -122,12 +123,15 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		if err != nil {
 			return err
 		}
-		_, err = t.Exec(ctx, `INSERT INTO tezroq.orders(organization_id,store_id,id,actor_id,request_key,request_hash,contact,currency,total,reservation_id,media_ids)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::text[]::uuid[],'{}'))`, org, shop, id, actor, key, hash[:], r.Contact, currency, estimate.Total, reservation, r.Media)
+		_, err = t.Exec(ctx, `INSERT INTO tezroq.orders(organization_id,store_id,id,actor_id,request_key,request_hash,contact,currency,total,reservation_id,media_ids,source,policy_version,pricing_revision,branch_id)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::text[]::uuid[],'{}'),$12,$13,$14,$15)`, org, shop, id, actor, key, hash[:], r.Contact, currency, estimate.Total, reservation, r.Media, r.Draft.Source, version, estimate.Version, branch)
 		if err != nil {
 			return err
 		}
-		_, err = t.Exec(ctx, `INSERT INTO tezroq.order_history(organization_id,store_id,order_id,version,actor_id,status,reason) VALUES($1,$2,$3,1,$4,'pending','checkout')`, org, shop, id, actor)
+		if err = saveItems(ctx, t, id, r.Draft, estimate.Merchandise, s.Book); err != nil {
+			return err
+		}
+		_, err = t.Exec(ctx, `INSERT INTO tezroq.order_history(organization_id,store_id,order_id,version,actor_id,status,reason,address) VALUES($1,$2,$3,1,$4,'pending','checkout',$5)`, org, shop, id, actor, r.Address)
 		if err != nil {
 			return err
 		}
@@ -138,4 +142,22 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		return "", err
 	}
 	return id, nil
+}
+
+func saveItems(ctx context.Context, t pgx.Tx, id string, d Draft, q pricing.Quote, book pricing.Book) error {
+	for i, line := range d.Lines {
+		x := line.Selection
+		tag, err := t.Exec(ctx, `INSERT INTO tezroq.order_items
+ (organization_id,store_id,order_id,line_no,variant_id,name,sku,combination,cost_minor,unit,quantity,selected_fields,unit_price,gross,discount)
+ SELECT v.organization_id,v.store_id,$3,$4,v.id,p.name,v.sku,v.combination,p.cost_minor,$6,$7::text::numeric,coalesce($8::text[],'{}'),$9,$10,$11
+ FROM tezroq.variants v JOIN tezroq.products p ON (p.organization_id,p.store_id,p.id)=(v.organization_id,v.store_id,v.product_id)
+ WHERE v.organization_id=$1 AND v.store_id=$2 AND v.id=$5`, d.Scope.OrganizationID, d.Scope.StoreID, id, i+1, x.VariantID, x.Unit, x.Quantity, x.Extras, book[x.VariantID].Minor, q.Gross[i], q.Gross[i]-q.Lines[i])
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return ErrScope
+		}
+	}
+	return nil
 }
