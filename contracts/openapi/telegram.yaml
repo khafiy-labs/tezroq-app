@@ -27,13 +27,14 @@ paths:
           application/json:
             schema:
               type: object
-              required: [update_id, callback_query]
+              required: [update_id]
               properties:
                 update_id: { type: integer, minimum: 0 }
                 callback_query:
                   type: object
-                  required: [from, data]
+                  required: [id, from, data]
                   properties:
+                    id: { type: string }
                     from:
                       type: object
                       required: [id]
@@ -42,11 +43,24 @@ paths:
                     data:
                       type: string
                       example: process:00000000-0000-4000-8000-000000000001:4
+      description: >
+        Telegram resends every update that gets no 2xx answer, so every outcome
+        a retry cannot change returns 200. Other update types and unsupported
+        callback data are ignored. For a callback, the body asks Telegram to
+        answer it, and the seller sees the outcome (processed, no seller link,
+        no permission, order not found, order already changed).
       responses:
-        '200': { description: Applied or previously processed for this bot }
-        '400': { description: Invalid update or unsupported callback }
+        '200':
+          description: Handled, ignored or previously processed for this bot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [method, callback_query_id, text]
+                properties:
+                  method: { type: string, const: answerCallbackQuery }
+                  callback_query_id: { type: string }
+                  text: { type: string }
+        '400': { description: Malformed JSON or missing update_id }
         '401': { description: Unknown bot or invalid secret }
-        '403': { description: Missing seller link or current permission }
-        '404': { description: Order unavailable }
-        '409': { description: Stale version or incompatible status }
         '500': { description: Retry after database failure }
