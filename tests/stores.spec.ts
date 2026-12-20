@@ -9,6 +9,17 @@ test.beforeEach(async ({ page }) => {
 				(path.startsWith("/assets/") ? path : "/index.html"),
 		});
 	});
+	await page.route("**/dashboard", (route) =>
+		route.fulfill({
+			json: {
+				items: [],
+				orders: true,
+				finance: false,
+				stock: false,
+				actions: {},
+			},
+		}),
+	);
 	await page.route("**/api/v1/stores", (route) =>
 		route.fulfill({
 			json: {
@@ -88,4 +99,33 @@ test("clear visible store data before the switch responds", async ({
 	await page.getByLabel("Do‘kon").selectOption("b");
 	expect(await page.getByText(/alpha/).count()).toBe(0);
 	await expect(page.getByLabel("Do‘kon")).toBeDisabled();
+});
+test("dashboard separates handovers, advances and yesterday", async ({
+	page,
+}) => {
+	await page.route("**/dashboard", (route) =>
+		route.fulfill({
+			json: {
+				orders: true,
+				finance: true,
+				stock: false,
+				currency: "UZS",
+				actions: {},
+				items: [
+					{ Kind: "handover", ID: "sale", Value: "900", Day: 0 },
+					{ Kind: "receipt", ID: "advance", Value: "200", Day: 0 },
+					{ Kind: "handover", ID: "old", Value: "400", Day: 1 },
+				],
+			},
+		}),
+	);
+	await page.goto(origin);
+	const sales = page.getByRole("button", { name: /Savdo/ });
+	await expect(sales).toContainText("900 UZS");
+	await expect(sales).toContainText("400 UZS");
+	await sales.click();
+	await expect(page.locator("li")).toHaveText("sale · 900");
+	await page.getByRole("button", { name: /Tushum/ }).click();
+	await expect(page.locator("li")).toHaveText("advance · 200");
+	await expect(page.getByText(/Kam qoldiq/)).toHaveCount(0);
 });

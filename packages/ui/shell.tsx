@@ -1,3 +1,4 @@
+import { Menu, extra } from "./admin";
 import { StorePanel } from "./stores";
 import { ProductExample } from "./example";
 import {
@@ -13,27 +14,40 @@ import { createRoot } from "react-dom/client";
 import { messages } from "../i18n";
 import "../design-tokens/theme.css";
 
-type Page = "home" | "orders" | "products" | "catalog" | "cart";
+type Page =
+	| keyof typeof extra
+	| "home"
+	| "orders"
+	| "products"
+	| "catalog"
+	| "cart";
 export function mount(
 	app: "admin" | "storefront",
 	pages: Record<string, Page>,
 ) {
+	if (app === "admin")
+		for (const key of Object.keys(extra)) pages["/" + key] = key as Page;
 	function Shell() {
 		const path = useLocation().pathname.replace(/\/+$/, "") || "/";
 		const page = pages[path];
 		const [lang, setLang] = useState<keyof typeof messages>("uz-Latn");
 		const [dark, setDark] = useState(false);
-		const t = messages[lang];
+		const t: Record<string, string> = {
+			...messages[lang],
+			...Object.fromEntries(
+				Object.entries(extra).map(([k, v]) => [k, v[lang === "ru" ? 1 : 0]]),
+			),
+		};
 		const title = t[page ?? "missing"];
 		const main = useRef<HTMLElement>(null);
 		const previous = useRef(path);
 		useLayoutEffect(() => {
 			document.documentElement.lang = lang;
 			document.documentElement.dataset.theme = dark ? "dark" : "light";
-			document.title = `${title} · ${t[app]} · Tezroq`;
+			document.title = `${title} · ${messages[lang][app]} · Tezroq`;
 			if (previous.current !== path) main.current?.focus();
 			previous.current = path;
-		}, [lang, dark, path, title, t, app]);
+		}, [lang, dark, path, title, app]);
 		return (
 			<>
 				<a className="skip" href="#content">
@@ -67,8 +81,14 @@ export function mount(
 						{t.dark}
 					</button>
 				</header>
-				<nav aria-label={t[app]}>
-					{Object.entries(pages).map(([to, key]) => (
+				<nav className={app} aria-label={t[app]}>
+					{(app === "admin"
+						? ["/", "/orders", "/create", "/products", "/menu"].map((to) => [
+								to,
+								pages[to],
+							])
+						: Object.entries(pages)
+					).map(([to, key]) => (
 						<Link key={to} to={to} activeOptions={{ exact: true }}>
 							{t[key]}
 						</Link>
@@ -76,11 +96,17 @@ export function mount(
 				</nav>
 				<main id="content" ref={main} tabIndex={-1}>
 					<h1>{title}</h1>
-					{app === "admin" && page === "home" && <StorePanel lang={lang} />}
+					{app === "admin" && (page === "home" || page === "create") && (
+						<StorePanel lang={lang} create={page === "create"} />
+					)}
+					{app === "admin" && (page === "menu" || page === "home") && (
+						<Menu ru={lang === "ru"} t={t} />
+					)}
 					{page === "products" ? (
 						<ProductExample ru={lang === "ru"} />
 					) : (
-						page && <p>{page === "home" ? t.welcome : t.empty}</p>
+						page &&
+						!["home", "create", "menu"].includes(page) && <p>{t.empty}</p>
 					)}
 				</main>
 			</>
