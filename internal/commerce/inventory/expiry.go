@@ -73,6 +73,17 @@ func TransitionOrder(ctx context.Context, tx pgx.Tx, org, shop, id, actor, statu
 		return err
 	}
 	if tag.RowsAffected() != 1 {
+		// An unpaid order whose hold already expired has no stock left to
+		// release, so it can still be cancelled.
+		var released bool
+		if next == "released" {
+			if err := tx.QueryRow(ctx, `SELECT status='released' FROM tezroq.reservations WHERE organization_id=$1 AND store_id=$2 AND id=$3`, org, shop, id).Scan(&released); err != nil {
+				return err
+			}
+		}
+		if released {
+			return nil
+		}
 		return ErrStock
 	}
 	if next == "confirmed" {

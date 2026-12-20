@@ -88,4 +88,5 @@ func TestRuntimeGrants(t *testing.T) {
 	}
 	t.Run("checkout", func(t *testing.T) { checkCheckout(t, u.String()) })
 	t.Run("quotes", func(t *testing.T) { checkQuotes(t, u.String()) })
+	t.Run("clothing", func(t *testing.T) { checkClothing(t, u.String()) })
 }
