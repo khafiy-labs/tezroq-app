@@ -30,3 +30,18 @@ func TestTelegramMessage(t *testing.T) {
 		}
 	}
 }
+
+func TestT07TelegramRecovery(t *testing.T) {
+	status := http.StatusServiceUnavailable
+	transport := botTransport(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"ok":true}`))}, nil
+	})
+	send := func() bool { return telegramMessage(t.Context(), "fixture", 42, "test", transport) }
+	if send() {
+		t.Fatal("accepted during Telegram outage")
+	}
+	status = http.StatusOK
+	if !send() {
+		t.Fatal("fresh message rejected after recovery")
+	}
+}

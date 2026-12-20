@@ -2,6 +2,7 @@ package database
 
 import (
 	"fmt"
+	"net/url"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 
 // checkQuota committed ten creations and rolled one back with the worker offline.
 func checkEvents(t *testing.T, p *pgxpool.Pool, url string) {
+	t.Setenv("TELEGRAM_BOT_TOKEN", "")
 	ctx := t.Context()
 	admin, err := pgx.Connect(ctx, url)
 	if err != nil {
@@ -124,4 +126,58 @@ VALUES($1,$2,$3,'ru',true)`, seedAtlas, seedChil, seedMulti); err != nil {
 	if err := admin.QueryRow(ctx, `SELECT count(*) FROM tezroq.audit_log WHERE request_id='recovery' AND actor_id=$1 AND store_id=$2 AND diff->>'job_id'=$3`, seedMulti, seedChil, fmt.Sprint(job)).Scan(&count); err != nil || count != 1 {
 		t.Fatal(count, err)
 	}
+}
+
+// Checkout committed with the previous River worker stopped. Order events
+// produce receipts only. checkEvents exercises Telegram fallback for quotas.
+func checkOrderRecovery(t *testing.T, admin *pgx.Conn, dsn, order string) {
+	ctx := t.Context()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	var id string
+	must(admin.QueryRow(ctx, `SELECT id::text FROM tezroq.outbox
+ WHERE order_id=$1 AND kind='order.created.v1' AND dispatched_at IS NULL`, order).Scan(&id))
+	u, err := url.Parse(dsn)
+	must(err)
+	u.User = url.User(Worker)
+	pool, err := Open(ctx, u.String(), Worker, "1", 2*time.Second)
+	must(err)
+	defer pool.Close()
+	sender, err := events.New(pool)
+	must(err)
+	for range 2 {
+		must(events.Dispatch(ctx, pool, sender))
+	}
+	_, err = sender.Insert(ctx, events.Receipt{EventID: id}, nil)
+	must(err)
+	worker, err := events.New(pool)
+	must(err)
+	start := time.Now()
+	must(worker.Start(ctx))
+	defer worker.Stop(ctx)
+	for {
+		var done bool
+		must(admin.QueryRow(ctx, `SELECT count(*)=2 AND bool_and(state='completed')
+ FROM jobs.river_job WHERE args->>'event_id'=$1`, id).Scan(&done))
+		if done {
+			break
+		}
+		if time.Since(start) > 15*time.Second {
+			t.Fatal("order jobs did not drain")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	var count int
+	must(admin.QueryRow(ctx, `SELECT count(*) FROM tezroq.orders o
+ JOIN tezroq.outbox e ON e.order_id=o.id
+ JOIN tezroq.inbox i ON i.event_id=e.id AND i.store_id=o.store_id AND i.organization_id=o.organization_id
+ WHERE o.id=$1 AND e.id=$2 AND e.dispatched_at IS NOT NULL AND i.consumer='receipt'`, order, id).Scan(&count))
+	if count != 1 {
+		t.Fatalf("expected one retained order receipt, got %d", count)
+	}
+	t.Logf("T07: 1 pending event, 2 completed jobs, 0 remaining, 1 order receipt in %s", time.Since(start))
 }
