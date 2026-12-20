@@ -1,0 +1,367 @@
+package catalog
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type result map[string]any
+type problem struct {
+	status        int
+	code, request string
+	current       any
+}
+
+func (p problem) Error() string { return p.code }
+func (p problem) WriteError(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(p.status)
+	json.NewEncoder(w).Encode(result{"error": result{"code": p.code, "message_key": "catalog." + strings.ToLower(p.code), "request_id": p.request, "fields": []any{}}, "current": p.current})
+}
+
+var invalid = errors.New("invalid input")
+var conflict = errors.New("version conflict")
+var forbidden = errors.New("forbidden")
+
+func failure(r *http.Request, out any, err error) error {
+	if err == nil {
+		return nil
+	}
+	var db *pgconn.PgError
+	errors.As(err, &db)
+	status, code := 500, "CATALOG_FAILED"
+	switch {
+	case errors.Is(err, pricing.ErrPriceChanged):
+		status, code = 409, "PRICE_CHANGED"
+	case errors.Is(err, store.ErrProductLimit):
+		status, code = 422, "PRODUCT_LIMIT"
+	case errors.Is(err, pgx.ErrNoRows), errors.Is(err, store.ErrNotMember):
+		status, code = 404, "NOT_FOUND"
+	case err == forbidden:
+		status, code = 403, "FORBIDDEN"
+	case err == conflict, db != nil && db.Code == "23505":
+		status, code = 409, "CONFLICT"
+	case err == invalid, err == ErrSearch, db != nil && (strings.HasPrefix(db.Code, "22") || strings.HasPrefix(db.Code, "23")):
+		status, code = 422, "INVALID_INPUT"
+	}
+	if code != "PRICE_CHANGED" {
+		out = nil
+	}
+	return problem{status, code, middleware.GetReqID(r.Context()), out}
+}
+
+type input struct {
+	Product
+	ProductID               string  `json:"product_id"`
+	Parent                  *string `json:"parent_id"`
+	Media                   string  `json:"media_id"`
+	Price                   *string `json:"price_minor"`
+	Options                 map[string]string
+	Status, Prefix, Version string
+	Lines                   []pricing.Selection
+}
+
+func sellerRequest(w http.ResponseWriter, r *http.Request, tx pgx.Tx, user string, s *login.Seller, kind string) (any, error) {
+	ctx, method := r.Context(), r.Method
+	if s.StoreID != chi.URLParam(r, "store_id") {
+		return nil, pgx.ErrNoRows
+	}
+	if err := store.Scope(ctx, tx, user, s.OrganizationID, s.StoreID); err != nil {
+		return nil, err
+	}
+	m, err := access.Load(ctx, tx, s.OrganizationID, s.StoreID, user)
+	if err != nil {
+		return nil, err
+	}
+	read := method == "GET" || strings.HasPrefix(kind, "prices/")
+	if read && !m.Allows(access.CatalogRead) || !read && !m.Allows(access.CatalogWrite) {
+		return nil, forbidden
+	}
+	a := Writer{tx, s.OrganizationID, s.StoreID}
+	if method == "GET" {
+		return a.read(r, kind, false, m.Allows(access.ProductCostRead))
+	}
+	var b input
+	if method != "DELETE" {
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&b) != nil || dec.Decode(new(any)) != io.EOF {
+			return nil, invalid
+		}
+	}
+	if read {
+		return a.price(ctx, b, kind == "prices/confirm")
+	}
+	id := chi.URLParam(r, "id")
+	if id == "" {
+		return a.create(ctx, kind, b)
+	}
+	return a.edit(ctx, kind, id, r.Header.Get("If-Match"), method, b)
+}
+
+func Register(router chi.Router, h store.Handler) {
+	const base = "/api/v1/stores/{store_id}/"
+	for _, kind := range []string{"products", "categories", "variants", "attributes", "images", "prices/calculate", "prices/confirm", "products/{id}/copy"} {
+		for _, method := range []string{"GET", "POST", "PATCH", "DELETE"} {
+			path := base + kind
+			if strings.Contains(kind, "/") && method != "POST" {
+				continue
+			}
+			if method == "PATCH" || method == "DELETE" {
+				path += "/{id}"
+			}
+			handler := func(w http.ResponseWriter, r *http.Request) {
+				status := 200
+				if method == "POST" && !strings.HasPrefix(kind, "prices/") {
+					status = 201
+				}
+				h.SellerStatus(w, r, method != "GET", status, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
+					out, err := sellerRequest(w, r, tx, user, s, kind)
+					return out, failure(r, out, err)
+				})
+			}
+			router.MethodFunc(method, path, handler)
+			if method == "GET" {
+				router.Get(path+"/{id}", handler)
+			}
+		}
+	}
+	// Bound concurrent anonymous searches to protect the shared connection pool.
+	capacity := 1
+	if h.DB != nil {
+		capacity = max(1, int(h.DB.Config().MaxConns)/2)
+	}
+	slots := make(chan struct{}, capacity)
+	public := func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
+		default:
+			problem{429, "RATE_LIMITED", middleware.GetReqID(r.Context()), nil}.WriteError(w)
+			return
+		}
+		ctx := r.Context()
+		var out any
+		err := pgx.BeginFunc(ctx, h.DB, func(tx pgx.Tx) error {
+			a := Writer{tx: tx}
+			slug := chi.URLParam(r, "slug")
+			if _, err := tx.Exec(ctx, "SELECT set_config('app.shop_slug',$1,true)", slug); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, "SELECT organization_id,id FROM tezroq.stores WHERE slug=$1", slug).Scan(&a.org, &a.shop); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, "SELECT set_config('app.organization_id',$1,true),set_config('app.store_id',$2,true)", a.org, a.shop)
+			if err != nil {
+				return err
+			}
+			out, err = a.read(r, "products", true, false)
+			return err
+		})
+		if err != nil {
+			failure(r, nil, err).(problem).WriteError(w)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(out)
+	}
+	router.Get("/api/v1/shop/{slug}/products", public)
+	router.Get("/api/v1/shop/{slug}/products/{id}", public)
+}
+
+func (a Writer) price(ctx context.Context, b input, confirm bool) (any, error) {
+	if len(b.Lines) == 0 || len(b.Lines) > 100 || confirm && b.Version == "" {
+		return nil, invalid
+	}
+	book := pricing.Book{}
+	terms := pricing.Terms{}
+	for i, line := range b.Lines {
+		var rate pricing.Rate
+		err := a.tx.QueryRow(ctx, `SELECT p.unit,s.currency,v.price_minor FROM tezroq.variants v JOIN tezroq.products p ON p.id=v.product_id JOIN tezroq.stores s ON s.id=v.store_id WHERE v.id=$1 AND v.price_minor IS NOT NULL FOR SHARE OF v,p`, line.VariantID).Scan(&rate.Unit, &rate.Currency, &rate.Minor)
+		if err != nil {
+			return nil, err
+		}
+		book[line.VariantID] = rate
+		terms.Lines = append(terms.Lines, pricing.OrderLine{ID: strconv.Itoa(i), Selection: line})
+	}
+	var e pricing.Estimate
+	var err error
+	if confirm {
+		e, err = book.Confirm(terms, time.Now(), b.Version)
+	} else {
+		e, err = book.Estimate(terms, time.Now())
+	}
+	if err != nil && err != pricing.ErrPriceChanged {
+		return nil, invalid
+	}
+	money := func(x int64) Money { return Money{strconv.FormatInt(x, 10), e.Merchandise.Currency} }
+	lines := []Money{}
+	for _, x := range e.Merchandise.Lines {
+		lines = append(lines, money(x))
+	}
+	return result{"total": money(e.Total), "lines": lines, "version": e.Version}, err
+}
+
+// Only registered resource names can select SQL identifiers.
+var tables = map[string]string{"products": "products", "categories": "categories", "variants": "variants", "attributes": "attributes", "images": "product_media"}
+
+func (a Writer) read(r *http.Request, kind string, public, cost bool) (any, error) {
+	ctx := r.Context()
+	id := chi.URLParam(r, "id")
+	q := r.URL.Query()
+	limit := 25
+	if q.Has("limit") {
+		limit, _ = strconv.Atoi(q.Get("limit"))
+		if limit < 1 || limit > 100 {
+			return nil, invalid
+		}
+	}
+	if kind == "products" && id == "" {
+		if public {
+			if q.Get("status") != "" && q.Get("status") != "published" {
+				return nil, invalid
+			}
+			q.Set("status", "published")
+		}
+		return search(ctx, a.tx, a.org, a.shop, Search{Query: q.Get("q"), Limit: limit, Category: q.Get("category_id"), Status: q.Get("status"), Cursor: q.Get("cursor"), OldestFirst: q.Get("order") == "asc"}, !public, cost)
+	}
+	fields := map[string]string{"products": "name,category_id,unit,status", "categories": "name,parent_id", "attributes": "name", "variants": "product_id,sku,barcode,combination,price_minor::text", "images": "product_id,media_id"}[kind]
+	where := "true"
+	if public {
+		fields = "name,category_id,unit"
+		where = "status='published'"
+	} else if kind == "products" && cost {
+		fields += ",CASE WHEN cost_minor IS NOT NULL THEN jsonb_build_object('amount_minor',cost_minor::text,'currency','UZS') END AS cost"
+	}
+	if kind == "products" {
+		fields += `,ARRAY(SELECT media_id FROM tezroq.product_media WHERE product_id=products.id) AS images,
+ (SELECT jsonb_agg(jsonb_build_object('id',id,'combination',combination,'price_minor',price_minor::text)) FROM tezroq.variants WHERE product_id=products.id) AS variants`
+	}
+	sql := "SELECT to_jsonb(x) FROM (SELECT id,xmin::text AS version," + fields + " FROM tezroq." + tables[kind] + " WHERE " + where
+	if id != "" {
+		var row result
+		err := a.tx.QueryRow(ctx, sql+" AND id=$1) x", id).Scan(&row)
+		return row, err
+	}
+	rows, err := a.tx.Query(ctx, sql+" AND id>coalesce(nullif($1,'')::uuid,'00000000-0000-0000-0000-000000000000') ORDER BY id LIMIT $2) x", q.Get("cursor"), limit+1)
+	if err != nil {
+		return nil, err
+	}
+	items, err := pgx.CollectRows(rows, pgx.RowTo[result])
+	if err != nil {
+		return nil, err
+	}
+	next := ""
+	if len(items) > limit {
+		items = items[:limit]
+		next = items[limit-1]["id"].(string)
+	}
+	return result{"items": items, "next_cursor": next}, nil
+}
+
+func (a Writer) create(ctx context.Context, kind string, b input) (any, error) {
+	var id string
+	var err error
+	switch kind {
+	case "categories":
+		id, err = a.Category(ctx, b.Name, b.Parent)
+	case "products":
+		id, err = a.Create(ctx, b.Product)
+	case "attributes":
+		err = a.tx.QueryRow(ctx, "INSERT INTO tezroq.attributes(organization_id,store_id,name) VALUES($1,$2,$3) RETURNING id", a.org, a.shop, b.Name).Scan(&id)
+	case "variants":
+		if err = a.add(ctx, b.ProductID, Variant{SKU: b.SKU, Barcode: b.Barcode, Options: b.Options}); err == nil {
+			err = a.tx.QueryRow(ctx, "UPDATE tezroq.variants SET price_minor=$2 WHERE sku=$1 RETURNING id", b.SKU, b.Price).Scan(&id)
+		}
+	case "images":
+		err = a.tx.QueryRow(ctx, `INSERT INTO tezroq.product_media(organization_id,store_id,product_id,media_id)
+ SELECT organization_id,store_id,$1,id FROM tezroq.media WHERE id=$2 AND expires_at IS NULL AND mime LIKE 'image/%' RETURNING id`, b.ProductID, b.Media).Scan(&id)
+	}
+	return result{"id": id}, err
+}
+
+func (a Writer) edit(ctx context.Context, kind, id, match, method string, b input) (any, error) {
+	if kind == "products/{id}/copy" {
+		kind = "products"
+	}
+	table := "tezroq." + tables[kind]
+	// Serialize category moves so the cycle trigger sees concurrent moves.
+	if kind == "categories" && method == "PATCH" {
+		if _, err := a.tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", a.shop); err != nil {
+			return nil, err
+		}
+	}
+	var version string
+	if err := a.tx.QueryRow(ctx, "SELECT xmin::text FROM "+table+" WHERE id=$1 FOR UPDATE", id).Scan(&version); err != nil {
+		return nil, err
+	}
+	if match == "" {
+		return nil, invalid
+	}
+	if strings.Trim(match, "\"") != version {
+		return nil, conflict
+	}
+	if method == "POST" {
+		copyID, err := a.Copy(ctx, id, b.Prefix)
+		return result{"id": copyID}, err
+	}
+	if method == "DELETE" {
+		var cleanup []string
+		switch kind {
+		case "products":
+			cleanup = []string{"DELETE FROM tezroq.option_values WHERE variant_id IN (SELECT id FROM tezroq.variants WHERE product_id=$1)", "DELETE FROM tezroq.variants WHERE product_id=$1", "DELETE FROM tezroq.product_media WHERE product_id=$1"}
+		case "variants":
+			cleanup = []string{"DELETE FROM tezroq.option_values WHERE variant_id=$1"}
+		}
+		for _, sql := range cleanup {
+			if _, err := a.tx.Exec(ctx, sql, id); err != nil {
+				return nil, err
+			}
+		}
+		_, err := a.tx.Exec(ctx, "DELETE FROM "+table+" WHERE id=$1", id)
+		return result{"id": id}, err
+	}
+	var err error
+	switch kind {
+	case "products":
+		if b.Status != "" {
+			if b.Status != "published" && b.Status != "archived" {
+				return nil, invalid
+			}
+			err = a.Transition(ctx, id, b.Status)
+		} else {
+			_, err = a.tx.Exec(ctx, "UPDATE tezroq.products SET name=coalesce(nullif($2,''),name),category_id=coalesce(nullif($3,'')::uuid,category_id),unit=coalesce(nullif($4,''),unit) WHERE id=$1", id, b.Name, b.Category, b.Unit)
+		}
+	case "categories":
+		_, err = a.tx.Exec(ctx, "UPDATE tezroq.categories SET name=coalesce(nullif($2,''),name),parent_id=coalesce($3,parent_id) WHERE id=$1", id, b.Name, b.Parent)
+	case "attributes":
+		tag, e := a.tx.Exec(ctx, "UPDATE tezroq.attributes SET name=$2 WHERE id=$1 AND NOT EXISTS(SELECT FROM tezroq.option_values WHERE attribute_id=$1)", id, b.Name)
+		err = e
+		if e == nil && tag.RowsAffected() == 0 {
+			return nil, conflict
+		}
+	case "images":
+		tag, e := a.tx.Exec(ctx, "UPDATE tezroq.product_media SET media_id=$2 WHERE id=$1 AND EXISTS(SELECT FROM tezroq.media WHERE id=$2 AND expires_at IS NULL AND mime LIKE 'image/%')", id, b.Media)
+		err = e
+		if e == nil && tag.RowsAffected() == 0 {
+			return nil, pgx.ErrNoRows
+		}
+	case "variants":
+		_, err = a.tx.Exec(ctx, "UPDATE tezroq.variants SET sku=coalesce(nullif($2,''),sku),barcode=coalesce(nullif($3,''),barcode),price_minor=coalesce($4,price_minor) WHERE id=$1", id, b.SKU, b.Barcode, b.Price)
+	}
+	return result{"id": id}, err
+}
