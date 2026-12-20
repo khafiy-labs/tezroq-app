@@ -93,7 +93,16 @@ func settle(ctx context.Context, tx pgx.Tx, org, shop, id, actor, kind, prefix s
 		return err
 	}
 	if len(ids) == 0 {
-		return ErrInvalid
+		// A made-to-order hold (an accepted quote) has no stock lines at all.
+		// Lines without movements still mean corrupt data.
+		var lines bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM tezroq.reservation_items WHERE organization_id=$1 AND store_id=$2 AND reservation_id=$3)`, org, shop, id).Scan(&lines); err != nil {
+			return err
+		}
+		if lines {
+			return ErrInvalid
+		}
+		return nil
 	}
 	query := `WITH released AS (
  UPDATE tezroq.stock_balances b SET reserved=b.reserved-m.reserved_delta%s FROM tezroq.stock_movements m
