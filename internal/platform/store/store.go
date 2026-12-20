@@ -95,6 +95,10 @@ func reply(w http.ResponseWriter, status int, body any) {
 }
 
 func fail(w http.ResponseWriter, err error) {
+	if custom, ok := err.(interface{ WriteError(http.ResponseWriter) }); ok {
+		custom.WriteError(w)
+		return
+	}
 	var e *apiError
 	if !errors.As(err, &e) {
 		e = &apiError{status: 500, code: "STORE_FAILED"}
@@ -143,9 +147,11 @@ func (h Handler) Register(r chi.Router) {
 
 // seller runs fn in one transaction with the authenticated seller.
 func (h Handler) seller(w http.ResponseWriter, r *http.Request, write bool, fn func(pgx.Tx, string, *login.Seller) (any, error)) {
-	h.sellerStatus(w, r, write, http.StatusOK, fn)
+	h.SellerStatus(w, r, write, http.StatusOK, fn)
 }
-func (h Handler) sellerStatus(w http.ResponseWriter, r *http.Request, write bool, status int, fn func(pgx.Tx, string, *login.Seller) (any, error)) {
+
+// SellerStatus runs a seller operation in a session-bound transaction and writes its response.
+func (h Handler) SellerStatus(w http.ResponseWriter, r *http.Request, write bool, status int, fn func(pgx.Tx, string, *login.Seller) (any, error)) {
 	if write && (h.Origin == "" || r.Header.Get("Origin") != h.Origin) {
 		fail(w, errOrigin)
 		return
@@ -508,7 +514,7 @@ func (h Handler) export(w http.ResponseWriter, r *http.Request) {
 	if create {
 		status = 202
 	}
-	h.sellerStatus(w, r, create, status, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
+	h.SellerStatus(w, r, create, status, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
 		if chi.URLParam(r, "store_id") != s.StoreID {
 			return nil, errForbidden
 		}

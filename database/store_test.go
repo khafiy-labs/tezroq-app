@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/catalog"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
 
@@ -59,9 +60,12 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 
 	router := chi.NewRouter()
 	store.Handler{DB: p, Origin: origin}.Register(router)
+	catalog.Register(router, store.Handler{DB: p, Origin: origin})
+	match := ""
 	call := func(method, path, cookie, from, body string, want int) map[string]any {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("If-Match", match)
 		if from != "" {
 			req.Header.Set("Origin", from)
 		}
@@ -122,6 +126,64 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 
 	// Switch to Alpha: defaults come from the configuration.
 	got := switchTo(cookieA, orgOne, alpha, 200)
+	t.Run("catalog HTTP", func(t *testing.T) {
+		defer exec("DELETE FROM tezroq.quota_usage WHERE store_id=$1", alpha)
+		defer exec("DELETE FROM tezroq.outbox WHERE store_id=$1 AND kind='product.quota_consumed.v1'", alpha)
+		base := "/api/v1/stores/" + alpha + "/"
+		api := func(method, path, body string, want int) map[string]any {
+			return call(method, base+path, cookieA, origin, body, want)
+		}
+		call("GET", base+"products", "", noOrigin, "", 401)
+		call("POST", base+"categories", cookieA, noOrigin, "{}", 403)
+		cat := api("POST", "categories", `{"name":"Apparel"}`, 201)["id"].(string)
+		body := `{"category":"` + cat + `","name":"Shirt","sku":"shirt","unit":"pcs"}`
+		id := api("POST", "products", body, 201)["id"].(string)
+		api("POST", "products", body, 409)
+		if len(api("GET", "products?q=shirt&limit=1", "", 200)["items"].([]any)) != 1 {
+			t.Fatal("search")
+		}
+		attr := api("POST", "attributes", `{"name":"size"}`, 201)["id"].(string)
+		match = api("GET", "attributes/"+attr, "", 200)["version"].(string)
+		api("PATCH", "attributes/"+attr, `{"name":"height"}`, 200)
+		match = api("GET", "attributes/"+attr, "", 200)["version"].(string)
+		api("DELETE", "attributes/"+attr, "", 200)
+		item := "products/" + id
+		product := api("GET", item, "", 200)
+		match = product["version"].(string)
+		call("GET", "/api/v1/shop/alpha/"+item, "", "", "", 404)
+		api("PATCH", item, `{"status":"published"}`, 200)
+		api("PATCH", item, `{"status":"archived"}`, 409)
+		pub := call("GET", "/api/v1/shop/alpha/"+item, "", "", "", 200)
+		if pub["status"] != nil || pub["cost"] != nil {
+			t.Fatal("private fields")
+		}
+		v := "variants/" + product["variants"].([]any)[0].(map[string]any)["id"].(string)
+		setPrice := func(n string) {
+			match = api("GET", v, "", 200)["version"].(string)
+			api("PATCH", v, `{"price_minor":"`+n+`"}`, 200)
+		}
+		setPrice("200")
+		lines := `"lines":[{"VariantID":"` + strings.TrimPrefix(v, "variants/") + `","unit":"pcs","quantity":"2"}]}`
+		quote := api("POST", "prices/calculate", "{"+lines, 200)
+		if quote["total"].(map[string]any)["amount_minor"] != "400" {
+			t.Fatal(quote)
+		}
+		accept := `{"version":"` + quote["version"].(string) + `",` + lines
+		api("POST", "prices/confirm", accept, 200)
+		setPrice("300")
+		if code(api("POST", "prices/confirm", accept, 409)) != "PRICE_CHANGED/" {
+			t.Fatal("stale quote")
+		}
+		exec("UPDATE tezroq.stores SET product_limit=1 WHERE id=$1", alpha)
+		api("POST", "products", strings.Replace(body, "shirt", "new", 1), 422)
+		exec("UPDATE tezroq.stores SET product_limit=NULL WHERE id=$1", alpha)
+		switchTo(cookieA, orgOne, beta, 200)
+		base = "/api/v1/stores/" + beta + "/"
+		api("GET", item, "", 404)
+		switchTo(cookieA, orgOne, alpha, 200)
+		match = ""
+	})
+
 	if got["slug"] != "alpha" || got["time_zone"] != "Asia/Tashkent" || got["locale"] != "uz-Latn" || got["currency"] != "UZS" {
 		t.Fatalf("defaults: %v", got)
 	}

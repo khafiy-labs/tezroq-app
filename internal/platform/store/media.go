@@ -63,7 +63,7 @@ func (h Handler) media(w http.ResponseWriter, r *http.Request) {
 		status = 201
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	h.sellerStatus(w, r, r.Method == "POST", status, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
+	h.SellerStatus(w, r, r.Method == "POST", status, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
 		if s.StoreID != chi.URLParam(r, "store_id") {
