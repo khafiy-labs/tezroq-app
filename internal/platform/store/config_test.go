@@ -35,3 +35,22 @@ func TestCapabilities(t *testing.T) {
 		}
 	}
 }
+
+func TestStorefront(t *testing.T) {
+	v := &storefront{Color: "#cc0022", Logo: "https://cdn.example/logo.png", Product: "https://t.me/demo_bot/shop?startapp=shirt"}
+	l := layers{Storefront: v}
+	if _, err := l.resolve(); err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []func(*storefront){
+		func(s *storefront) { s.Color = "red" },
+		func(s *storefront) { s.Logo = "javascript:x" },
+		func(s *storefront) { s.Product = "https://t.me.example/shop?startapp=x" },
+	} {
+		bad := *v
+		change(&bad)
+		if _, err := (layers{Storefront: &bad}).resolve(); err == nil {
+			t.Fatal(bad)
+		}
+	}
+}

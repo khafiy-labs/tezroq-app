@@ -35,6 +35,17 @@ components:
       type: object
       additionalProperties: false
       properties:
+        storefront:
+          type: object
+          additionalProperties: false
+          properties:
+            color: {type: string, pattern: '^#[0-9a-fA-F]{6}$'}
+            logo: {type: string, maxLength: 512, pattern: '^(https://[a-zA-Z0-9.-]+/[a-zA-Z0-9_./-]+)?$'}
+            open: {type: boolean}
+            require_name: {type: boolean}
+            require_phone: {type: boolean}
+            product_link: {type: string, pattern: '^(https://t[.]me/[a-zA-Z0-9_]+(/[a-zA-Z0-9_]+)?[?]startapp=[a-zA-Z0-9_-]{1,512})?$'}
+          required: [color]
         template: {$ref: '#/components/schemas/Layer'}
         store: {$ref: '#/components/schemas/Layer'}
         category: {$ref: '#/components/schemas/Layer'}
