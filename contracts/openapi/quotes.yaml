@@ -1,0 +1,147 @@
+openapi: 3.1.0
+info:
+  title: Tezroq individual quotes and production
+  version: 1.0.0
+  description: >
+    Quote states: requested → quoted → accepted → converted, or rejected or
+    expired. A new version supersedes the previous one; only the current
+    version can be accepted. Accepting creates one pending order (source
+    quote) whose required advance is the version's percent of the total,
+    rounded up. The order waits 7 days for its advance. Confirming the order
+    after the advance converts the quote and opens one production task:
+    queued → active → review → ready, and review → active with a reason.
+servers:
+  - url: /api/v1
+components:
+  securitySchemes:
+    seller: {type: apiKey, in: cookie, name: __Host-session}
+  parameters:
+    store: {name: store_id, in: path, required: true, schema: {type: string, format: uuid}}
+    id: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: {type: string, enum: [QUOTE_NOT_FOUND, FORBIDDEN, INVALID_QUOTE, QUOTE_VERSION_STALE, QUOTE_EXPIRED, STORE_NOT_FOUND]}
+    Quote:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        status: {type: string, enum: [requested, quoted, accepted, converted, rejected, expired]}
+        version: {type: integer}
+        contact: {type: string}
+        request: {type: string}
+        order_id: {type: [string, "null"], format: uuid}
+        total_minor: {type: [integer, "null"]}
+        currency: {type: [string, "null"]}
+        required_advance_minor: {type: [integer, "null"]}
+        valid_until: {type: [string, "null"], format: date-time}
+        production_task_id: {type: [string, "null"], format: uuid}
+  responses:
+    Forbidden: {description: Permission missing, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    NotFound: {description: Quote or task not in the active store, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    Invalid: {description: Invalid body or move, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    Stale: {description: Not the current version, or the quote expired, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+security: [{seller: []}]
+paths:
+  /stores/{store_id}/quotes:
+    parameters: [{$ref: '#/components/parameters/store'}]
+    post:
+      summary: Record a quote request (order.create on the warehouse branch)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [warehouse_id, contact, request]
+              properties:
+                warehouse_id: {type: string, format: uuid}
+                contact: {type: string}
+                request: {type: string, maxLength: 4000}
+      responses:
+        '201': {description: Created, content: {application/json: {schema: {type: object, properties: {id: {type: string, format: uuid}}}}}}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+  /stores/{store_id}/quotes/{id}:
+    parameters: [{$ref: '#/components/parameters/store'}, {$ref: '#/components/parameters/id'}]
+    get:
+      summary: Read a quote and its current version (order.read)
+      responses:
+        '200': {description: Quote, content: {application/json: {schema: {$ref: '#/components/schemas/Quote'}}}}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /stores/{store_id}/quotes/{id}/versions:
+    parameters: [{$ref: '#/components/parameters/store'}, {$ref: '#/components/parameters/id'}]
+    post:
+      summary: Price the quote with a new version (order.create)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expected_version, total_minor, advance_percent, valid_until]
+              properties:
+                expected_version: {type: integer, description: The version the seller saw}
+                total_minor: {type: integer, minimum: 1}
+                advance_percent: {type: integer, minimum: 0, maximum: 100}
+                valid_until: {type: string, format: date-time}
+      responses:
+        '201': {description: Version added, content: {application/json: {schema: {type: object, properties: {id: {type: string}, version: {type: integer}}}}}}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Stale'}
+        '422': {$ref: '#/components/responses/Invalid'}
+  /stores/{store_id}/quotes/{id}/accept:
+    parameters: [{$ref: '#/components/parameters/store'}, {$ref: '#/components/parameters/id'}]
+    post:
+      summary: Accept the current version on the buyer's behalf and create its order (order.create)
+      description: Accepting the accepted version again returns the same order. An earlier version or an expired one returns 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [version], properties: {version: {type: integer}}}
+      responses:
+        '200': {description: Order of the quote, content: {application/json: {schema: {type: object, properties: {id: {type: string}, order_id: {type: string, format: uuid}}}}}}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Stale'}
+  /stores/{store_id}/quotes/{id}/reject:
+    parameters: [{$ref: '#/components/parameters/store'}, {$ref: '#/components/parameters/id'}]
+    post:
+      summary: Reject a quote that was not accepted (order.create)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [expected_version], properties: {expected_version: {type: integer}}}
+      responses:
+        '200': {description: Rejected}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Stale'}
+  /stores/{store_id}/production-tasks/{id}/transitions:
+    parameters: [{$ref: '#/components/parameters/store'}, {$ref: '#/components/parameters/id'}]
+    post:
+      summary: Move a production task one step (order.update on the order branch)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expected_version, status]
+              properties:
+                expected_version: {type: integer}
+                status: {type: string, enum: [active, review, ready]}
+                reason: {type: string, description: Required for review → active}
+      responses:
+        '200': {description: Moved}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Stale'}
+        '422': {$ref: '#/components/responses/Invalid'}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
+	"github.com/khafiy-labs/tezroq-app/internal/modules/quote"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 	"strings"
@@ -125,5 +126,8 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 		}
 	}
 	_, err = t.Exec(ctx, `UPDATE tezroq.orders SET status=$4 WHERE organization_id=$1 AND store_id=$2 AND id=$3`, org, shop, e.OrderID, e.Status)
+	if err == nil && e.Status == "confirmed" {
+		err = quote.Convert(ctx, t, org, shop, e.OrderID)
+	}
 	return 200, err
 }

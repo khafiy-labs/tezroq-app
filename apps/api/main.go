@@ -10,6 +10,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations/webhook"
+	"github.com/khafiy-labs/tezroq-app/internal/modules/quote"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/organization"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
@@ -109,6 +110,7 @@ func main() {
 	stores.Register(handler)
 	catalog.Register(handler, stores)
 	cart.Register(handler, stores)
+	quote.Register(handler, stores)
 	var sandbox payment.Sandbox
 	if raw := os.Getenv("PAYMENT_SANDBOX"); raw != "" && json.Unmarshal([]byte(raw), &sandbox) != nil {
 		log.Fatal("invalid PAYMENT_SANDBOX")
