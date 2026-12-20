@@ -100,6 +100,7 @@ func checkCheckout(t *testing.T, dsn string) {
 			t.Fatal("inconsistent order")
 		}
 	}
+	t.Run("T07", func(t *testing.T) { checkOrderRecovery(t, admin, dsn, first) })
 	// The same contact may belong to multiple people and organizations.
 	must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
 		for _, org := range []string{seedAtlas, seedBahor} {
