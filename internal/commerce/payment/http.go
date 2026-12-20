@@ -1,0 +1,238 @@
+package payment
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
+)
+
+// Sandbox pins one trusted test intent and operator outside the webhook body.
+type Sandbox struct {
+	Fake
+	Expected Amount
+}
+
+type problem struct {
+	status  int
+	request string
+}
+
+func (p problem) Error() string { return http.StatusText(p.status) }
+func (p problem) WriteError(w http.ResponseWriter) {
+	code := strings.ReplaceAll(strings.ToUpper(p.Error()), " ", "_")
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(p.status)
+	json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message_key": "payment." + strings.ToLower(code), "request_id": p.request, "fields": []any{}}})
+}
+func failure(r *http.Request, err error) error {
+	var db *pgconn.PgError
+	status := 500
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, ErrClosed), errors.Is(err, ErrConflict):
+		status = 409
+	case errors.Is(err, ErrDenied):
+		status = 403
+	case errors.Is(err, pgx.ErrNoRows), errors.Is(err, store.ErrNotMember), errors.Is(err, access.ErrNotMember):
+		status = 404
+	case errors.Is(err, ErrInvalid), errors.As(err, &db) && strings.HasPrefix(db.Code, "22"):
+		status = 422
+	}
+	return problem{status, middleware.GetReqID(r.Context())}
+}
+
+type money struct {
+	Minor    int64  `json:"amount_minor,string"`
+	Currency string `json:"currency"`
+}
+
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
+	d.DisallowUnknownFields()
+	return d.Decode(v) == nil && d.Decode(new(any)) == io.EOF
+}
+
+const (
+	manual  = "orders/{id}/payments"
+	reserve = "payments/{id}/refunds"
+	confirm = "payments/{id}/refunds/confirm"
+	expense = "expenses"
+	reverse = "journal/{id}/reversals"
+)
+
+func Register(router chi.Router, h store.Handler, s Sandbox) {
+	slots := make(chan struct{}, 64)
+	limited := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case slots <- struct{}{}:
+				defer func() { <-slots }()
+			default:
+				problem{429, middleware.GetReqID(r.Context())}.WriteError(w)
+				return
+			}
+			next(w, r)
+		}
+	}
+	router.Post("/api/v1/webhooks/payments/sandbox/{merchant_ref}", limited(func(w http.ResponseWriter, r *http.Request) {
+		sig, err := hex.DecodeString(r.Header.Get("X-Signature"))
+		var b struct {
+			money
+			Order               string `json:"order_id"`
+			Transaction, Status string
+		}
+		if err != nil || len(sig) != 32 || !decode(w, r, &b) {
+			problem{422, middleware.GetReqID(r.Context())}.WriteError(w)
+			return
+		}
+		e := Event{Amount{b.Order, b.Currency, b.Minor}, chi.URLParam(r, "merchant_ref"), b.Transaction, b.Status}
+		if !s.valid(s.Expected, e, sig) {
+			problem{401, middleware.GetReqID(r.Context())}.WriteError(w)
+			return
+		}
+		var id string
+		err = pgx.BeginFunc(r.Context(), h.DB, func(tx pgx.Tx) error {
+			var saveErr error
+			id, saveErr = s.Callback(r.Context(), tx, s.Expected, e, sig)
+			return saveErr
+		})
+		if err != nil {
+			failure(r, err).(problem).WriteError(w)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{"id": id})
+	}))
+	for _, path := range []string{manual, reserve, confirm, expense, reverse, "journal"} {
+		method, status := "POST", 201
+		if path == "journal" {
+			method, status = "GET", 200
+		}
+		router.MethodFunc(method, "/api/v1/stores/{store_id}/"+path, limited(func(w http.ResponseWriter, r *http.Request) {
+			h.SellerStatus(w, r, method == "POST", status, func(tx pgx.Tx, user string, seller *login.Seller) (any, error) {
+				if seller.StoreID != chi.URLParam(r, "store_id") {
+					return nil, failure(r, pgx.ErrNoRows)
+				}
+				rec := Recorder{seller.OrganizationID, seller.StoreID, user}
+				if path == "journal" {
+					out, err := rec.journal(r, tx)
+					return out, failure(r, err)
+				}
+				id, err := rec.write(w, r, tx, path)
+				return map[string]string{"id": id}, failure(r, err)
+			})
+		}))
+	}
+}
+
+func (rec Recorder) write(w http.ResponseWriter, r *http.Request, tx pgx.Tx, path string) (string, error) {
+	ctx := r.Context()
+	key, id := r.Header.Get("Idempotency-Key"), chi.URLParam(r, "id")
+	if !validRef(key) {
+		return "", ErrInvalid
+	}
+	d := Disbursement{Source: key}
+	switch path {
+	case manual:
+		var b struct {
+			money
+			Method, Reference string
+			Confirmed         bool
+		}
+		if !decode(w, r, &b) {
+			return "", ErrInvalid
+		}
+		return rec.Record(ctx, tx, key, Manual{Amount{id, b.Currency, b.Minor}, b.Method, b.Reference, b.Confirmed})
+	case reserve, confirm:
+		var b struct {
+			money
+			Reason string
+		}
+		if !decode(w, r, &b) || b.Currency != "UZS" {
+			return "", ErrInvalid
+		}
+		d.Kind, d.Payment, d.Minor, d.Reason = "refund", id, b.Minor, b.Reason
+		if path == reserve {
+			return rec.ReserveRefund(ctx, tx, d)
+		}
+		return rec.post(ctx, tx, d, confirmRefund)
+	case expense:
+		var b struct {
+			money
+			Branch           string `json:"branch_id"`
+			Register, Reason string
+		}
+		if !decode(w, r, &b) || b.Branch == "" {
+			return "", ErrInvalid
+		}
+		d.Kind, d.Branch, d.Register, d.Currency, d.Minor, d.Reason = "expense", b.Branch, b.Register, b.Currency, b.Minor, b.Reason
+	case reverse:
+		var b struct{ Reason string }
+		if !decode(w, r, &b) {
+			return "", ErrInvalid
+		}
+		d.Kind, d.Original, d.Reason = "reversal", id, b.Reason
+	}
+	return rec.Post(ctx, tx, d)
+}
+
+func (rec Recorder) journal(r *http.Request, tx pgx.Tx) (any, error) {
+	ctx := r.Context()
+	if err := store.Scope(ctx, tx, rec.Actor, rec.Organization, rec.Store); err != nil {
+		return nil, err
+	}
+	m, err := access.Load(ctx, tx, rec.Organization, rec.Store, rec.Actor)
+	if err != nil {
+		return nil, err
+	}
+	if !m.Can(access.FinanceRead, access.Target{}) {
+		return nil, ErrDenied
+	}
+	var branches []string
+	if m.Permissions[access.FinanceRead] == access.ScopeBranch {
+		branches = m.BranchList()
+	}
+	q := r.URL.Query()
+	limit := 25
+	if q.Has("limit") {
+		limit, err = strconv.Atoi(q.Get("limit"))
+		if err != nil || limit < 1 || limit > 100 {
+			return nil, ErrInvalid
+		}
+	}
+	rows, err := tx.Query(ctx, `SELECT source_id::text,kind,branch_id::text,created_at,currency,amount_minor::text AS amount_minor,debit,credit,
+ source_id::text||':'||kind||':'||debit AS cursor
+ FROM tezroq.journal_entries WHERE organization_id=$1 AND store_id=$2
+ AND ($3::uuid[] IS NULL OR branch_id=ANY($3))
+ AND source_id::text||':'||kind||':'||debit > $4
+ ORDER BY cursor LIMIT $5`, rec.Organization, rec.Store, branches, q.Get("cursor"), limit+1)
+	if err != nil {
+		return nil, err
+	}
+	items, err := pgx.CollectRows(rows, pgx.RowToMap)
+	if err != nil {
+		return nil, err
+	}
+	var next any
+	if len(items) > limit {
+		items = items[:limit]
+		next = items[limit-1]["cursor"]
+	}
+	for _, item := range items {
+		delete(item, "cursor")
+	}
+	return map[string]any{"items": items, "next_cursor": next}, nil
+}

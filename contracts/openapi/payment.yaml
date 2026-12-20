@@ -1,0 +1,174 @@
+openapi: 3.1.0
+info: {title: Tezroq payments and journal, version: 1.0.0}
+servers: [{url: /api/v1}]
+security: [{session: []}]
+paths:
+  /stores/{store_id}/orders/{id}/payments:
+    post:
+      description: finance.record. Confirm cash or bank receipt.
+      parameters:
+        - {$ref: '#/components/parameters/Store'}
+        - {$ref: '#/components/parameters/ID'}
+        - {$ref: '#/components/parameters/Key'}
+        - {$ref: '#/components/parameters/Origin'}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Receipt'}}}}
+      responses:
+        '201': {$ref: '#/components/responses/Result'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/payments/{id}/refunds:
+    post:
+      description: order.refund. Reserve funds.
+      parameters:
+        - {$ref: '#/components/parameters/Store'}
+        - {$ref: '#/components/parameters/ID'}
+        - {$ref: '#/components/parameters/Key'}
+        - {$ref: '#/components/parameters/Origin'}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Refund'}}}}
+      responses:
+        '201': {$ref: '#/components/responses/Result'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/payments/{id}/refunds/confirm:
+    post:
+      description: order.refund. Repeat the reservation key and body as the same actor.
+      parameters:
+        - {$ref: '#/components/parameters/Store'}
+        - {$ref: '#/components/parameters/ID'}
+        - {$ref: '#/components/parameters/Key'}
+        - {$ref: '#/components/parameters/Origin'}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Refund'}}}}
+      responses:
+        '201': {$ref: '#/components/responses/Result'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/expenses:
+    post:
+      description: finance.record. Record expense.
+      parameters:
+        - {$ref: '#/components/parameters/Store'}
+        - {$ref: '#/components/parameters/Key'}
+        - {$ref: '#/components/parameters/Origin'}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Expense'}}}}
+      responses:
+        '201': {$ref: '#/components/responses/Result'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/journal/{id}/reversals:
+    post:
+      description: finance.record or order.refund. Reverse an expense or refund by disbursement ID.
+      parameters:
+        - {$ref: '#/components/parameters/Store'}
+        - {$ref: '#/components/parameters/ID'}
+        - {$ref: '#/components/parameters/Key'}
+        - {$ref: '#/components/parameters/Origin'}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Reversal'}}}}
+      responses:
+        '201': {$ref: '#/components/responses/Result'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/journal:
+    get:
+      description: finance.read. Entries in stable source, kind and debit order.
+      parameters:
+        - {$ref: '#/components/parameters/Store'}
+        - {$ref: '#/components/parameters/Cursor'}
+        - {$ref: '#/components/parameters/Limit'}
+      responses:
+        '200': {$ref: '#/components/responses/Page'}
+        default: {$ref: '#/components/responses/Error'}
+  /webhooks/payments/sandbox/{merchant_ref}:
+    post:
+      description: Sandbox only. Hex HMAC-SHA256 of payment.Fake.Sign event JSON with merchant from path and expected intent configured by server.
+      security: [{signature: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Merchant'}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Callback'}}}}
+      responses:
+        '200': {$ref: '#/components/responses/Result'}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    session: {type: apiKey, in: cookie, name: __Host-session}
+    signature: {type: apiKey, in: header, name: X-Signature}
+  parameters:
+    Store: {name: store_id, in: path, required: true, schema: {type: string, format: uuid}}
+    Merchant: {name: merchant_ref, in: path, required: true, schema: {type: string, format: uuid}}
+    ID: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    Key: {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
+    Origin: {name: Origin, in: header, required: true, schema: {type: string}}
+    Cursor: {name: cursor, in: query, schema: {type: string}}
+    Limit: {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
+  responses:
+    Result:
+      description: Receipt, hold or disbursement
+      content:
+        application/json:
+          schema: {type: object, required: [id], properties: {id: {type: string, format: uuid}}}
+    Page:
+      description: Journal page
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              items: {type: array, items: {$ref: '#/components/schemas/Entry'}}
+              next_cursor: {type: [string, 'null']}
+    Error:
+      description: 401 authentication, 403 permission, 404 scope, 409 conflict, 422 invalid input, 429 busy
+      content:
+        application/json:
+          example: {error: {code: CONFLICT, message_key: payment.conflict, request_id: example, fields: []}}
+  schemas:
+    Receipt:
+      type: object
+      additionalProperties: false
+      required: [amount_minor, currency, method, reference, confirmed]
+      properties:
+        amount_minor: {type: string, pattern: '^[1-9][0-9]*$'}
+        currency: {type: string, const: UZS}
+        method: {type: string, enum: [cash, bank]}
+        reference: {type: string}
+        confirmed: {type: boolean, const: true}
+    Refund:
+      type: object
+      additionalProperties: false
+      required: [amount_minor, currency, reason]
+      properties:
+        amount_minor: {type: string, pattern: '^[1-9][0-9]*$'}
+        currency: {type: string, const: UZS}
+        reason: {type: string}
+    Expense:
+      type: object
+      additionalProperties: false
+      required: [amount_minor, currency, reason, branch_id, register]
+      properties:
+        amount_minor: {type: string, pattern: '^[1-9][0-9]*$'}
+        currency: {type: string, const: UZS}
+        reason: {type: string}
+        branch_id: {type: string, format: uuid}
+        register: {type: string, enum: [cash, bank]}
+    Reversal:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: {type: string}
+    Callback:
+      type: object
+      additionalProperties: false
+      required: [amount_minor, currency, order_id, transaction, status]
+      properties:
+        amount_minor: {type: string, pattern: '^[1-9][0-9]*$'}
+        currency: {type: string, const: UZS}
+        order_id: {type: string, format: uuid}
+        transaction: {type: string}
+        status: {type: string, const: succeeded}
+    Entry:
+      type: object
+      additionalProperties: false
+      required: [amount_minor, currency, source_id, kind, branch_id, created_at, debit, credit]
+      properties:
+        amount_minor: {type: string, pattern: '^[1-9][0-9]*$'}
+        currency: {type: string, const: UZS}
+        source_id: {type: string, format: uuid}
+        kind: {type: string}
+        branch_id: {type: string, format: uuid}
+        created_at: {type: string, format: date-time}
+        debit: {type: string}
+        credit: {type: string}

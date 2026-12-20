@@ -17,8 +17,16 @@ type Disbursement struct {
 	Minor                                                               int64
 }
 
+type postingMode int
+
+const (
+	direct postingMode = iota
+	holdRefund
+	confirmRefund
+)
+
 func (r Recorder) Post(ctx context.Context, t pgx.Tx, d Disbursement) (string, error) {
-	return r.post(ctx, t, d, false)
+	return r.post(ctx, t, d, direct)
 }
 
 // ReserveRefund commits capacity without moving cash or inventory.
@@ -27,10 +35,10 @@ func (r Recorder) ReserveRefund(ctx context.Context, t pgx.Tx, d Disbursement) (
 	if d.Kind != "refund" {
 		return "", ErrInvalid
 	}
-	return r.post(ctx, t, d, true)
+	return r.post(ctx, t, d, holdRefund)
 }
 
-func (r Recorder) post(ctx context.Context, t pgx.Tx, d Disbursement, reserve bool) (string, error) {
+func (r Recorder) post(ctx context.Context, t pgx.Tx, d Disbursement, mode postingMode) (string, error) {
 	if !validRef(d.Source) || !validRef(d.Reason) {
 		return "", ErrInvalid
 	}
@@ -99,11 +107,13 @@ func (r Recorder) post(ctx context.Context, t pgx.Tx, d Disbursement, reserve bo
 			if !same {
 				return "", ErrConflict
 			}
-			if reserve {
+			if mode == holdRefund {
 				return id, nil
 			}
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return "", err
+		} else if mode == confirmRefund {
+			return "", ErrConflict
 		}
 		var used int64
 		err = t.QueryRow(ctx, `SELECT (SELECT coalesce(sum(h.amount_minor),0) FROM tezroq.refund_holds h
@@ -117,7 +127,7 @@ func (r Recorder) post(ctx context.Context, t pgx.Tx, d Disbursement, reserve bo
 		if d.Minor > available-used {
 			return "", ErrConflict
 		}
-		if reserve {
+		if mode == holdRefund {
 			err = t.QueryRow(ctx, `INSERT INTO tezroq.refund_holds(organization_id,store_id,source,actor_id,payment_id,amount_minor,reason)
  VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING RETURNING id`, org, shop, d.Source, r.Actor, d.Payment, d.Minor, d.Reason).Scan(&id)
 			if errors.Is(err, pgx.ErrNoRows) {
