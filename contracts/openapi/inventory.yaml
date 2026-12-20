@@ -1,0 +1,159 @@
+openapi: 3.1.0
+info: {title: Tezroq inventory, version: 1.0.0}
+servers: [{url: /api/v1}]
+security: [{session: []}]
+paths:
+  /stores/{store_id}/inventory:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      description: inventory.read. Physical, reserved and available quantities
+      parameters:
+        - {name: warehouse_id, in: query, required: true, schema: {type: string, format: uuid}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
+        - {name: cursor, in: query, schema: {type: string}}
+      responses:
+        '200':
+          description: Page with empty next_cursor at end
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  next_cursor: {type: string}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        variant_id: {type: string}
+                        on_hand: {type: string}
+                        reserved: {type: string}
+                        available: {type: string}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/inventory/reservations:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      description: inventory.read. Reservation lines
+      parameters:
+        - {name: warehouse_id, in: query, required: true, schema: {type: string, format: uuid}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
+        - {name: cursor, in: query, schema: {type: string}}
+      responses:
+        '200':
+          description: Page with empty next_cursor at end
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  next_cursor: {type: string}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        variant_id: {type: string}
+                        quantity: {type: string}
+                        status: {type: string}
+                        expires_at: {type: string}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/inventory/stock-reviews:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      description: inventory.read. Open late payment reviews for the warehouse branch, oldest first
+      parameters:
+        - {name: warehouse_id, in: query, required: true, schema: {type: string, format: uuid}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
+        - {name: cursor, in: query, schema: {type: string}}
+      responses:
+        '200':
+          description: Page with empty next_cursor at end
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  next_cursor: {type: string}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        order_id: {type: string}
+                        stock_review_at: {type: string}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/inventory/movements:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      description: inventory.read. Movement history, oldest first
+      parameters:
+        - {name: warehouse_id, in: query, required: true, schema: {type: string, format: uuid}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
+        - {name: cursor, in: query, schema: {type: string}}
+      responses:
+        '200':
+          description: Page with empty next_cursor at end
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  next_cursor: {type: string}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        variant_id: {type: string}
+                        kind: {type: string}
+                        hand_delta: {type: string}
+                        reserved_delta: {type: string}
+                        created_at: {type: string}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      description: inventory.adjust. Count sets absolute on-hand units. Replay with the same key and payload returns the original movement input.
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
+        - {name: Origin, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Movement'}
+      responses:
+        '201':
+          description: Applied or replayed
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Movement'}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    session: {type: apiKey, in: cookie, name: __Host-session}
+  schemas:
+    Movement:
+      type: object
+      additionalProperties: false
+      required: [warehouse_id, variant_id, kind, quantity]
+      properties:
+        warehouse_id: {type: string, format: uuid}
+        variant_id: {type: string, format: uuid}
+        kind: {enum: [receipt, issue, count]}
+        quantity: {type: string, description: Positive decimal with up to six fractional digits. Zero allowed for count.}
+  responses:
+    Error:
+      description: 401 session, 403 permission or origin, 404 missing resource, 409 stock or key conflict, 422 invalid input, 429 concurrency limit
+      content:
+        application/json:
+          schema: {type: object, properties: {error: {type: object}}}
+          example: {error: {code: FORBIDDEN, message_key: inventory.forbidden, request_id: req_example, fields: []}}

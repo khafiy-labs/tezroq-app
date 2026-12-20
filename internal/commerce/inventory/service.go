@@ -19,6 +19,7 @@ import (
 )
 
 var (
+	ErrDenied   = errors.New("inventory permission required")
 	ErrStock    = errors.New("insufficient stock or reserved quantity")
 	ErrConflict = errors.New("inventory key reused with different request")
 	ErrPending  = errors.New("inventory request in progress")
@@ -60,7 +61,7 @@ func apply(ctx context.Context, tx pgx.Tx, actor, org, shop, key string, m Movem
 				return err
 			}
 			if !member.Can(permission, access.Target{BranchID: branch}) {
-				return errors.New(string(permission) + " required")
+				return ErrDenied
 			}
 		}
 		if len(sites) == 2 && sites[0] == sites[1] {
