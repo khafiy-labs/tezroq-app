@@ -51,8 +51,8 @@ func (s Service) EditAddress(ctx context.Context, t pgx.Tx, actor, key string, e
 		return 0, err
 	}
 	hash := sha256.Sum256(body)
-	tag, err := t.Exec(ctx, `INSERT INTO tezroq.order_history(organization_id,store_id,order_id,version,actor_id,status,reason,address,edit_key,edit_hash)
- SELECT organization_id,store_id,order_id,version+1,$5,status,$6,$7,$8,$9 FROM tezroq.order_history
+	tag, err := t.Exec(ctx, `INSERT INTO tezroq.order_history(organization_id,store_id,order_id,version,actor_id,status,reason,address,assignee,edit_key,edit_hash)
+ SELECT organization_id,store_id,order_id,version+1,$5,status,$6,$7,assignee,$8,$9 FROM tezroq.order_history
  WHERE organization_id=$1 AND store_id=$2 AND order_id=$3 AND version=$4 AND status='pending'
  ON CONFLICT DO NOTHING`, org, shop, e.OrderID, e.ExpectedVersion, actor, e.Reason, e.Address, key, hash[:])
 	if err != nil {
