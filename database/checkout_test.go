@@ -128,4 +128,59 @@ func checkCheckout(t *testing.T, dsn string) {
 	if !ok {
 		t.Fatal("incorrect revision history")
 	}
+	facts := cart.OrderFacts{SlotAvailable: true, Paid: 200, Fulfillment: "picked_up"}
+	// Roll back the cancellation so the same reserved order can exercise handover.
+	rollback := errors.New("rollback cancellation fixture")
+	err = WithinTx(ctx, pool, func(tx pgx.Tx) error {
+		got, err := s.TransitionOrder(ctx, tx, seedMulti, "cancel-paid", cart.Transition{OrderID: first, ExpectedVersion: 2, Status: "cancelled", Reason: "customer request"}, facts)
+		if err != nil {
+			return err
+		}
+		if got != 200 {
+			return errors.New("cancellation rejected")
+		}
+		err = tx.QueryRow(ctx, `SELECT h.refund_required AND r.status='released' AND EXISTS(
+ SELECT 1 FROM tezroq.stock_movements WHERE kind='release' AND request_key LIKE 'order/%' AND hand_delta=0 AND reserved_delta=-1)
+ FROM tezroq.order_history h JOIN tezroq.orders o ON o.id=h.order_id JOIN tezroq.reservations r ON r.id=o.reservation_id
+ WHERE h.order_id=$1 AND h.version=3`, first).Scan(&ok)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errors.New("missing cancellation compensation")
+		}
+		return rollback
+	})
+	if !errors.Is(err, rollback) {
+		t.Fatalf("cancellation: %v", err)
+	}
+	step := func(key, status string, v int64, want int) {
+		must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
+			e := cart.Transition{OrderID: first, ExpectedVersion: v, Status: status, Reason: "fixture"}
+			if status == "" {
+				e.Note = "internal"
+				e.Assignee = seedMulti
+			}
+			got, err := s.TransitionOrder(ctx, tx, seedMulti, key, e, facts)
+			if err == nil && got != want {
+				t.Errorf("%s got %d want %d", key, got, want)
+			}
+			return err
+		}))
+	}
+	step("skip", "ready", 2, 409)
+	step("assign", "", 2, 200)
+	step("confirm", "confirmed", 3, 200)
+	step("prepare", "processing", 4, 200)
+	step("ready", "ready", 5, 200)
+	step("finish", "completed", 6, 200)
+	step("finish", "completed", 6, 200)
+	step("again", "completed", 7, 409)
+	step("cancel", "cancelled", 7, 409)
+	must(admin.QueryRow(ctx, `SELECT (SELECT count(*) FROM tezroq.stock_movements WHERE kind='handover' AND request_key LIKE 'order/%' AND hand_delta=-1 AND reserved_delta=-1)=1
+ AND (SELECT internal_note='internal' FROM tezroq.order_history WHERE order_id=$1 AND version=3)
+ AND (SELECT previous_status='ready' AND status='completed' AND assignee=$2 AND address='new' FROM tezroq.order_history WHERE order_id=$1 AND version=7)`, first, seedMulti).Scan(&ok))
+	if !ok {
+		t.Fatal("incorrect handover or history")
+	}
 }

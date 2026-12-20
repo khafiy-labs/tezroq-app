@@ -65,3 +65,25 @@ func TestSharedDraft(t *testing.T) {
 		t.Fatal(d, err)
 	}
 }
+
+func TestTransitions(t *testing.T) {
+	f := OrderFacts{RequiredAdvance: 50, SlotAvailable: true}
+	for _, from := range []string{"pending", "confirmed", "processing", "ready"} {
+		if !f.permits(from, "cancelled", 100) {
+			t.Fatal(from)
+		}
+	}
+	if f.permits("pending", "confirmed", 100) || f.permits("confirmed", "ready", 100) || f.permits("completed", "cancelled", 100) {
+		t.Fatal("invalid transition")
+	}
+	f.Paid = 50
+	f.Quick = true
+	f.Fulfillment = "delivered"
+	if !f.permits("pending", "confirmed", 100) || !f.permits("confirmed", "ready", 100) || f.permits("ready", "completed", 100) {
+		t.Fatal("advance or quick order")
+	}
+	f.Paid = 100
+	if !f.permits("ready", "completed", 100) {
+		t.Fatal("delivery")
+	}
+}

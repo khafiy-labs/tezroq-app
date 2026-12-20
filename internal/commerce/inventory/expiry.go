@@ -2,6 +2,7 @@ package inventory
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -45,6 +46,39 @@ func expire(ctx context.Context, tx pgx.Tx, org, shop, id string) error {
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
+	return settle(ctx, tx, org, shop, id, "", "release", "expiry/")
+}
+
+// TransitionOrder runs under the order lock. Roll back the transaction on error.
+func TransitionOrder(ctx context.Context, tx pgx.Tx, org, shop, id, actor, status string) error {
+	next, kind := "released", "release"
+	switch status {
+	case "confirmed":
+		next = "confirmed"
+	case "completed":
+		next, kind = "consumed", "handover"
+	case "cancelled":
+	default:
+		return ErrInvalid
+	}
+	tag, err := tx.Exec(ctx, `UPDATE tezroq.reservations SET status=$4
+ WHERE organization_id=$1 AND store_id=$2 AND id=$3 AND (
+ ($4='confirmed' AND status='active' AND expires_at>clock_timestamp()) OR
+ ($4='consumed' AND status='confirmed') OR
+ ($4='released' AND status IN ('active','confirmed')))`, org, shop, id, next)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrStock
+	}
+	if next == "confirmed" {
+		return nil
+	}
+	return settle(ctx, tx, org, shop, id, actor, kind, "order/")
+}
+
+func settle(ctx context.Context, tx pgx.Tx, org, shop, id, actor, kind, prefix string) error {
 	rows, err := tx.Query(ctx, `SELECT m.id FROM tezroq.reservation_items i JOIN tezroq.stock_movements m
  ON (m.organization_id,m.store_id,m.id)=(i.organization_id,i.store_id,i.movement_id)
  WHERE i.organization_id=$1 AND i.store_id=$2 AND i.reservation_id=$3 ORDER BY m.warehouse_id,m.variant_id`, org, shop, id)
@@ -58,14 +92,21 @@ func expire(ctx context.Context, tx pgx.Tx, org, shop, id string) error {
 	if len(ids) == 0 {
 		return ErrInvalid
 	}
-	for _, mid := range ids {
-		tag, err = tx.Exec(ctx, `WITH released AS (
- UPDATE tezroq.stock_balances b SET reserved=b.reserved-m.reserved_delta FROM tezroq.stock_movements m
+	query := `WITH released AS (
+ UPDATE tezroq.stock_balances b SET reserved=b.reserved-m.reserved_delta%s FROM tezroq.stock_movements m
  WHERE m.organization_id=$1 AND m.store_id=$2 AND m.id=$3 AND m.kind='reserve'
  AND (b.organization_id,b.store_id,b.warehouse_id,b.variant_id)=(m.organization_id,m.store_id,m.warehouse_id,m.variant_id)
  AND b.reserved>=m.reserved_delta RETURNING m.*)
  INSERT INTO tezroq.stock_movements(organization_id,store_id,warehouse_id,variant_id,actor_id,kind,request_key,request_hash,hand_delta,reserved_delta)
- SELECT organization_id,store_id,warehouse_id,variant_id,actor_id,'release','expiry/'||id,request_hash,0,-reserved_delta FROM released`, org, shop, mid)
+ SELECT organization_id,store_id,warehouse_id,variant_id,coalesce(nullif($5,'')::uuid,actor_id),$4,$6::text||id,request_hash,
+ CASE WHEN $4='handover' THEN -reserved_delta ELSE 0 END,-reserved_delta FROM released`
+	change := ""
+	if kind == "handover" {
+		change = ", on_hand=b.on_hand-m.reserved_delta"
+	}
+	query = fmt.Sprintf(query, change)
+	for _, mid := range ids {
+		tag, err := tx.Exec(ctx, query, org, shop, mid, kind, actor, prefix)
 		if err != nil {
 			return err
 		}
