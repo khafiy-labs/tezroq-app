@@ -143,6 +143,11 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 	edit(proposal+"}", 409)
 	edit(`{"schema_version":1,"expected_version":1,"restore_version":0}`, 200)
 	edit(`{"schema_version":1,"expected_version":2,"restore_version":1}`, 200)
+	dashboard := call("GET", "/api/v1/stores/"+alpha+"/dashboard", cookieA, noOrigin, "", 200)
+	if dashboard["finance"] != true || dashboard["orders"] != true || dashboard["stock"] != true || dashboard["items"] == nil {
+		t.Fatal("missing owner dashboard")
+	}
+	call("GET", "/api/v1/stores/"+gamma+"/dashboard", cookieA, noOrigin, "", 403)
 	restored := call("GET", "/api/v1/stores/"+alpha+"/effective-config", cookieA, noOrigin, "", 200)
 	if restored["version"] != float64(3) || restored["effective"].(map[string]any)["made_to_order"] != true {
 		t.Fatal(restored)

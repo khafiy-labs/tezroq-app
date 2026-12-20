@@ -1,3 +1,4 @@
+import { Overview, type Snapshot } from "./admin";
 import {
 	QueryClient,
 	QueryClientProvider,
@@ -106,7 +107,7 @@ function Settings({ store, lang }: { store: Store; lang: Language }) {
 	);
 }
 
-function Stores({ lang }: { lang: Language }) {
+function Stores({ lang, create }: { lang: Language; create: boolean }) {
 	const list = useQuery({
 		queryKey: ["my-stores", lang],
 		queryFn: ({ signal }) =>
@@ -161,14 +162,30 @@ function Stores({ lang }: { lang: Language }) {
 			) : (
 				selected &&
 				!change.isPending && (
-					<Settings key={selected.store_id} store={selected} lang={lang} />
+					<>
+						<Dashboard
+							key={selected.store_id}
+							store={selected}
+							lang={lang}
+							create={create}
+						/>
+						{!create && (
+							<Settings key={selected.store_id} store={selected} lang={lang} />
+						)}
+					</>
 				)
 			)}
 		</section>
 	);
 }
 
-export function StorePanel({ lang }: { lang: Language }) {
+export function StorePanel({
+	lang,
+	create,
+}: {
+	lang: Language;
+	create: boolean;
+}) {
 	const [client] = useState(
 		() =>
 			new QueryClient({
@@ -179,7 +196,38 @@ export function StorePanel({ lang }: { lang: Language }) {
 	);
 	return (
 		<QueryClientProvider client={client}>
-			<Stores lang={lang} />
+			<Stores lang={lang} create={create} />
 		</QueryClientProvider>
 	);
+}
+function Dashboard({
+	store,
+	lang,
+	create,
+}: {
+	store: Store;
+	lang: Language;
+	create: boolean;
+}) {
+	const query = useQuery({
+		queryKey: ["dashboard", store.organization_id, store.store_id, lang],
+		queryFn: ({ signal }) =>
+			request<Snapshot>(
+				"stores/" + encodeURIComponent(store.store_id) + "/dashboard",
+				{ signal },
+			),
+	});
+	if (query.isPending)
+		return <p>{lang === "ru" ? "Загрузка…" : "Yuklanmoqda…"}</p>;
+	if (query.error)
+		return (
+			<div>
+				<Failure
+					error={query.error}
+					lang={lang}
+					retry={() => query.refetch()}
+				/>
+			</div>
+		);
+	return <Overview create={create} ru={lang === "ru"} data={query.data} />;
 }

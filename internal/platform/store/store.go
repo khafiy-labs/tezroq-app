@@ -129,6 +129,7 @@ func (h Handler) Register(r chi.Router) {
 	r.Get("/api/v1/branches/{branch_id}", h.branch)
 	h.registerStaff(r)
 	h.registerMedia(r)
+	r.Get("/api/v1/stores/{store_id}/dashboard", h.dashboard)
 	r.Get("/api/v1/stores/{store_id}/effective-config", h.config)
 	r.Get("/api/v1/stores/{store_id}/settings", h.config)
 	r.Patch("/api/v1/stores/{store_id}/settings", h.config)
@@ -400,5 +401,58 @@ func (h Handler) branch(w http.ResponseWriter, r *http.Request) {
 			return nil, errBranchNotFound
 		}
 		return b, err
+	})
+}
+
+// dashboard returns the contributing rows so drill-downs share the same snapshot.
+func (h Handler) dashboard(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	h.seller(w, r, false, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
+		if chi.URLParam(r, "store_id") != s.StoreID {
+			return nil, errForbidden
+		}
+		m, err := active(ctx, tx, user, s, access.StoreRead)
+		if err != nil {
+			return nil, err
+		}
+		settings, err := read(ctx, tx, s.OrganizationID, s.StoreID)
+		if err != nil {
+			return nil, err
+		}
+		orders := m.Permissions[access.OrderRead] == access.ScopeStore
+		finance := m.Permissions[access.FinanceRead] == access.ScopeStore
+		stock := m.Permissions[access.InventoryRead] == access.ScopeStore
+		rows, err := tx.Query(ctx, `
+WITH journal AS (
+ SELECT *, (created_at AT TIME ZONE $3::text)::date AS day
+ FROM tezroq.journal_entries WHERE organization_id=$1 AND store_id=$2 AND currency=$4 AND $6
+), dates AS (SELECT (now() AT TIME ZONE $3::text)::date AS today),
+items AS (
+ SELECT id,status,total FROM tezroq.orders WHERE organization_id=$1 AND store_id=$2 AND $5 AND currency=$4 AND status NOT IN ('completed','cancelled')
+), balances AS (
+ SELECT order_id,sum(CASE WHEN kind='refund' THEN -amount_minor ELSE amount_minor END) paid
+ FROM journal WHERE kind IN ('receipt','refund','reversal') GROUP BY order_id
+)
+SELECT kind,source_id::text,sum(amount_minor)::text,today-day FROM journal CROSS JOIN dates
+ WHERE kind IN ('handover','receipt') AND day BETWEEN today-1 AND today GROUP BY kind,source_id,today,day
+UNION ALL SELECT 'new',order_id::text,'1',today-(created_at AT TIME ZONE $3::text)::date FROM tezroq.order_history CROSS JOIN dates
+ WHERE organization_id=$1 AND store_id=$2 AND $5 AND version=1 AND (created_at AT TIME ZONE $3::text)::date BETWEEN today-1 AND today
+UNION ALL SELECT 'tasks',id::text,status,0 FROM items WHERE status IN ('pending','ready')
+UNION ALL SELECT 'due',id::text,(total-coalesce(paid,0))::text,0 FROM items LEFT JOIN balances ON order_id=id WHERE $6 AND total>coalesce(paid,0)
+UNION ALL SELECT 'low',warehouse_id::text||' / '||variant_id::text,(on_hand-reserved)::text,0 FROM tezroq.stock_balances
+ WHERE organization_id=$1 AND store_id=$2 AND $7 AND on_hand-reserved<=1
+ORDER BY 1,4,2`, s.OrganizationID, s.StoreID, settings.TimeZone, settings.Currency, orders, finance, stock)
+		if err != nil {
+			return nil, err
+		}
+		type item struct {
+			Kind, ID, Value string
+			Day             int
+		}
+		items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[item])
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"currency": settings.Currency, "items": items, "orders": orders, "finance": finance, "stock": stock, "actions": m.Permissions}, nil
 	})
 }

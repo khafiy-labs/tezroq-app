@@ -138,3 +138,41 @@ h1 {
 .example dialog::backdrop {
 	background: #0007;
 }
+.cards {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+	gap: 1rem;
+	margin-block: 1.5rem;
+}
+.cards button {
+	text-align: start;
+}
+.cards b {
+	font-size: 1.4rem;
+}
+main {
+	overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+	body:has(nav.admin) {
+		padding-bottom: 6rem;
+	}
+	nav.admin {
+		position: fixed;
+		bottom: 0;
+		left: 0;
+		right: 0;
+		margin: 0;
+		background: var(--panel);
+		z-index: 2;
+		display: grid;
+		grid-template-columns: repeat(5, 1fr);
+		gap: 0;
+	}
+	nav.admin a {
+		padding: 0.75rem 0.1rem;
+		font-size: 0.75rem;
+		text-align: center;
+		overflow-wrap: anywhere;
+	}
+}
