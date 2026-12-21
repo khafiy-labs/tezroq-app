@@ -14,7 +14,8 @@
 		"./shell": "./shell.tsx",
 		"./states": "./states.tsx",
 		"./store-theme": "./store-theme.ts",
-		"./storefront": "./storefront.tsx"
+		"./storefront": "./storefront.tsx",
+		"./telegram": "./telegram.ts"
 	},
 	"dependencies": {
 		"@base-ui/react": "1.9.0",

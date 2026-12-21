@@ -107,27 +107,6 @@ export function applyStoreTheme(
 	for (const name of names) root.style.setProperty(`--${name}`, theme[name]);
 }
 
-type TelegramWebApp = {
-	colorScheme?: Scheme;
-	onEvent?: (event: "themeChanged", handler: () => void) => void;
-	offEvent?: (event: "themeChanged", handler: () => void) => void;
-};
-function webApp(): TelegramWebApp | undefined {
-	return (globalThis as { Telegram?: { WebApp?: TelegramWebApp } }).Telegram
-		?.WebApp;
-}
-/** Telegram's light/dark scheme; "light" outside Telegram. */
-export function telegramScheme(): Scheme {
-	return webApp()?.colorScheme === "dark" ? "dark" : "light";
-}
-/** Calls back whenever Telegram switches theme; returns an unsubscribe function. */
-export function onTelegramTheme(handler: (scheme: Scheme) => void) {
-	const app = webApp();
-	const listener = () => handler(telegramScheme());
-	app?.onEvent?.("themeChanged", listener);
-	return () => app?.offEvent?.("themeChanged", listener);
-}
-
 /** Inline style that previews a store colour inside a container. */
 export function storePreviewStyle(color: string, scheme: Scheme) {
 	const theme = storeTheme(color, scheme);

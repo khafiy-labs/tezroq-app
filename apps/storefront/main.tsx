@@ -100,6 +100,9 @@ function Catalog({ ru }: { ru: boolean }) {
 	);
 }
 
-mount("storefront", { "/": "catalog", "/cart": "cart" }, (ru) => (
-	<Catalog ru={ru} />
-));
+mount(
+	"storefront",
+	{ "/": "catalog", "/cart": "cart" },
+	(ru) => <Catalog ru={ru} />,
+	{ backTo: slug && id ? `/?startapp=${slug}` : undefined },
+);
