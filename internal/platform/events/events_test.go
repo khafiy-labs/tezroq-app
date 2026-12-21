@@ -8,7 +8,7 @@ import (
 
 func TestBackoff(t *testing.T) {
 	for attempt := 1; attempt <= 8; attempt++ {
-		base := time.Second << (attempt - 1)
+		base := time.Minute << (attempt - 1)
 		a, b := retryDelay(attempt), retryDelay(attempt)
 		if a < base || a >= base+base/2 || b < base || b >= base+base/2 {
 			t.Fatal(attempt, a, b)
@@ -54,4 +54,22 @@ func TestAmbiguousPayment(t *testing.T) {
 	if run() != nil || p.sends != 1 {
 		t.Fatal(p.sends)
 	}
+}
+
+func TestHourOutage(t *testing.T) {
+	var elapsed time.Duration
+	recipient := target{channel: "email", address: "admin@example.test"}
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		_, err := recipient.deliver(t.Context(), "", func(string, string) error {
+			if elapsed < time.Hour {
+				return context.DeadlineExceeded
+			}
+			return nil
+		})
+		if err == nil && elapsed >= time.Hour {
+			return
+		}
+		elapsed += retryDelay(attempt)
+	}
+	t.Fatal("discarded during one-hour outage")
 }

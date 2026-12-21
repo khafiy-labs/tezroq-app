@@ -27,6 +27,12 @@ func main() {
 		log.Fatal("worker database unavailable")
 	}
 	defer pool.Close()
+	if len(os.Args) > 1 {
+		if err := events.ReplayCommand(ctx, pool, os.Args[1:]); err != nil {
+			log.Fatal("replay failed: ", events.Cause(err))
+		}
+		return
+	}
 	var tasks sync.WaitGroup
 	startup.Go(&tasks, stop, func() {
 		ticker := time.NewTicker(time.Minute)
@@ -36,8 +42,11 @@ func main() {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				if _, err := pool.Exec(ctx, "SELECT tezroq.cleanup_receipts()"); err != nil {
+					log.Print("receipt cleanup failed: ", events.Cause(err))
+				}
 				if _, err := pool.Exec(ctx, "SELECT tezroq.cleanup_login()"); err != nil {
-					log.Print("login cleanup failed")
+					log.Print("login cleanup failed: ", events.Cause(err))
 				}
 			}
 		}
@@ -53,7 +62,7 @@ func main() {
 				return
 			case <-ticker.C:
 				if _, err := pool.Exec(ctx, "SELECT tezroq.prepare_export()"); err != nil {
-					log.Print("sales export failed")
+					log.Print("sales export failed: ", events.Cause(err))
 				}
 			}
 		}
@@ -75,7 +84,7 @@ func main() {
 				err = rows.Err()
 			}
 			if err != nil {
-				log.Print("daily report reconciliation failed")
+				log.Print("daily report reconciliation failed: ", events.Cause(err))
 			}
 			select {
 			case <-ctx.Done():
@@ -92,8 +101,8 @@ func main() {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				if inventory.Sweep(ctx, pool) != nil {
-					log.Print("reservation sweep failed")
+				if err := inventory.Sweep(ctx, pool); err != nil {
+					log.Print("reservation sweep failed: ", events.Cause(err))
 				}
 			}
 		}
@@ -101,6 +110,6 @@ func main() {
 	if err := events.Run(ctx, pool, cfg.Token, cfg.Send); err != nil {
 		stop()
 		tasks.Wait()
-		log.Fatal("event worker stopped")
+		log.Fatal("event worker stopped: ", events.Cause(err))
 	}
 }

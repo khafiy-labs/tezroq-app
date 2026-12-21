@@ -4,10 +4,14 @@ package events
 import (
 	"context"
 	"errors"
+	"expvar"
+	"fmt"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
 	"log/slog"
 	"math/rand/v2"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -31,6 +35,7 @@ type receiver struct {
 
 func (w *receiver) Work(ctx context.Context, job *river.Job[Receipt]) error {
 	var org, store, kind string
+	var complete bool
 	err := transaction.WithinRetryableTx(ctx, w.pool, func(tx pgx.Tx) error {
 		// Never accept tenant identifiers from the job.
 		if err := tx.QueryRow(ctx, `SELECT organization_id::text,store_id::text,kind FROM tezroq.outbox
@@ -42,12 +47,26 @@ func (w *receiver) Work(ctx context.Context, job *river.Job[Receipt]) error {
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO tezroq.inbox(organization_id,store_id,event_id,consumer)
  VALUES ($1,$2,$3,'receipt') ON CONFLICT (consumer,event_id) DO NOTHING`, org, store, job.Args.EventID)
-		return err
+		if err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `SELECT completed_at IS NOT NULL FROM tezroq.inbox WHERE consumer='receipt' AND event_id=$1`, job.Args.EventID).Scan(&complete)
 	})
-	if err != nil || kind != "product.quota_consumed.v1" {
+	if err != nil || complete {
 		return err
 	}
-	return w.notify(ctx, org, store, job.Args.EventID)
+	if kind == "product.quota_consumed.v1" {
+		if err := w.notify(ctx, org, store, job.Args.EventID); err != nil {
+			return err
+		}
+	}
+	return transaction.WithinRetryableTx(ctx, w.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT set_config('app.organization_id',$1,true),set_config('app.store_id',$2,true)`, org, store); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE tezroq.inbox SET completed_at=now() WHERE consumer='receipt' AND event_id=$1 AND completed_at IS NULL`, job.Args.EventID)
+		return err
+	})
 }
 
 func New(pool *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
@@ -59,7 +78,7 @@ func newClient(pool *pgxpool.Pool, token string, send integrations.Send) (*river
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Schema: "jobs", Workers: workers, Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 4}},
 		MaxAttempts: maxAttempts, JobTimeout: 15 * time.Second,
-		PollOnly: true, Logger: slog.New(slog.DiscardHandler),
+		PollOnly: true, Logger: slog.Default(),
 	})
 }
 
@@ -91,6 +110,8 @@ func Run(ctx context.Context, pool *pgxpool.Pool, token string, send integration
 	if err != nil {
 		return err
 	}
+	failures, unsubscribe := client.Subscribe(river.EventKindJobFailed)
+	defer unsubscribe()
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	// Compose starts the worker before migrations. Keep polling until the
@@ -100,9 +121,17 @@ func Run(ctx context.Context, pool *pgxpool.Pool, token string, send integration
 		select {
 		case <-ctx.Done():
 			return nil
+		case event, ok := <-failures:
+			if !ok {
+				return nil
+			}
+			if event.Job.State == "discarded" {
+				discarded.Add(1)
+				slog.Error("River job discarded", "job_id", event.Job.ID, "attempt", event.Job.Attempt, "discarded_total", discarded.Value())
+			}
 		case <-ticker.C:
 			if err := Dispatch(ctx, pool, client); err != nil {
-				slog.Warn("outbox dispatch failed")
+				slog.Warn("outbox dispatch failed", "cause", Cause(err))
 				continue
 			}
 			if !started {
@@ -125,7 +154,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, token string, send integration
 const maxAttempts = 8
 
 func retryDelay(attempt int) time.Duration {
-	base := time.Second << min(max(attempt-1, 0), maxAttempts-1)
+	base := time.Minute << min(max(attempt-1, 0), maxAttempts-1)
 	return base + rand.N(base/2)
 }
 
@@ -189,4 +218,32 @@ func EnsurePayment(ctx context.Context, p PaymentProvider, key string) error {
 	default:
 		return errors.New("payment unresolved")
 	}
+}
+
+var discarded = expvar.NewInt("river_discarded_total")
+
+// Cause keeps connection strings, SQL details and provider data out of logs.
+func Cause(err error) string {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		return "SQLSTATE " + pg.Code
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout"
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "no matching row"
+	}
+	return fmt.Sprintf("%T", err)
+}
+
+func ReplayCommand(ctx context.Context, pool *pgxpool.Pool, args []string) error {
+	if len(args) != 6 || args[0] != "replay" {
+		return errors.New("usage: worker replay JOB_ID ORG_ID STORE_ID ACTOR_ID REQUEST_ID")
+	}
+	job, err := strconv.ParseInt(args[1], 10, 64)
+	if err != nil || job <= 0 {
+		return errors.New("invalid job ID")
+	}
+	return Replay(ctx, pool, job, args[2], args[3], args[4], args[5])
 }
