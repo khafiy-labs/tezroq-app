@@ -1,9 +1,17 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { cva, type VariantProps } from "class-variance-authority";
-import { useId, useState } from "react";
-import type { ReactNode } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useEffect, useId, useRef, useState } from "react";
+import type { ComponentProps, ReactNode } from "react";
+import { useForm, type UseFormRegisterReturn } from "react-hook-form";
 import { Button } from "./button";
 import { cn } from "./cn";
+import {
+	formSchema,
+	toFormData,
+	uzMessages,
+	type FormMessages,
+} from "./form-schema";
 
 const controlClass =
 	"mt-1.5 block w-full min-w-0 rounded-sm border border-border bg-panel px-3 py-2 type-input text-ink placeholder:text-muted focus-visible:border-focus focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-focus user-invalid:border-danger";
@@ -25,10 +33,7 @@ export type Field = {
 	| { kind: "money" | "quantity" | "checkbox" | "image" }
 );
 
-type Input = Pick<Field, "name" | "required"> & {
-	id?: string;
-	className?: string;
-};
+type Input = Omit<ComponentProps<"input">, "type">;
 export function MoneyInput({ className, ...props }: Input) {
 	return (
 		<input
@@ -51,9 +56,31 @@ export function QuantityInput({ className, ...props }: Input) {
 		/>
 	);
 }
-export function FieldRenderer({ field }: { field: Field }) {
+/**
+ * Label, control and error for one schema field. Inside DynamicForm it gets the
+ * react-hook-form registration and the error message; alone it renders a plain
+ * named control with native constraints.
+ */
+export function FieldRenderer({
+	field,
+	registration,
+	error,
+}: {
+	field: Field;
+	registration?: UseFormRegisterReturn;
+	error?: string;
+}) {
 	const { label, kind, name, required } = field;
-	const props = { name, required, id: useId() };
+	const id = useId();
+	const errorId = `${id}-error`;
+	const props = {
+		name,
+		...registration,
+		required,
+		id,
+		"aria-invalid": error ? true : undefined,
+		"aria-describedby": error ? errorId : undefined,
+	};
 	function control() {
 		switch (kind) {
 			case "money":
@@ -130,19 +157,28 @@ export function FieldRenderer({ field }: { field: Field }) {
 			)}
 		</span>
 	);
-	return kind === "checkbox" ? (
-		<label
-			htmlFor={props.id}
-			className="flex min-w-0 flex-row-reverse items-center justify-end gap-2 type-small font-semibold"
-		>
-			{text}
-			{control()}
-		</label>
-	) : (
-		<label htmlFor={props.id} className={fieldLabel}>
-			{text}
-			{control()}
-		</label>
+	return (
+		<div className="flex min-w-0 flex-col gap-1.5">
+			{kind === "checkbox" ? (
+				<label
+					htmlFor={id}
+					className="flex min-w-0 flex-row-reverse items-center justify-end gap-2 type-small font-semibold"
+				>
+					{text}
+					{control()}
+				</label>
+			) : (
+				<label htmlFor={id} className={fieldLabel}>
+					{text}
+					{control()}
+				</label>
+			)}
+			{error && (
+				<span id={errorId} className="type-small text-danger">
+					{error}
+				</span>
+			)}
+		</div>
 	);
 }
 
@@ -172,58 +208,122 @@ export function visibleFields(fields: Field[], data: FormData) {
 	}
 	return fields.filter(visit);
 }
+/**
+ * Form built from a field schema. Validation runs in react-hook-form with a Zod
+ * schema made from the visible fields; the first invalid field gets focus.
+ * Hidden (conditional) fields are unregistered and never submitted. onSubmit
+ * receives the browser FormData of the form.
+ */
 export function DynamicForm({
 	fields,
 	children,
 	onSubmit,
+	messages = uzMessages,
 }: {
 	fields: Field[];
 	children: ReactNode;
 	onSubmit: (data: FormData) => void;
+	messages?: FormMessages;
 }) {
-	const [values, setValues] = useState(() => new FormData());
-	const shown = visibleFields(fields, values);
+	const form = useRef<HTMLFormElement>(null);
+	const latest = useRef({ fields, messages });
+	latest.current = { fields, messages };
+	const {
+		register,
+		handleSubmit,
+		watch,
+		reset,
+		formState: { errors },
+	} = useForm<Record<string, unknown>>({
+		shouldUnregister: true,
+		shouldFocusError: true,
+		resolver: (values, context, options) => {
+			const { fields: all, messages: text } = latest.current;
+			const shown = visibleFields(all, toFormData(values, all));
+			return zodResolver(formSchema(shown, text))(values, context, options);
+		},
+	});
+	const shown = visibleFields(fields, toFormData(watch(), fields));
 	return (
 		<form
-			onChange={(event) => {
-				const data = new FormData(event.currentTarget);
-				const active = new FormData();
-				for (const field of visibleFields(fields, data)) {
-					for (const value of data.getAll(field.name))
-						active.append(field.name, value);
-				}
-				setValues(active);
-			}}
-			onReset={() => setValues(new FormData())}
-			onSubmit={(event) => {
-				event.preventDefault();
-				onSubmit(new FormData(event.currentTarget));
-			}}
+			ref={form}
+			noValidate
+			onReset={() => reset()}
+			onSubmit={handleSubmit(() => {
+				if (form.current) onSubmit(new FormData(form.current));
+			})}
 		>
 			{shown.map((field) => (
-				<FieldRenderer key={field.name} field={field} />
+				<FieldRenderer
+					key={field.name}
+					field={field}
+					registration={register(field.name)}
+					error={errors[field.name]?.message?.toString()}
+				/>
 			))}
 			{children}
 		</form>
 	);
 }
+const imageTypes = ["image/png", "image/jpeg", "image/webp"];
+/**
+ * One product image: JPG, PNG or WebP up to 10 MiB. Shows a preview; a wrong
+ * file shows `wrongFile` and calls onSelect(undefined) without uploading.
+ */
 export function MediaUploader({
 	label,
 	onSelect,
+	maxBytes = 10 * 1024 * 1024,
+	wrongFile = "Faqat JPG, PNG yoki WebP, 10 MiB gacha",
 }: {
 	label: string;
 	onSelect: (file: File | undefined) => void;
+	maxBytes?: number;
+	wrongFile?: string;
 }) {
+	const [preview, setPreview] = useState<string>();
+	const [invalid, setInvalid] = useState(false);
+	const errorId = useId();
+	useEffect(
+		() => () => {
+			if (preview) URL.revokeObjectURL(preview);
+		},
+		[preview],
+	);
 	return (
-		<label className={fieldLabel}>
-			<span className="text-ink">{label}</span>
-			<input
-				className={fileControl}
-				type="file"
-				accept="image/png,image/jpeg,image/webp"
-				onChange={(e) => onSelect(e.target.files?.[0])}
-			/>
-		</label>
+		<div className="flex min-w-0 flex-col gap-2">
+			<label className={fieldLabel}>
+				<span className="text-ink">{label}</span>
+				<input
+					className={fileControl}
+					type="file"
+					accept={imageTypes.join(",")}
+					aria-invalid={invalid || undefined}
+					aria-describedby={invalid ? errorId : undefined}
+					onChange={(e) => {
+						const file = e.target.files?.[0];
+						const ok =
+							!file ||
+							(imageTypes.includes(file.type) && file.size <= maxBytes);
+						setInvalid(!ok);
+						setPreview(ok && file ? URL.createObjectURL(file) : undefined);
+						onSelect(ok ? file : undefined);
+					}}
+				/>
+			</label>
+			{preview && (
+				<img
+					src={preview}
+					alt=""
+					className="size-18 rounded-sm bg-panel-sunken object-cover"
+				/>
+			)}
+			{invalid && (
+				<span id={errorId} role="alert" className="type-small text-danger">
+					{wrongFile}
+				</span>
+			)}
+		</div>
 	);
 }
 export function VariantBuilder({
