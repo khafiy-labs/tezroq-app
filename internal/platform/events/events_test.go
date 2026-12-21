@@ -60,7 +60,7 @@ func TestHourOutage(t *testing.T) {
 	var elapsed time.Duration
 	recipient := target{channel: "email", address: "admin@example.test"}
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		_, err := recipient.deliver(t.Context(), "", func(string, string) error {
+		_, err := recipient.deliver(t.Context(), "", func(string, string, string) error {
 			if elapsed < time.Hour {
 				return context.DeadlineExceeded
 			}

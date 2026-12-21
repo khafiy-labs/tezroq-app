@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Tezroq login
-  description: Per API instance per minute, 20 requests per IP, 5 sends per normalized email and 10 verified attempts per Telegram ID. Refresh rotates the cookie for up to one hour within a 30-day absolute lifetime.
+  description: Per API instance per minute, 20 requests per IP, 5 sends per normalized email and 10 verified attempts per Telegram ID. An email session ends after 12 idle hours. A Telegram session ends after one idle hour. Refresh rotates the cookie and starts a new idle period within a 30-day absolute lifetime.
   version: 1.0.0
 servers:
   - url: /api/v1
@@ -146,7 +146,7 @@ paths:
   /auth/refresh:
     post:
       operationId: refreshSession
-      summary: Rotate the session for one hour (active session, no pagination)
+      summary: Rotate the session and start a new idle period (active session, no pagination)
       security:
         - session: []
       parameters:

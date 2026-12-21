@@ -5,12 +5,15 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +21,7 @@ import (
 
 type DB interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
 }
 type Service struct {
 	DB      DB
@@ -25,6 +29,10 @@ type Service struct {
 	Address func(string) bool
 	Buyer   func(string, time.Time) (string, []byte)
 	Origin  string
+	// Admin is the path of the admin panel on Origin.
+	Admin string
+	// Proxies lists reverse proxies besides loopback.
+	Proxies []netip.Prefix
 	mu      sync.Mutex
 	minute  int64
 	counts  map[string]int
@@ -32,17 +40,22 @@ type Service struct {
 	next    int
 }
 
-// The loopback reverse proxy appends the peer address to X-Forwarded-For.
-func clientIP(r *http.Request) string {
+// A trusted reverse proxy appends the peer address to X-Forwarded-For.
+func (s *Service) clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	ip := net.ParseIP(host)
-	if headers := r.Header.Values("X-Forwarded-For"); ip.IsLoopback() && len(headers) > 0 {
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return host
+	}
+	ip = ip.Unmap()
+	trusted := ip.IsLoopback() || slices.ContainsFunc(s.Proxies, func(p netip.Prefix) bool { return p.Contains(ip) })
+	if headers := r.Header.Values("X-Forwarded-For"); trusted && len(headers) > 0 {
 		value := headers[len(headers)-1]
-		if peer := net.ParseIP(strings.TrimSpace(value[strings.LastIndexByte(value, ',')+1:])); peer != nil {
-			return peer.String()
+		if peer, err := netip.ParseAddr(strings.TrimSpace(value[strings.LastIndexByte(value, ',')+1:])); err == nil {
+			return peer.Unmap().String()
 		}
 	}
 	return ip.String()
@@ -73,21 +86,13 @@ func (s *Service) allow(host string, limit int) bool {
 	return true
 }
 
+// Seller sessions end after 12 idle hours. Buyer sessions end after one hour.
+const sellerIdle = 12 * 60 * 60
+
 func digest(v string) []byte { h := sha256.Sum256([]byte(v)); return h[:] }
 
 func (s *Service) Register(r chi.Router) {
-	r.Get("/login", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Write([]byte(`<!doctype html><title>Tezroq</title><button>Kirish</button><script>
-const token=location.hash.slice(1);
-history.replaceState(null,"","/login");
-document.querySelector("button").onclick=async()=>{
-const res=await fetch("/api/v1/auth/email/verify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token})});
-document.body.textContent=res.ok?"Kirish muvaffaqiyatli":"Havola yaroqsiz";
-}</script>`))
-	})
+	r.Get("/login", s.page())
 	for _, path := range []string{"email/request", "email/verify", "telegram", "refresh", "logout", "logout-all"} {
 		r.Post("/api/v1/auth/"+path, func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(s.handle(w, r, path))
@@ -96,7 +101,7 @@ document.body.textContent=res.ok?"Kirish muvaffaqiyatli":"Havola yaroqsiz";
 }
 
 func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) int {
-	if !s.allow(clientIP(r), 20) {
+	if !s.allow(s.clientIP(r), 20) {
 		return 429
 	}
 	sessionAction := path == "refresh" || path == "logout" || path == "logout-all"
@@ -116,6 +121,9 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) in
 	secret := rand.Text()
 	var tag pgconn.CommandTag
 	maxAge := 3600
+	if path == "email/verify" {
+		maxAge = sellerIdle
+	}
 	switch path {
 	case "refresh", "logout", "logout-all":
 		cookie, e := r.Cookie("__Host-session")
@@ -125,8 +133,13 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) in
 		current := digest(cookie.Value)
 		switch path {
 		case "refresh":
-			tag, err = s.DB.Exec(ctx, `UPDATE tezroq.sessions SET digest=$2, expires_at=least(now()+interval '1 hour',created_at+interval '30 days')
- WHERE digest=$1 AND expires_at>now() AND created_at>now()-interval '30 days'`, current, digest(secret))
+			err = s.DB.QueryRow(ctx, `UPDATE tezroq.sessions SET digest=$2, expires_at=least(
+ now()+CASE provider WHEN 'email' THEN make_interval(secs=>$3) ELSE interval '1 hour' END,created_at+interval '30 days')
+ WHERE digest=$1 AND expires_at>now() AND created_at>now()-interval '30 days'
+ RETURNING ceil(extract(epoch FROM expires_at-now()))::int`, current, digest(secret), sellerIdle).Scan(&maxAge)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return 401
+			}
 		case "logout":
 			tag, err = s.DB.Exec(ctx, `UPDATE tezroq.sessions SET expires_at=now()
  WHERE digest=$1 AND expires_at>now()`, current)
@@ -160,8 +173,8 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) in
 	case "email/verify":
 		tag, err = s.DB.Exec(ctx, `WITH used AS (
  DELETE FROM tezroq.login_links WHERE digest=$1 AND expires_at>now() RETURNING email
- ) INSERT INTO tezroq.sessions(digest,provider,external_id)
- SELECT $2,'email',lower(email) FROM used`, digest(input.Token), digest(secret))
+ ) INSERT INTO tezroq.sessions(digest,provider,external_id,expires_at)
+ SELECT $2,'email',lower(email),now()+make_interval(secs=>$3) FROM used`, digest(input.Token), digest(secret), sellerIdle)
 	case "telegram":
 		if s.Buyer == nil {
 			return 401
@@ -179,7 +192,7 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) in
 	if err != nil {
 		return 503
 	}
-	if tag.RowsAffected() == 0 {
+	if path != "refresh" && tag.RowsAffected() == 0 {
 		return 401
 	}
 	http.SetCookie(w, &http.Cookie{Name: "__Host-session", Value: secret, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: maxAge})

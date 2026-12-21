@@ -4,4 +4,12 @@ import { defineConfig } from "vite";
 export default defineConfig({
 	publicDir: "../../packages/ui/public",
 	plugins: [tailwindcss()],
+	server: {
+		port: 5173,
+		strictPort: true,
+		proxy: {
+			"/api": "http://127.0.0.1:18080",
+			"/login": "http://127.0.0.1:18080",
+		},
+	},
 });

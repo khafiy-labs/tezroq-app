@@ -21,9 +21,16 @@ services:
   api:
     build: .local-bin
     command: /api
+    user: "${LOCAL_UID:-65532}"
     environment:
       DATABASE_URL: postgres://tezroq_api@postgres/postgres?sslmode=disable
       DB_REPLICAS: "${API_REPLICAS:-1}"
+      APP_ENV: local
+      LOGIN_ORIGIN: http://localhost:5173
+      ADMIN_PATH: /
+      LOGIN_MAIL: local
+      LOGIN_DIR: /mail
+    volumes: ["./.local-mail:/mail"]
     ports: ["127.0.0.1:18080:8080"]
     depends_on:
       postgres:

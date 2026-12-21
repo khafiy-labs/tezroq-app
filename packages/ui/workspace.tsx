@@ -11,7 +11,8 @@ import { Button } from "./button";
 import { controlClass, Select, StatusBadge } from "./components";
 import { formatMoney } from "./format";
 import { NavIcon } from "./icons";
-import { ApiError, request } from "./stores";
+import { type Invitation, Invitations } from "./invitations";
+import { ApiError, request, type Store } from "./session";
 
 type Row = Record<string, unknown>;
 type Column = [string, string, string];
@@ -291,9 +292,7 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 				headers: { "Accept-Language": ru ? "ru" : "uz-Latn" },
 			};
 
-			const result = await request<{
-				stores: { active: boolean; store_id: string; name: string }[];
-			}>("stores", init);
+			const result = await request<{ stores: Store[] }>("stores", init);
 			const store = result.stores.find((s) => s.active);
 			if (!store && page !== "settings") throw new ApiError(409);
 			const params = new URLSearchParams();
@@ -312,7 +311,12 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 					? result
 					: await request<Row>(path + (params.size ? "?" + params : ""), init);
 			if (!Array.isArray(data[source.list ?? "items"])) throw new Error();
-			return { data, path, store: store?.name };
+			return {
+				data,
+				path,
+				store: store?.name,
+				permissions: store?.permissions ?? [],
+			};
 		},
 	});
 	const data =
@@ -383,6 +387,15 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 					{ru ? "Обновить" : "Yangilash"}
 				</Button>
 			</div>
+			{page === "staff" && records.data && !records.error && (
+				<Invitations
+					items={(records.data.data.invitations ?? []) as Invitation[]}
+					permissions={records.data.permissions}
+					ru={ru}
+					label={(role) => localized(role, ru)}
+					refresh={() => void records.refetch()}
+				/>
+			)}
 			{report && data && (
 				<>
 					<div className="grid grid-cols-2 gap-3 xl:grid-cols-4">

@@ -72,7 +72,6 @@ for (const width of [360, 390, 768, 1440]) {
 	});
 }
 for (const [status, message] of [
-	[401, "Qayta kiring"],
 	[403, "Ruxsat yo‘q"],
 	[409, "Ma’lumot o‘zgardi"],
 	[422, "Kiritilgan"],

@@ -25,6 +25,7 @@ func checkLogin(t *testing.T, p *pgxpool.Pool) {
 	const origin = "https://example.org"
 	var session *http.Cookie
 	source := origin
+	lifetime := 12 * 60 * 60
 	s := login.Service{DB: p, Origin: origin, Address: integrations.Address, Send: func(_, v string) error { sends++; link = v; return nil }, Buyer: func(raw string, _ time.Time) (string, []byte) {
 		return integrations.Telegram("fixture", raw, time.Unix(1300, 0))
 	}}
@@ -59,7 +60,7 @@ func checkLogin(t *testing.T, p *pgxpool.Pool) {
 				if session.MaxAge >= 0 || session.Value != "" {
 					t.Fatal("cookie not cleared")
 				}
-			} else if session.MaxAge != 3600 || session.Value == "" {
+			} else if session.MaxAge != lifetime || session.Value == "" {
 				t.Fatal("session lifetime")
 			}
 		}
@@ -95,7 +96,9 @@ func checkLogin(t *testing.T, p *pgxpool.Pool) {
 	post("telegram", signed("other", 1299), 401)
 	post("telegram", signed("fixture", 1000), 401)
 	post("telegram", strings.Replace(valid, "42", "43", 1), 401)
+	lifetime = 3600
 	post("telegram", valid, 204)
+	lifetime = 12 * 60 * 60
 	buyer := session
 	post("telegram", strings.Replace(valid, "user=", "%75ser=", 1), 401)
 	session = first
@@ -123,7 +126,9 @@ func checkLogin(t *testing.T, p *pgxpool.Pool) {
 	session = second
 	post("refresh", "{}", 401)
 	session = buyer
+	lifetime = 3600
 	post("refresh", "{}", 204)
+	lifetime = 12 * 60 * 60
 
 	digest := sha256.Sum256([]byte(session.Value))
 	var buyerOnly bool

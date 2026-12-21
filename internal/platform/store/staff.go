@@ -45,6 +45,8 @@ type Invitation struct {
 	BranchIDs []string  `json:"branch_ids"`
 	ExpiresAt time.Time `json:"expires_at"`
 	Token     string    `json:"token,omitempty"`
+	// EmailSent is only set in the reply that creates the invitation.
+	EmailSent *bool `json:"email_sent,omitempty" db:"-"`
 }
 
 var (
@@ -52,8 +54,11 @@ var (
 	errInvitationNotFound = &apiError{status: 404, code: "INVITATION_NOT_FOUND"}
 	errLastOwner          = &apiError{status: 409, code: "LAST_OWNER"}
 	errAlreadyMember      = &apiError{status: 409, code: "ALREADY_MEMBER"}
+	errInvitationLimit    = &apiError{status: 429, code: "INVITATION_LIMIT"}
 	errInvitationPending  = &apiError{status: 409, code: "INVITATION_PENDING", field: "email"}
 )
+
+const dailyInvitations = 50
 
 func invalid(field string) error { return &apiError{status: 422, code: "INVALID_STAFF", field: field} }
 
@@ -195,7 +200,7 @@ func (h Handler) invite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input.BranchIDs = dedupe(input.BranchIDs)
-	h.seller(w, r, true, func(tx pgx.Tx, userID string, s *login.Seller) (any, error) {
+	out, err := h.sellerTx(r, true, false, func(tx pgx.Tx, userID string, s *login.Seller) (any, error) {
 		ctx := r.Context()
 		m, err := active(ctx, tx, userID, s, access.StaffManage)
 		if err != nil {
@@ -237,6 +242,15 @@ func (h Handler) invite(w http.ResponseWriter, r *http.Request) {
  AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at <= now()`, s.OrganizationID, s.StoreID, input.Email); err != nil {
 			return nil, err
 		}
+		// Every invitation sends an email to an arbitrary address.
+		var recent int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM tezroq.invitations
+ WHERE organization_id = $1::uuid AND store_id = $2::uuid AND created_at > now() - interval '1 day'`, s.OrganizationID, s.StoreID).Scan(&recent); err != nil {
+			return nil, err
+		}
+		if recent >= dailyInvitations {
+			return nil, errInvitationLimit
+		}
 		raw := make([]byte, 32)
 		rand.Read(raw)
 		token := base64.RawURLEncoding.EncodeToString(raw)
@@ -248,6 +262,14 @@ func (h Handler) invite(w http.ResponseWriter, r *http.Request) {
 			s.OrganizationID, s.StoreID, input.Email, input.Role, input.BranchIDs, sum[:], userID).Scan(&inv.ID, &inv.ExpiresAt)
 		return inv, storeError(err)
 	})
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	inv := out.(Invitation)
+	sent := h.Invite != nil && h.Invite(inv.Email, inv.Token) == nil
+	inv.EmailSent = &sent
+	reply(w, http.StatusOK, inv)
 }
 
 func (h Handler) revoke(w http.ResponseWriter, r *http.Request) {
