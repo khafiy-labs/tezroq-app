@@ -63,6 +63,22 @@ export function takePage() {
 	}
 	return base;
 }
+const storeKey = "tezroq:store";
+/** The store that this browser selected last. A new session opens it again. */
+export function lastStore() {
+	try {
+		return localStorage.getItem(storeKey) ?? "";
+	} catch {
+		return "";
+	}
+}
+export function rememberStore(id: string) {
+	try {
+		localStorage.setItem(storeKey, id);
+	} catch {
+		/* The first store opens next time. */
+	}
+}
 export function signedIn() {
 	setSignedOut(false);
 }

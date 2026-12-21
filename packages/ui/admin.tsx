@@ -52,11 +52,23 @@ const needs: Record<string, string> = {
 	integrations: "store.settings_update",
 	plan: "plan.manage",
 };
+/** Screens without a working API connection stay out of the menus. Their routes still open. */
+const unfinished = new Set([
+	"products",
+	"addresses",
+	"refunds",
+	"integrations",
+	"plan",
+]);
 /** Hides screens only. The API checks every request. Unknown permissions show all screens. */
 export function canOpen(key: string, permissions?: string[]) {
+	if (unfinished.has(key)) return false;
 	if (!permissions) return true;
 	if (key === "create")
-		return actions.some(([permission]) => permissions.includes(permission));
+		return actions.some(
+			([permission, path]) =>
+				!unfinished.has(path) && permissions.includes(permission),
+		);
 	return !needs[key] || permissions.includes(needs[key]);
 }
 export function Menu({
@@ -138,7 +150,9 @@ export function Overview({
 	);
 	const denied = ru ? "Нет доступа" : "Ruxsat yo‘q";
 	if (create) {
-		const allowed = actions.filter(([permission]) => data.actions[permission]);
+		const allowed = actions.filter(
+			([permission, path]) => data.actions[permission] && canOpen(path),
+		);
 		return (
 			<section className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
 				{allowed.length

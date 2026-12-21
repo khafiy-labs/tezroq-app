@@ -4,7 +4,16 @@ import { Workspace } from "./workspace";
 import { Account } from "./account";
 import { Menu, extra, groups } from "./admin";
 import { AcceptInvitation } from "./invitations";
-import { rememberPage, signedIn, useSignedOut, useStores } from "./session";
+import {
+	lastStore,
+	rememberPage,
+	rememberStore,
+	request,
+	type Store,
+	signedIn,
+	useSignedOut,
+	useStores,
+} from "./session";
 import { SignInPage } from "./sign-in";
 import { StorePanel, Design } from "./stores";
 import { ProductExample } from "./example";
@@ -64,10 +73,12 @@ export function mount(
 	function Shell() {
 		const path = useLocation().pathname.replace(/\/+$/, "") || "/";
 		const page = pages[path];
-		const remember = app === "storefront" && !!page;
+		// The admin keeps the choice in this browser. The storefront keeps it for the visit.
+		const remember = app === "admin" || !!page;
+		const kept = app === "admin" ? "localStorage" : "sessionStorage";
 		function preference(key: string) {
 			try {
-				return remember ? sessionStorage.getItem("tezroq:" + key) : null;
+				return remember ? window[kept].getItem("tezroq:" + key) : null;
 			} catch {
 				return null;
 			}
@@ -82,13 +93,13 @@ export function mount(
 		useEffect(() => {
 			if (!remember) return;
 			try {
-				sessionStorage.setItem("tezroq:lang", lang);
+				window[kept].setItem("tezroq:lang", lang);
 				if (!telegram)
-					sessionStorage.setItem("tezroq:theme", dark ? "dark" : "light");
+					window[kept].setItem("tezroq:theme", dark ? "dark" : "light");
 			} catch {
 				/* Use in-memory preferences in restricted webviews. */
 			}
-		}, [remember, lang, dark, telegram]);
+		}, [remember, kept, lang, dark, telegram]);
 		useEffect(() => startTelegram((scheme) => setDark(scheme === "dark")), []);
 		useBackButton(telegram && (path !== "/" || !!options.backTo), () => {
 			if (path !== "/") {
@@ -128,6 +139,43 @@ export function mount(
 		const signedOut = useSignedOut();
 		const stores = useStores(lang, admin && !signedOut);
 		const known = admin && !signedOut ? stores.data?.stores : undefined;
+		// A new session has no store. Open the last store of this browser or the first one.
+		const [missed, setMissed] = useState("");
+		const found =
+			known?.length && !known.some((s) => s.active)
+				? (known.find((s) => s.store_id === lastStore()) ?? known[0])
+				: undefined;
+		const pick = found?.store_id === missed ? undefined : found;
+		const pickOrg = pick?.organization_id;
+		const pickStore = pick?.store_id;
+		const picking = useRef("");
+		useEffect(() => {
+			if (!pickOrg || !pickStore || picking.current === pickStore) return;
+			picking.current = pickStore;
+			const organization_id = pickOrg;
+			const store_id = pickStore;
+			request("session/store", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ organization_id, store_id }),
+			}).then(
+				() => {
+					rememberStore(store_id);
+					client.setQueriesData<{ stores: Store[] }>(
+						{ queryKey: ["my-stores"] },
+						(data) =>
+							data && {
+								stores: data.stores.map((s) => ({
+									...s,
+									active: s.store_id === store_id,
+								})),
+							},
+					);
+				},
+				// The store selector stays empty, and the seller selects a store.
+				() => setMissed(store_id),
+			);
+		}, [pickOrg, pickStore, client]);
 		const leave = admin && signedOut && !!page && page !== "sign-in";
 		useEffect(() => {
 			if (!leave) return;
@@ -337,7 +385,11 @@ export function mount(
 								)}
 							</>
 						)}
-						{leave ? null : admin && page === "invite" ? (
+						{leave ? null : pick && page !== "invite" ? (
+							<output className="text-muted">
+								{lang === "ru" ? "Загрузка…" : "Yuklanmoqda…"}
+							</output>
+						) : admin && page === "invite" ? (
 							<AcceptInvitation ru={lang === "ru"} />
 						) : !admin && page && catalog ? (
 							catalog(lang === "ru", page)

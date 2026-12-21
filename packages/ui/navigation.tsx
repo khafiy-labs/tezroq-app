@@ -3,7 +3,7 @@ import { canOpen, groups } from "./admin";
 import { cn } from "./cn";
 
 import { NavIcon } from "./icons";
-const primary = ["home", "orders", "create", "products", "menu"];
+const primary = ["home", "orders", "create", "customers", "menu"];
 export function Navigation({
 	admin,
 	compact,
