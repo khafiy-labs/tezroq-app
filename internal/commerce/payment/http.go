@@ -87,35 +87,37 @@ func Register(router chi.Router, h store.Handler, s Sandbox) {
 			next(w, r)
 		}
 	}
-	router.Post("/api/v1/webhooks/payments/sandbox/{merchant_ref}", limited(func(w http.ResponseWriter, r *http.Request) {
-		sig, err := hex.DecodeString(r.Header.Get("X-Signature"))
-		var b struct {
-			money
-			Order               string `json:"order_id"`
-			Transaction, Status string
-		}
-		if err != nil || len(sig) != 32 || !decode(w, r, &b) {
-			problem{422, middleware.GetReqID(r.Context())}.WriteError(w)
-			return
-		}
-		e := Event{Amount{b.Order, b.Currency, b.Minor}, chi.URLParam(r, "merchant_ref"), b.Transaction, b.Status}
-		if !s.valid(s.Expected, e, sig) {
-			problem{401, middleware.GetReqID(r.Context())}.WriteError(w)
-			return
-		}
-		var id string
-		err = pgx.BeginFunc(r.Context(), h.DB, func(tx pgx.Tx) error {
-			var saveErr error
-			id, saveErr = s.Callback(r.Context(), tx, s.Expected, e, sig)
-			return saveErr
-		})
-		if err != nil {
-			failure(r, err).(problem).WriteError(w)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]string{"id": id})
-	}))
+	if len(s.Secret) >= 32 {
+		router.Post("/api/v1/webhooks/payments/sandbox/{merchant_ref}", limited(func(w http.ResponseWriter, r *http.Request) {
+			sig, err := hex.DecodeString(r.Header.Get("X-Signature"))
+			var b struct {
+				money
+				Order               string `json:"order_id"`
+				Transaction, Status string
+			}
+			if err != nil || len(sig) != 32 || !decode(w, r, &b) {
+				problem{422, middleware.GetReqID(r.Context())}.WriteError(w)
+				return
+			}
+			e := Event{Amount{b.Order, b.Currency, b.Minor}, chi.URLParam(r, "merchant_ref"), b.Transaction, b.Status}
+			if !s.valid(s.Expected, e, sig) {
+				problem{401, middleware.GetReqID(r.Context())}.WriteError(w)
+				return
+			}
+			var id string
+			err = pgx.BeginFunc(r.Context(), h.DB, func(tx pgx.Tx) error {
+				var saveErr error
+				id, saveErr = s.Callback(r.Context(), tx, s.Expected, e, sig)
+				return saveErr
+			})
+			if err != nil {
+				failure(r, err).(problem).WriteError(w)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]string{"id": id})
+		}))
+	}
 	for _, path := range []string{manual, reserve, confirm, expense, reverse, "journal"} {
 		method, status := "POST", 201
 		if path == "journal" {

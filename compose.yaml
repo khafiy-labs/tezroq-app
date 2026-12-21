@@ -38,6 +38,7 @@ services:
       postgres:
         condition: service_healthy
   worker:
+    stop_grace_period: 30s
     build: .local-bin
     command: /worker
     environment:

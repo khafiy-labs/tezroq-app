@@ -31,6 +31,7 @@ up:
 	mkdir -p .local-bin
 	CGO_ENABLED=0 GOOS=linux go build -trimpath -o .local-bin/ ./apps/api ./apps/worker ./apps/migrate
 	cp infra/Dockerfile .local-bin/
+	cp /etc/ssl/certs/ca-certificates.crt .local-bin/
 	docker compose -p $(COMPOSE_PROJECT) up --build --wait
 	$(MAKE) migrate
 
