@@ -336,10 +336,10 @@ function Catalog({
 		);
 	return (
 		<section className="mt-4 flex flex-col gap-3 max-md:pb-16">
-			<div className="flex items-center gap-3 rounded-lg bg-accent p-5 text-on-accent">
+			<div className="flex items-center gap-3 rounded-lg bg-accent-soft p-5 text-ink">
 				<span
 					aria-hidden="true"
-					className="grid size-12 shrink-0 place-items-center rounded-full bg-panel type-title text-link"
+					className="grid size-12 shrink-0 place-items-center rounded-md bg-panel type-title text-link shadow-card"
 				>
 					<Store size={24} />
 				</span>
@@ -347,7 +347,7 @@ function Catalog({
 					<h2 className="m-0 type-title capitalize">
 						{slug.replaceAll("-", " ")}
 					</h2>
-					<span className="type-small">
+					<span className="type-small text-muted">
 						{ru ? "Товаров: " + items.length : items.length + " ta mahsulot"}
 					</span>
 				</div>

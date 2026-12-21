@@ -122,7 +122,7 @@ export function KpiCard({
 			type="button"
 			onClick={onOpen}
 			aria-pressed={pressed}
-			className="flex min-w-0 w-full cursor-pointer flex-col items-start gap-1 rounded-md border border-divider bg-panel p-3 sm:p-4 text-start hover:border-border aria-pressed:border-accent aria-pressed:bg-accent-soft"
+			className="flex min-w-0 w-full cursor-pointer flex-col items-start gap-1.5 rounded-md border border-divider bg-panel p-3.5 sm:p-5 text-start shadow-card hover:bg-panel-sunken aria-pressed:border-accent/35 aria-pressed:bg-accent-soft"
 		>
 			<span className="flex w-full items-center justify-between gap-2 type-small text-muted">
 				{label}
@@ -134,12 +134,14 @@ export function KpiCard({
 			</span>
 			<span className="type-heading xl:type-kpi text-ink tabular-nums">
 				{value}
-				{unit && <span className="ms-1 type-body text-muted">{unit}</span>}
+				{unit && (
+					<span className="ms-0.5 type-caption text-muted"> {unit}</span>
+				)}
 			</span>
 			{delta && (
 				<span
 					className={cn(
-						"inline-flex items-center gap-1 type-small font-semibold",
+						"inline-flex items-center gap-1 type-caption sm:type-small font-medium",
 						direction === "up" && "text-success",
 						direction === "down" && "text-danger",
 						direction === "flat" && "text-muted",

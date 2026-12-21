@@ -23,7 +23,7 @@ export function Navigation({
 	function item(key: string) {
 		const to = key === "home" || key === "catalog" ? "/" : "/" + key;
 		const classes = cn(
-			"group flex min-w-0 items-center gap-2 rounded-sm type-small font-semibold text-muted no-underline hover:bg-panel-sunken hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-link",
+			"group flex min-w-0 items-center gap-2 rounded-sm type-small font-medium text-muted no-underline hover:bg-panel-sunken hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-link aria-[current=page]:font-semibold",
 			admin
 				? "justify-center max-md:min-h-(--size-nav-bottom) max-md:aria-[current=page]:bg-transparent md:flex-row md:justify-start md:gap-3 md:px-3 md:py-2 md:text-start md:type-small"
 				: "flex-1 justify-center px-3 py-3 max-md:min-h-(--size-tap)",
@@ -95,7 +95,7 @@ export function Navigation({
 							<div key={uz} className="contents">
 								<strong
 									className={cn(
-										"hidden px-3 pt-3 pb-1 type-caption tracking-wide text-muted uppercase md:block",
+										"hidden px-3 pt-3 pb-1 type-caption text-muted md:block",
 										compact && "md:hidden",
 									)}
 								>

@@ -39,7 +39,7 @@ export function ProductExample({ ru }: { ru: boolean }) {
 	const options = ru ? "Варианты" : "Variantlar";
 	return (
 		<section className="grid items-start gap-5 xl:grid-cols-[minmax(20rem,2fr)_minmax(0,3fr)]">
-			<div className="min-w-0 rounded-md border border-divider bg-panel p-5">
+			<div className="min-w-0 rounded-md border border-divider bg-panel shadow-card p-5">
 				<h2 className="mb-3 type-heading">
 					{ru ? "Новый товар" : "Yangi mahsulot"}
 				</h2>
@@ -141,7 +141,7 @@ export function ProductExample({ ru }: { ru: boolean }) {
 					)}
 				</PermissionGate>
 			</div>
-			<div className="min-w-0 rounded-md border border-divider bg-panel p-5">
+			<div className="min-w-0 rounded-md border border-divider bg-panel shadow-card p-5">
 				<h2 className="type-heading">
 					{ru ? "Черновики" : "Qoralamalar"} · {rows.length}
 				</h2>

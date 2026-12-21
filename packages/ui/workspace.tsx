@@ -253,7 +253,7 @@ export function Workspace({ page, t, ru }: Props) {
 	const link = related[page];
 	if (link)
 		return (
-			<section className="rounded-md border border-divider bg-panel p-6">
+			<section className="rounded-md border border-divider bg-panel shadow-card p-6">
 				<NavIcon name={page} />
 				<p className="my-4 text-muted">{link[ru ? 2 : 1]}</p>
 				<Link className="font-semibold text-link" to={"/" + link[0]}>
@@ -389,7 +389,7 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 						{totals.map((col) => (
 							<div
 								key={col[0]}
-								className="rounded-md border border-divider bg-panel p-4"
+								className="rounded-md border border-divider bg-panel shadow-card p-4"
 							>
 								<div className="type-small text-muted">{col[index]}</div>
 								<strong className="type-heading tabular-nums">

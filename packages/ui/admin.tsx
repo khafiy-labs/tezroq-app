@@ -39,7 +39,7 @@ export function Menu({ ru, t }: { ru: boolean; t: Record<string, string> }) {
 			{groups.map(([uz, rus, keys]) => (
 				<div
 					key={uz}
-					className="flex flex-col gap-1 rounded-md border border-divider bg-panel p-4"
+					className="flex flex-col gap-1 rounded-md border border-divider bg-panel shadow-card p-4"
 				>
 					<strong className="mb-1 type-caption text-muted uppercase">
 						{ru ? rus : uz}
@@ -140,11 +140,18 @@ export function Overview({
 	function amount(key: Key, day: number) {
 		return rows(key, day).reduce((sum, row) => sum + BigInt(row.Value), 0n);
 	}
+	const isCount = (key: Key) => ["tasks", "new", "low"].includes(key);
+	function metric(key: Key, day = 0) {
+		return isCount(key)
+			? rows(key, day).length
+			: amount(key, day)
+					.toLocaleString(ru ? "ru" : "uz")
+					.replaceAll(",", " ");
+	}
 	function total(key: Key, day = 0) {
-		const list = rows(key, day);
-		return ["tasks", "new", "low"].includes(key)
-			? list.length
-			: amount(key, day).toLocaleString(ru ? "ru" : "uz") + " " + data.currency;
+		return isCount(key)
+			? metric(key, day)
+			: metric(key, day) + " " + data.currency;
 	}
 	const sales = data.finance
 		? [amount("handover", 0), amount("handover", 1)]
@@ -158,14 +165,15 @@ export function Overview({
 					? "Сегодня и вчера · текущие задачи, долг и склад"
 					: "Bugun va kecha · joriy vazifalar, qarz va ombor"}
 			</p>
-			<div className="my-4 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:gap-4 ">
+			<div className="my-4 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:gap-4">
 				{keys.length
 					? keys.map((key) => (
 							<KpiCard
 								key={key}
 								icon={<NavIcon name={key} />}
 								label={metrics[key][i]}
-								value={total(key)}
+								value={metric(key)}
+								unit={isCount(key) ? undefined : data.currency}
 								pressed={filter === key}
 								onOpen={() => setFilter(key)}
 								delta={
@@ -181,7 +189,7 @@ export function Overview({
 				className={data.finance && peak > 0n ? "grid gap-4 lg:grid-cols-2" : ""}
 			>
 				{data.finance && peak > 0n && (
-					<figure className="m-0 flex flex-col gap-4 rounded-md border border-divider bg-panel p-4">
+					<figure className="m-0 flex flex-col gap-4 rounded-md border border-divider bg-panel shadow-card p-4">
 						<figcaption className="type-heading text-ink">
 							{metrics.handover[i]}
 						</figcaption>
@@ -203,13 +211,13 @@ export function Overview({
 								</div>
 								<div
 									aria-hidden="true"
-									className="h-3 overflow-hidden rounded-full bg-panel-sunken"
+									className="h-2.5 overflow-hidden rounded-full bg-panel-sunken"
 								>
 									<div
 										className={
 											day === 0
 												? "h-full rounded-full bg-accent"
-												: "h-full rounded-full bg-muted"
+												: "h-full rounded-full bg-muted/55"
 										}
 										style={{
 											width:
@@ -224,7 +232,7 @@ export function Overview({
 				{filter && visible[filter] && (
 					<section
 						aria-live="polite"
-						className="rounded-md border border-divider bg-panel p-4"
+						className="rounded-md border border-divider bg-panel shadow-card p-4"
 					>
 						<h2 className="m-0 mb-2 type-heading text-ink">
 							{metrics[filter][i]}

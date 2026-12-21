@@ -35,7 +35,7 @@ export function ProductCard({
 	return (
 		<a
 			href={href}
-			className="flex min-w-0 flex-col gap-1 overflow-hidden rounded-md border border-divider bg-panel pb-3 text-ink no-underline hover:border-accent"
+			className="flex min-w-0 flex-col gap-1 overflow-hidden rounded-md border border-divider bg-panel pb-3.5 shadow-card text-ink no-underline hover:shadow-pop"
 		>
 			<span className="relative block aspect-4/5 overflow-hidden bg-panel-sunken">
 				{!image && (
@@ -120,7 +120,7 @@ export function VariantPicker({
 							{o.values.map((v) => (
 								<label
 									key={v.value}
-									className="inline-flex min-h-(--size-tap) min-w-13 cursor-pointer items-center justify-center gap-2 rounded-sm border border-border bg-panel px-3 type-body font-semibold text-ink has-checked:border-accent has-checked:bg-accent-soft has-checked:text-link has-checked:shadow-[inset_0_0_0_1px_var(--accent)] has-disabled:cursor-not-allowed has-disabled:border-dashed has-disabled:text-muted has-disabled:line-through has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus"
+									className="inline-flex min-h-(--size-tap) min-w-13 cursor-pointer items-center justify-center gap-2 rounded-sm border border-divider bg-panel-sunken px-3 type-body font-semibold text-ink has-checked:border-accent has-checked:bg-accent-soft has-checked:text-link has-disabled:cursor-not-allowed has-disabled:border-dashed has-disabled:text-muted has-disabled:line-through has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus"
 								>
 									<input
 										type="radio"

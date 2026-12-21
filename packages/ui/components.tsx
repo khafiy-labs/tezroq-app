@@ -15,7 +15,7 @@ import {
 } from "./form-schema";
 
 export const controlClass =
-	"mt-1.5 block w-full min-w-0 rounded-sm border border-border bg-panel px-3 py-2 type-input text-ink placeholder:text-muted focus-visible:border-focus focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-focus user-invalid:border-danger";
+	"mt-1.5 block w-full min-w-0 rounded-sm border border-border bg-panel px-3.5 py-2.5 type-input text-ink placeholder:text-muted focus-visible:border-focus focus-visible:ring-4 focus-visible:ring-accent-soft focus-visible:outline-1 focus-visible:outline-offset-0 user-invalid:border-danger";
 const fileControl = cn(
 	controlClass,
 	"type-small file:me-3 file:rounded-xs file:border-0 file:bg-accent-soft file:px-3 file:py-1.5 file:font-semibold file:text-link",

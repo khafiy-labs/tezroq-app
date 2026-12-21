@@ -32,7 +32,7 @@ type Draft = { time: number; lines: Line[]; delivery: boolean };
 export const bar =
 	"fixed inset-x-4 md:sticky md:inset-x-auto bottom-[calc(4.5rem+max(env(safe-area-inset-bottom),var(--tg-safe-bottom,0px)))] z-10 flex items-center gap-2 rounded-lg border border-divider bg-panel-raised p-2 shadow-pop md:bottom-4";
 const panel =
-	"grid min-w-0 gap-4 rounded-lg border border-divider bg-panel p-4";
+	"grid min-w-0 gap-4 rounded-lg border border-divider bg-panel shadow-card p-4";
 const row = "flex items-center justify-between gap-3";
 export const total = (lines: Line[]) =>
 	lines.reduce((sum, line) => sum + BigInt(line.price) * BigInt(line.qty), 0n);

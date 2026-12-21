@@ -1,17 +1,37 @@
 @import "tailwindcss";
 @import "./tokens.css";
+@import "@fontsource-variable/manrope";
 @source "../ui";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 /* Page defaults only. Every screen styles itself with token utilities. */
 @layer base {
 	:root {
-		font: 100% / 1.5 var(--font-sans);
+		font: 470 100% / 1.5 var(--font-sans);
+		font-synthesis: none;
+		-webkit-font-smoothing: antialiased;
+		-moz-osx-font-smoothing: grayscale;
 		background: var(--canvas);
 		color: var(--ink);
 	}
 	:root[data-theme="dark"] {
 		color-scheme: dark;
+	}
+	strong,
+	b {
+		font-weight: 650;
+	}
+	button:enabled {
+		cursor: pointer;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		:where(button, a, select, input, textarea, tr) {
+			transition:
+				background-color 160ms ease,
+				border-color 160ms ease,
+				color 160ms ease,
+				box-shadow 160ms ease;
+		}
 	}
 	body {
 		margin: 0;
