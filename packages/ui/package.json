@@ -4,6 +4,7 @@
 	"private": true,
 	"type": "module",
 	"exports": {
+		"./buyer-controls": "./buyer-controls.tsx",
 		"./button": "./button.tsx",
 		"./cn": "./cn.ts",
 		"./components": "./components.tsx",
@@ -24,6 +25,7 @@
 		"@tezroq/i18n": "workspace:*",
 		"class-variance-authority": "0.7.1",
 		"clsx": "2.1.1",
+		"lucide-react": "1.94.0",
 		"react-hook-form": "7.93.0",
 		"tailwind-merge": "3.7.3",
 		"zod": "4.6.7"

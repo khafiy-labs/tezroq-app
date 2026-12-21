@@ -1,4 +1,7 @@
-import { Menu, extra } from "./admin";
+import { NavIcon } from "./icons";
+import { Navigation } from "./navigation";
+import { Workspace } from "./workspace";
+import { Menu, extra, groups } from "./admin";
 import { StorePanel, Design } from "./stores";
 import { ProductExample } from "./example";
 import {
@@ -6,7 +9,6 @@ import {
 	createRoute,
 	createRouter,
 	RouterProvider,
-	Link,
 	useLocation,
 	useNavigate,
 } from "@tanstack/react-router";
@@ -15,11 +17,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { messages } from "@tezroq/i18n";
 import "@tezroq/design-tokens/theme.css";
+import mark from "./assets/tezroq-symbol-primary.svg";
 import logoDark from "./assets/tezroq-horizontal-reverse.svg";
 import logo from "./assets/tezroq-horizontal-primary.svg";
 import { Button } from "./button";
 import { cn } from "./cn";
-import { controlClass } from "./components";
+import { Select } from "./components";
 import {
 	isTelegram,
 	startTelegram,
@@ -33,11 +36,15 @@ type Page =
 	| "orders"
 	| "products"
 	| "catalog"
-	| "cart";
+	| "cart"
+	| "history"
+	| "checkout"
+	| "confirm"
+	| "status";
 export function mount(
 	app: "admin" | "storefront",
 	pages: Record<string, Page>,
-	catalog?: (ru: boolean) => React.ReactNode,
+	catalog?: (ru: boolean, page: string) => React.ReactNode,
 	options: {
 		/** Where Telegram's back button leads from the start page (e.g. a product opened by link). */
 		backTo?: string;
@@ -48,15 +55,43 @@ export function mount(
 	function Shell() {
 		const path = useLocation().pathname.replace(/\/+$/, "") || "/";
 		const page = pages[path];
-		const [lang, setLang] = useState<keyof typeof messages>("uz-Latn");
-		const [dark, setDark] = useState(false);
+		const remember = app === "storefront" && !!page;
+		function preference(key: string) {
+			try {
+				return remember ? sessionStorage.getItem("tezroq:" + key) : null;
+			} catch {
+				return null;
+			}
+		}
+		const [lang, setLang] = useState<keyof typeof messages>(() =>
+			preference("lang") === "ru" ? "ru" : "uz-Latn",
+		);
+		const [dark, setDark] = useState(() => preference("theme") === "dark");
 		const [telegram] = useState(isTelegram);
 		const [settings, setSettings] = useState(false);
 		const navigate = useNavigate();
+		useEffect(() => {
+			if (!remember) return;
+			try {
+				sessionStorage.setItem("tezroq:lang", lang);
+				if (!telegram)
+					sessionStorage.setItem("tezroq:theme", dark ? "dark" : "light");
+			} catch {
+				/* Use in-memory preferences in restricted webviews. */
+			}
+		}, [remember, lang, dark, telegram]);
 		useEffect(() => startTelegram((scheme) => setDark(scheme === "dark")), []);
 		useBackButton(telegram && (path !== "/" || !!options.backTo), () => {
-			if (path !== "/") navigate({ to: "/" });
-			else if (options.backTo) location.assign(options.backTo);
+			if (path !== "/") {
+				const parent: Record<string, string> = {
+					"/checkout": "/cart",
+					"/confirm": "/checkout",
+					"/status": "/history",
+				};
+				if (!admin && options.backTo && !parent[path])
+					location.assign(options.backTo);
+				else navigate({ to: parent[path] ?? "/" });
+			} else if (options.backTo) location.assign(options.backTo);
 		});
 		useSettingsButton(() => setSettings(true));
 		const t: Record<string, string> = {
@@ -65,23 +100,59 @@ export function mount(
 				Object.entries(extra).map(([k, v]) => [k, v[lang === "ru" ? 1 : 0]]),
 			),
 		};
-		const title = t[page ?? "missing"];
+		const title =
+			t[page === "catalog" && options.backTo ? "product" : (page ?? "missing")];
 		const main = useRef<HTMLElement>(null);
 		const previous = useRef(path);
 		useLayoutEffect(() => {
 			document.documentElement.lang = lang;
 			document.documentElement.dataset.theme = dark ? "dark" : "light";
 			document.title = `${title} · ${messages[lang][app]} · Tezroq`;
-			if (previous.current !== path) main.current?.focus();
+			if (previous.current !== path) {
+				window.scrollTo(0, 0);
+				main.current?.focus({ preventScroll: true });
+			}
 			previous.current = path;
 		}, [lang, dark, path, title, app]);
 		const admin = app === "admin";
+		const [compact, setCompact] = useState(false);
+		const section =
+			groups.find(([, , keys]) => keys.some((k) => k === page))?.[
+				lang === "ru" ? 1 : 0
+			] ?? t.admin;
 		const language = (
-			<label className="flex items-center gap-2 type-small font-semibold text-muted">
-				{t.language}
-				<select
-					className={cn(controlClass, "mt-0 w-auto py-1.5")}
+			<label
+				htmlFor="app-language"
+				className="relative flex items-center gap-2 type-small font-semibold text-muted"
+			>
+				<span className="sr-only">{t.language}</span>
+				<span
+					aria-hidden="true"
+					className="pointer-events-none absolute start-3 z-10 text-link"
+				>
+					<NavIcon name="globe" />
+				</span>
+				<Select
+					id="app-language"
+					className="mt-0 h-(--size-tap) w-auto rounded-full ps-10 pe-9 py-0 items-center type-small font-semibold hover:bg-accent-soft"
 					value={lang}
+					onKeyDown={(e) => {
+						// Customizable selects open on arrows. Preserve direct language switching while closed.
+						if (
+							e.altKey ||
+							e.ctrlKey ||
+							e.metaKey ||
+							e.shiftKey ||
+							e.target !== e.currentTarget ||
+							!CSS.supports("appearance", "base-select") ||
+							e.currentTarget.matches(":open")
+						)
+							return;
+						if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+							e.preventDefault();
+							setLang(e.key === "ArrowDown" ? "ru" : "uz-Latn");
+						}
+					}}
 					onChange={(e) => setLang(e.target.value === "ru" ? "ru" : "uz-Latn")}
 				>
 					<option lang="uz-Latn" value="uz-Latn">
@@ -90,99 +161,137 @@ export function mount(
 					<option lang="ru" value="ru">
 						Русский
 					</option>
-				</select>
+				</Select>
 			</label>
 		);
 		return (
 			<div
 				className={cn(
-					"mx-auto max-w-(--page-max) p-[clamp(1rem,4vw,3rem)] pt-[calc(var(--tg-safe-top,0px)+clamp(1rem,4vw,3rem))] pb-[calc(var(--tg-safe-bottom,0px)+clamp(1rem,4vw,3rem))]",
-					admin && "max-[700px]:pb-28",
+					admin
+						? "isolate min-h-dvh bg-canvas [--bar:4.5rem] [--rail:15.5rem] md:grid md:grid-rows-[var(--bar)_1fr] md:grid-cols-[var(--rail)_minmax(0,1fr)]"
+						: "isolate mx-auto max-w-4xl px-4 md:px-6 pt-[calc(var(--tg-safe-top,0px)+1rem)] pb-[calc(var(--tg-safe-bottom,0px)+2rem)]",
+					admin && compact && "md:[--rail:5rem]",
+					"max-md:pb-[calc(7rem+var(--tg-safe-bottom,0px))]",
 				)}
 			>
 				<a
-					className="absolute -top-40 start-4 z-10 rounded-sm border border-border bg-panel px-3 py-2 text-ink focus:top-4"
+					className="fixed -top-40 start-4 z-50 rounded-sm border border-border bg-panel px-3 py-2 text-ink focus:top-4"
 					href="#content"
 				>
 					{t.skip}
 				</a>
-				<header className="flex flex-wrap items-center gap-3">
-					<span className="me-auto flex min-w-0 items-center gap-2">
-						<img src={logo} alt="Tezroq" className="h-8 w-auto dark:hidden" />
-						<img
-							src={logoDark}
-							alt="Tezroq"
-							className="hidden h-8 w-auto dark:block"
-						/>
-						<span className="type-heading text-muted">/ {t[app]}</span>
+				<header
+					className={cn(
+						"flex items-center gap-3 max-[355px]:gap-2",
+						admin
+							? "sticky top-0 z-30 col-span-full min-h-(--bar) border-b border-divider bg-panel px-4 pt-(--tg-safe-top) md:ps-0 md:pe-6"
+							: "flex-wrap pb-2",
+					)}
+				>
+					<span
+						className={cn(
+							"me-auto flex min-w-0 items-center gap-2",
+							admin &&
+								"md:me-0 md:h-full md:w-(--rail) md:justify-center md:border-e md:border-divider",
+						)}
+					>
+						{admin && compact && (
+							<img src={mark} className="hidden size-9 md:block" alt="Tezroq" />
+						)}
+						<span className={cn(admin && compact && "md:hidden")}>
+							<img
+								src={logo}
+								alt="Tezroq"
+								className="h-8 w-auto max-[355px]:h-6 dark:hidden"
+							/>
+							<img
+								src={logoDark}
+								alt="Tezroq"
+								className="hidden h-8 w-auto max-[355px]:h-6 dark:block"
+							/>
+						</span>
+						{!admin && (
+							<span className="hidden type-heading text-muted sm:inline">
+								/ {t[app]}
+							</span>
+						)}
 					</span>
+					{admin && (
+						<div className="me-auto hidden min-w-0 items-center gap-3 ps-3 type-small text-muted md:flex">
+							<span className="hidden lg:inline">{t.admin} /</span>
+							{section !== t.admin && (
+								<span className="hidden lg:inline">{section} /</span>
+							)}
+							<strong className="truncate text-ink">{title}</strong>
+						</div>
+					)}
 					{!telegram && language}
 					{!telegram && (
 						<Button
 							variant="secondary"
 							aria-pressed={dark}
-							className="aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-link"
+							className="size-(--size-tap) rounded-full border-divider p-0 text-ink hover:bg-accent-soft hover:text-link aria-pressed:bg-accent-soft aria-pressed:text-link"
 							onClick={() => setDark(!dark)}
 						>
-							{t.dark}
+							<span className="sr-only">{t.dark}</span>
+							<NavIcon name={dark ? "sun" : "moon"} />
 						</Button>
 					)}
 				</header>
-				<nav
-					aria-label={t[app]}
-					className={cn(
-						"my-6 flex flex-wrap gap-1",
-						admin &&
-							"max-[700px]:fixed max-[700px]:inset-x-0 max-[700px]:bottom-0 max-[700px]:z-20 max-[700px]:m-0 max-[700px]:grid max-[700px]:min-h-(--size-nav-bottom) max-[700px]:grid-cols-5 max-[700px]:gap-0 max-[700px]:border-t max-[700px]:border-divider max-[700px]:bg-panel max-[700px]:pb-[max(env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))]",
-					)}
-				>
-					{(admin
-						? ["/", "/orders", "/create", "/products", "/menu"].map((to) => [
-								to,
-								pages[to],
-							])
-						: Object.entries(pages)
-					).map(([to, key]) => (
-						<Link
-							key={to}
-							to={to}
-							activeOptions={{ exact: true }}
+				<div className={admin ? "contents" : "mt-3"}>
+					<Navigation
+						compact={compact}
+						onToggle={() => setCompact(!compact)}
+						admin={admin}
+						t={t}
+						ru={lang === "ru"}
+						backTo={options.backTo}
+					/>
+					<main
+						id="content"
+						ref={main}
+						tabIndex={-1}
+						className={cn(
+							"min-w-0 bg-canvas [overflow-wrap:anywhere]",
+							admin && "relative scroll-mt-(--bar) p-4 md:p-6 xl:p-8",
+						)}
+					>
+						<h1
 							className={cn(
-								"rounded-sm px-3 py-2.5 type-body font-semibold text-muted no-underline hover:bg-panel-sunken hover:text-ink aria-[current=page]:bg-accent aria-[current=page]:text-on-accent",
+								"m-0 mb-4 type-title-lg text-ink",
+								!admin && page === "catalog" && "sr-only",
 								admin &&
-									"max-[700px]:flex max-[700px]:items-center max-[700px]:justify-center max-[700px]:rounded-none max-[700px]:px-0.5 max-[700px]:text-center max-[700px]:type-caption max-[700px]:[overflow-wrap:anywhere]",
+									(page === "home" || page === "create") &&
+									"lg:flex lg:min-h-15 lg:items-center lg:pe-84",
 							)}
 						>
-							{t[key]}
-						</Link>
-					))}
-				</nav>
-				<main
-					id="content"
-					ref={main}
-					tabIndex={-1}
-					className="rounded-md bg-panel p-[clamp(1rem,4vw,3rem)] [overflow-wrap:anywhere]"
-				>
-					<h1 className="m-0 type-title-lg text-ink">{title}</h1>
-					{admin && (page === "home" || page === "create") && (
-						<StorePanel lang={lang} create={page === "create"} />
-					)}
-					{admin && (page === "menu" || page === "home") && (
-						<Menu ru={lang === "ru"} t={t} />
-					)}
-					{page === "catalog" && catalog ? (
-						catalog(lang === "ru")
-					) : page === "design" ? (
-						<Design lang={lang} />
-					) : page === "products" ? (
-						<ProductExample ru={lang === "ru"} />
-					) : (
-						page &&
-						!["home", "create", "menu"].includes(page) && (
-							<p className="mt-4 text-muted">{t.empty}</p>
-						)
-					)}
-				</main>
+							{title}
+						</h1>
+						{admin && (page === "home" || page === "create") && (
+							<StorePanel lang={lang} create={page === "create"} />
+						)}
+						{admin && page === "menu" && <Menu ru={lang === "ru"} t={t} />}
+						{!admin && page && catalog ? (
+							catalog(lang === "ru", page)
+						) : page === "design" ? (
+							<Design lang={lang} />
+						) : page === "products" ? (
+							<ProductExample ru={lang === "ru"} />
+						) : admin && page && !["home", "create", "menu"].includes(page) ? (
+							<Workspace key={page} page={page} t={t} ru={lang === "ru"} />
+						) : (
+							page &&
+							!["home", "create", "menu"].includes(page) && (
+								<div className="flex min-h-60 flex-col items-center justify-center gap-3 rounded-md border border-divider bg-panel p-6 text-center text-muted">
+									<span className="rounded-full bg-accent-soft p-4 text-link">
+										<NavIcon name={page} />
+									</span>
+									<p>{t.empty}</p>
+								</div>
+							)
+						)}
+					</main>
+				</div>
 				{telegram && (
 					<Dialog.Root open={settings} onOpenChange={setSettings}>
 						<Dialog.Portal>

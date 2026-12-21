@@ -1,3 +1,4 @@
+import { CircleCheck, CircleMinus } from "lucide-react";
 import { Overview, type Snapshot } from "./admin";
 import {
 	QueryClient,
@@ -8,11 +9,12 @@ import {
 import { useState, useEffect } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
-import { controlClass, fieldLabel } from "./components";
+import { Select, controlClass, fieldLabel } from "./components";
 
 const check = "size-4.5 accent-accent";
 const checkLabel = "flex items-center gap-2 type-small font-semibold text-ink";
 import { storePreviewStyle, storeTheme } from "./store-theme";
+import { ErrorState } from "./states";
 import { SignIn } from "./sign-in";
 import { useDocumentScheme } from "./storefront";
 
@@ -31,12 +33,12 @@ const errors: Record<number, [string, string]> = {
 	429: ["So‘rovlar ko‘p. Biroz kuting", "Слишком много запросов. Подождите"],
 	0: ["Tarmoq ulanishini tekshiring", "Проверьте соединение"],
 };
-class ApiError extends Error {
+export class ApiError extends Error {
 	constructor(readonly status: number) {
 		super();
 	}
 }
-async function request<T>(path: string, init: RequestInit): Promise<T> {
+export async function request<T>(path: string, init: RequestInit): Promise<T> {
 	const response = await fetch("/api/v1/" + path, {
 		cache: "no-store",
 		...init,
@@ -57,17 +59,15 @@ function Failure({
 }) {
 	const ru = lang === "ru";
 	return (
-		<div
-			role="alert"
-			className="mt-4 flex flex-wrap items-center gap-3 rounded-sm bg-danger-soft px-4 py-3 type-small text-danger"
-		>
-			<span className="me-auto text-danger">
-				{(error instanceof ApiError && errors[error.status]?.[ru ? 1 : 0]) ||
-					(ru ? "Ошибка загрузки" : "Yuklashda xato")}
-			</span>
-			<Button variant="secondary" size="sm" onClick={retry}>
-				{ru ? "Повторить" : "Qayta urinish"}
-			</Button>
+		<div className="mt-4 rounded-md border border-divider bg-panel">
+			<ErrorState
+				title={
+					(error instanceof ApiError && errors[error.status]?.[ru ? 1 : 0]) ||
+					(ru ? "Ошибка загрузки" : "Yuklashda xato")
+				}
+				retry={ru ? "Повторить" : "Qayta urinish"}
+				onRetry={retry}
+			/>
 		</div>
 	);
 }
@@ -93,8 +93,11 @@ function Settings({ store, lang }: { store: Store; lang: Language }) {
 		},
 	});
 	return (
-		<>
-			<label className={cn(checkLabel, "mt-6")}>
+		<div className="mt-5 rounded-md border border-divider bg-panel shadow-card p-4">
+			<strong className="mb-3 block type-heading">
+				{lang === "ru" ? "Доступные функции" : "Do‘kon imkoniyatlari"}
+			</strong>
+			<label className={cn(checkLabel, "mb-3")}>
 				<input
 					className={check}
 					type="checkbox"
@@ -119,12 +122,31 @@ function Settings({ store, lang }: { store: Store; lang: Language }) {
 							key={name}
 							className="border-t border-divider px-3 py-2 first:border-t-0"
 						>
-							{name} · {on ? "✓" : "−"}
+							<span className="flex items-center gap-2">
+								{on ? (
+									<CircleCheck
+										className="shrink-0 text-success"
+										size={17}
+										strokeWidth={1.8}
+										role="img"
+										aria-label={lang === "ru" ? "Доступно" : "Ruxsat bor"}
+									/>
+								) : (
+									<CircleMinus
+										className="shrink-0 text-muted"
+										size={17}
+										strokeWidth={1.8}
+										role="img"
+										aria-label={lang === "ru" ? "Недоступно" : "Ruxsat yo‘q"}
+									/>
+								)}{" "}
+								{name}
+							</span>
 						</li>
 					))}
 				</ul>
 			)}
-		</>
+		</div>
 	);
 }
 
@@ -153,30 +175,54 @@ function Stores({ lang, create }: { lang: Language; create: boolean }) {
 		return (
 			<Failure error={list.error} lang={lang} retry={() => list.refetch()} />
 		);
-	if (!stores.length) return null;
+	if (list.isPending)
+		return (
+			<p className="text-muted">
+				{lang === "ru" ? "Загрузка…" : "Yuklanmoqda…"}
+			</p>
+		);
+	if (!stores.length)
+		return (
+			<p className="rounded-md bg-panel p-5 text-muted">
+				{lang === "ru"
+					? "Нет доступных магазинов"
+					: "Hozircha sizga biriktirilgan do‘kon yo‘q"}
+			</p>
+		);
 	return (
 		<section className="mt-6">
-			<label className={cn(fieldLabel, "max-w-sm")}>
-				<span className="text-ink">{lang === "ru" ? "Магазин" : "Do‘kon"}</span>
-				<select
-					className={controlClass}
-					disabled={change.isPending}
-					value={selected?.store_id ?? ""}
-					onChange={(e) => {
-						const next = stores.find((s) => s.store_id === e.target.value);
-						if (next) change.mutate(next);
-					}}
+			<div className="relative max-w-md lg:absolute lg:top-6 lg:end-6 xl:top-8 xl:end-8 lg:w-80 rounded-lg border border-divider bg-panel shadow-card transition-colors hover:border-accent focus-within:border-focus">
+				<span
+					aria-hidden="true"
+					className="pointer-events-none absolute start-4 top-1/2 z-10 grid size-11 -translate-y-1/2 place-items-center rounded-md bg-accent-soft type-heading text-link"
 				>
-					<option disabled value="">
-						—
-					</option>
-					{stores.map((s) => (
-						<option key={s.store_id} value={s.store_id}>
-							{s.name}
+					{selected?.name.slice(0, 1).toUpperCase() ?? "–"}
+				</span>
+				<label htmlFor="active-store" className="block">
+					<span className="pointer-events-none absolute start-18 top-3 lg:top-1.5 z-10 type-caption font-semibold text-muted">
+						{lang === "ru" ? "Магазин" : "Do‘kon"}
+					</span>
+					<Select
+						id="active-store"
+						className="mt-0 h-19 lg:h-15 lg:pt-6 lg:pb-1 rounded-lg border-0 bg-transparent ps-18 pe-12 pt-7 pb-3 type-heading"
+						disabled={change.isPending}
+						value={selected?.store_id ?? ""}
+						onChange={(e) => {
+							const next = stores.find((s) => s.store_id === e.target.value);
+							if (next) change.mutate(next);
+						}}
+					>
+						<option disabled value="">
+							—
 						</option>
-					))}
-				</select>
-			</label>
+						{stores.map((s) => (
+							<option key={s.store_id} value={s.store_id}>
+								{s.name}
+							</option>
+						))}
+					</Select>
+				</label>
+			</div>
 			{change.error ? (
 				<Failure
 					error={change.error}
@@ -334,8 +380,9 @@ export function Design({ lang }: { lang: Language }) {
 			draft.product_link,
 		);
 	return (
-		<section className="my-6 grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] items-start gap-6">
+		<section className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.8fr)]">
 			<form
+				className="rounded-md border border-divider bg-panel shadow-card p-5"
 				onChange={() => setSaved(false)}
 				onSubmit={async (e) => {
 					e.preventDefault();
@@ -433,7 +480,7 @@ export function Design({ lang }: { lang: Language }) {
 			</form>
 			<div
 				style={storePreviewStyle(draft.color, scheme)}
-				className="flex flex-col gap-3 rounded-md border border-divider bg-canvas p-4"
+				className="flex flex-col gap-3 rounded-lg border border-divider bg-panel shadow-card p-5 lg:sticky lg:top-24"
 			>
 				<h2 className="m-0 type-caption text-muted uppercase">
 					{ru ? "Предпросмотр" : "Oldindan ko‘rish"}

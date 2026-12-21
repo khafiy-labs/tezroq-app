@@ -123,6 +123,8 @@ test("dashboard separates handovers, advances and yesterday", async ({
 	const sales = page.getByRole("button", { name: /Savdo/ });
 	await expect(sales).toContainText("900 UZS");
 	await expect(sales).toContainText("400 UZS");
+	await expect(page.locator("figure")).toContainText("900 UZS");
+	await expect(page.locator("figure")).toContainText("400 UZS");
 	await sales.click();
 	await expect(page.locator("li")).toHaveText("sale · 900");
 	await page.getByRole("button", { name: /Tushum/ }).click();

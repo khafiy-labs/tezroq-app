@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { cva, type VariantProps } from "class-variance-authority";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -14,13 +15,45 @@ import {
 } from "./form-schema";
 
 export const controlClass =
-	"mt-1.5 block w-full min-w-0 rounded-sm border border-border bg-panel px-3 py-2 type-input text-ink placeholder:text-muted focus-visible:border-focus focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-focus user-invalid:border-danger";
+	"mt-1.5 block w-full min-w-0 rounded-sm border border-border bg-panel px-3.5 py-2.5 type-input text-ink placeholder:text-muted focus-visible:border-focus focus-visible:ring-4 focus-visible:ring-accent-soft focus-visible:outline-1 focus-visible:outline-offset-0 user-invalid:border-danger";
 const fileControl = cn(
 	controlClass,
 	"type-small file:me-3 file:rounded-xs file:border-0 file:bg-accent-soft file:px-3 file:py-1.5 file:font-semibold file:text-link",
 );
 export const fieldLabel = "flex min-w-0 flex-col type-small font-semibold";
 
+export function Select({
+	className,
+	multiple,
+	children,
+	...props
+}: ComponentProps<"select">) {
+	if (multiple)
+		return (
+			<select {...props} multiple className={cn(controlClass, className)}>
+				{children}
+			</select>
+		);
+	return (
+		<span className="relative block min-w-0">
+			<select
+				{...props}
+				className={cn(
+					controlClass,
+					"tz-select peer mt-0 cursor-pointer appearance-none truncate border-divider pe-10 hover:border-accent disabled:cursor-wait disabled:opacity-60",
+					className,
+				)}
+			>
+				{children}
+			</select>
+			<ChevronDown
+				aria-hidden="true"
+				strokeWidth={1.8}
+				className="pointer-events-none absolute end-3 top-1/2 size-5 -translate-y-1/2 text-muted peer-open:rotate-180 peer-open:text-link"
+			/>
+		</span>
+	);
+}
 export type Field = {
 	name: string;
 	label: string;
@@ -130,18 +163,14 @@ export function FieldRenderer({
 			case "select":
 			case "multi-select":
 				return (
-					<select
-						{...props}
-						className={controlClass}
-						multiple={kind === "multi-select"}
-					>
+					<Select {...props} multiple={kind === "multi-select"}>
 						{kind === "select" && <option value="" />}
 						{field.options.map((value) => (
 							<option key={value} value={value}>
 								{value}
 							</option>
 						))}
-					</select>
+					</Select>
 				);
 			default:
 				throw new Error("Unknown field kind");

@@ -92,3 +92,41 @@ test("built admin applies tokens in both themes", async ({ page }) => {
 	});
 	expect(await accent()).toBe(hex("accent", "dark"));
 });
+
+for (const app of ["admin", "storefront"]) {
+	test(
+		app + " loads Manrope locally for Uzbek and Russian",
+		async ({ page }) => {
+			const origin = "https://" + app + ".test";
+			await page.route("**/*", (route) => {
+				const url = new URL(route.request().url());
+				if (url.origin !== origin) return route.abort();
+				return route.fulfill({
+					path:
+						"apps/" +
+						app +
+						"/dist" +
+						(url.pathname.startsWith("/assets/")
+							? url.pathname
+							: "/index.html"),
+				});
+			});
+			await page.goto(origin);
+			await expect(page.locator("main h1")).toHaveCSS(
+				"font-family",
+				/Manrope Variable/,
+			);
+			const loaded = await page.evaluate(async () => {
+				const faces = await document.fonts.load(
+					'600 16px "Manrope Variable"',
+					"O‘zbekcha · Русский",
+				);
+				return faces.length;
+			});
+			expect(loaded).toBeGreaterThanOrEqual(2);
+			expect(await page.locator('link[href*="fonts.googleapis"]').count()).toBe(
+				0,
+			);
+		},
+	);
+}

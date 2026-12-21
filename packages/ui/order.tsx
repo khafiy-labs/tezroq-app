@@ -1,3 +1,4 @@
+import { TrendingUp, TrendingDown } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "./cn";
 import { formatMoney, type Locale, type Money } from "./format";
@@ -97,6 +98,7 @@ export function PaymentSummary({
 
 /** Dashboard metric. The whole card opens the filtered list. */
 export function KpiCard({
+	icon,
 	label,
 	value,
 	unit,
@@ -113,29 +115,43 @@ export function KpiCard({
 	onOpen?: () => void;
 	/** Set when the card acts as a filter toggle. */
 	pressed?: boolean;
+	icon?: ReactNode;
 }) {
 	return (
 		<button
 			type="button"
 			onClick={onOpen}
 			aria-pressed={pressed}
-			className="flex w-full cursor-pointer flex-col items-start gap-1 rounded-md border border-divider bg-panel p-4 text-start hover:border-border aria-pressed:border-accent aria-pressed:bg-accent-soft"
+			className="flex min-w-0 w-full cursor-pointer flex-col items-start gap-1.5 rounded-md border border-divider bg-panel p-3.5 sm:p-5 text-start shadow-card hover:bg-panel-sunken aria-pressed:border-accent/35 aria-pressed:bg-accent-soft"
 		>
-			<span className="type-small text-muted">{label}</span>
-			<span className="type-kpi text-ink tabular-nums">
+			<span className="flex w-full items-center justify-between gap-2 type-small text-muted">
+				{label}
+				{icon && (
+					<span className="hidden rounded-sm bg-accent-soft p-2 text-link sm:flex">
+						{icon}
+					</span>
+				)}
+			</span>
+			<span className="type-heading xl:type-kpi text-ink tabular-nums">
 				{value}
-				{unit && <span className="ms-1 type-body text-muted">{unit}</span>}
+				{unit && (
+					<span className="ms-0.5 type-caption text-muted"> {unit}</span>
+				)}
 			</span>
 			{delta && (
 				<span
 					className={cn(
-						"type-small font-semibold",
+						"inline-flex items-center gap-1 type-caption sm:type-small font-medium",
 						direction === "up" && "text-success",
 						direction === "down" && "text-danger",
 						direction === "flat" && "text-muted",
 					)}
 				>
-					{direction === "up" ? "▲ " : direction === "down" ? "▼ " : ""}
+					{direction === "up" ? (
+						<TrendingUp aria-hidden="true" size={16} />
+					) : direction === "down" ? (
+						<TrendingDown aria-hidden="true" size={16} />
+					) : null}
 					{delta}
 				</span>
 			)}

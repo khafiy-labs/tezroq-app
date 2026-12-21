@@ -1,10 +1,10 @@
+import { NavIcon } from "./icons";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { buttonVariants } from "./button";
 import { KpiCard } from "./order";
 
-const grid =
-	"my-6 grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-4";
+const grid = "my-6 grid gap-4 sm:grid-cols-2 2xl:grid-cols-4";
 export const groups = [
 	[
 		"Operatsiyalar",
@@ -37,7 +37,10 @@ export function Menu({ ru, t }: { ru: boolean; t: Record<string, string> }) {
 	return (
 		<section className={grid}>
 			{groups.map(([uz, rus, keys]) => (
-				<div key={uz} className="flex flex-col gap-1">
+				<div
+					key={uz}
+					className="flex flex-col gap-1 rounded-md border border-divider bg-panel shadow-card p-4"
+				>
 					<strong className="mb-1 type-caption text-muted uppercase">
 						{ru ? rus : uz}
 					</strong>
@@ -45,8 +48,9 @@ export function Menu({ ru, t }: { ru: boolean; t: Record<string, string> }) {
 						<div key={key}>
 							<Link
 								to={key === "home" ? "/" : "/" + key}
-								className="block rounded-sm px-2 py-1.5 text-link no-underline hover:bg-accent-soft"
+								className="flex items-center gap-3 rounded-sm px-2 py-2.5 text-link no-underline hover:bg-accent-soft"
 							>
+								<NavIcon name={key} />
 								{t[key] ?? extra[key as keyof typeof extra][ru ? 1 : 0]}
 							</Link>
 						</div>
@@ -89,12 +93,14 @@ export function Overview({
 	ru: boolean;
 	create: boolean;
 }) {
-	const [filter, setFilter] = useState<Key>();
+	const [filter, setFilter] = useState<Key>(
+		data.orders ? "tasks" : data.finance ? "handover" : "low",
+	);
 	const denied = ru ? "Нет доступа" : "Ruxsat yo‘q";
 	if (create) {
 		const allowed = actions.filter(([permission]) => data.actions[permission]);
 		return (
-			<section className="mt-6 flex flex-wrap gap-2">
+			<section className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
 				{allowed.length
 					? allowed.map(([, path, uz, rus]) => (
 							<a
@@ -105,8 +111,12 @@ export function Overview({
 									"?create=" +
 									encodeURIComponent(uz)
 								}
-								className={buttonVariants({ variant: "secondary" })}
+								className={
+									buttonVariants({ variant: "secondary" }) +
+									" min-h-24 border-divider hover:bg-accent-soft"
+								}
 							>
+								<NavIcon name={path} />
 								{ru ? rus : uz}
 							</a>
 						))
@@ -122,19 +132,31 @@ export function Overview({
 		due: data.orders && data.finance,
 		low: data.stock,
 	};
-	const keys = (Object.keys(metrics) as Key[]).filter((k) => visible[k]);
+	const keys = (
+		["handover", "receipt", "new", "due", "tasks", "low"] as Key[]
+	).filter((k) => visible[k]);
 	const rows = (key: Key, day = 0) =>
 		data.items.filter((row) => row.Kind === key && row.Day === day);
-	function total(key: Key, day = 0) {
-		const list = rows(key, day);
-		return ["tasks", "new", "low"].includes(key)
-			? list.length
-			: list
-					.reduce((sum, row) => sum + BigInt(row.Value), 0n)
-					.toLocaleString(ru ? "ru" : "uz") +
-					" " +
-					data.currency;
+	function amount(key: Key, day: number) {
+		return rows(key, day).reduce((sum, row) => sum + BigInt(row.Value), 0n);
 	}
+	const isCount = (key: Key) => ["tasks", "new", "low"].includes(key);
+	function metric(key: Key, day = 0) {
+		return isCount(key)
+			? rows(key, day).length
+			: amount(key, day)
+					.toLocaleString(ru ? "ru" : "uz")
+					.replaceAll(",", " ");
+	}
+	function total(key: Key, day = 0) {
+		return isCount(key)
+			? metric(key, day)
+			: metric(key, day) + " " + data.currency;
+	}
+	const sales = data.finance
+		? [amount("handover", 0), amount("handover", 1)]
+		: [];
+	const peak = sales.reduce((max, value) => (value > max ? value : max), 0n);
 	const i = ru ? 1 : 0;
 	return (
 		<section>
@@ -143,13 +165,15 @@ export function Overview({
 					? "Сегодня и вчера · текущие задачи, долг и склад"
 					: "Bugun va kecha · joriy vazifalar, qarz va ombor"}
 			</p>
-			<div className={grid}>
+			<div className="my-4 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:gap-4">
 				{keys.length
 					? keys.map((key) => (
 							<KpiCard
 								key={key}
+								icon={<NavIcon name={key} />}
 								label={metrics[key][i]}
-								value={total(key)}
+								value={metric(key)}
+								unit={isCount(key) ? undefined : data.currency}
 								pressed={filter === key}
 								onOpen={() => setFilter(key)}
 								delta={
@@ -161,32 +185,78 @@ export function Overview({
 						))
 					: denied}
 			</div>
-			{filter && visible[filter] && (
-				<section
-					aria-live="polite"
-					className="rounded-md border border-divider p-4"
-				>
-					<h2 className="m-0 mb-2 type-heading text-ink">
-						{metrics[filter][i]}
-					</h2>
-					{rows(filter).length ? (
-						<ul className="m-0 list-none p-0 type-table">
-							{rows(filter).map((row) => (
-								<li
-									key={row.ID}
-									className="border-t border-divider py-2 first:border-t-0"
+			<div
+				className={data.finance && peak > 0n ? "grid gap-4 lg:grid-cols-2" : ""}
+			>
+				{data.finance && peak > 0n && (
+					<figure className="m-0 flex flex-col gap-4 rounded-md border border-divider bg-panel shadow-card p-4">
+						<figcaption className="type-heading text-ink">
+							{metrics.handover[i]}
+						</figcaption>
+						{sales.map((value, day) => (
+							<div key={day === 0 ? "today" : "yesterday"}>
+								<div className="mb-2 flex flex-wrap justify-between gap-2 type-small">
+									<span className="text-muted">
+										{day === 0
+											? ru
+												? "Сегодня"
+												: "Bugun"
+											: ru
+												? "Вчера"
+												: "Kecha"}
+									</span>
+									<strong className="tabular-nums">
+										{total("handover", day)}
+									</strong>
+								</div>
+								<div
+									aria-hidden="true"
+									className="h-2.5 overflow-hidden rounded-full bg-panel-sunken"
 								>
-									{row.ID} · {row.Value}
-								</li>
-							))}
-						</ul>
-					) : ru ? (
-						"Нет данных"
-					) : (
-						"Natija yo‘q"
-					)}
-				</section>
-			)}
+									<div
+										className={
+											day === 0
+												? "h-full rounded-full bg-accent"
+												: "h-full rounded-full bg-muted/55"
+										}
+										style={{
+											width:
+												Math.max(0, Number((value * 1000n) / peak) / 10) + "%",
+										}}
+									/>
+								</div>
+							</div>
+						))}
+					</figure>
+				)}
+				{filter && visible[filter] && (
+					<section
+						aria-live="polite"
+						className="rounded-md border border-divider bg-panel shadow-card p-4"
+					>
+						<h2 className="m-0 mb-2 type-heading text-ink">
+							{metrics[filter][i]}
+						</h2>
+						{rows(filter).length ? (
+							<ul className="m-0 list-none p-0 type-table">
+								{rows(filter).map((row) => (
+									<li
+										key={row.ID}
+										className="border-t border-divider py-2 first:border-t-0"
+									>
+										<span className="font-semibold">{row.ID}</span> ·{" "}
+										<span className="tabular-nums">{row.Value}</span>
+									</li>
+								))}
+							</ul>
+						) : ru ? (
+							"Нет данных"
+						) : (
+							"Natija yo‘q"
+						)}
+					</section>
+				)}
+			</div>
 		</section>
 	);
 }

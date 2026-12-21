@@ -1,3 +1,4 @@
+import { CircleAlert, Inbox } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
@@ -26,7 +27,11 @@ function StateIcon({ tone }: { tone: "neutral" | "danger" }) {
 					: "bg-neutral-soft text-muted",
 			)}
 		>
-			{tone === "danger" ? "!" : "·"}
+			{tone === "danger" ? (
+				<CircleAlert size={24} strokeWidth={1.8} />
+			) : (
+				<Inbox size={24} strokeWidth={1.8} />
+			)}
 		</span>
 	);
 }

@@ -1,17 +1,37 @@
 @import "tailwindcss";
 @import "./tokens.css";
+@import "@fontsource-variable/manrope";
 @source "../ui";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 /* Page defaults only. Every screen styles itself with token utilities. */
 @layer base {
 	:root {
-		font: 100% / 1.5 var(--font-sans);
+		font: 470 100% / 1.5 var(--font-sans);
+		font-synthesis: none;
+		-webkit-font-smoothing: antialiased;
+		-moz-osx-font-smoothing: grayscale;
 		background: var(--canvas);
 		color: var(--ink);
 	}
 	:root[data-theme="dark"] {
 		color-scheme: dark;
+	}
+	strong,
+	b {
+		font-weight: 650;
+	}
+	button:enabled {
+		cursor: pointer;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		:where(button, a, select, input, textarea, tr) {
+			transition:
+				background-color 160ms ease,
+				border-color 160ms ease,
+				color 160ms ease,
+				box-shadow 160ms ease;
+		}
 	}
 	body {
 		margin: 0;
@@ -19,5 +39,53 @@
 	:focus-visible {
 		outline: 2px solid var(--focus);
 		outline-offset: 2px;
+	}
+}
+
+/* Keep the platform picker on engines without customizable selects. */
+@supports (appearance: base-select) {
+	/* biome-ignore lint/correctness/noUnknownPseudoElement: CSS customizable select, guarded by @supports. */
+	.tz-select::picker(select) {
+		appearance: base-select;
+	}
+	.tz-select {
+		appearance: base-select;
+		display: flex;
+		align-items: center;
+	}
+	/* biome-ignore lint/correctness/noUnknownPseudoElement: CSS customizable select, guarded by @supports. */
+	.tz-select::picker-icon {
+		display: none;
+	}
+	/* biome-ignore lint/correctness/noUnknownPseudoElement: CSS customizable select, guarded by @supports. */
+	.tz-select::picker(select) {
+		margin-block: calc(var(--spacing) * 2);
+		padding: var(--spacing);
+		border: 1px solid var(--divider);
+		border-radius: var(--radius-md);
+		background: var(--panel-raised);
+		color: var(--ink);
+		box-shadow: var(--shadow-pop);
+		max-height: 45dvh;
+	}
+	.tz-select option {
+		min-height: var(--size-tap);
+		padding-inline: calc(var(--spacing) * 3);
+		border-radius: var(--radius-sm);
+		font: inherit;
+		overflow-wrap: anywhere;
+	}
+	.tz-select option:checked {
+		color: var(--link);
+		background: var(--accent-soft);
+		font-weight: 700;
+	}
+	.tz-select option:hover {
+		background: var(--panel-sunken);
+	}
+	/* biome-ignore lint/correctness/noUnknownPseudoElement: CSS customizable select, guarded by @supports. */
+	.tz-select option::checkmark {
+		order: 1;
+		margin-inline-start: auto;
 	}
 }

@@ -3,14 +3,14 @@ import type { ButtonHTMLAttributes } from "react";
 import { cn } from "./cn";
 
 export const buttonVariants = cva(
-	"inline-flex items-center justify-center gap-2 rounded-sm border border-transparent px-4 whitespace-nowrap transition-colors duration-150 motion-reduce:transition-none disabled:cursor-not-allowed disabled:bg-disabled disabled:text-on-disabled aria-busy:cursor-progress",
+	"inline-flex items-center justify-center gap-2 rounded-sm border border-transparent px-4 whitespace-nowrap transition-[background-color,border-color,color,box-shadow,scale] duration-200 ease-out motion-safe:enabled:active:scale-[0.98] motion-reduce:transition-none disabled:cursor-not-allowed disabled:bg-disabled disabled:text-on-disabled aria-busy:cursor-progress",
 	{
 		variants: {
 			variant: {
 				primary:
-					"bg-accent text-on-accent hover:bg-accent-hover active:bg-accent-active",
+					"bg-accent text-on-accent shadow-card hover:bg-accent-hover active:bg-accent-active",
 				secondary:
-					"border-border bg-panel text-ink hover:bg-panel-sunken disabled:border-transparent",
+					"border-divider bg-panel text-ink shadow-card hover:bg-panel-sunken disabled:border-transparent",
 				ghost: "bg-transparent text-link hover:bg-accent-soft",
 				danger: "bg-danger text-on-danger",
 			},

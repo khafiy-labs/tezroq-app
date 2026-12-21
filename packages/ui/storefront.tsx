@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import mark from "./assets/tezroq-symbol-primary.svg";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { formatMoney, type Locale, type Money } from "./format";
@@ -32,8 +33,18 @@ export function ProductCard({
 	locale?: Locale;
 }) {
 	return (
-		<a href={href} className="flex flex-col gap-1 text-ink no-underline">
-			<span className="relative block aspect-4/5 overflow-hidden rounded-md bg-panel-sunken">
+		<a
+			href={href}
+			className="flex min-w-0 flex-col gap-1 overflow-hidden rounded-md border border-divider bg-panel pb-3.5 shadow-card text-ink no-underline hover:shadow-pop"
+		>
+			<span className="relative block aspect-4/5 overflow-hidden bg-panel-sunken">
+				{!image && (
+					<img
+						src={mark}
+						alt=""
+						className="absolute inset-0 m-auto w-1/3 opacity-45"
+					/>
+				)}
 				{image && (
 					<img
 						src={image}
@@ -53,10 +64,10 @@ export function ProductCard({
 					</span>
 				)}
 			</span>
-			<span className="mt-1 line-clamp-2 type-table text-ink">{name}</span>
+			<span className="mx-3 mt-1 line-clamp-2 type-table text-ink">{name}</span>
 			<span
 				className={cn(
-					"font-semibold tabular-nums",
+					"mx-3 font-semibold tabular-nums",
 					soldOut ? "text-muted" : "text-ink",
 				)}
 			>
@@ -109,7 +120,7 @@ export function VariantPicker({
 							{o.values.map((v) => (
 								<label
 									key={v.value}
-									className="inline-flex min-h-(--size-tap) min-w-13 cursor-pointer items-center justify-center gap-2 rounded-sm border border-border bg-panel px-3 type-body font-semibold text-ink has-checked:border-accent has-checked:bg-accent-soft has-checked:text-link has-checked:shadow-[inset_0_0_0_1px_var(--accent)] has-disabled:cursor-not-allowed has-disabled:border-dashed has-disabled:text-muted has-disabled:line-through has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus"
+									className="inline-flex min-h-(--size-tap) min-w-13 cursor-pointer items-center justify-center gap-2 rounded-sm border border-divider bg-panel-sunken px-3 type-body font-semibold text-ink has-checked:border-accent has-checked:bg-accent-soft has-checked:text-link has-disabled:cursor-not-allowed has-disabled:border-dashed has-disabled:text-muted has-disabled:line-through has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus"
 								>
 									<input
 										type="radio"
