@@ -48,7 +48,7 @@ function Catalog({ ru }: { ru: boolean }) {
 		return (
 			<p role="alert">{ru ? "Ссылка недоступна" : "Havola mavjud emas"}</p>
 		);
-	if (!items) return <p role="status">{ru ? "Загрузка…" : "Yuklanmoqda…"}</p>;
+	if (!items) return <output>{ru ? "Загрузка…" : "Yuklanmoqda…"}</output>;
 	return (
 		<section>
 			<h2>{slug}</h2>
