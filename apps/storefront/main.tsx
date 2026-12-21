@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { mount } from "../../packages/ui/shell";
+import { mount } from "@tezroq/ui/shell";
 
 const params = new URLSearchParams(location.search);
 const code =

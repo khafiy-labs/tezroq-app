@@ -1,0 +1,15 @@
+{
+	"name": "@tezroq/design-tokens",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		"./theme.css": "./theme.css",
+		"./tokens.css": "./tokens.css",
+		"./tokens.json": "./tokens.json"
+	},
+	"scripts": {
+		"build": "node build.mjs",
+		"check": "node build.mjs --check"
+	}
+}
