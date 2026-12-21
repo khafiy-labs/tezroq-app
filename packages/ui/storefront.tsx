@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import mark from "./assets/tezroq-symbol-primary.svg";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { formatMoney, type Locale, type Money } from "./format";
@@ -32,8 +33,18 @@ export function ProductCard({
 	locale?: Locale;
 }) {
 	return (
-		<a href={href} className="flex flex-col gap-1 text-ink no-underline">
-			<span className="relative block aspect-4/5 overflow-hidden rounded-md bg-panel-sunken">
+		<a
+			href={href}
+			className="flex min-w-0 flex-col gap-1 overflow-hidden rounded-md border border-divider bg-panel pb-3 text-ink no-underline hover:border-accent"
+		>
+			<span className="relative block aspect-4/5 overflow-hidden bg-panel-sunken">
+				{!image && (
+					<img
+						src={mark}
+						alt=""
+						className="absolute inset-0 m-auto w-1/3 opacity-45"
+					/>
+				)}
 				{image && (
 					<img
 						src={image}
@@ -53,10 +64,10 @@ export function ProductCard({
 					</span>
 				)}
 			</span>
-			<span className="mt-1 line-clamp-2 type-table text-ink">{name}</span>
+			<span className="mx-3 mt-1 line-clamp-2 type-table text-ink">{name}</span>
 			<span
 				className={cn(
-					"font-semibold tabular-nums",
+					"mx-3 font-semibold tabular-nums",
 					soldOut ? "text-muted" : "text-ink",
 				)}
 			>

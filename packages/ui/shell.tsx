@@ -1,3 +1,4 @@
+import { Navigation, NavIcon } from "./navigation";
 import { Menu, extra } from "./admin";
 import { StorePanel, Design } from "./stores";
 import { ProductExample } from "./example";
@@ -6,7 +7,6 @@ import {
 	createRoute,
 	createRouter,
 	RouterProvider,
-	Link,
 	useLocation,
 	useNavigate,
 } from "@tanstack/react-router";
@@ -78,7 +78,7 @@ export function mount(
 		const admin = app === "admin";
 		const language = (
 			<label className="flex items-center gap-2 type-small font-semibold text-muted">
-				{t.language}
+				<span className="sr-only lg:not-sr-only">{t.language}</span>
 				<select
 					className={cn(controlClass, "mt-0 w-auto py-1.5")}
 					value={lang}
@@ -96,8 +96,8 @@ export function mount(
 		return (
 			<div
 				className={cn(
-					"mx-auto max-w-(--page-max) p-[clamp(1rem,4vw,3rem)] pt-[calc(var(--tg-safe-top,0px)+clamp(1rem,4vw,3rem))] pb-[calc(var(--tg-safe-bottom,0px)+clamp(1rem,4vw,3rem))]",
-					admin && "max-[700px]:pb-28",
+					"isolate mx-auto max-w-(--page-max) p-[clamp(1rem,4vw,3rem)] pt-[calc(var(--tg-safe-top,0px)+clamp(1rem,4vw,3rem))] pb-[calc(var(--tg-safe-bottom,0px)+clamp(1rem,4vw,3rem))]",
+					"max-md:pb-[calc(7rem+var(--tg-safe-bottom,0px))]",
 				)}
 			>
 				<a
@@ -106,7 +106,7 @@ export function mount(
 				>
 					{t.skip}
 				</a>
-				<header className="flex flex-wrap items-center gap-3">
+				<header className="flex flex-wrap items-center gap-2 border-b border-divider pb-4">
 					<span className="me-auto flex min-w-0 items-center gap-2">
 						<img src={logo} alt="Tezroq" className="h-8 w-auto dark:hidden" />
 						<img
@@ -114,7 +114,9 @@ export function mount(
 							alt="Tezroq"
 							className="hidden h-8 w-auto dark:block"
 						/>
-						<span className="type-heading text-muted">/ {t[app]}</span>
+						<span className="hidden type-heading text-muted sm:inline">
+							/ {t[app]}
+						</span>
 					</span>
 					{!telegram && language}
 					{!telegram && (
@@ -124,65 +126,56 @@ export function mount(
 							className="aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-link"
 							onClick={() => setDark(!dark)}
 						>
-							{t.dark}
+							<span className="sr-only sm:not-sr-only">{t.dark}</span>
+							<span aria-hidden="true" className="sm:hidden">
+								{dark ? "☀" : "☾"}
+							</span>
 						</Button>
 					)}
 				</header>
-				<nav
-					aria-label={t[app]}
+				<div
 					className={cn(
-						"my-6 flex flex-wrap gap-1",
+						"mt-5",
 						admin &&
-							"max-[700px]:fixed max-[700px]:inset-x-0 max-[700px]:bottom-0 max-[700px]:z-20 max-[700px]:m-0 max-[700px]:grid max-[700px]:min-h-(--size-nav-bottom) max-[700px]:grid-cols-5 max-[700px]:gap-0 max-[700px]:border-t max-[700px]:border-divider max-[700px]:bg-panel max-[700px]:pb-[max(env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))]",
+							"md:grid md:grid-cols-[14rem_minmax(0,1fr)] md:items-start md:gap-6",
 					)}
 				>
-					{(admin
-						? ["/", "/orders", "/create", "/products", "/menu"].map((to) => [
-								to,
-								pages[to],
-							])
-						: Object.entries(pages)
-					).map(([to, key]) => (
-						<Link
-							key={to}
-							to={to}
-							activeOptions={{ exact: true }}
-							className={cn(
-								"rounded-sm px-3 py-2.5 type-body font-semibold text-muted no-underline hover:bg-panel-sunken hover:text-ink aria-[current=page]:bg-accent aria-[current=page]:text-on-accent",
-								admin &&
-									"max-[700px]:flex max-[700px]:items-center max-[700px]:justify-center max-[700px]:rounded-none max-[700px]:px-0.5 max-[700px]:text-center max-[700px]:type-caption max-[700px]:[overflow-wrap:anywhere]",
-							)}
-						>
-							{t[key]}
-						</Link>
-					))}
-				</nav>
-				<main
-					id="content"
-					ref={main}
-					tabIndex={-1}
-					className="rounded-md bg-panel p-[clamp(1rem,4vw,3rem)] [overflow-wrap:anywhere]"
-				>
-					<h1 className="m-0 type-title-lg text-ink">{title}</h1>
-					{admin && (page === "home" || page === "create") && (
-						<StorePanel lang={lang} create={page === "create"} />
-					)}
-					{admin && (page === "menu" || page === "home") && (
-						<Menu ru={lang === "ru"} t={t} />
-					)}
-					{page === "catalog" && catalog ? (
-						catalog(lang === "ru")
-					) : page === "design" ? (
-						<Design lang={lang} />
-					) : page === "products" ? (
-						<ProductExample ru={lang === "ru"} />
-					) : (
-						page &&
-						!["home", "create", "menu"].includes(page) && (
-							<p className="mt-4 text-muted">{t.empty}</p>
-						)
-					)}
-				</main>
+					<Navigation
+						admin={admin}
+						t={t}
+						ru={lang === "ru"}
+						backTo={options.backTo}
+					/>
+					<main
+						id="content"
+						ref={main}
+						tabIndex={-1}
+						className="min-w-0 rounded-md bg-canvas [overflow-wrap:anywhere]"
+					>
+						<h1 className="m-0 mb-4 type-title-lg text-ink">{title}</h1>
+						{admin && (page === "home" || page === "create") && (
+							<StorePanel lang={lang} create={page === "create"} />
+						)}
+						{admin && page === "menu" && <Menu ru={lang === "ru"} t={t} />}
+						{page === "catalog" && catalog ? (
+							catalog(lang === "ru")
+						) : page === "design" ? (
+							<Design lang={lang} />
+						) : page === "products" ? (
+							<ProductExample ru={lang === "ru"} />
+						) : (
+							page &&
+							!["home", "create", "menu"].includes(page) && (
+								<div className="flex min-h-60 flex-col items-center justify-center gap-3 rounded-md border border-divider bg-panel p-6 text-center text-muted">
+									<span className="rounded-full bg-accent-soft p-4 text-link">
+										<NavIcon name={page} />
+									</span>
+									<p>{t.empty}</p>
+								</div>
+							)
+						)}
+					</main>
+				</div>
 				{telegram && (
 					<Dialog.Root open={settings} onOpenChange={setSettings}>
 						<Dialog.Portal>

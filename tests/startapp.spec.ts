@@ -48,6 +48,11 @@ test("links only read public products without credentials", async ({
 	const card = page.getByRole("link", { name: /Atlas/ });
 	await expect(card).toContainText(/249\s000\sso‘m dan/);
 	await expect(card.locator("img")).toHaveAttribute("src", "/photo.png");
+	const search = page.getByRole("searchbox", { name: "Mahsulot qidirish" });
+	await search.fill("shim");
+	await expect(card).toHaveCount(0);
+	await expect(page.getByText("Mahsulot topilmadi")).toBeVisible();
+	await search.fill("ATLAS");
 	await card.click();
 	await expect(page.getByText("XL")).toBeVisible();
 	await expect(page.getByRole("img", { name: "Atlas" })).toHaveAttribute(
@@ -55,6 +60,10 @@ test("links only read public products without credentials", async ({
 		"/photo-full.png",
 	);
 	await expect(page.getByRole("status")).toHaveText(/249\s000\sso‘m dan/);
+	await expect(page.getByRole("link", { name: "Katalog" })).toHaveAttribute(
+		"href",
+		"/?startapp=atlas-chilonzor",
+	);
 	await page.getByText("XL").click();
 	await expect(page.getByRole("status")).toHaveText(/^279\s000\sso‘m$/);
 	await page.goto(

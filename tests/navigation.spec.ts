@@ -15,6 +15,18 @@ for (const [app, link, title, missing] of [
 			await page.goto(origin);
 			const main = page.getByRole("main");
 			await expect(main).toBeVisible();
+			const nav = page.getByRole("navigation");
+			await expect(nav).toHaveCSS(
+				"position",
+				width < 768 ? "fixed" : app === "admin" ? "sticky" : "static",
+			);
+			if (app === "admin") {
+				await expect(nav.getByRole("link")).toHaveCount(width < 768 ? 5 : 19);
+			}
+			await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
+				"href",
+				"/site.webmanifest",
+			);
 			const press = (key: string) => page.keyboard.press(key);
 			await press("Tab");
 			await expect(page.getByText("Asosiy mazmunga o‘tish")).toBeFocused();

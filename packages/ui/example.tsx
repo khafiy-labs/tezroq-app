@@ -38,7 +38,7 @@ export function ProductExample({ ru }: { ru: boolean }) {
 	const quantity = ru ? "Количество" : "Miqdor";
 	const options = ru ? "Варианты" : "Variantlar";
 	return (
-		<section className="mt-2">
+		<section className="mt-2 rounded-md border border-divider bg-panel p-4">
 			<p className="mt-0 mb-4 type-small text-muted">
 				{ru
 					? "Пример · данные хранятся до выхода со страницы"

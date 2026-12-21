@@ -13,6 +13,7 @@ import { controlClass, fieldLabel } from "./components";
 const check = "size-4.5 accent-accent";
 const checkLabel = "flex items-center gap-2 type-small font-semibold text-ink";
 import { storePreviewStyle, storeTheme } from "./store-theme";
+import { ErrorState } from "./states";
 import { SignIn } from "./sign-in";
 import { useDocumentScheme } from "./storefront";
 
@@ -57,17 +58,15 @@ function Failure({
 }) {
 	const ru = lang === "ru";
 	return (
-		<div
-			role="alert"
-			className="mt-4 flex flex-wrap items-center gap-3 rounded-sm bg-danger-soft px-4 py-3 type-small text-danger"
-		>
-			<span className="me-auto text-danger">
-				{(error instanceof ApiError && errors[error.status]?.[ru ? 1 : 0]) ||
-					(ru ? "Ошибка загрузки" : "Yuklashda xato")}
-			</span>
-			<Button variant="secondary" size="sm" onClick={retry}>
-				{ru ? "Повторить" : "Qayta urinish"}
-			</Button>
+		<div className="mt-4 rounded-md border border-divider bg-panel">
+			<ErrorState
+				title={
+					(error instanceof ApiError && errors[error.status]?.[ru ? 1 : 0]) ||
+					(ru ? "Ошибка загрузки" : "Yuklashda xato")
+				}
+				retry={ru ? "Повторить" : "Qayta urinish"}
+				onRetry={retry}
+			/>
 		</div>
 	);
 }
@@ -153,30 +152,53 @@ function Stores({ lang, create }: { lang: Language; create: boolean }) {
 		return (
 			<Failure error={list.error} lang={lang} retry={() => list.refetch()} />
 		);
-	if (!stores.length) return null;
+	if (list.isPending)
+		return (
+			<p className="text-muted">
+				{lang === "ru" ? "Загрузка…" : "Yuklanmoqda…"}
+			</p>
+		);
+	if (!stores.length)
+		return (
+			<p className="rounded-md bg-panel p-5 text-muted">
+				{lang === "ru"
+					? "Нет доступных магазинов"
+					: "Hozircha sizga biriktirilgan do‘kon yo‘q"}
+			</p>
+		);
 	return (
 		<section className="mt-6">
-			<label className={cn(fieldLabel, "max-w-sm")}>
-				<span className="text-ink">{lang === "ru" ? "Магазин" : "Do‘kon"}</span>
-				<select
-					className={controlClass}
-					disabled={change.isPending}
-					value={selected?.store_id ?? ""}
-					onChange={(e) => {
-						const next = stores.find((s) => s.store_id === e.target.value);
-						if (next) change.mutate(next);
-					}}
+			<div className="flex items-center gap-3 rounded-md border border-divider bg-panel p-4">
+				<span
+					aria-hidden="true"
+					className="grid size-12 shrink-0 place-items-center rounded-full bg-accent-soft type-heading text-link"
 				>
-					<option disabled value="">
-						—
-					</option>
-					{stores.map((s) => (
-						<option key={s.store_id} value={s.store_id}>
-							{s.name}
+					{selected?.name.slice(0, 1).toUpperCase() ?? "–"}
+				</span>
+				<label className={cn(fieldLabel, "min-w-0 flex-1 sm:max-w-sm")}>
+					<span className="text-ink">
+						{lang === "ru" ? "Магазин" : "Do‘kon"}
+					</span>
+					<select
+						className={controlClass}
+						disabled={change.isPending}
+						value={selected?.store_id ?? ""}
+						onChange={(e) => {
+							const next = stores.find((s) => s.store_id === e.target.value);
+							if (next) change.mutate(next);
+						}}
+					>
+						<option disabled value="">
+							—
 						</option>
-					))}
-				</select>
-			</label>
+						{stores.map((s) => (
+							<option key={s.store_id} value={s.store_id}>
+								{s.name}
+							</option>
+						))}
+					</select>
+				</label>
+			</div>
 			{change.error ? (
 				<Failure
 					error={change.error}
@@ -334,7 +356,7 @@ export function Design({ lang }: { lang: Language }) {
 			draft.product_link,
 		);
 	return (
-		<section className="my-6 grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] items-start gap-6">
+		<section className="my-6 rounded-md border border-divider bg-panel p-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] items-start gap-6">
 			<form
 				onChange={() => setSaved(false)}
 				onSubmit={async (e) => {

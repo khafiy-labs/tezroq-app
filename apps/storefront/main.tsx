@@ -1,3 +1,5 @@
+import { EmptyState } from "@tezroq/ui/states";
+import { FilterBar } from "@tezroq/ui/components";
 import { useEffect, useState } from "react";
 import { formatMoney, type Money } from "@tezroq/ui/format";
 import { mount } from "@tezroq/ui/shell";
@@ -83,7 +85,7 @@ function Details({ product, ru }: { product: Product; ru: boolean }) {
 		first,
 	);
 	return (
-		<article className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] items-start gap-6">
+		<article className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] items-start gap-6 rounded-md border border-divider bg-panel p-4">
 			{!!product.image_urls?.length && (
 				<div className="flex snap-x gap-2 overflow-x-auto">
 					{product.image_urls.map((url) => (
@@ -129,6 +131,7 @@ function Details({ product, ru }: { product: Product; ru: boolean }) {
 }
 
 function Catalog({ ru }: { ru: boolean }) {
+	const [query, setQuery] = useState("");
 	const [items, setItems] = useState<Product[] | null>();
 	useEffect(() => {
 		if (!slug || slug.includes("--")) return;
@@ -150,9 +153,16 @@ function Catalog({ ru }: { ru: boolean }) {
 	}, []);
 	if (code === null)
 		return (
-			<p className="mt-4 text-muted">
-				{ru ? "Откройте ссылку магазина" : "Do‘kon havolasini oching"}
-			</p>
+			<div className="rounded-md border border-divider bg-panel">
+				<EmptyState
+					title={ru ? "Откройте ссылку магазина" : "Do‘kon havolasini oching"}
+					text={
+						ru
+							? "Перейдите по ссылке продавца в Telegram, чтобы увидеть товары."
+							: "Mahsulotlarni ko‘rish uchun Telegramda sotuvchi yuborgan havolaga o‘ting."
+					}
+				/>
+			</div>
 		);
 	if (!slug || slug.includes("--") || items === null)
 		return (
@@ -169,6 +179,9 @@ function Catalog({ ru }: { ru: boolean }) {
 				{ru ? "Загрузка…" : "Yuklanmoqda…"}
 			</output>
 		);
+	const visible = items.filter((p) =>
+		p.name.toLowerCase().includes(query.trim().toLowerCase()),
+	);
 	const [product] = items;
 	if (id && product)
 		return (
@@ -178,12 +191,38 @@ function Catalog({ ru }: { ru: boolean }) {
 		);
 	return (
 		<section className="mt-4 flex flex-col gap-3">
-			<h2 className="m-0 type-title text-ink">{slug}</h2>
+			<div className="flex items-center gap-3 rounded-md bg-accent p-4 text-on-accent">
+				<span
+					aria-hidden="true"
+					className="grid size-12 shrink-0 place-items-center rounded-full bg-panel type-title text-link"
+				>
+					{slug[0].toUpperCase()}
+				</span>
+				<div>
+					<h2 className="m-0 type-title capitalize">
+						{slug.replaceAll("-", " ")}
+					</h2>
+					<span className="type-small">
+						{ru ? "Товаров: " + items.length : items.length + " ta mahsulot"}
+					</span>
+				</div>
+			</div>
+			{items.length > 0 && (
+				<FilterBar
+					label={ru ? "Поиск товаров" : "Mahsulot qidirish"}
+					onChange={setQuery}
+				/>
+			)}
+			{items.length > 0 && !visible.length && (
+				<p className="text-muted">
+					{ru ? "Ничего не найдено" : "Mahsulot topilmadi"}
+				</p>
+			)}
 			{!items.length && (
 				<p className="m-0 text-muted">{ru ? "Нет товаров" : "Mahsulot yo‘q"}</p>
 			)}
 			<div className="grid grid-cols-[repeat(auto-fill,minmax(min(calc(50%-0.5rem),11rem),1fr))] gap-4">
-				{items.map((p) => (
+				{visible.map((p) => (
 					<ProductCard
 						key={p.id}
 						href={`/?startapp=${slug}_${p.id}`}
