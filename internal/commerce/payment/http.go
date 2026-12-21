@@ -4,11 +4,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -228,12 +230,28 @@ func (rec Recorder) journal(r *http.Request, tx pgx.Tx) (any, error) {
 			return nil, ErrInvalid
 		}
 	}
-	rows, err := tx.Query(ctx, `SELECT source_id::text,kind,branch_id::text,created_at,currency,amount_minor::text AS amount_minor,debit,credit,
- source_id::text||':'||kind||':'||debit AS cursor
- FROM tezroq.journal_entries WHERE organization_id=$1 AND store_id=$2
+	// One handover may produce both an advance and a receivable entry.
+	var at time.Time
+	var id pgtype.UUID
+	var kind, debit string
+	if raw := q.Get("cursor"); raw != "" {
+		parts := strings.SplitN(raw, "/", 4)
+		if len(parts) != 4 {
+			return nil, ErrInvalid
+		}
+		at, err = time.Parse(time.RFC3339Nano, parts[0])
+		if err != nil || id.Scan(parts[1]) != nil {
+			return nil, ErrInvalid
+		}
+		kind, debit = parts[2], parts[3]
+	} else {
+		id.Valid = true
+	}
+	rows, err := tx.Query(ctx, `SELECT source_id::text,kind,branch_id::text,created_at,currency,amount_minor::text AS amount_minor,debit,credit
+ FROM tezroq.journal_entries j WHERE organization_id=$1 AND store_id=$2
  AND ($3::uuid[] IS NULL OR branch_id=ANY($3))
- AND source_id::text||':'||kind||':'||debit > $4
- ORDER BY cursor LIMIT $5`, rec.Organization, rec.Store, branches, q.Get("cursor"), limit+1)
+ AND (created_at,j.source_id,kind,debit)>($4,$5,$6,$7)
+ ORDER BY created_at,j.source_id,kind,debit LIMIT $8`, rec.Organization, rec.Store, branches, at, id, kind, debit, limit+1)
 	if err != nil {
 		return nil, err
 	}
@@ -244,10 +262,8 @@ func (rec Recorder) journal(r *http.Request, tx pgx.Tx) (any, error) {
 	var next any
 	if len(items) > limit {
 		items = items[:limit]
-		next = items[limit-1]["cursor"]
-	}
-	for _, item := range items {
-		delete(item, "cursor")
+		last := items[limit-1]
+		next = strings.Join([]string{last["created_at"].(time.Time).UTC().Format(time.RFC3339Nano), last["source_id"].(string), last["kind"].(string), last["debit"].(string)}, "/")
 	}
 	return map[string]any{"items": items, "next_cursor": next}, nil
 }

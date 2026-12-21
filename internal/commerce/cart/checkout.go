@@ -14,7 +14,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
-	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
 
@@ -58,20 +58,14 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 	}
 	var id string
 	err = pgx.BeginFunc(ctx, tx, func(t pgx.Tx) error {
-		if err := store.Scope(ctx, t, actor, org, shop); err != nil {
-			return err
+		stock, err := inventory.AuthorizeOrder(ctx, t, actor, org, shop, r.Warehouse)
+		if errors.Is(err, inventory.ErrDenied) {
+			return ErrForbidden
 		}
-		member, err := access.Load(ctx, t, org, shop, actor)
 		if err != nil {
 			return err
 		}
-		var branch string
-		if err = t.QueryRow(ctx, `SELECT branch_id FROM tezroq.warehouses WHERE organization_id=$1 AND store_id=$2 AND id=$3`, org, shop, r.Warehouse).Scan(&branch); err != nil {
-			return err
-		}
-		if !member.Can(access.OrderCreate, access.Target{BranchID: branch}) {
-			return ErrForbidden
-		}
+		branch := stock.Branch()
 		var locked bool
 		if err = t.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))`, strings.Join([]string{org, shop, actor, "checkout", key}, "/")).Scan(&locked); err != nil {
 			return err
@@ -145,12 +139,7 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		for i, line := range r.Draft.Lines {
 			lines[i] = inventory.ReservationLine{Key: fmt.Sprintf("checkout/%s/%d", id, i), Warehouse: r.Warehouse, Variant: line.Selection.VariantID, Quantity: line.Selection.Quantity}
 		}
-		var reservation string
-		if r.Slot != nil {
-			reservation, err = inventory.ReserveScheduledOrder(ctx, t, actor, org, shop, lines, *r.Slot)
-		} else {
-			reservation, err = inventory.ReserveOrder(ctx, t, actor, org, shop, lines)
-		}
+		reservation, err := stock.Reserve(ctx, lines, r.Slot)
 		if err != nil {
 			return err
 		}
@@ -179,19 +168,29 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 }
 
 func saveItems(ctx context.Context, t pgx.Tx, id string, d Draft, q pricing.Quote, book pricing.Book) error {
+	type row struct {
+		Variant, Unit, Quantity string
+		Extras                  []string
+		Price, Gross, Discount  int64
+		N                       int
+	}
+	items := make([]row, len(d.Lines))
 	for i, line := range d.Lines {
 		x := line.Selection
-		tag, err := t.Exec(ctx, `INSERT INTO tezroq.order_items
+		items[i] = row{x.VariantID, x.Unit, x.Quantity, x.Extras, book[x.VariantID].Minor, q.Gross[i], q.Gross[i] - q.Lines[i], i + 1}
+	}
+	tag, err := t.Exec(ctx, `INSERT INTO tezroq.order_items
  (organization_id,store_id,order_id,line_no,variant_id,name,sku,combination,cost_minor,unit,quantity,selected_fields,unit_price,gross,discount)
- SELECT v.organization_id,v.store_id,$3,$4,v.id,p.name,v.sku,v.combination,p.cost_minor,$6,$7::text::numeric,coalesce($8::text[],'{}'),$9,$10,$11
- FROM tezroq.variants v JOIN tezroq.products p ON (p.organization_id,p.store_id,p.id)=(v.organization_id,v.store_id,v.product_id)
- WHERE v.organization_id=$1 AND v.store_id=$2 AND v.id=$5 AND p.status='published' FOR SHARE OF p`, d.Scope.OrganizationID, d.Scope.StoreID, id, i+1, x.VariantID, x.Unit, x.Quantity, x.Extras, book[x.VariantID].Minor, q.Gross[i], q.Gross[i]-q.Lines[i])
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() != 1 {
-			return ErrScope
-		}
+ SELECT v.organization_id,v.store_id,$3,x."N",v.id,p.name,v.sku,v.combination,p.cost_minor,x."Unit",x."Quantity",coalesce(x."Extras",'{}'),x."Price",x."Gross",x."Discount"
+ FROM jsonb_to_recordset($4::jsonb) x("Variant" uuid,"Unit" text,"Quantity" numeric,"Extras" text[],"Price" bigint,"Gross" bigint,"Discount" bigint,"N" int)
+ JOIN tezroq.variants v ON v.organization_id=$1 AND v.store_id=$2 AND v.id=x."Variant"
+ JOIN tezroq.products p ON (p.organization_id,p.store_id,p.id)=(v.organization_id,v.store_id,v.product_id)
+ WHERE p.status='published' FOR SHARE OF p`, d.Scope.OrganizationID, d.Scope.StoreID, id, items)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != int64(len(items)) {
+		return ErrScope
 	}
 	return nil
 }

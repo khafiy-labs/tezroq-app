@@ -161,10 +161,10 @@ func Reserve(ctx context.Context, tx pgx.Tx, actor, org, shop string, lines []Re
 
 // ReserveWithTTL uses database time. A retry never extends the original deadline.
 func ReserveWithTTL(ctx context.Context, tx pgx.Tx, actor, org, shop string, lines []ReservationLine, ttl time.Duration) error {
-	return reserveWithTTL(ctx, tx, actor, org, shop, lines, ttl, access.InventoryAdjust, nil, nil)
+	return reserveWithTTL(ctx, tx, actor, org, shop, lines, ttl, access.InventoryAdjust, nil, nil, nil)
 }
 
-func reserveWithTTL(ctx context.Context, tx pgx.Tx, actor, org, shop string, lines []ReservationLine, ttl time.Duration, permission access.Action, result *string, slot *SlotRequest) error {
+func reserveWithTTL(ctx context.Context, tx pgx.Tx, actor, org, shop string, lines []ReservationLine, ttl time.Duration, permission access.Action, result *string, slot *SlotRequest, checkout *OrderStock) error {
 	if ttl.Microseconds() <= 0 || len(lines) == 0 {
 		return ErrInvalid
 	}
@@ -185,11 +185,18 @@ func reserveWithTTL(ctx context.Context, tx pgx.Tx, actor, org, shop string, lin
 		return cmp.Or(cmp.Compare(a.Warehouse, b.Warehouse), cmp.Compare(a.Variant, b.Variant), cmp.Compare(a.Key, b.Key))
 	})
 	return pgx.BeginFunc(ctx, tx, func(t pgx.Tx) error {
-		for _, line := range ordered {
+		requestKeys := make([]string, len(ordered))
+		for i, l := range ordered {
+			requestKeys[i] = l.Key
+		}
+		if len(ordered) == 1 && checkout == nil {
+			line := ordered[0]
 			m := Movement{Kind: "reserve", Warehouse: line.Warehouse, Variant: line.Variant, Quantity: line.Quantity}
 			if err := apply(ctx, t, actor, org, shop, line.Key, m, permission); err != nil {
 				return err
 			}
+		} else if err := reserveBatch(ctx, t, actor, org, shop, ordered, requestKeys, permission, checkout); err != nil {
+			return err
 		}
 		body, _ := json.Marshal(ordered)
 		var slotID, units any
@@ -250,17 +257,16 @@ func reserveWithTTL(ctx context.Context, tx pgx.Tx, actor, org, shop string, lin
 				return ErrCapacity
 			}
 		}
-		for _, line := range ordered {
-			tag, err := t.Exec(ctx, `INSERT INTO tezroq.reservation_items(organization_id,store_id,reservation_id,movement_id)
+
+		tag, err := t.Exec(ctx, `INSERT INTO tezroq.reservation_items(organization_id,store_id,reservation_id,movement_id)
  SELECT organization_id,store_id,$3,id FROM tezroq.stock_movements
- WHERE organization_id=$1 AND store_id=$2 AND actor_id=$4 AND kind='reserve' AND request_key=$5
- ON CONFLICT DO NOTHING`, org, shop, id, actor, line.Key)
-			if err != nil {
-				return err
-			}
-			if tag.RowsAffected() != 1 {
-				return ErrConflict
-			}
+ WHERE organization_id=$1 AND store_id=$2 AND actor_id=$4 AND kind='reserve' AND request_key=ANY($5::text[])
+ ON CONFLICT DO NOTHING`, org, shop, id, actor, requestKeys)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != int64(len(ordered)) {
+			return ErrConflict
 		}
 		return nil
 	})
@@ -269,7 +275,7 @@ func reserveWithTTL(ctx context.Context, tx pgx.Tx, actor, org, shop string, lin
 // ReserveOrder permits only holds, with order access checked at every warehouse.
 func ReserveOrder(ctx context.Context, tx pgx.Tx, actor, org, shop string, lines []ReservationLine) (string, error) {
 	var id string
-	err := reserveWithTTL(ctx, tx, actor, org, shop, lines, 15*time.Minute, access.OrderCreate, &id, nil)
+	err := reserveWithTTL(ctx, tx, actor, org, shop, lines, 15*time.Minute, access.OrderCreate, &id, nil, nil)
 	if err != nil {
 		return "", err
 	}
@@ -293,8 +299,165 @@ func ReserveScheduledOrder(ctx context.Context, tx pgx.Tx, actor, org, shop stri
 	}
 	slot.ID = key.String()
 	var id string
-	if err := reserveWithTTL(ctx, tx, actor, org, shop, lines, 15*time.Minute, access.OrderCreate, &id, &slot); err != nil {
+	if err := reserveWithTTL(ctx, tx, actor, org, shop, lines, 15*time.Minute, access.OrderCreate, &id, &slot, nil); err != nil {
 		return "", err
 	}
 	return id, nil
+}
+
+// OrderStock binds permission to the transaction and warehouse checked before
+// checkout replay. A caller cannot substitute a different tenant or warehouse.
+type OrderStock struct {
+	tx                                  pgx.Tx
+	actor, org, shop, warehouse, branch string
+}
+
+func AuthorizeOrder(ctx context.Context, tx pgx.Tx, actor, org, shop, warehouse string) (*OrderStock, error) {
+	if err := store.Scope(ctx, tx, actor, org, shop); err != nil {
+		return nil, err
+	}
+	member, err := access.Load(ctx, tx, org, shop, actor)
+	if err != nil {
+		return nil, err
+	}
+	o := &OrderStock{tx: tx, actor: actor, org: org, shop: shop}
+	if err = tx.QueryRow(ctx, `SELECT id,branch_id FROM tezroq.warehouses WHERE organization_id=$1 AND store_id=$2 AND id=$3`, org, shop, warehouse).Scan(&o.warehouse, &o.branch); err != nil {
+		return nil, err
+	}
+	if !member.Can(access.OrderCreate, access.Target{BranchID: o.branch}) {
+		return nil, ErrDenied
+	}
+	return o, nil
+}
+
+func (o *OrderStock) Branch() string { return o.branch }
+
+func (o *OrderStock) Reserve(ctx context.Context, lines []ReservationLine, slot *SlotRequest) (string, error) {
+	if o.tx == nil {
+		return "", ErrDenied
+	}
+	if slot != nil {
+		var key pgtype.UUID
+		if key.Scan(slot.ID) != nil || slot.Units <= 0 {
+			return "", ErrInvalid
+		}
+		slot = &SlotRequest{ID: key.String(), Units: slot.Units}
+	}
+	var id string
+	err := reserveWithTTL(ctx, o.tx, o.actor, o.org, o.shop, lines, 15*time.Minute, access.OrderCreate, &id, slot, o)
+	return id, err
+}
+
+// reserveBatch receives canonical lines in warehouse, variant and key order.
+// Keep movement identities per line, but update each balance exactly once.
+func reserveBatch(ctx context.Context, t pgx.Tx, actor, org, shop string, lines []ReservationLine, keys []string, permission access.Action, checkout *OrderStock) error {
+	var member access.Member
+	var err error
+	if checkout == nil {
+		if err = store.Scope(ctx, t, actor, org, shop); err != nil {
+			return err
+		}
+		member, err = access.Load(ctx, t, org, shop, actor)
+		if err != nil {
+			return err
+		}
+	}
+	var warehouses, variants, quantities, locks []string
+	var hashes [][]byte
+	for _, l := range lines {
+		if checkout != nil && l.Warehouse != checkout.warehouse {
+			return ErrDenied
+		}
+		if !decimal.MatchString(l.Quantity) || strings.Trim(l.Quantity, "0.") == "" || strings.TrimSpace(l.Key) == "" || len(l.Key) > 128 {
+			return ErrInvalid
+		}
+		warehouses = append(warehouses, l.Warehouse)
+		variants = append(variants, l.Variant)
+		quantities = append(quantities, l.Quantity)
+		locks = append(locks, strings.Join([]string{org, shop, actor, "reserve", l.Key}, "/"))
+		body, _ := json.Marshal(Movement{Kind: "reserve", Warehouse: l.Warehouse, Variant: l.Variant, Quantity: l.Quantity})
+		h := sha256.Sum256(body)
+		hashes = append(hashes, h[:])
+	}
+	var locked bool
+	if err = t.QueryRow(ctx, `SELECT bool_and(pg_try_advisory_xact_lock(hashtextextended(k,0))) FROM unnest($1::text[]) k`, locks).Scan(&locked); err != nil {
+		return err
+	}
+	if !locked {
+		return ErrPending
+	}
+	rows, err := t.Query(ctx, `SELECT w.branch_id,p.unit IN ('dona','piece','pcs') AND x.q::numeric<>trunc(x.q::numeric),m.request_hash
+ FROM unnest($4::uuid[],$5::uuid[],$6::text[],$7::text[]) WITH ORDINALITY x(wid,vid,q,k,n)
+ JOIN tezroq.warehouses w ON w.organization_id=$1 AND w.store_id=$2 AND w.id=x.wid
+ JOIN tezroq.variants v ON v.organization_id=$1 AND v.store_id=$2 AND v.id=x.vid
+ JOIN tezroq.products p ON p.organization_id=$1 AND p.store_id=$2 AND p.id=v.product_id
+ LEFT JOIN tezroq.stock_movements m ON m.organization_id=$1 AND m.store_id=$2 AND m.actor_id=$3 AND m.kind='reserve' AND m.request_key=x.k
+ ORDER BY x.n`, org, shop, actor, warehouses, variants, quantities, keys)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var pending []int
+	n := 0
+	for rows.Next() {
+		var branch string
+		var fractional bool
+		var prior []byte
+		if err = rows.Scan(&branch, &fractional, &prior); err != nil {
+			return err
+		}
+		if checkout != nil && branch != checkout.branch || checkout == nil && !member.Can(permission, access.Target{BranchID: branch}) {
+			return ErrDenied
+		}
+		if fractional {
+			return ErrInvalid
+		}
+		if n >= len(lines) {
+			return ErrConflict
+		}
+		if prior == nil {
+			pending = append(pending, n)
+		} else if !bytes.Equal(prior, hashes[n]) {
+			return ErrConflict
+		}
+		n++
+	}
+	if rows.Err() != nil {
+		return rows.Err()
+	}
+	if n != len(lines) {
+		return pgx.ErrNoRows
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+	var newKeys []string
+	for i, j := range pending {
+		warehouses[i] = warehouses[j]
+		variants[i] = variants[j]
+		quantities[i] = quantities[j]
+		hashes[i] = hashes[j]
+		newKeys = append(newKeys, keys[j])
+	}
+	n = len(pending)
+	tag, err := t.Exec(ctx, `WITH input AS MATERIALIZED (
+ SELECT * FROM unnest($4::uuid[],$5::uuid[],$6::text[],$7::text[],$8::bytea[]) x(wid,vid,q,k,h)
+ ), totals AS (SELECT wid,vid,sum(q::numeric) qty FROM input GROUP BY wid,vid),
+ locked AS MATERIALIZED (
+ SELECT b.warehouse_id,b.variant_id,x.qty FROM tezroq.stock_balances b
+ JOIN totals x ON (b.warehouse_id,b.variant_id)=(x.wid,x.vid)
+ WHERE b.organization_id=$1 AND b.store_id=$2 ORDER BY b.warehouse_id,b.variant_id FOR UPDATE OF b
+ ), changed AS (
+ UPDATE tezroq.stock_balances b SET reserved=b.reserved+l.qty FROM locked l
+ WHERE b.organization_id=$1 AND b.store_id=$2 AND (b.warehouse_id,b.variant_id)=(l.warehouse_id,l.variant_id)
+ AND b.on_hand>=b.reserved+l.qty RETURNING b.warehouse_id,b.variant_id)
+ INSERT INTO tezroq.stock_movements(organization_id,store_id,warehouse_id,variant_id,hand_delta,reserved_delta,actor_id,kind,request_key,request_hash)
+ SELECT $1,$2,i.wid,i.vid,0,i.q::numeric,$3,'reserve',i.k,i.h FROM input i JOIN changed c ON (i.wid,i.vid)=(c.warehouse_id,c.variant_id)`, org, shop, actor, warehouses[:n], variants[:n], quantities[:n], newKeys, hashes[:n])
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != int64(n) {
+		return ErrStock
+	}
+	return nil
 }

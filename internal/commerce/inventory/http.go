@@ -3,11 +3,13 @@ package inventory
 import (
 	"encoding/json"
 	"errors"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -141,7 +143,40 @@ func list(r *http.Request, tx pgx.Tx, user string, s *login.Seller, path string)
 	case "":
 		query = `SELECT variant_id::text AS k,variant_id,on_hand::text,reserved::text,(on_hand-reserved)::text AS available FROM tezroq.stock_balances WHERE organization_id=$1 AND store_id=$2 AND warehouse_id=$3`
 	case "/movements":
-		query = `SELECT created_at::text||'/'||id AS k,id,variant_id,kind,hand_delta::text,reserved_delta::text,created_at FROM tezroq.stock_movements WHERE organization_id=$1 AND store_id=$2 AND warehouse_id=$3`
+		var at time.Time
+		var id pgtype.UUID
+		if raw := q.Get("cursor"); raw != "" {
+			stamp, key, _ := strings.Cut(raw, "/")
+			at, err = time.Parse(time.RFC3339Nano, stamp)
+			if err != nil || id.Scan(key) != nil {
+				return nil, ErrInvalid
+			}
+		} else {
+			id.Valid = true
+		}
+		rows, err := tx.Query(ctx, `SELECT created_at,id::text,json_build_object('id',id,'variant_id',variant_id,'kind',kind,'hand_delta',hand_delta::text,'reserved_delta',reserved_delta::text,'created_at',created_at)
+ FROM tezroq.stock_movements WHERE organization_id=$1 AND store_id=$2 AND warehouse_id=$3
+ AND (created_at,id)>($4,$5) ORDER BY created_at,id LIMIT $6`, org, shop, warehouse, at, id, limit+1)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		items := []json.RawMessage{}
+		var last, next string
+		for rows.Next() {
+			if len(items) == limit {
+				next = last
+				break
+			}
+			var item json.RawMessage
+			var key string
+			if err = rows.Scan(&at, &key, &item); err != nil {
+				return nil, err
+			}
+			items = append(items, item)
+			last = at.UTC().Format(time.RFC3339Nano) + "/" + key
+		}
+		return map[string]any{"items": items, "next_cursor": next}, rows.Err()
 	case "/reservations":
 		query = `SELECT m.id::text AS k,r.id,m.variant_id,m.reserved_delta::text AS quantity,r.status,r.expires_at
  FROM tezroq.stock_movements m JOIN tezroq.reservation_items i ON (i.organization_id,i.store_id,i.movement_id)=(m.organization_id,m.store_id,m.id)
