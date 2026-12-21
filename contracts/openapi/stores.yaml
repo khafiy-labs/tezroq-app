@@ -304,7 +304,7 @@ paths:
                 event: order.created.v1
                 data: {"id":"00000000-0000-4000-8000-000000000001","kind":"order.created.v1","order_id":"00000000-0000-4000-8000-000000000002","created_at":"2026-12-20T10:00:00Z"}
         '401': {description: No active seller session}
-        '403': {description: The store is not the active store, or store.read is missing}
+        '403': {description: "The store is not the active store, or store.read is missing"}
         '409': {description: No active store selected}
   /stores/{store_id}/reports/sales:
     parameters: *storeParams
