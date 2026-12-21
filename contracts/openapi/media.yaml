@@ -34,6 +34,8 @@ paths:
     post:
       parameters: [*store, *origin]
       responses:
+        '429':
+          description: Session quota of 100 reached (SESSION_QUOTA).
         '201':
           description: Reserved upload
           content:

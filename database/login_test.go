@@ -7,6 +7,7 @@ import (
 	"net/url"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
@@ -19,10 +20,12 @@ import (
 
 func checkLogin(t *testing.T, p *pgxpool.Pool) {
 	var link string
+	sends := 0
+	peer := ""
 	const origin = "https://example.org"
 	var session *http.Cookie
 	source := origin
-	s := login.Service{DB: p, Origin: origin, Address: integrations.Address, Send: func(_, v string) error { link = v; return nil }, Buyer: func(raw string, _ time.Time) (string, []byte) {
+	s := login.Service{DB: p, Origin: origin, Address: integrations.Address, Send: func(_, v string) error { sends++; link = v; return nil }, Buyer: func(raw string, _ time.Time) (string, []byte) {
 		return integrations.Telegram("fixture", raw, time.Unix(1300, 0))
 	}}
 	r := chi.NewRouter()
@@ -33,6 +36,10 @@ func checkLogin(t *testing.T, p *pgxpool.Pool) {
 		req.Header.Set("Origin", source)
 		if path == "telegram" {
 			req.RemoteAddr = "192.0.2.2:1234"
+		}
+		if peer != "" {
+			req.RemoteAddr = "127.0.0.1:1234"
+			req.Header.Set("X-Forwarded-For", "192.0.2.1, "+peer)
 		}
 		if session != nil {
 			req.AddCookie(session)
@@ -127,4 +134,57 @@ func checkLogin(t *testing.T, p *pgxpool.Pool) {
 	}
 	post("logout", "{}", 204)
 	post("telegram", valid, 401)
+
+	for i := 1; i <= 21; i++ {
+		peer = fmt.Sprintf("198.51.100.%d", i)
+		post("email/request", fmt.Sprintf(`{"email":"client%d@example.org"}`, i), 202)
+	}
+	before := sends
+	for i := 0; i < 5; i++ {
+		peer = fmt.Sprintf("203.0.113.%d", i+1)
+		post("email/request", `{"email":"Case@Example.org"}`, 202)
+	}
+	post("email/request", `{"email":"case@example.org"}`, 429)
+	if sends-before != 5 {
+		t.Fatal("mail quota")
+	}
+	post("email/verify", `{"token":"`+strings.TrimPrefix(link, origin+"/login#")+`"}`, 204)
+	h := sha256.Sum256([]byte(session.Value))
+	tag, err := p.Exec(t.Context(), `UPDATE tezroq.sessions SET created_at=now()-interval '30 days' WHERE digest=$1 AND external_id='case@example.org'`, h[:])
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("normalized session %v", err)
+	}
+	post("refresh", "{}", 401)
+}
+
+func checkLoginCleanup(t *testing.T, p *pgxpool.Pool, url string) {
+	ctx := t.Context()
+	admin, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal("cleanup fixture connection")
+	}
+	defer admin.Close(ctx)
+	_, err = admin.Exec(ctx, `
+ INSERT INTO tezroq.sessions(digest,provider,external_id,telegram_proof,created_at,expires_at) VALUES
+ ('oldproof','telegram','101','p1',now()-interval '6 minutes',now()+interval '1 hour'),
+ ('recent','telegram','102','p2',now(),now()-interval '1 second'),
+ ('expired','email','expired@example.org',NULL,now(),now()-interval '1 second');
+ INSERT INTO tezroq.telegram_updates VALUES (777,1,now()-interval '25 hours'),(777,2,now());
+ INSERT INTO tezroq.login_links VALUES ('stale','stale@example.org',now()-interval '1 second')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = p.Exec(ctx, "SELECT tezroq.cleanup_login()"); err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	err = admin.QueryRow(ctx, `SELECT
+ EXISTS(SELECT FROM tezroq.sessions WHERE digest='oldproof' AND telegram_proof IS NULL)
+ AND EXISTS(SELECT FROM tezroq.sessions WHERE digest='recent' AND telegram_proof='p2')
+ AND NOT EXISTS(SELECT FROM tezroq.sessions WHERE digest='expired')
+ AND NOT EXISTS(SELECT FROM tezroq.login_links WHERE digest='stale')
+ AND (SELECT array_agg(update_id) FROM tezroq.telegram_updates WHERE bot_id=777)=ARRAY[2::bigint]`).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatalf("cleanup retention %v", err)
+	}
 }

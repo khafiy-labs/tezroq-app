@@ -46,6 +46,7 @@ func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 		}
 		ctx := r.Context()
 		var ids result
+		quota := errors.New("session quota")
 		unauthorized := false
 		err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 			email, err := login.SellerEmail(ctx, tx, cookie.Value)
@@ -53,12 +54,23 @@ func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 				unauthorized = errors.Is(err, pgx.ErrNoRows)
 				return err
 			}
+			ok, err := login.ReserveOrganization(ctx, tx, cookie.Value)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return quota
+			}
 			if err := provision(ctx, tx, email, strings.TrimSpace(input.Name), &ids); err != nil {
 				return err
 			}
 			// The new store becomes the active one for this session.
 			return login.SelectStore(ctx, tx, cookie.Value, ids.Organization, ids.Store)
 		})
+		if errors.Is(err, quota) {
+			fail(429, "SESSION_QUOTA")
+			return
+		}
 		if unauthorized {
 			fail(401, "UNAUTHORIZED")
 			return

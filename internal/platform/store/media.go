@@ -63,7 +63,7 @@ func (h Handler) media(w http.ResponseWriter, r *http.Request) {
 		status = 201
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	h.SellerStatus(w, r, r.Method == "POST", status, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
+	h.sellerStatus(w, r, r.Method == "POST", status, upload, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
 		if s.StoreID != chi.URLParam(r, "store_id") {
@@ -79,7 +79,15 @@ func (h Handler) media(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		if upload {
-			err := tx.QueryRow(ctx, "INSERT INTO tezroq.media(organization_id,store_id,owner_id) VALUES ($1,$2,$3) RETURNING id::text", s.OrganizationID, s.StoreID, user).Scan(&id)
+			cookie, _ := r.Cookie("__Host-session")
+			ok, err := login.ReserveMedia(ctx, tx, cookie.Value)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				return nil, &apiError{429, "SESSION_QUOTA", ""}
+			}
+			err = tx.QueryRow(ctx, "INSERT INTO tezroq.media(organization_id,store_id,owner_id) VALUES ($1,$2,$3) RETURNING id::text", s.OrganizationID, s.StoreID, user).Scan(&id)
 			return map[string]string{"id": id}, err
 		}
 		if !uuidPattern.MatchString(id) {

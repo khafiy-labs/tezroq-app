@@ -49,6 +49,8 @@ func checkOrganization(t *testing.T, p *pgxpool.Pool, url string) {
 	}
 	exec("ALTER TABLE tezroq.memberships DROP CONSTRAINT reject_owner")
 	post("fixture", 201)
+	exec("UPDATE tezroq.sessions SET organizations=5 WHERE digest=$1", h[:])
+	post("fixture", 429)
 	var count int
 	err = admin.QueryRow(ctx, `SELECT count(*) FROM tezroq.organizations o
  JOIN tezroq.stores s ON s.organization_id=o.id
