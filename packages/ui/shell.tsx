@@ -36,11 +36,15 @@ type Page =
 	| "orders"
 	| "products"
 	| "catalog"
-	| "cart";
+	| "cart"
+	| "history"
+	| "checkout"
+	| "confirm"
+	| "status";
 export function mount(
 	app: "admin" | "storefront",
 	pages: Record<string, Page>,
-	catalog?: (ru: boolean) => React.ReactNode,
+	catalog?: (ru: boolean, page: string) => React.ReactNode,
 	options: {
 		/** Where Telegram's back button leads from the start page (e.g. a product opened by link). */
 		backTo?: string;
@@ -51,15 +55,43 @@ export function mount(
 	function Shell() {
 		const path = useLocation().pathname.replace(/\/+$/, "") || "/";
 		const page = pages[path];
-		const [lang, setLang] = useState<keyof typeof messages>("uz-Latn");
-		const [dark, setDark] = useState(false);
+		const remember = app === "storefront" && !!page;
+		function preference(key: string) {
+			try {
+				return remember ? sessionStorage.getItem("tezroq:" + key) : null;
+			} catch {
+				return null;
+			}
+		}
+		const [lang, setLang] = useState<keyof typeof messages>(() =>
+			preference("lang") === "ru" ? "ru" : "uz-Latn",
+		);
+		const [dark, setDark] = useState(() => preference("theme") === "dark");
 		const [telegram] = useState(isTelegram);
 		const [settings, setSettings] = useState(false);
 		const navigate = useNavigate();
+		useEffect(() => {
+			if (!remember) return;
+			try {
+				sessionStorage.setItem("tezroq:lang", lang);
+				if (!telegram)
+					sessionStorage.setItem("tezroq:theme", dark ? "dark" : "light");
+			} catch {
+				/* Use in-memory preferences in restricted webviews. */
+			}
+		}, [remember, lang, dark, telegram]);
 		useEffect(() => startTelegram((scheme) => setDark(scheme === "dark")), []);
 		useBackButton(telegram && (path !== "/" || !!options.backTo), () => {
-			if (path !== "/") navigate({ to: "/" });
-			else if (options.backTo) location.assign(options.backTo);
+			if (path !== "/") {
+				const parent: Record<string, string> = {
+					"/checkout": "/cart",
+					"/confirm": "/checkout",
+					"/status": "/history",
+				};
+				if (!admin && options.backTo && !parent[path])
+					location.assign(options.backTo);
+				else navigate({ to: parent[path] ?? "/" });
+			} else if (options.backTo) location.assign(options.backTo);
 		});
 		useSettingsButton(() => setSettings(true));
 		const t: Record<string, string> = {
@@ -68,7 +100,8 @@ export function mount(
 				Object.entries(extra).map(([k, v]) => [k, v[lang === "ru" ? 1 : 0]]),
 			),
 		};
-		const title = t[page ?? "missing"];
+		const title =
+			t[page === "catalog" && options.backTo ? "product" : (page ?? "missing")];
 		const main = useRef<HTMLElement>(null);
 		const previous = useRef(path);
 		useLayoutEffect(() => {
@@ -136,7 +169,7 @@ export function mount(
 				className={cn(
 					admin
 						? "isolate min-h-dvh bg-canvas [--bar:4.5rem] [--rail:15.5rem] md:grid md:grid-rows-[var(--bar)_1fr] md:grid-cols-[var(--rail)_minmax(0,1fr)]"
-						: "isolate mx-auto max-w-(--page-max) p-[clamp(1rem,4vw,3rem)] pt-[calc(var(--tg-safe-top,0px)+clamp(1rem,4vw,3rem))] pb-[calc(var(--tg-safe-bottom,0px)+clamp(1rem,4vw,3rem))]",
+						: "isolate mx-auto max-w-4xl px-4 md:px-6 pt-[calc(var(--tg-safe-top,0px)+1rem)] pb-[calc(var(--tg-safe-bottom,0px)+2rem)]",
 					admin && compact && "md:[--rail:5rem]",
 					"max-md:pb-[calc(7rem+var(--tg-safe-bottom,0px))]",
 				)}
@@ -205,7 +238,7 @@ export function mount(
 						</Button>
 					)}
 				</header>
-				<div className={admin ? "contents" : "mt-5"}>
+				<div className={admin ? "contents" : "mt-3"}>
 					<Navigation
 						compact={compact}
 						onToggle={() => setCompact(!compact)}
@@ -226,6 +259,7 @@ export function mount(
 						<h1
 							className={cn(
 								"m-0 mb-4 type-title-lg text-ink",
+								!admin && page === "catalog" && "sr-only",
 								admin &&
 									(page === "home" || page === "create") &&
 									"lg:flex lg:min-h-15 lg:items-center lg:pe-84",
@@ -237,8 +271,8 @@ export function mount(
 							<StorePanel lang={lang} create={page === "create"} />
 						)}
 						{admin && page === "menu" && <Menu ru={lang === "ru"} t={t} />}
-						{page === "catalog" && catalog ? (
-							catalog(lang === "ru")
+						{!admin && page && catalog ? (
+							catalog(lang === "ru", page)
 						) : page === "design" ? (
 							<Design lang={lang} />
 						) : page === "products" ? (

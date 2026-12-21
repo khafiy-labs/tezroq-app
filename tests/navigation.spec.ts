@@ -53,7 +53,7 @@ for (const [app, link, title, missing] of [
 				page.locator("header svg.lucide[aria-hidden=true]"),
 			).toHaveCount(3);
 			await expect(nav.locator("a svg.lucide")).toHaveCount(
-				app === "admin" ? 19 : 2,
+				app === "admin" ? 19 : 3,
 			);
 			const press = (key: string) => page.keyboard.press(key);
 			await press("Tab");

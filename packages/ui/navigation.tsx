@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { groups } from "./admin";
 import { cn } from "./cn";
 
@@ -19,13 +19,18 @@ export function Navigation({
 	t: Record<string, string>;
 	backTo?: string;
 }) {
+	const path = useLocation().pathname;
 	function item(key: string) {
 		const to = key === "home" || key === "catalog" ? "/" : "/" + key;
 		const classes = cn(
 			"group flex min-w-0 items-center gap-2 rounded-sm type-small font-semibold text-muted no-underline hover:bg-panel-sunken hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-link",
 			admin
 				? "justify-center max-md:min-h-(--size-nav-bottom) max-md:aria-[current=page]:bg-transparent md:flex-row md:justify-start md:gap-3 md:px-3 md:py-2 md:text-start md:type-small"
-				: "flex-1 justify-center px-3 py-3",
+				: "flex-1 justify-center px-3 py-3 max-md:min-h-(--size-tap)",
+			!admin &&
+				((key === "cart" && ["/checkout", "/confirm"].includes(path)) ||
+					(key === "history" && path === "/status")) &&
+				"bg-accent-soft text-link",
 			compact && "md:justify-center",
 			admin && !primary.includes(key) && "hidden md:flex",
 			key === "create" &&
@@ -50,9 +55,7 @@ export function Navigation({
 						)}
 					/>
 				</span>
-				<span
-					className={cn(admin && "max-md:sr-only", compact && "md:sr-only")}
-				>
+				<span className={cn("max-md:sr-only", compact && "md:sr-only")}>
 					{t[key]}
 				</span>
 			</>
@@ -117,7 +120,7 @@ export function Navigation({
 					</button>
 				</>
 			) : (
-				["catalog", "cart"].map(item)
+				["catalog", "cart", "history"].map(item)
 			)}
 		</nav>
 	);
