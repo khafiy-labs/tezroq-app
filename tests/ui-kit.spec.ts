@@ -1,0 +1,173 @@
+import { expect, test } from "@playwright/test";
+import { formatMoney, formatQuantity } from "../packages/ui/format";
+import { stepQuantity } from "../packages/ui/inputs";
+import { contrast, storeTheme } from "../packages/ui/store-theme";
+
+const NBSP = "\u00a0";
+
+test("money and quantity formats avoid floating point", () => {
+	const uzs = (amount_minor: string) => ({
+		amount_minor,
+		currency: "UZS" as const,
+	});
+	expect(formatMoney(uzs("12500000"))).toBe(`125${NBSP}000${NBSP}so‘m`);
+	expect(formatMoney(uzs("12500000"), "ru")).toBe(`125${NBSP}000${NBSP}сум`);
+	expect(formatMoney(uzs("-2550000"))).toBe(`\u221225${NBSP}500${NBSP}so‘m`);
+	expect(formatMoney(uzs("12525"))).toBe(`125,25${NBSP}so‘m`);
+	expect(formatMoney(uzs("5"))).toBe(`0,05${NBSP}so‘m`);
+	expect(formatMoney(uzs("900719925474099312345"))).toBe(
+		`9${NBSP}007${NBSP}199${NBSP}254${NBSP}740${NBSP}993${NBSP}123,45${NBSP}so‘m`,
+	);
+	expect(() => formatMoney(uzs("1.5"))).toThrow();
+	expect(formatQuantity("1.250000")).toBe("1,25");
+	expect(formatQuantity("2")).toBe("2");
+	expect(stepQuantity("1.25", "0.25", 1)).toBe("1.5");
+	expect(stepQuantity("0.1", "0.2", 1)).toBe("0.3");
+	expect(stepQuantity("0.25", "0.25", -1, "0.25")).toBe("0.25");
+	expect(stepQuantity("1.9", "0.25", 1, "0", "2")).toBe("2");
+});
+
+test("store colours stay readable in both schemes", () => {
+	const panel = { light: "#ffffff", dark: "#14261d" };
+	const levels = ["00", "33", "66", "99", "cc", "ff"];
+	for (const r of levels)
+		for (const g of levels)
+			for (const b of levels)
+				for (const scheme of ["light", "dark"] as const) {
+					const color = `#${r}${g}${b}`;
+					const t = storeTheme(color, scheme);
+					const where = `${color} ${scheme}`;
+					expect(
+						contrast(t["on-accent"], t.accent),
+						where,
+					).toBeGreaterThanOrEqual(4.5);
+					expect(
+						contrast(t["on-accent"], t["accent-hover"]),
+						where,
+					).toBeGreaterThanOrEqual(4.5);
+					expect(
+						contrast(t["on-accent"], t["accent-active"]),
+						where,
+					).toBeGreaterThanOrEqual(4.5);
+					expect(
+						contrast(t.accent, panel[scheme]),
+						where,
+					).toBeGreaterThanOrEqual(3);
+					expect(contrast(t.link, panel[scheme]), where).toBeGreaterThanOrEqual(
+						4.5,
+					);
+					expect(
+						contrast(t.link, t["accent-soft"]),
+						where,
+					).toBeGreaterThanOrEqual(4.5);
+				}
+	expect(storeTheme("#008342", "light").adjusted).toBe(false);
+	expect(storeTheme("#ffeb3b", "light").adjusted).toBe(true);
+});
+
+test("ui kit components behave", async ({ page }) => {
+	const { createServer } = await import("vite");
+	const server = await createServer({
+		configFile: false,
+		server: { host: "127.0.0.1", port: 0 },
+	});
+	try {
+		await server.listen();
+		const fixture = `
+<div id="root"></div><script type="module">
+import {createElement as h, useState} from "react";
+import {createRoot} from "react-dom/client";
+import {QuantityStepper} from "/packages/ui/inputs.tsx";
+import {PriceBreakdown} from "/packages/ui/order.tsx";
+import {VariantPicker, ReservationTimer} from "/packages/ui/storefront.tsx";
+import {MediaUploader} from "/packages/ui/components.tsx";
+const m = (amount_minor) => ({amount_minor, currency: "UZS"});
+function App() {
+	const [qty, setQty] = useState("1.75");
+	const [sel, setSel] = useState({size: "M"});
+	const [file, setFile] = useState("none");
+	return h("div", null,
+		h(QuantityStepper, {label: "Tort", value: qty, onChange: setQty, step: "0.25", max: "2", unit: "kg", decrease: "Kamaytirish", increase: "Ko‘paytirish"}),
+		h("p", {"data-qty": qty}),
+		h(VariantPicker, {unavailable: "tugagan", selected: sel, onChange: (n, v) => setSel({...sel, [n]: v}),
+			options: [{name: "size", label: "O‘lcham", values: [
+				{value: "S", label: "S", available: true},
+				{value: "M", label: "M", available: true},
+				{value: "L", label: "L", available: false},
+				{value: "XL", label: "XL", available: true}]}]}),
+		h("p", {"data-size": sel.size}),
+		h(PriceBreakdown, {totalLabel: "Jami", total: m("24950000"), lines: [
+			{label: "Tort", amount: m("22500000")},
+			{label: "Bezak", amount: m("3000000"), sign: "+"},
+			{label: "Bo‘sh", amount: m("0"), sign: "-"},
+			{label: "Chegirma", amount: m("2550000"), sign: "-"}],
+			split: [{label: "Avans", amount: m("12475000")}]}),
+		h(MediaUploader, {label: "Rasm", onSelect: (f) => setFile(f ? f.name : "none")}),
+		h("p", {"data-file": file}),
+		h(ReservationTimer, {expiresAt: new Date(Date.now() + 1500).toISOString(),
+			title: "Band", text: "To‘lang", expiredTitle: "Bron tugadi", expiredText: "Yangilang",
+			refresh: "Yangilash", onRefresh: () => {}}));
+}
+createRoot(document.querySelector("#root")).render(h(App));
+</script>`;
+		const body = await server.transformIndexHtml("/kit.html", fixture);
+		await page.route("**/kit.html", (route) =>
+			route.fulfill({ contentType: "text/html", body }),
+		);
+		await page.goto(`${server.resolvedUrls?.local[0]}kit.html`);
+
+		const more = page.getByRole("button", { name: "Ko‘paytirish" });
+		await more.click();
+		await expect(page.locator("[data-qty]")).toHaveAttribute("data-qty", "2");
+		await expect(more).toBeDisabled();
+		await expect(page.getByLabel("Tort")).toHaveValue("2");
+		await page.getByRole("button", { name: "Kamaytirish" }).click();
+		await expect(page.locator("[data-qty]")).toHaveAttribute(
+			"data-qty",
+			"1.75",
+		);
+
+		await expect(
+			page.getByRole("radio", { name: "L, tugagan" }),
+		).toBeDisabled();
+		await page.getByRole("radio", { name: "M" }).focus();
+		await page.keyboard.press("ArrowRight");
+		await expect(page.locator("[data-size]")).toHaveAttribute(
+			"data-size",
+			"XL",
+		);
+		await page.getByText("S", { exact: true }).click();
+		await expect(page.locator("[data-size]")).toHaveAttribute("data-size", "S");
+
+		const lines = page.locator("dl").first().locator("dt");
+		await expect(lines).toHaveText(["Tort", "Bezak", "Chegirma", "Jami"]);
+		await expect(page.locator("dl").first()).toContainText(
+			`\u221225${NBSP}500${NBSP}so‘m`,
+		);
+
+		await page.getByLabel("Rasm").setInputFiles({
+			name: "photo.heic",
+			mimeType: "image/heic",
+			buffer: Buffer.alloc(1),
+		});
+		await expect(page.getByRole("alert").first()).toBeVisible();
+		await expect(page.locator("[data-file]")).toHaveAttribute(
+			"data-file",
+			"none",
+		);
+		await page.getByLabel("Rasm").setInputFiles({
+			name: "photo.png",
+			mimeType: "image/png",
+			buffer: Buffer.alloc(1),
+		});
+		await expect(page.locator("[data-file]")).toHaveAttribute(
+			"data-file",
+			"photo.png",
+		);
+
+		await expect(page.getByText("Bron tugadi")).toBeVisible({ timeout: 5000 });
+		await expect(page.getByRole("button", { name: "Yangilash" })).toBeVisible();
+	} finally {
+		await server.close();
+	}
+});
