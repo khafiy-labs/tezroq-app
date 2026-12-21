@@ -13,6 +13,7 @@ import { controlClass, fieldLabel } from "./components";
 const check = "size-4.5 accent-accent";
 const checkLabel = "flex items-center gap-2 type-small font-semibold text-ink";
 import { storePreviewStyle, storeTheme } from "./store-theme";
+import { SignIn } from "./sign-in";
 import { useDocumentScheme } from "./storefront";
 
 type Language = "uz-Latn" | "ru";
@@ -146,6 +147,8 @@ function Stores({ lang, create }: { lang: Language; create: boolean }) {
 	});
 	const stores = list.data?.stores ?? [];
 	const selected = change.variables ?? stores.find((s) => s.active);
+	if (list.error instanceof ApiError && list.error.status === 401)
+		return <SignIn ru={lang === "ru"} onReady={() => list.refetch()} />;
 	if (list.error)
 		return (
 			<Failure error={list.error} lang={lang} retry={() => list.refetch()} />

@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { formatMoney, type Money } from "@tezroq/ui/format";
 import { mount } from "@tezroq/ui/shell";
+import { ProductCard, VariantPicker } from "@tezroq/ui/storefront";
 
 const params = new URLSearchParams(location.search);
 const code =
@@ -14,11 +16,117 @@ const target = code?.match(
 const slug = target?.[1];
 const id = target?.[2];
 
+type Variant = {
+	id: string;
+	combination: string[];
+	price_minor?: string | null;
+};
 type Product = {
 	id: string;
 	name: string;
-	variants?: { id: string; combination: string[] }[] | null;
+	price?: Money | null;
+	price_varies?: boolean;
+	image_url?: string;
+	image_urls?: string[];
+	variants?: Variant[] | null;
 };
+
+function amount(value: string): Money {
+	return { amount_minor: value, currency: "UZS" };
+}
+function priceLabel(
+	money: Money | null | undefined,
+	from: boolean,
+	ru: boolean,
+) {
+	if (!money) return ru ? "Цена по запросу" : "Narx so‘rov bo‘yicha";
+	const text = formatMoney(money, ru ? "ru" : "uz");
+	if (!from) return text;
+	return ru ? `от ${text}` : `${text} dan`;
+}
+
+const sizes = ["XXS", "XS", "S", "M", "L", "XL", "XXL", "XXXL"];
+function bySize(a: string, b: string) {
+	const [x, y] = [sizes.indexOf(a), sizes.indexOf(b)];
+	if (x >= 0 && y >= 0) return x - y;
+	return a.localeCompare(b, "uz", { numeric: true });
+}
+// The API sends a combination as a flat list: name, value, name, value.
+function optionsOf(variant: Variant) {
+	const options: Record<string, string> = {};
+	for (let i = 0; i + 1 < variant.combination.length; i += 2) {
+		const [name = "", value = ""] = variant.combination.slice(i, i + 2);
+		options[name] = value;
+	}
+	return options;
+}
+
+function Details({ product, ru }: { product: Product; ru: boolean }) {
+	const [selected, setSelected] = useState<Record<string, string>>({});
+	const variants = (product.variants ?? []).map((v) => ({
+		...v,
+		options: optionsOf(v),
+	}));
+	const names = [...new Set(variants.flatMap((v) => Object.keys(v.options)))];
+	const matches = (choice: Record<string, string>) =>
+		variants.filter((v) =>
+			Object.entries(choice).every(
+				([name, value]) => v.options[name] === value,
+			),
+		);
+	const prices = matches(selected).flatMap((v) =>
+		v.price_minor ? [BigInt(v.price_minor)] : [],
+	);
+	const [first] = prices;
+	const low = prices.reduce<bigint | undefined>(
+		(min, p) => (min === undefined || p < min ? p : min),
+		first,
+	);
+	return (
+		<article className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] items-start gap-6">
+			{!!product.image_urls?.length && (
+				<div className="flex snap-x gap-2 overflow-x-auto">
+					{product.image_urls.map((url) => (
+						<img
+							key={url}
+							src={url}
+							alt={product.name}
+							className="aspect-square w-full shrink-0 snap-center rounded-md bg-panel-sunken object-cover"
+						/>
+					))}
+				</div>
+			)}
+			<div className="flex flex-col gap-4">
+				<h2 className="m-0 type-title text-ink">{product.name}</h2>
+				<output className="type-heading text-ink tabular-nums">
+					{priceLabel(
+						low === undefined ? null : amount(String(low)),
+						prices.some((p) => p !== low),
+						ru,
+					)}
+				</output>
+				<VariantPicker
+					options={names.map((name) => ({
+						name,
+						label: name,
+						values: [...new Set(variants.flatMap((v) => v.options[name] ?? []))]
+							.sort(bySize)
+							.map((value) => ({
+								value,
+								label: value,
+								available: matches({ ...selected, [name]: value }).length > 0,
+							})),
+					}))}
+					selected={selected}
+					onChange={(name, value) =>
+						setSelected({ ...selected, [name]: value })
+					}
+					unavailable={ru ? "нет" : "yo‘q"}
+				/>
+			</div>
+		</article>
+	);
+}
 
 function Catalog({ ru }: { ru: boolean }) {
 	const [items, setItems] = useState<Product[] | null>();
@@ -61,41 +169,30 @@ function Catalog({ ru }: { ru: boolean }) {
 				{ru ? "Загрузка…" : "Yuklanmoqda…"}
 			</output>
 		);
+	const [product] = items;
+	if (id && product)
+		return (
+			<section className="mt-4">
+				<Details product={product} ru={ru} />
+			</section>
+		);
 	return (
 		<section className="mt-4 flex flex-col gap-3">
 			<h2 className="m-0 type-title text-ink">{slug}</h2>
 			{!items.length && (
 				<p className="m-0 text-muted">{ru ? "Нет товаров" : "Mahsulot yo‘q"}</p>
 			)}
-			{items.map((product) =>
-				id ? (
-					<article
-						key={product.id}
-						className="rounded-md border border-divider p-4"
-					>
-						<h3 className="m-0 type-heading text-ink">{product.name}</h3>
-						<ul className="mt-2 mb-0 flex list-none flex-wrap gap-2 p-0">
-							{product.variants?.map((v) => (
-								<li
-									key={v.id}
-									className="rounded-full bg-neutral-soft px-3 py-1 type-small text-ink"
-								>
-									{v.combination.join(" · ")}
-								</li>
-							))}
-						</ul>
-					</article>
-				) : (
-					<p key={product.id} className="m-0">
-						<a
-							className="flex min-h-(--size-tap) items-center rounded-md border border-divider px-4 type-body-strong text-ink no-underline hover:bg-panel-sunken"
-							href={`/?startapp=${slug}_${product.id}`}
-						>
-							{product.name}
-						</a>
-					</p>
-				),
-			)}
+			<div className="grid grid-cols-[repeat(auto-fill,minmax(min(calc(50%-0.5rem),11rem),1fr))] gap-4">
+				{items.map((p) => (
+					<ProductCard
+						key={p.id}
+						href={`/?startapp=${slug}_${p.id}`}
+						name={p.name}
+						image={p.image_url || undefined}
+						priceText={priceLabel(p.price, !!p.price_varies, ru)}
+					/>
+				))}
+			</div>
 		</section>
 	);
 }

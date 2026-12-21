@@ -99,7 +99,12 @@ export function Overview({
 					? allowed.map(([, path, uz, rus]) => (
 							<a
 								key={uz}
-								href={"/" + path + "?create=" + encodeURIComponent(uz)}
+								href={
+									import.meta.env.BASE_URL +
+									path +
+									"?create=" +
+									encodeURIComponent(uz)
+								}
 								className={buttonVariants({ variant: "secondary" })}
 							>
 								{ru ? rus : uz}

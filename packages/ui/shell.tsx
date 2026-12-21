@@ -212,7 +212,10 @@ export function mount(
 	const routes = [...Object.keys(pages), "$"].map((path) =>
 		createRoute({ getParentRoute: () => root, path }),
 	);
-	const router = createRouter({ routeTree: root.addChildren(routes) });
+	const router = createRouter({
+		routeTree: root.addChildren(routes),
+		basepath: import.meta.env.BASE_URL,
+	});
 	const container = document.getElementById("root");
 	if (container)
 		createRoot(container).render(<RouterProvider router={router} />);
