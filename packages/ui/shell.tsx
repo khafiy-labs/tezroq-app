@@ -24,6 +24,7 @@ type Page =
 export function mount(
 	app: "admin" | "storefront",
 	pages: Record<string, Page>,
+	catalog?: (ru: boolean) => React.ReactNode,
 ) {
 	if (app === "admin")
 		for (const key of Object.keys(extra)) pages["/" + key] = key as Page;
@@ -102,7 +103,9 @@ export function mount(
 					{app === "admin" && (page === "menu" || page === "home") && (
 						<Menu ru={lang === "ru"} t={t} />
 					)}
-					{page === "design" ? (
+					{page === "catalog" && catalog ? (
+						catalog(lang === "ru")
+					) : page === "design" ? (
 						<Design lang={lang} />
 					) : page === "products" ? (
 						<ProductExample ru={lang === "ru"} />
