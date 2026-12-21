@@ -156,8 +156,9 @@ func Register(router chi.Router, h store.Handler) {
 		}
 		ctx := r.Context()
 		var out any
+		var a Writer
 		err := pgx.BeginFunc(ctx, h.DB, func(tx pgx.Tx) error {
-			a := Writer{tx: tx}
+			a.tx = tx
 			slug := chi.URLParam(r, "slug")
 			if _, err := tx.Exec(ctx, "SELECT set_config('app.shop_slug',$1,true)", slug); err != nil {
 				return err
@@ -170,12 +171,25 @@ func Register(router chi.Router, h store.Handler) {
 				return err
 			}
 			out, err = a.read(r, "products", true, false)
+			if err != nil {
+				return err
+			}
+			switch v := out.(type) {
+			case Page:
+				out, err = a.showcase(ctx, v)
+			case result:
+				var currency string
+				err = tx.QueryRow(ctx, "SELECT currency FROM tezroq.stores WHERE id=$1", a.shop).Scan(&currency)
+				v["currency"] = currency
+			}
 			return err
 		})
 		if err != nil {
 			failure(r, nil, err).(problem).WriteError(w)
 			return
 		}
+		a.signImages(ctx, h.Media, out)
+		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(out)
 	}

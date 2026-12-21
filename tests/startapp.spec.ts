@@ -19,7 +19,14 @@ test("links only read public products without credentials", async ({
 			const product = {
 				id,
 				name: "Atlas",
-				variants: [{ id: "v", combination: ["size", "XL"] }],
+				price: { amount_minor: "24900000", currency: "UZS" },
+				price_varies: true,
+				image_url: "/photo.png",
+				image_urls: ["/photo-full.png"],
+				variants: [
+					{ id: "v", combination: ["size", "XL"], price_minor: "27900000" },
+					{ id: "w", combination: ["size", "M"], price_minor: "24900000" },
+				],
 			};
 			return route.fulfill({
 				json: path.endsWith(id)
@@ -38,8 +45,18 @@ test("links only read public products without credentials", async ({
 	await page.goto(origin + "/?startapp=bahor");
 	await expect(page.getByText("Mahsulot yo‘q")).toBeVisible();
 	await page.goto(origin + "/?tgWebAppStartParam=atlas-chilonzor");
-	await page.getByRole("link", { name: "Atlas", exact: true }).click();
+	const card = page.getByRole("link", { name: /Atlas/ });
+	await expect(card).toContainText(/249\s000\sso‘m dan/);
+	await expect(card.locator("img")).toHaveAttribute("src", "/photo.png");
+	await card.click();
 	await expect(page.getByText("XL")).toBeVisible();
+	await expect(page.getByRole("img", { name: "Atlas" })).toHaveAttribute(
+		"src",
+		"/photo-full.png",
+	);
+	await expect(page.getByRole("status")).toHaveText(/249\s000\sso‘m dan/);
+	await page.getByText("XL").click();
+	await expect(page.getByRole("status")).toHaveText(/^279\s000\sso‘m$/);
 	await page.goto(
 		origin + "/?tgWebAppStartParam=atlas-chilonzor_" + id + "&role=owner",
 	);

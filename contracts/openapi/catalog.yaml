@@ -216,7 +216,15 @@ paths:
         - {name: order, in: query, schema: {type: string}}
         - {name: status, in: query, schema: {type: string}}
       responses:
-        '200': {description: Page with items and next_cursor}
+        '200':
+          description: Page with items and next_cursor
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/ShowcaseProduct'}}
+                  next_cursor: {type: string}
         default: {$ref: '#/components/responses/Error'}
   /shop/{slug}/products/{id}:
     parameters:
@@ -225,7 +233,7 @@ paths:
     get:
       security: []
       responses:
-        '200': {description: Resource with version}
+        '200': {description: 'Resource with version, currency and image_urls. Each image URL is valid for 5 minutes.'}
         default: {$ref: '#/components/responses/Error'}
 components:
   securitySchemes:
@@ -245,6 +253,23 @@ components:
                   message_key: {type: string}
                   request_id: {type: string}
   schemas:
+    ShowcaseProduct:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        category_id: {type: string, format: uuid}
+        unit: {type: string}
+        price:
+          description: Lowest variant price, or null when no variant has a price
+          oneOf:
+            - type: 'null'
+            - type: object
+              properties:
+                amount_minor: {type: string, pattern: '^[0-9]+$'}
+                currency: {type: string}
+        price_varies: {type: boolean, description: True when variants have different prices}
+        image_url: {type: string, description: 'Preview URL that is valid for 5 minutes, or an empty string'}
     Product:
       type: object
       description: Create a draft with category UUID, name, unit and SKU or variants. PATCH status separately.

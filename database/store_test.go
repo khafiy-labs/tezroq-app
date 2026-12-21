@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/csv"
 	"encoding/json"
@@ -32,6 +33,12 @@ const (
 	noOrigin = ""
 )
 
+type signer struct{}
+
+func (signer) Put(context.Context, string, string, []byte) error { return nil }
+func (signer) Delete(context.Context, string) error              { return nil }
+func (signer) URL(_ context.Context, key string) (string, error) { return "signed/" + key, nil }
+
 func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 	ctx := t.Context()
 	admin, err := pgx.Connect(ctx, url)
@@ -60,7 +67,7 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 
 	router := chi.NewRouter()
 	store.Handler{DB: p, Origin: origin}.Register(router)
-	catalog.Register(router, store.Handler{DB: p, Origin: origin})
+	catalog.Register(router, store.Handler{DB: p, Origin: origin, Media: signer{}})
 	match := ""
 	call := func(method, path, cookie, from, body string, want int) map[string]any {
 		t.Helper()
@@ -157,6 +164,17 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 		if pub["status"] != nil || pub["cost"] != nil {
 			t.Fatal("private fields")
 		}
+		card := func() map[string]any {
+			t.Helper()
+			items := call("GET", "/api/v1/shop/alpha/products", "", "", "", 200)["items"].([]any)
+			if len(items) != 1 {
+				t.Fatal(items)
+			}
+			return items[0].(map[string]any)
+		}
+		if c := card(); c["id"] != id || c["price"] != nil || c["image_url"] != "" || c["status"] != nil || c["cost"] != nil {
+			t.Fatal(c)
+		}
 		v := "variants/" + product["variants"].([]any)[0].(map[string]any)["id"].(string)
 		setPrice := func(n string) {
 			match = api("GET", v, "", 200)["version"].(string)
@@ -174,6 +192,22 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 		if code(api("POST", "prices/confirm", accept, 409)) != "PRICE_CHANGED/" {
 			t.Fatal("stale quote")
 		}
+		const photo = "40000000-0000-4000-8000-000000000001"
+		exec("INSERT INTO tezroq.media(organization_id,store_id,id,owner_id,expires_at,mime) VALUES ($1,$2,$3,$4,NULL,'image/png')", orgOne, alpha, photo, sellerA)
+		exec("INSERT INTO tezroq.product_media(organization_id,store_id,product_id,media_id) VALUES ($1,$2,$3,$4)", orgOne, alpha, id, photo)
+		exec("INSERT INTO tezroq.variants(organization_id,store_id,product_id,sku,combination,price_minor) VALUES ($1,$2,$3,'shirt-xl',ARRAY['size','XL'],500)", orgOne, alpha, id)
+		key := "signed/" + orgOne + "/" + alpha + "/" + photo
+		c := card()
+		if price := c["price"].(map[string]any); price["amount_minor"] != "300" || price["currency"] != "UZS" || c["price_varies"] != true || c["image_url"] != key+".png" {
+			t.Fatal(c)
+		}
+		pub = call("GET", "/api/v1/shop/alpha/"+item, "", "", "", 200)
+		if urls := pub["image_urls"].([]any); len(urls) != 1 || urls[0] != key || pub["currency"] != "UZS" {
+			t.Fatal(pub)
+		}
+		exec("DELETE FROM tezroq.variants WHERE sku='shirt-xl' AND store_id=$1", alpha)
+		exec("DELETE FROM tezroq.product_media WHERE media_id=$1", photo)
+		exec("DELETE FROM tezroq.media WHERE id=$1", photo)
 		exec("UPDATE tezroq.stores SET product_limit=1 WHERE id=$1", alpha)
 		api("POST", "products", strings.Replace(body, "shirt", "new", 1), 422)
 		exec("UPDATE tezroq.stores SET product_limit=NULL WHERE id=$1", alpha)
