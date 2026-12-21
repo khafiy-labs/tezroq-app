@@ -4,8 +4,8 @@ import { Workspace } from "./workspace";
 import { Account } from "./account";
 import { Menu, extra, groups } from "./admin";
 import { AcceptInvitation } from "./invitations";
-import { signedIn, useSignedOut, useStores } from "./session";
-import { SignIn } from "./sign-in";
+import { rememberPage, signedIn, useSignedOut, useStores } from "./session";
+import { SignInPage } from "./sign-in";
 import { StorePanel, Design } from "./stores";
 import { ProductExample } from "./example";
 import {
@@ -128,6 +128,12 @@ export function mount(
 		const signedOut = useSignedOut();
 		const stores = useStores(lang, admin && !signedOut);
 		const known = admin && !signedOut ? stores.data?.stores : undefined;
+		const leave = admin && signedOut && !!page && page !== "sign-in";
+		useEffect(() => {
+			if (!leave) return;
+			rememberPage();
+			void navigate({ to: "/sign-in", replace: true });
+		}, [leave, navigate]);
 		const permissions = known?.find((s) => s.active)?.permissions;
 		const [compact, setCompact] = useState(false);
 		const section =
@@ -178,6 +184,32 @@ export function mount(
 				</Select>
 			</label>
 		);
+		const theme = (
+			<Button
+				variant="secondary"
+				aria-pressed={dark}
+				className="size-(--size-tap) rounded-full border-divider p-0 text-ink hover:bg-accent-soft hover:text-link aria-pressed:bg-accent-soft aria-pressed:text-link"
+				onClick={() => setDark(!dark)}
+			>
+				<span className="sr-only">{t.dark}</span>
+				<NavIcon name={dark ? "sun" : "moon"} />
+			</Button>
+		);
+		if (admin && page === "sign-in")
+			return (
+				<SignInPage
+					ru={lang === "ru"}
+					ready={!!known}
+					checking={!signedOut && stores.isPending}
+					onSignedIn={() => {
+						signedIn();
+						void client.resetQueries({ queryKey: ["my-stores"] });
+					}}
+				>
+					{!telegram && language}
+					{!telegram && theme}
+				</SignInPage>
+			);
 		return (
 			<div
 				className={cn(
@@ -240,17 +272,7 @@ export function mount(
 						</div>
 					)}
 					{!telegram && language}
-					{!telegram && (
-						<Button
-							variant="secondary"
-							aria-pressed={dark}
-							className="size-(--size-tap) rounded-full border-divider p-0 text-ink hover:bg-accent-soft hover:text-link aria-pressed:bg-accent-soft aria-pressed:text-link"
-							onClick={() => setDark(!dark)}
-						>
-							<span className="sr-only">{t.dark}</span>
-							<NavIcon name={dark ? "sun" : "moon"} />
-						</Button>
-					)}
+					{!telegram && theme}
 					{known && (
 						<Account
 							ru={lang === "ru"}
@@ -310,20 +332,12 @@ export function mount(
 										trigger={<Button variant="secondary" size="block" />}
 									>
 										<NavIcon name="account" />
-										{lang === "ru" ? "Выйти" : "Chiqish"}
+										{lang === "ru" ? "Аккаунт" : "Hisob"}
 									</Account>
 								)}
 							</>
 						)}
-						{admin && signedOut && page ? (
-							<SignIn
-								ru={lang === "ru"}
-								onReady={() => {
-									signedIn();
-									void client.resetQueries({ queryKey: ["my-stores"] });
-								}}
-							/>
-						) : admin && page === "invite" ? (
+						{leave ? null : admin && page === "invite" ? (
 							<AcceptInvitation ru={lang === "ru"} />
 						) : !admin && page && catalog ? (
 							catalog(lang === "ru", page)

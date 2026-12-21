@@ -1,6 +1,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { useState, type ReactElement, type ReactNode } from "react";
 import { Button } from "./button";
+import { LinkedProviders } from "./providers";
 import { signOut } from "./session";
 
 export function Account({
@@ -28,8 +29,9 @@ export function Account({
 				<Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim" />
 				<Dialog.Popup className="fixed top-1/2 left-1/2 z-50 flex w-[min(calc(100%-2rem),22rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-md bg-panel-raised p-5 text-ink shadow-pop">
 					<Dialog.Title className="m-0 type-heading text-ink">
-						{ru ? "Выход из аккаунта" : "Hisobdan chiqish"}
+						{ru ? "Аккаунт" : "Hisob"}
 					</Dialog.Title>
+					<LinkedProviders ru={ru} />
 					<Button size="block" disabled={busy} onClick={() => leave(false)}>
 						{ru ? "Выйти" : "Chiqish"}
 					</Button>

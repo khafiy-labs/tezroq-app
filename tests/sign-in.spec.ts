@@ -48,6 +48,8 @@ test("email login opens the admin panel under a base path", async ({
 		return route.fulfill({ path: outDir + file });
 	});
 	await page.goto(`${origin}/admin`);
+	await expect(page).toHaveURL(`${origin}/admin/sign-in`);
+	await expect(page.getByRole("navigation")).toHaveCount(0);
 	await page.getByLabel("Email").fill("seller@example.org");
 	const send = page.getByRole("button", { name: "Havola olish" });
 	await send.click();
@@ -173,10 +175,7 @@ for (const [width, name, action] of [
 			if (path.startsWith("auth/logout")) return { status };
 		});
 		await page.goto(`${origin}/admin/menu`);
-		await page
-			.getByRole("button", { name: width === 360 ? "Chiqish" : "Hisob" })
-			.first()
-			.click();
+		await page.getByRole("button", { name: "Hisob" }).first().click();
 		const dialog = page.getByRole("dialog");
 		const leave = dialog.getByRole("button", { name, exact: true });
 		await leave.click();
@@ -188,6 +187,119 @@ for (const [width, name, action] of [
 		expect(
 			await page.evaluate(() => document.documentElement.scrollWidth),
 		).toBe(width);
+	});
+
+const providers = (...linked: string[]) => ({
+	json: { providers: ["google", "telegram"], linked },
+});
+
+test("Google login returns to the page with its hash", async ({ page }) => {
+	const token = "t".repeat(43);
+	let active = false;
+	let status = 503;
+	const bodies: unknown[] = [];
+	await serve(page, (path, route) => {
+		if (path === "stores")
+			return active ? { json: { stores: [] } } : { status: 401 };
+		if (path === "auth/providers") return providers();
+		if (path === "auth/google/start") {
+			bodies.push(route.request().postDataJSON());
+			active = status === 200;
+			// The provider and the API callback end on this page.
+			return { status, json: { url: `${origin}/admin/sign-in` } };
+		}
+		if (path === "invitations/accept") {
+			bodies.push(route.request().postDataJSON());
+			return { json: { role: "seller" } };
+		}
+	});
+	await page.goto(`${origin}/admin/invite#${token}`);
+	await expect(page).toHaveURL(`${origin}/admin/sign-in`);
+	await expect(
+		page.getByRole("button", { name: "Telegram orqali kirish" }),
+	).toBeVisible();
+	await expect(page.getByLabel("Email")).toBeVisible();
+	const google = page.getByRole("button", { name: "Google orqali kirish" });
+	await google.click();
+	await expect(page.getByRole("alert")).toContainText("ochilmadi");
+	status = 200;
+	await google.click();
+	await page.getByRole("button", { name: "Taklifni qabul qilish" }).click();
+	await expect.poll(() => bodies.length).toBe(3);
+	expect(bodies).toEqual([{ link: false }, { link: false }, { token }]);
+});
+
+test("a failed provider login shows its reason", async ({ page }) => {
+	let active = false;
+	await serve(page, (path) => {
+		if (path === "stores") return active ? owned : { status: 401 };
+		if (path === "auth/providers") return providers();
+	});
+	for (const [code, text] of [
+		["cancelled", "bekor qilindi"],
+		["email", "Email havolasi bilan kiring"],
+		["<b>x", "Kirib bo‘lmadi"],
+	]) {
+		await page.goto(
+			`${origin}/admin/sign-in?error=${encodeURIComponent(code)}`,
+		);
+		await expect(page.getByRole("alert")).toContainText(text);
+		await expect(page.getByLabel("Email")).toBeVisible();
+	}
+	// A failed link keeps the session, so the reason stays until the seller leaves.
+	active = true;
+	await page.goto(`${origin}/admin/sign-in?error=taken`);
+	await expect(page.getByRole("alert")).toContainText("boshqa foydalanuvchiga");
+	await page.getByRole("button", { name: "Adminkaga qaytish" }).click();
+	await expect(page.getByLabel("Do‘kon")).toHaveValue("a");
+});
+
+test("a seller links Telegram and returns to the same page", async ({
+	page,
+}) => {
+	const linked = ["google"];
+	let body: unknown;
+	await serve(page, (path, route) => {
+		if (path === "stores") return owned;
+		if (path === "auth/providers") return providers(...linked);
+		if (path === "auth/telegram/start") {
+			body = route.request().postDataJSON();
+			linked.push("telegram");
+			return { json: { url: `${origin}/admin/sign-in` } };
+		}
+	});
+	await page.goto(`${origin}/admin/menu`);
+	const open = page.getByRole("button", { name: "Hisob" }).first();
+	await open.click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog.getByText("Ulangan")).toHaveCount(1);
+	await dialog.getByRole("button", { name: "Ulash Telegram" }).click();
+	await expect(page).toHaveURL(`${origin}/admin/menu`);
+	await open.click();
+	await expect(dialog.getByText("Ulangan")).toHaveCount(2);
+	expect(body).toEqual({ link: true });
+});
+
+for (const [width, theme] of [
+	[1440, "light"],
+	[360, "dark"],
+] as const)
+	test(`sign-in page at ${width}`, async ({ page }, info) => {
+		await page.setViewportSize({ width, height: 800 });
+		await serve(page, (path) =>
+			path === "auth/providers" ? providers() : { status: 401 },
+		);
+		await page.goto(`${origin}/admin`);
+		if (theme === "dark")
+			await page.getByRole("button", { name: "Qorong‘i rejim" }).click();
+		await expect(page.getByLabel("Email")).toBeVisible();
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth),
+		).toBe(width);
+		await page.evaluate(() =>
+			Promise.all(document.getAnimations().map((a) => a.finished)),
+		);
+		await page.screenshot({ path: info.outputPath("sign-in.png") });
 	});
 
 test("a new seller creates a store", async ({ page }) => {

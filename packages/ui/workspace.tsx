@@ -73,6 +73,7 @@ const sources: Record<string, Source> = {
 		list: "members",
 		columns: [
 			["email", "Email", "Email"],
+			["name", "Telegram nomi", "Имя в Telegram"],
 			["role", "Rol", "Роль"],
 			["blocked", "Holat", "Статус"],
 		],

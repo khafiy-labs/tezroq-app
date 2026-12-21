@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useRouter } from "@tanstack/react-router";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import logo from "./assets/tezroq-horizontal-reverse.svg";
 import { Button } from "./button";
 import { controlClass, fieldLabel } from "./components";
-import { request } from "./session";
+import { ProviderButtons, useProviders } from "./providers";
+import { request, takePage } from "./session";
 
 const failures: Record<number, [string, string]> = {
 	422: ["Email manzilini tekshiring", "Проверьте адрес почты"],
@@ -9,11 +12,41 @@ const failures: Record<number, [string, string]> = {
 	0: ["Tarmoq ulanishini tekshiring", "Проверьте соединение"],
 };
 
+/** The API adds one of these codes to the URL when a provider login fails. */
+const providerFailures: Record<string, [string, string]> = {
+	cancelled: ["Kirish bekor qilindi", "Вход отменён"],
+	expired: [
+		"Kirish vaqti tugadi. Qayta urinib ko‘ring",
+		"Время входа истекло. Повторите попытку",
+	],
+	limit: ["So‘rovlar ko‘p. Biroz kuting", "Слишком много запросов. Подождите"],
+	taken: [
+		"Bu hisob boshqa foydalanuvchiga ulangan",
+		"Этот аккаунт привязан к другому пользователю",
+	],
+	email: [
+		"Google bu emailni tasdiqlamadi. Email havolasi bilan kiring, keyin Google’ni hisob oynasida ulang",
+		"Google не подтвердил эту почту. Войдите по ссылке из письма, затем подключите Google в окне аккаунта",
+	],
+	failed: [
+		"Kirib bo‘lmadi. Qayta urinib ko‘ring",
+		"Не удалось войти. Повторите попытку",
+	],
+};
+
 /**
  * Email login. The link opens the API page /login, which sets the session
  * cookie, so this screen checks the session again when its window gets focus.
  */
-export function SignIn({ ru, onReady }: { ru: boolean; onReady: () => void }) {
+function EmailSignIn({
+	ru,
+	secondary,
+	onReady,
+}: {
+	ru: boolean;
+	secondary: boolean;
+	onReady: () => void;
+}) {
 	const [email, setEmail] = useState("");
 	const [sent, setSent] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -52,104 +85,174 @@ export function SignIn({ ru, onReady }: { ru: boolean; onReady: () => void }) {
 		else setFailure(response?.status ?? 0);
 	}
 
-	return (
-		<section className="grid overflow-hidden rounded-md border border-divider bg-panel lg:grid-cols-2">
-			<div className="flex flex-col justify-center p-5 lg:p-8">
-				<h2 className="m-0 type-title text-ink">{ru ? "Вход" : "Kirish"}</h2>
-				{!sent && (
-					<p className="mt-2 mb-4 type-small text-muted">
-						{ru
-							? "Мы отправим одноразовую ссылку на вашу почту."
-							: "Emailingizga bir martalik kirish havolasini yuboramiz."}
-					</p>
-				)}
-				{sent ? (
-					<>
-						<output className="my-3 block text-muted">
-							{ru
-								? `Ссылка отправлена на ${sent}. Откройте её в этом браузере, нажмите «Kirish» и вернитесь сюда. Ссылка действует 10 минут.`
-								: `Havola ${sent} manziliga yuborildi. Uni shu brauzerda oching, «Kirish» ni bosing va shu oynaga qayting. Havola 10 daqiqa ishlaydi.`}
-						</output>
-						<div className="flex flex-wrap gap-2">
-							<Button
-								onClick={async () => {
-									setWaiting(false);
-									setWaiting(!(await check()));
-								}}
-							>
-								{ru ? "Я вошёл" : "Kirdim"}
-							</Button>
-							<Button variant="ghost" onClick={() => setSent("")}>
-								{ru ? "Другой адрес" : "Boshqa manzil"}
-							</Button>
-						</div>
-						{waiting && (
-							<p role="alert" className="type-small text-danger">
-								{ru
-									? "Вход ещё не выполнен. Сначала откройте ссылку из письма."
-									: "Hali kirilmagan. Avval xatdagi havolani oching."}
-							</p>
-						)}
-					</>
-				) : (
-					<form
-						className="mt-2 flex flex-col gap-4"
-						onSubmit={(e) => {
-							e.preventDefault();
-							void send();
+	if (sent)
+		return (
+			<div>
+				<output className="mb-3 block text-muted">
+					{ru
+						? `Ссылка отправлена на ${sent}. Откройте её в этом браузере, нажмите «Kirish» и вернитесь сюда. Ссылка действует 10 минут.`
+						: `Havola ${sent} manziliga yuborildi. Uni shu brauzerda oching, «Kirish» ni bosing va shu oynaga qayting. Havola 10 daqiqa ishlaydi.`}
+				</output>
+				<div className="flex flex-wrap gap-2">
+					<Button
+						onClick={async () => {
+							setWaiting(false);
+							setWaiting(!(await check()));
 						}}
 					>
-						<label className={fieldLabel}>
-							<span className="text-ink">
-								{ru ? "Электронная почта" : "Email"}
-							</span>
-							<input
-								className={controlClass}
-								type="email"
-								name="email"
-								autoComplete="email"
-								maxLength={254}
-								required
-								value={email}
-								onChange={(e) => setEmail(e.target.value)}
-							/>
-						</label>
-						<Button type="submit" size="block" disabled={busy} aria-busy={busy}>
-							{ru ? "Получить ссылку" : "Havola olish"}
-						</Button>
-						{failure !== undefined && (
-							<p role="alert" className="m-0 type-small text-danger">
-								{failures[failure]?.[i] ??
-									(ru
-										? "Письмо не отправлено. Попробуйте позже"
-										: "Xat yuborilmadi. Keyinroq urinib ko‘ring")}
-							</p>
-						)}
-					</form>
+						{ru ? "Я вошёл" : "Kirdim"}
+					</Button>
+					<Button variant="ghost" onClick={() => setSent("")}>
+						{ru ? "Другой адрес" : "Boshqa manzil"}
+					</Button>
+				</div>
+				{waiting && (
+					<p role="alert" className="type-small text-danger">
+						{ru
+							? "Вход ещё не выполнен. Сначала откройте ссылку из письма."
+							: "Hali kirilmagan. Avval xatdagi havolani oching."}
+					</p>
 				)}
 			</div>
-			<aside className="hidden flex-col justify-center gap-5 bg-accent-soft p-8 text-ink lg:flex">
-				<strong className="type-title">
-					{ru ? "От чата до заказа" : "Chatdan buyurtmagacha."}
-				</strong>
-				{(ru
-					? [
-							["Витрина", "Покупатели выбирают товары в Telegram."],
-							["Заказы", "Следите за резервами и остатками."],
-							["Оплата", "Проверяйте авансы и задолженность."],
-						]
-					: [
-							["Vitrina", "Xaridorlar mahsulotni Telegram orqali tanlaydi."],
-							["Buyurtmalar", "Bronlar va ombor qoldig‘ini kuzating."],
-							["To‘lov", "Avans va qarzdorlikni tekshiring."],
-						]
-				).map(([name, detail]) => (
-					<div key={name}>
-						<strong className="type-body-strong text-link">{name}</strong>
-						<p className="m-0 type-small">{detail}</p>
-					</div>
-				))}
+		);
+	return (
+		<form
+			className="flex flex-col gap-4"
+			onSubmit={(e) => {
+				e.preventDefault();
+				void send();
+			}}
+		>
+			<label className={fieldLabel}>
+				<span className="text-ink">{ru ? "Электронная почта" : "Email"}</span>
+				<input
+					className={controlClass}
+					type="email"
+					name="email"
+					autoComplete="email"
+					maxLength={254}
+					required
+					value={email}
+					onChange={(e) => setEmail(e.target.value)}
+				/>
+			</label>
+			<Button
+				type="submit"
+				variant={secondary ? "secondary" : "primary"}
+				size="block"
+				disabled={busy}
+				aria-busy={busy}
+			>
+				{ru ? "Получить ссылку" : "Havola olish"}
+			</Button>
+			{failure !== undefined && (
+				<p role="alert" className="m-0 type-small text-danger">
+					{failures[failure]?.[i] ??
+						(ru
+							? "Письмо не отправлено. Попробуйте позже"
+							: "Xat yuborilmadi. Keyinroq urinib ko‘ring")}
+				</p>
+			)}
+		</form>
+	);
+}
+
+export function SignInPage({
+	ru,
+	ready,
+	checking,
+	onSignedIn,
+	children,
+}: {
+	ru: boolean;
+	/** The session is active. */
+	ready: boolean;
+	checking: boolean;
+	onSignedIn: () => void;
+	children: ReactNode;
+}) {
+	const router = useRouter();
+	const providers = useProviders();
+	const [code, setCode] = useState(() =>
+		new URLSearchParams(location.search).get("error"),
+	);
+	const failure =
+		code && (providerFailures[code] ?? providerFailures.failed)[ru ? 1 : 0];
+	const leave = () => router.history.replace(takePage());
+	const latest = useRef(leave);
+	latest.current = leave;
+	const done = ready && !failure;
+	useEffect(() => {
+		if (done) latest.current();
+	}, [done]);
+	const items = providers.data ?? [];
+
+	return (
+		<div className="grid min-h-dvh grid-rows-[auto_1fr] bg-canvas lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:grid-rows-1">
+			<aside className="relative isolate flex min-w-0 flex-col overflow-hidden bg-green-950 px-5 pt-[calc(var(--tg-safe-top,0px)+0.875rem)] pb-3.5 text-white before:absolute before:inset-0 before:-z-10 before:bg-[linear-gradient(var(--color-green-300)_1px,transparent_1px),linear-gradient(90deg,var(--color-green-300)_1px,transparent_1px)] before:mask-[radial-gradient(ellipse_85%_75%_at_35%_55%,black_25%,transparent_80%)] before:bg-size-[44px_44px] before:opacity-10 after:absolute after:inset-0 after:-z-10 after:bg-[radial-gradient(circle_at_85%_12%,var(--color-green-700),transparent_42%)] after:opacity-60 lg:px-14 lg:py-12">
+				<img src={logo} alt="Tezroq" className="h-7 w-auto self-start lg:h-9" />
+				<div className="my-auto hidden lg:block">
+					<p className="m-0 text-5xl leading-[1.08] font-extrabold tracking-tight">
+						{ru ? "От чата" : "Chatdan"}
+						<span className="block text-green-300">
+							{ru ? "до заказа." : "buyurtmagacha."}
+						</span>
+					</p>
+					<p className="mt-5 max-w-md text-lg text-gray-200">
+						{ru
+							? "Витрина, заказы, склад и учёт в одном месте."
+							: "Vitrina, buyurtmalar, ombor va hisob bir joyda."}
+					</p>
+				</div>
 			</aside>
-		</section>
+			<main className="grid min-w-0 grid-rows-[auto_1fr] gap-6 px-4 pt-4 pb-10 lg:px-6">
+				<div className="flex justify-end gap-3">{children}</div>
+				<div className="mx-auto grid w-full max-w-95 content-start gap-5 lg:content-center lg:pb-15">
+					<h1 className="m-0 type-title-lg text-ink">
+						{ru ? "Вход" : "Kirish"}
+					</h1>
+					{failure && (
+						<p
+							role="alert"
+							className="m-0 rounded-sm bg-danger-soft px-3.5 py-2.5 type-small text-danger"
+						>
+							{failure}
+						</p>
+					)}
+					{ready ? (
+						failure && (
+							<Button size="block" onClick={leave}>
+								{ru ? "Вернуться в панель" : "Adminkaga qaytish"}
+							</Button>
+						)
+					) : checking || providers.isPending ? (
+						<output className="text-muted">
+							{ru ? "Проверяем вход…" : "Kirish tekshirilmoqda…"}
+						</output>
+					) : (
+						<>
+							{!!items.length && (
+								<>
+									<ProviderButtons items={items} ru={ru} />
+									<div className="flex items-center gap-3 type-small text-muted before:h-px before:flex-1 before:bg-divider after:h-px after:flex-1 after:bg-divider">
+										{ru
+											? "или по ссылке из письма"
+											: "yoki email havolasi bilan"}
+									</div>
+								</>
+							)}
+							<EmailSignIn
+								ru={ru}
+								secondary={!!items.length}
+								onReady={() => {
+									setCode(null);
+									onSignedIn();
+								}}
+							/>
+						</>
+					)}
+				</div>
+			</main>
+		</div>
 	);
 }

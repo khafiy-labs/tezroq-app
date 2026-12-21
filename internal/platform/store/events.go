@@ -46,9 +46,8 @@ func (h Handler) poll(ctx context.Context, cookie, storeID string, st *stream) (
 		if err != nil {
 			return err
 		}
-		var user string
-		err = tx.QueryRow(ctx, "SELECT id::text FROM tezroq.users WHERE email=$1", s.Email).Scan(&user)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		user, err := login.FindUser(ctx, tx, s)
+		if err != nil {
 			return err
 		}
 		if storeID != s.StoreID {

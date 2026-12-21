@@ -7,8 +7,8 @@ body {
 	min-height: 100dvh;
 	margin: 0;
 	place-items: center;
-	background: light-dark(#f4f7f5, #0e1a14);
-	color: light-dark(#14261d, #eef5f1);
+	background: light-dark(#f6f9f7, #0b1911);
+	color: light-dark(#293b38, #dce7e2);
 }
 main {
 	box-sizing: border-box;
@@ -30,8 +30,8 @@ a {
 	padding: 0.75rem;
 	border: 0;
 	border-radius: 0.5rem;
-	background: #126755;
-	color: #fff;
+	background: light-dark(#008342, #6bdba0);
+	color: light-dark(#fff, #002514);
 	font: inherit;
 	font-weight: 600;
 	text-decoration: none;

@@ -91,6 +91,7 @@ func checkRegression(t *testing.T, url, shop string, run func(*testing.T, string
 			t.Run("multistore", func(t *testing.T) { checkMultiStore(t, runtime, u.String()) })
 			t.Run("roles", func(t *testing.T) { checkRoles(t, runtime, u.String()) })
 			t.Run("staff", func(t *testing.T) { checkStaff(t, runtime, u.String()) })
+			t.Run("login providers", func(t *testing.T) { checkProviders(t, runtime, u.String()) })
 			t.Run("stream", func(t *testing.T) { checkStream(t, runtime, u.String()) })
 		}
 		if role == Worker {
