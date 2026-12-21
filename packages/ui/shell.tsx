@@ -11,8 +11,8 @@ import {
 } from "@tanstack/react-router";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { messages } from "../i18n";
-import "../design-tokens/theme.css";
+import { messages } from "@tezroq/i18n";
+import "@tezroq/design-tokens/theme.css";
 
 type Page =
 	| keyof typeof extra
