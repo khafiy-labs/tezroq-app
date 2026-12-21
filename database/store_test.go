@@ -249,8 +249,9 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 		t.Fatal("empty daily report")
 	}
 	call("GET", reportPath+"2026-02-29", cookieA, noOrigin, "", 400)
-	call("GET", "/api/v1/stores/"+gamma+"/reports/sales?day=2026-03-01", cookieA, noOrigin, "", 403)
-	call("GET", "/api/v1/stores/"+gamma+"/dashboard", cookieA, noOrigin, "", 403)
+	call("GET", "/api/v1/stores/"+gamma+"/reports/sales?day=2026-03-01", cookieA, noOrigin, "", 404)
+	call("GET", "/api/v1/stores/"+gamma+"/dashboard", cookieA, noOrigin, "", 404)
+	call("POST", "/api/v1/stores/"+gamma+"/exports", cookieA, origin, "{}", 404)
 	restored := call("GET", "/api/v1/stores/"+alpha+"/effective-config", cookieA, noOrigin, "", 200)
 	if restored["version"] != float64(3) || restored["effective"].(map[string]any)["made_to_order"] != true {
 		t.Fatal(restored)

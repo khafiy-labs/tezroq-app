@@ -464,6 +464,8 @@ func checkCheckout(t *testing.T, dsn string) {
 	send("fixture", 200, "ruxsat")
 	_, err = admin.Exec(ctx, `UPDATE tezroq.memberships SET role='seller' WHERE user_id=$1`, linked)
 	must(err)
+	send("fixture", 200, "ruxsat")
+	must(execOK(admin.Exec(ctx, `INSERT INTO tezroq.member_scopes SELECT organization_id,store_id,$1,branch_id FROM tezroq.warehouses WHERE id=$2`, linked, warehouse)))
 	send("fixture", 200, "jarayonga")
 	_, err = admin.Exec(ctx, `UPDATE tezroq.memberships SET blocked_at=now() WHERE user_id=$1`, linked)
 	must(err)
@@ -638,6 +640,21 @@ func checkCheckout(t *testing.T, dsn string) {
 		if _, e := customer.MergeHistory(ctx, tx, variant, seedAtlas, seedChil, "denied", src, target); e == nil {
 			return errors.New("nonmember merged")
 		}
+		probe, e := tx.Begin(ctx)
+		if e != nil {
+			return e
+		}
+		_, e = probe.Exec(ctx, "SELECT tezroq.merge_customer_history($1,$2,$3,$4)", ownerID, "missing-actor", src, target)
+		var denied *pgconn.PgError
+		if !errors.As(e, &denied) || denied.Code != "42501" {
+			return errors.New("merge without authenticated actor was not denied")
+		}
+		if e = probe.Rollback(ctx); e != nil {
+			return e
+		}
+		if _, e := tx.Exec(ctx, "SELECT set_config('app.actor_id',$1,true)", ownerID); e != nil {
+			return e
+		}
 		n, e := customer.MergeHistory(ctx, tx, ownerID, seedAtlas, seedChil, "merge-test", src, target)
 		if e != nil {
 			return e
@@ -704,7 +721,7 @@ func checkCheckout(t *testing.T, dsn string) {
 		}
 		data := map[string]any{"lines": []cart.ManualLine{{ID: "a", Item: pricing.Selection{VariantID: variant, Unit: "pcs", Quantity: "1"}}}, "warehouse": warehouse, "contact": "fixture"}
 		encode := func() string { b, e := json.Marshal(data); must(e); return string(b) }
-		data["shared"] = true
+		data["shared"] = false
 		cartResponse := call("POST", "carts", "", encode())
 		if cartResponse.Code != 201 {
 			t.Fatalf("cart %d %s", cartResponse.Code, cartResponse.Body)
@@ -923,6 +940,7 @@ func checkCheckout(t *testing.T, dsn string) {
 		must(execOK(admin.Exec(ctx, `INSERT INTO tezroq.users(email) VALUES('payment-seller@example.invalid')`)))
 		must(execOK(admin.Exec(ctx, `INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role) SELECT $1,$2,id,'seller' FROM tezroq.users WHERE email='payment-seller@example.invalid'`, seedAtlas, seedChil)))
 		must(execOK(admin.Exec(ctx, `INSERT INTO tezroq.sessions(digest,provider,external_id,organization_id,store_id) VALUES($1,'email','payment-seller@example.invalid',$2,$3)`, sellerDigest[:], seedAtlas, seedChil)))
+		checkMoney("GET", cartPath, "", "", 404)
 		checkMoney("GET", "journal", "", "", 403)
 		checkMoney("POST", path+"/payments", "http-pay", cash, 403)
 

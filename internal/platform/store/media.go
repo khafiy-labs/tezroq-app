@@ -140,13 +140,8 @@ func (h Handler) media(w http.ResponseWriter, r *http.Request) {
 // serialize cleanup with completion and other API replicas.
 func (h Handler) Cleanup(ctx context.Context) error {
 	return pgx.BeginFunc(ctx, h.DB, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SET LOCAL app.media_cleanup='on'"); err != nil {
-			return err
-		}
 		var key string
-		err := tx.QueryRow(ctx, `DELETE FROM tezroq.media WHERE expires_at<=now() AND (organization_id,store_id,id) IN
- (SELECT organization_id,store_id,id FROM tezroq.media WHERE expires_at<=now() ORDER BY expires_at LIMIT 1)
- RETURNING organization_id::text||'/'||store_id::text||'/'||id::text`).Scan(&key)
+		err := tx.QueryRow(ctx, "SELECT k FROM tezroq.take_expired_media() k WHERE k IS NOT NULL").Scan(&key)
 		if err == pgx.ErrNoRows {
 			return nil
 		}

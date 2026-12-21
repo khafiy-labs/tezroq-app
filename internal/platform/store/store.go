@@ -185,10 +185,8 @@ func (h Handler) sellerStatus(w http.ResponseWriter, r *http.Request, write bool
 		} else if err != nil {
 			return err
 		}
-		if write {
-			if _, err := tx.Exec(r.Context(), `SELECT set_config('app.actor_id',$1,true), set_config('app.request_id',$2,true)`, userID, middleware.GetReqID(r.Context())); err != nil {
-				return err
-			}
+		if _, err := tx.Exec(r.Context(), `SELECT set_config('app.actor_id',$1,true), set_config('app.request_id',$2,true)`, userID, middleware.GetReqID(r.Context())); err != nil {
+			return err
 		}
 		selected := s
 		out, err = fn(tx, userID, &s)
@@ -438,7 +436,7 @@ func (h Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	h.seller(w, r, false, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
 		if chi.URLParam(r, "store_id") != s.StoreID {
-			return nil, errForbidden
+			return nil, errNotFound
 		}
 		m, err := active(ctx, tx, user, s, access.StoreRead)
 		if err != nil {
@@ -490,7 +488,7 @@ func (h Handler) salesReport(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	h.seller(w, r, false, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
 		if chi.URLParam(r, "store_id") != s.StoreID {
-			return nil, errForbidden
+			return nil, errNotFound
 		}
 		m, err := active(ctx, tx, user, s, access.ReportRead)
 		if err != nil {
@@ -526,7 +524,7 @@ func (h Handler) export(w http.ResponseWriter, r *http.Request) {
 	}
 	h.SellerStatus(w, r, create, status, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
 		if chi.URLParam(r, "store_id") != s.StoreID {
-			return nil, errForbidden
+			return nil, errNotFound
 		}
 		m, err := active(ctx, tx, user, s, access.ReportExport)
 		if err != nil {
