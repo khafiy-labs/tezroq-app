@@ -20,6 +20,8 @@ function mockTelegram() {
 		};
 	};
 	const app = {
+		platform: "ios",
+		initData: "query_id=fixture",
 		colorScheme: "dark",
 		safeAreaInset: { top: 40, bottom: 20, left: 0, right: 0 },
 		contentSafeAreaInset: { top: 7, bottom: 0, left: 0, right: 0 },
@@ -155,9 +157,27 @@ test("a product opened by link goes back to the store catalogue", async ({
 });
 
 test("outside Telegram nothing changes", async ({ page }) => {
+	// The real telegram-web-app.js also defines WebApp in a plain browser.
+	await page.addInitScript(() => {
+		Object.assign(window, {
+			Telegram: {
+				WebApp: {
+					platform: "unknown",
+					initData: "",
+					colorScheme: "light",
+					ready() {
+						throw new Error("ready() called outside Telegram");
+					},
+				},
+			},
+		});
+	});
+	const errors: string[] = [];
+	page.on("pageerror", (e) => errors.push(e.message));
 	await page.goto(`${origin}/?startapp=atlas`);
 	await expect(
 		page.getByRole("button", { name: "Qorong‘i rejim" }),
 	).toBeVisible();
 	await expect(page.getByLabel("Til")).toBeVisible();
+	expect(errors).toEqual([]);
 });

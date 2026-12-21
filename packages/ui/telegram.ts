@@ -28,6 +28,8 @@ type Event =
 	| "contentSafeAreaChanged"
 	| "viewportChanged";
 export type WebApp = {
+	initData?: string;
+	platform?: string;
 	colorScheme?: Scheme;
 	safeAreaInset?: Inset;
 	contentSafeAreaInset?: Inset;
@@ -57,8 +59,11 @@ export type WebApp = {
 export function webApp(): WebApp | undefined {
 	const app = (globalThis as { Telegram?: { WebApp?: WebApp } }).Telegram
 		?.WebApp;
-	// telegram-web-app.js also exists in a browser; only a launched Mini App has a scheme.
-	return app?.colorScheme ? app : undefined;
+	// telegram-web-app.js also creates WebApp in an ordinary browser, with platform
+	// "unknown" and empty initData; only a Mini App launched by Telegram has either.
+	const launched =
+		!!app && (!!app.initData || (!!app.platform && app.platform !== "unknown"));
+	return launched ? app : undefined;
 }
 export function isTelegram() {
 	return webApp() !== undefined;
