@@ -13,6 +13,11 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { messages } from "@tezroq/i18n";
 import "@tezroq/design-tokens/theme.css";
+import logoDark from "./assets/tezroq-horizontal-reverse.svg";
+import logo from "./assets/tezroq-horizontal-primary.svg";
+import { Button } from "./button";
+import { cn } from "./cn";
+import { controlClass } from "./components";
 
 type Page =
 	| keyof typeof extra
@@ -49,18 +54,34 @@ export function mount(
 			if (previous.current !== path) main.current?.focus();
 			previous.current = path;
 		}, [lang, dark, path, title, app]);
+		const admin = app === "admin";
 		return (
-			<>
-				<a className="skip" href="#content">
+			<div
+				className={cn(
+					"mx-auto max-w-(--page-max) p-[clamp(1rem,4vw,3rem)]",
+					admin && "max-[700px]:pb-28",
+				)}
+			>
+				<a
+					className="absolute -top-40 start-4 z-10 rounded-sm border border-border bg-panel px-3 py-2 text-ink focus:top-4"
+					href="#content"
+				>
 					{t.skip}
 				</a>
-				<header>
-					<strong>
-						Tezroq <span>/ {t[app]}</span>
-					</strong>
-					<label>
-						{t.language}{" "}
+				<header className="flex flex-wrap items-center gap-3">
+					<span className="me-auto flex min-w-0 items-center gap-2">
+						<img src={logo} alt="Tezroq" className="h-8 w-auto dark:hidden" />
+						<img
+							src={logoDark}
+							alt="Tezroq"
+							className="hidden h-8 w-auto dark:block"
+						/>
+						<span className="type-heading text-muted">/ {t[app]}</span>
+					</span>
+					<label className="flex items-center gap-2 type-small font-semibold text-muted">
+						{t.language}
 						<select
+							className={cn(controlClass, "mt-0 w-auto py-1.5")}
 							value={lang}
 							onChange={(e) =>
 								setLang(e.target.value === "ru" ? "ru" : "uz-Latn")
@@ -74,33 +95,55 @@ export function mount(
 							</option>
 						</select>
 					</label>
-					<button
-						type="button"
+					<Button
+						variant="secondary"
 						aria-pressed={dark}
+						className="aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-link"
 						onClick={() => setDark(!dark)}
 					>
 						{t.dark}
-					</button>
+					</Button>
 				</header>
-				<nav className={app} aria-label={t[app]}>
-					{(app === "admin"
+				<nav
+					aria-label={t[app]}
+					className={cn(
+						"my-6 flex flex-wrap gap-1",
+						admin &&
+							"max-[700px]:fixed max-[700px]:inset-x-0 max-[700px]:bottom-0 max-[700px]:z-20 max-[700px]:m-0 max-[700px]:grid max-[700px]:min-h-(--size-nav-bottom) max-[700px]:grid-cols-5 max-[700px]:gap-0 max-[700px]:border-t max-[700px]:border-divider max-[700px]:bg-panel max-[700px]:pb-[env(safe-area-inset-bottom)]",
+					)}
+				>
+					{(admin
 						? ["/", "/orders", "/create", "/products", "/menu"].map((to) => [
 								to,
 								pages[to],
 							])
 						: Object.entries(pages)
 					).map(([to, key]) => (
-						<Link key={to} to={to} activeOptions={{ exact: true }}>
+						<Link
+							key={to}
+							to={to}
+							activeOptions={{ exact: true }}
+							className={cn(
+								"rounded-sm px-3 py-2.5 type-body font-semibold text-muted no-underline hover:bg-panel-sunken hover:text-ink aria-[current=page]:bg-accent aria-[current=page]:text-on-accent",
+								admin &&
+									"max-[700px]:flex max-[700px]:items-center max-[700px]:justify-center max-[700px]:rounded-none max-[700px]:px-0.5 max-[700px]:text-center max-[700px]:type-caption max-[700px]:[overflow-wrap:anywhere]",
+							)}
+						>
 							{t[key]}
 						</Link>
 					))}
 				</nav>
-				<main id="content" ref={main} tabIndex={-1}>
-					<h1>{title}</h1>
-					{app === "admin" && (page === "home" || page === "create") && (
+				<main
+					id="content"
+					ref={main}
+					tabIndex={-1}
+					className="rounded-md bg-panel p-[clamp(1rem,4vw,3rem)] [overflow-wrap:anywhere]"
+				>
+					<h1 className="m-0 type-title-lg text-ink">{title}</h1>
+					{admin && (page === "home" || page === "create") && (
 						<StorePanel lang={lang} create={page === "create"} />
 					)}
-					{app === "admin" && (page === "menu" || page === "home") && (
+					{admin && (page === "menu" || page === "home") && (
 						<Menu ru={lang === "ru"} t={t} />
 					)}
 					{page === "catalog" && catalog ? (
@@ -111,10 +154,12 @@ export function mount(
 						<ProductExample ru={lang === "ru"} />
 					) : (
 						page &&
-						!["home", "create", "menu"].includes(page) && <p>{t.empty}</p>
+						!["home", "create", "menu"].includes(page) && (
+							<p className="mt-4 text-muted">{t.empty}</p>
+						)
 					)}
 				</main>
-			</>
+			</div>
 		);
 	}
 	const root = createRootRoute({ component: Shell });

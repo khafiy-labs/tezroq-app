@@ -1,5 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { buttonVariants } from "./button";
+import { KpiCard } from "./order";
+
+const grid =
+	"my-6 grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-4";
 export const groups = [
 	[
 		"Operatsiyalar",
@@ -30,13 +35,18 @@ export const extra = {
 };
 export function Menu({ ru, t }: { ru: boolean; t: Record<string, string> }) {
 	return (
-		<section className="cards">
+		<section className={grid}>
 			{groups.map(([uz, rus, keys]) => (
-				<div key={uz}>
-					<strong>{ru ? rus : uz}</strong>
+				<div key={uz} className="flex flex-col gap-1">
+					<strong className="mb-1 type-caption text-muted uppercase">
+						{ru ? rus : uz}
+					</strong>
 					{keys.map((key) => (
 						<div key={key}>
-							<Link to={key === "home" ? "/" : "/" + key}>
+							<Link
+								to={key === "home" ? "/" : "/" + key}
+								className="block rounded-sm px-2 py-1.5 text-link no-underline hover:bg-accent-soft"
+							>
 								{t[key] ?? extra[key as keyof typeof extra][ru ? 1 : 0]}
 							</Link>
 						</div>
@@ -84,12 +94,13 @@ export function Overview({
 	if (create) {
 		const allowed = actions.filter(([permission]) => data.actions[permission]);
 		return (
-			<section>
+			<section className="mt-6 flex flex-wrap gap-2">
 				{allowed.length
 					? allowed.map(([, path, uz, rus]) => (
 							<a
 								key={uz}
 								href={"/" + path + "?create=" + encodeURIComponent(uz)}
+								className={buttonVariants({ variant: "secondary" })}
 							>
 								{ru ? rus : uz}
 							</a>
@@ -122,39 +133,44 @@ export function Overview({
 	const i = ru ? 1 : 0;
 	return (
 		<section>
-			<p>
+			<p className="mt-2 mb-0 type-small text-muted">
 				{ru
 					? "Сегодня и вчера · текущие задачи, долг и склад"
 					: "Bugun va kecha · joriy vazifalar, qarz va ombor"}
 			</p>
-			<div className="cards">
+			<div className={grid}>
 				{keys.length
 					? keys.map((key) => (
-							<button
-								type="button"
+							<KpiCard
 								key={key}
-								aria-pressed={filter === key}
-								onClick={() => setFilter(key)}
-							>
-								{metrics[key][i]}
-								<br />
-								<b>{total(key)}</b>
-								{["new", "handover", "receipt"].includes(key) && (
-									<div>
-										{ru ? "Вчера" : "Kecha"} · {total(key, 1)}
-									</div>
-								)}
-							</button>
+								label={metrics[key][i]}
+								value={total(key)}
+								pressed={filter === key}
+								onOpen={() => setFilter(key)}
+								delta={
+									["new", "handover", "receipt"].includes(key)
+										? `${ru ? "Вчера" : "Kecha"} · ${total(key, 1)}`
+										: undefined
+								}
+							/>
 						))
 					: denied}
 			</div>
 			{filter && visible[filter] && (
-				<section aria-live="polite">
-					<h2>{metrics[filter][i]}</h2>
+				<section
+					aria-live="polite"
+					className="rounded-md border border-divider p-4"
+				>
+					<h2 className="m-0 mb-2 type-heading text-ink">
+						{metrics[filter][i]}
+					</h2>
 					{rows(filter).length ? (
-						<ul>
+						<ul className="m-0 list-none p-0 type-table">
 							{rows(filter).map((row) => (
-								<li key={row.ID}>
+								<li
+									key={row.ID}
+									className="border-t border-divider py-2 first:border-t-0"
+								>
 									{row.ID} · {row.Value}
 								</li>
 							))}

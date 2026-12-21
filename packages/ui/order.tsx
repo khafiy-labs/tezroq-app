@@ -103,6 +103,7 @@ export function KpiCard({
 	delta,
 	direction = "flat",
 	onOpen,
+	pressed,
 }: {
 	label: string;
 	value: ReactNode;
@@ -110,12 +111,15 @@ export function KpiCard({
 	delta?: string;
 	direction?: "up" | "down" | "flat";
 	onOpen?: () => void;
+	/** Set when the card acts as a filter toggle. */
+	pressed?: boolean;
 }) {
 	return (
 		<button
 			type="button"
 			onClick={onOpen}
-			className="flex w-full flex-col items-start gap-1 rounded-md border border-divider bg-panel p-4 text-start hover:border-border"
+			aria-pressed={pressed}
+			className="flex w-full cursor-pointer flex-col items-start gap-1 rounded-md border border-divider bg-panel p-4 text-start hover:border-border aria-pressed:border-accent aria-pressed:bg-accent-soft"
 		>
 			<span className="type-small text-muted">{label}</span>
 			<span className="type-kpi text-ink tabular-nums">
