@@ -67,7 +67,7 @@ CREATE POLICY tenant ON tezroq.production_tasks USING (
  organization_id = nullif(current_setting('app.organization_id',true),'')::uuid
  AND store_id = nullif(current_setting('app.store_id',true),'')::uuid);
 -- +goose Down
-UPDATE tezroq.orders SET source='manual' WHERE source='quote';
-ALTER TABLE tezroq.orders DROP CONSTRAINT orders_source_check,
- ADD CONSTRAINT orders_source_check CHECK (source IN ('manual','buyer'));
-DROP TABLE tezroq.production_tasks, tezroq.quote_versions, tezroq.quotes;
+-- Irreversible: restore from backup or roll forward.
+-- +goose StatementBegin
+DO $$ BEGIN RAISE EXCEPTION 'irreversible migration'; END $$;
+-- +goose StatementEnd
