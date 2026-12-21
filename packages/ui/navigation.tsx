@@ -24,7 +24,7 @@ export function Navigation({
 		const classes = cn(
 			"group flex min-w-0 items-center gap-2 rounded-sm type-small font-semibold text-muted no-underline hover:bg-panel-sunken hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-link",
 			admin
-				? "flex-col justify-center gap-1.5 px-0.5 py-2.5 text-center type-caption max-[380px]:tracking-tight max-[350px]:px-0 max-[350px]:text-[0.6875rem] [overflow-wrap:anywhere] md:flex-row md:justify-start md:gap-3 md:px-3 md:py-2 md:text-start md:type-small"
+				? "justify-center max-md:min-h-(--size-nav-bottom) max-md:aria-[current=page]:bg-transparent md:flex-row md:justify-start md:gap-3 md:px-3 md:py-2 md:text-start md:type-small"
 				: "flex-1 justify-center px-3 py-3",
 			compact && "md:justify-center",
 			admin && !primary.includes(key) && "hidden md:flex",
@@ -35,16 +35,26 @@ export function Navigation({
 			<>
 				<span
 					className={cn(
-						key === "create" &&
-							"rounded-full bg-accent p-1 text-on-accent md:bg-transparent md:p-0 md:text-inherit",
+						admin &&
+							"max-md:grid max-md:size-(--size-tap) max-md:place-items-center max-md:rounded-full",
+						key === "create"
+							? "max-md:bg-accent max-md:text-on-accent max-md:group-aria-[current=page]:ring-4 max-md:group-aria-[current=page]:ring-accent-soft"
+							: admin && "max-md:group-aria-[current=page]:bg-accent-soft",
 					)}
 				>
 					<NavIcon
 						name={key}
-						className="size-5 shrink-0 group-aria-[current=page]:stroke-[2.2] max-md:size-[22px]"
+						className={cn(
+							"size-5 shrink-0 group-aria-[current=page]:stroke-[2.2]",
+							admin ? "max-md:size-6" : "max-md:size-[22px]",
+						)}
 					/>
 				</span>
-				<span className={cn(compact && "md:sr-only")}>{t[key]}</span>
+				<span
+					className={cn(admin && "max-md:sr-only", compact && "md:sr-only")}
+				>
+					{t[key]}
+				</span>
 			</>
 		);
 		if (key === "catalog" && backTo)
@@ -71,7 +81,7 @@ export function Navigation({
 			className={cn(
 				"fixed inset-x-0 bottom-0 z-20 border-t border-divider bg-panel pb-[max(env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))]",
 				admin
-					? "grid grid-cols-[1fr_1.25fr_1fr_1.25fr_0.9fr] md:sticky md:inset-auto md:top-(--bar) md:flex md:h-[calc(100dvh-var(--bar))] md:flex-col md:gap-3 md:border-t-0 md:border-e md:py-3"
+					? "grid grid-cols-5 max-md:px-2 md:sticky md:inset-auto md:top-(--bar) md:flex md:h-[calc(100dvh-var(--bar))] md:flex-col md:gap-3 md:border-t-0 md:border-e md:py-3"
 					: "flex gap-2 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] md:static md:mb-4 md:rounded-md md:border md:p-1",
 			)}
 		>

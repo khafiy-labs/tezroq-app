@@ -21,7 +21,27 @@ for (const [app, link, title, missing] of [
 				width < 768 ? "fixed" : app === "admin" ? "sticky" : "static",
 			);
 			if (app === "admin") {
-				await expect(nav.getByRole("link")).toHaveCount(width < 768 ? 5 : 19);
+				const links = nav.getByRole("link");
+				await expect(links).toHaveCount(width < 768 ? 5 : 19);
+				if (width < 768) {
+					await expect(nav.getByRole("link", { name: "Menyu" })).toBeVisible();
+					await expect(links.locator("span:last-child")).toHaveCount(5);
+					const positions = await links.evaluateAll((items) =>
+						items.map((item) => {
+							const icon = item.querySelector("svg")?.getBoundingClientRect();
+							return [
+								icon?.y,
+								icon?.height,
+								item.lastElementChild?.getBoundingClientRect().width,
+							];
+						}),
+					);
+					for (const [top, height, labelWidth] of positions) {
+						expect(top).toBe(positions[0][0]);
+						expect(height).toBe(24);
+						expect(labelWidth).toBe(1);
+					}
+				}
 			}
 			await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
 				"href",

@@ -1,11 +1,10 @@
 import {
 	type LucideIcon,
 	CircleDashed,
-	LayoutDashboard,
+	House,
 	ClipboardList,
 	Plus,
 	Package,
-	Menu,
 	Warehouse,
 	CalendarClock,
 	UsersRound,
@@ -36,11 +35,11 @@ import {
 	Store,
 } from "lucide-react";
 const icons: Record<string, LucideIcon> = {
-	home: LayoutDashboard,
+	home: House,
 	orders: ClipboardList,
 	create: Plus,
 	products: Package,
-	menu: Menu,
+	menu: LayoutGrid,
 	inventory: Warehouse,
 	reservations: CalendarClock,
 	customers: UsersRound,
