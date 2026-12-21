@@ -4,6 +4,7 @@ package events
 import (
 	"context"
 	"errors"
+	"github.com/khafiy-labs/tezroq-app/internal/integrations"
 	"log/slog"
 	"math/rand/v2"
 	"time"
@@ -22,7 +23,9 @@ func (Receipt) Kind() string { return "event_receipt" }
 
 type receiver struct {
 	river.WorkerDefaults[Receipt]
-	pool *pgxpool.Pool
+	pool  *pgxpool.Pool
+	token string
+	send  integrations.Send
 }
 
 func (w *receiver) Work(ctx context.Context, job *river.Job[Receipt]) error {
@@ -47,8 +50,11 @@ func (w *receiver) Work(ctx context.Context, job *river.Job[Receipt]) error {
 }
 
 func New(pool *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
+	return newClient(pool, "", nil)
+}
+func newClient(pool *pgxpool.Pool, token string, send integrations.Send) (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
-	river.AddWorker(workers, &receiver{pool: pool})
+	river.AddWorker(workers, &receiver{pool: pool, token: token, send: send})
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Schema: "jobs", Workers: workers, Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 4}},
 		MaxAttempts: maxAttempts, JobTimeout: 15 * time.Second,
@@ -79,8 +85,8 @@ func Dispatch(ctx context.Context, pool *pgxpool.Pool, client *river.Client[pgx.
 	})
 }
 
-func Run(ctx context.Context, pool *pgxpool.Pool) error {
-	client, err := New(pool)
+func Run(ctx context.Context, pool *pgxpool.Pool, token string, send integrations.Send) error {
+	client, err := newClient(pool, token, send)
 	if err != nil {
 		return err
 	}
@@ -102,7 +108,13 @@ func Run(ctx context.Context, pool *pgxpool.Pool) error {
 				if err := client.Start(ctx); err != nil {
 					return err
 				}
-				defer client.Stop(context.Background())
+				defer func() {
+					drain, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+					defer cancel()
+					if client.Stop(drain) != nil {
+						slog.Error("River shutdown timed out")
+					}
+				}()
 				started = true
 			}
 		}

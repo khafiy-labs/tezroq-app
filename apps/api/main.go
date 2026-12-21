@@ -14,11 +14,15 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/organization"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
+	"github.com/khafiy-labs/tezroq-app/internal/startup"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
+	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -44,6 +48,22 @@ func health(ping func(context.Context) error) chi.Router {
 			next.ServeHTTP(w, r)
 		})
 	})
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer func() {
+				if v := recover(); v != nil {
+					if v == http.ErrAbortHandler {
+						panic(v)
+					}
+					log.Print("handler panic")
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(500)
+					json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": "INTERNAL_ERROR", "message_key": "internal.error", "request_id": middleware.GetReqID(r.Context()), "fields": []string{}}})
+				}
+			}()
+			next.ServeHTTP(w, r)
+		})
+	})
 	r.Get("/health/live", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	r.Get("/health/ready", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
@@ -59,38 +79,33 @@ func health(ping func(context.Context) error) chi.Router {
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	pool, err := database.Open(ctx, os.Getenv("DATABASE_URL"), database.API, os.Getenv("DB_REPLICAS"), 5*time.Second)
+
+	cfg, err := startup.Load()
+	if err != nil {
+		log.Fatal(err)
+	}
+	pool, err := database.Open(ctx, cfg.Database, database.API, cfg.Replicas, 5*time.Second)
 	if err != nil {
 		log.Fatal("invalid database configuration")
 	}
 	defer pool.Close()
+	var tasks sync.WaitGroup
+	defer tasks.Wait()
+	defer stop()
 	handler := health(pool.Ping)
-	origin := os.Getenv("LOGIN_ORIGIN")
-	u, e := url.Parse(origin)
-	if origin != "" && (e != nil || u.Host == "" || origin != "https://"+u.Host) {
-		log.Fatal("invalid LOGIN_ORIGIN")
+	api, err := loadAPI(ctx, cfg)
+	if err != nil {
+		log.Fatal(err)
 	}
-	svc := login.Service{DB: pool, Origin: origin, Address: integrations.Address, Buyer: func(raw string, now time.Time) (string, []byte) {
-		return integrations.Telegram(os.Getenv("TELEGRAM_BOT_TOKEN"), raw, now)
-	}}
-	if origin != "" {
-		switch os.Getenv("LOGIN_MAIL") {
-		case "local":
-			if dir := os.Getenv("LOGIN_DIR"); dir != "" && os.Getenv("APP_ENV") == "local" {
-				svc.Send = integrations.Local(dir)
-			}
-		case "smtp":
-			svc.Send = integrations.SMTP(os.Getenv("SMTP_HOST"), os.Getenv("SMTP_USER"), os.Getenv("SMTP_PASSWORD"), os.Getenv("SMTP_FROM"))
-		}
-	}
+	origin := api.origin
+	svc := login.Service{DB: pool, Origin: origin, Address: integrations.Address, Send: cfg.Send, Buyer: func(raw string, now time.Time) (string, []byte) { return integrations.Telegram(cfg.Token, raw, now) }}
 	svc.Register(handler)
-	handler.Post("/api/v1/webhooks/telegram/{bot_ref}", webhook.Telegram(pool, os.Getenv("TELEGRAM_BOT_ID"), os.Getenv("TELEGRAM_WEBHOOK_SECRET")))
+	handler.Post("/api/v1/webhooks/telegram/{bot_ref}", webhook.Telegram(pool, api.bot, api.secret))
 	handler.Post("/api/v1/organizations", organization.Create(pool, origin))
 	stores := store.Handler{DB: pool, Origin: origin}
-	if bucket := integrations.PrivateBucket(ctx); bucket != nil {
+	if bucket := api.bucket; bucket != nil {
 		stores.Media = bucket
-		go func() {
+		startup.Go(&tasks, stop, func() {
 			tick := time.NewTicker(5 * time.Second)
 			defer tick.Stop()
 			for {
@@ -105,31 +120,66 @@ func main() {
 					cancel()
 				}
 			}
-		}()
+		})
 	}
 	stores.Register(handler)
 	catalog.Register(handler, stores)
 	cart.Register(handler, stores)
 	quote.Register(handler, stores)
-	var sandbox payment.Sandbox
-	if raw := os.Getenv("PAYMENT_SANDBOX"); raw != "" && json.Unmarshal([]byte(raw), &sandbox) != nil {
-		log.Fatal("invalid PAYMENT_SANDBOX")
-	}
 	inventory.Register(handler, stores)
-	payment.Register(handler, stores, sandbox)
-	server := &http.Server{Addr: ":8080", Handler: handler, ReadTimeout: 35 * time.Second, ReadHeaderTimeout: 5 * time.Second}
-	done := make(chan struct{})
-	go func() {
+	payment.Register(handler, stores, api.sandbox)
+	server := newServer(ctx, handler)
+
+	startup.Go(&tasks, stop, func() {
 		<-ctx.Done()
 		timeout, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := server.Shutdown(timeout); err != nil {
 			log.Print(err)
 		}
-		close(done)
-	}()
+
+	})
 	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
-	<-done
+
+}
+
+func newServer(ctx context.Context, h http.Handler) *http.Server {
+	return &http.Server{Addr: ":8080", Handler: h, ReadTimeout: 35 * time.Second, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 40 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
+}
+
+type apiConfig struct {
+	origin, bot, secret string
+	bucket              *integrations.Bucket
+	sandbox             payment.Sandbox
+}
+
+func loadAPI(ctx context.Context, c startup.Config) (apiConfig, error) {
+	a := apiConfig{origin: os.Getenv("LOGIN_ORIGIN"), bot: os.Getenv("TELEGRAM_BOT_ID"), secret: os.Getenv("TELEGRAM_WEBHOOK_SECRET")}
+	u, e := url.Parse(a.origin)
+	if a.origin != "" && (e != nil || u.Host == "" || a.origin != "https://"+u.Host) || a.origin == "" && c.Send != nil {
+		return a, errors.New("invalid LOGIN_ORIGIN")
+	}
+	botID, parseErr := strconv.ParseInt(a.bot, 10, 64)
+	if (a.bot == "") != (a.secret == "") || a.bot != "" && (parseErr != nil || botID <= 0) {
+		return a, errors.New("incomplete Telegram webhook configuration")
+	}
+	if a.bot == "" {
+		log.Print("Telegram webhook disabled")
+	}
+	if raw := os.Getenv("PAYMENT_SANDBOX"); raw != "" {
+		if c.Env == "production" || c.Env == "" || json.Unmarshal([]byte(raw), &a.sandbox) != nil || len(a.sandbox.Secret) < 32 || a.sandbox.Store == "" {
+			return a, errors.New("invalid or prohibited PAYMENT_SANDBOX")
+		}
+	} else {
+		log.Print("sandbox webhook disabled")
+	}
+	endpoint, name, key, secret := os.Getenv("MEDIA_ENDPOINT"), os.Getenv("MEDIA_BUCKET"), os.Getenv("MEDIA_ACCESS_KEY"), os.Getenv("MEDIA_SECRET_KEY")
+	if endpoint == "" && name == "" && key == "" && secret == "" {
+		log.Print("media disabled")
+		return a, nil
+	}
+	a.bucket, e = integrations.PrivateBucket(ctx, endpoint, name, key, secret)
+	return a, e
 }

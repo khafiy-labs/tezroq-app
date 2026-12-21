@@ -3,7 +3,6 @@ package events
 import (
 	"context"
 	"errors"
-	"os"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
@@ -61,18 +60,12 @@ func (w *receiver) notify(ctx context.Context, org, store, id string) error {
 	if err != nil {
 		return err
 	}
-	var email integrations.Send
-	if os.Getenv("LOGIN_MAIL") == "smtp" {
-		email = integrations.SMTP(os.Getenv("SMTP_HOST"), os.Getenv("SMTP_USER"), os.Getenv("SMTP_PASSWORD"), os.Getenv("SMTP_FROM"))
-	} else if os.Getenv("LOGIN_MAIL") == "local" && os.Getenv("APP_ENV") == "local" && os.Getenv("LOGIN_DIR") != "" {
-		email = integrations.Local(os.Getenv("LOGIN_DIR"))
-	}
 	var failed error
 	for _, t := range pending {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		panel, err := t.deliver(ctx, os.Getenv("TELEGRAM_BOT_TOKEN"), email)
+		panel, err := t.deliver(ctx, w.token, w.send)
 		if err != nil {
 			failed = err
 			continue

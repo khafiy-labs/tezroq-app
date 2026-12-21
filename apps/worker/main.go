@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"github.com/khafiy-labs/tezroq-app/internal/startup"
 	"log"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -15,13 +17,20 @@ import (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	pool, err := database.Open(ctx, os.Getenv("DATABASE_URL"), database.Worker, os.Getenv("DB_REPLICAS"), 5*time.Second)
+
+	cfg, err := startup.Load()
+	if err != nil {
+		log.Fatal(err)
+	}
+	pool, err := database.Open(ctx, cfg.Database, database.Worker, cfg.Replicas, 5*time.Second)
 	if err != nil || pool.Ping(ctx) != nil {
 		log.Fatal("worker database unavailable")
 	}
 	defer pool.Close()
-	go func() {
+	var tasks sync.WaitGroup
+	defer tasks.Wait()
+	defer stop()
+	startup.Go(&tasks, stop, func() {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
 		for {
@@ -34,8 +43,8 @@ func main() {
 				}
 			}
 		}
-	}()
-	go func() {
+	})
+	startup.Go(&tasks, stop, func() {
 		ticker := time.NewTicker(time.Hour)
 		defer ticker.Stop()
 		for {
@@ -60,8 +69,8 @@ func main() {
 			case <-ticker.C:
 			}
 		}
-	}()
-	go func() {
+	})
+	startup.Go(&tasks, stop, func() {
 		ticker := time.NewTicker(10 * time.Second)
 		defer ticker.Stop()
 		for {
@@ -74,8 +83,10 @@ func main() {
 				}
 			}
 		}
-	}()
-	if err := events.Run(ctx, pool); err != nil {
+	})
+	if err := events.Run(ctx, pool, cfg.Token, cfg.Send); err != nil {
+		stop()
+		tasks.Wait()
 		log.Fatal("event worker stopped")
 	}
 }
