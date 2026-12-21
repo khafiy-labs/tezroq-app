@@ -139,3 +139,36 @@ func settle(ctx context.Context, tx pgx.Tx, org, shop, id, actor, kind, prefix s
 	}
 	return nil
 }
+
+// RefreshOrder rechecks stock and slot capacity on a paid order under its order lock.
+// The caller rolls back both the release and the new hold on any failure.
+func RefreshOrder(ctx context.Context, tx pgx.Tx, org, shop, id, actor string) (string, error) {
+	var live bool
+	var slot SlotRequest
+	err := tx.QueryRow(ctx, `SELECT status='active' AND expires_at>clock_timestamp(),coalesce(slot_id::text,''),coalesce(slot_units,0)
+ FROM tezroq.reservations WHERE organization_id=$1 AND store_id=$2 AND id=$3 FOR UPDATE`, org, shop, id).Scan(&live, &slot.ID, &slot.Units)
+	if err != nil || live {
+		return id, err
+	}
+	rows, err := tx.Query(ctx, `SELECT 'refresh/'||m.id,m.warehouse_id::text,m.variant_id::text,m.reserved_delta::text
+ FROM tezroq.reservation_items i JOIN tezroq.stock_movements m
+ ON (m.organization_id,m.store_id,m.id)=(i.organization_id,i.store_id,i.movement_id)
+ WHERE i.organization_id=$1 AND i.store_id=$2 AND i.reservation_id=$3`, org, shop, id)
+	if err != nil {
+		return "", err
+	}
+	lines, err := pgx.CollectRows(rows, pgx.RowToStructByPos[ReservationLine])
+	if err != nil {
+		return "", err
+	}
+	if len(lines) == 0 {
+		return "", ErrStock
+	}
+	if err = TransitionOrder(ctx, tx, org, shop, id, actor, "cancelled"); err != nil {
+		return "", err
+	}
+	if slot.ID != "" {
+		return ReserveScheduledOrder(ctx, tx, actor, org, shop, lines, slot)
+	}
+	return ReserveOrder(ctx, tx, actor, org, shop, lines)
+}

@@ -118,6 +118,12 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 	case "":
 		return 200, nil
 	case "confirmed", "cancelled", "completed":
+		if e.Status == "confirmed" && f.Paid > 0 {
+			res, err = inventory.RefreshOrder(ctx, t, org, shop, res, actor)
+			if err != nil {
+				return 409, err
+			}
+		}
 		if err = inventory.TransitionOrder(ctx, t, org, shop, res, actor, e.Status); err != nil {
 			if errors.Is(err, inventory.ErrStock) {
 				return 409, err
@@ -125,7 +131,7 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 			return 0, err
 		}
 	}
-	_, err = t.Exec(ctx, `UPDATE tezroq.orders SET status=$4 WHERE organization_id=$1 AND store_id=$2 AND id=$3`, org, shop, e.OrderID, e.Status)
+	_, err = t.Exec(ctx, `UPDATE tezroq.orders SET status=$4,reservation_id=$5,stock_review_at=CASE WHEN $4 IN ('confirmed','cancelled') THEN NULL ELSE stock_review_at END WHERE organization_id=$1 AND store_id=$2 AND id=$3`, org, shop, e.OrderID, e.Status, res)
 	if err == nil && e.Status == "confirmed" {
 		err = quote.Convert(ctx, t, org, shop, e.OrderID)
 	}

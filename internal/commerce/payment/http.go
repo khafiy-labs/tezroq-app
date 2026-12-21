@@ -66,11 +66,12 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 }
 
 const (
-	manual  = "orders/{id}/payments"
-	reserve = "payments/{id}/refunds"
-	confirm = "payments/{id}/refunds/confirm"
-	expense = "expenses"
-	reverse = "journal/{id}/reversals"
+	manual     = "orders/{id}/payments"
+	reserve    = "payments/{id}/refunds"
+	cancelHold = "payments/{id}/refunds/cancel"
+	confirm    = "payments/{id}/refunds/confirm"
+	expense    = "expenses"
+	reverse    = "journal/{id}/reversals"
 )
 
 func Register(router chi.Router, h store.Handler, s Sandbox) {
@@ -118,7 +119,7 @@ func Register(router chi.Router, h store.Handler, s Sandbox) {
 			json.NewEncoder(w).Encode(map[string]string{"id": id})
 		}))
 	}
-	for _, path := range []string{manual, reserve, confirm, expense, reverse, "journal"} {
+	for _, path := range []string{manual, reserve, cancelHold, confirm, expense, reverse, "journal"} {
 		method, status := "POST", 201
 		if path == "journal" {
 			method, status = "GET", 200
@@ -158,7 +159,7 @@ func (rec Recorder) write(w http.ResponseWriter, r *http.Request, tx pgx.Tx, pat
 			return "", ErrInvalid
 		}
 		return rec.Record(ctx, tx, key, Manual{Amount{id, b.Currency, b.Minor}, b.Method, b.Reference, b.Confirmed})
-	case reserve, confirm:
+	case reserve, cancelHold, confirm:
 		var b struct {
 			money
 			Reason string
@@ -167,6 +168,9 @@ func (rec Recorder) write(w http.ResponseWriter, r *http.Request, tx pgx.Tx, pat
 			return "", ErrInvalid
 		}
 		d.Kind, d.Payment, d.Minor, d.Reason = "refund", id, b.Minor, b.Reason
+		if path == cancelHold {
+			return rec.post(ctx, tx, d, cancelRefund)
+		}
 		if path == reserve {
 			return rec.ReserveRefund(ctx, tx, d)
 		}

@@ -73,6 +73,9 @@ func New(id string, version int, warehouse string, now time.Time) (Template, err
 	default:
 		return Template{}, errors.New("unknown template")
 	}
+	if p := modules["prepayment"]; p != nil {
+		base["prepayment"] = p
+	}
 	return t, nil
 }
 

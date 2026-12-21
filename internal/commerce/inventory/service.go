@@ -69,6 +69,15 @@ func apply(ctx context.Context, tx pgx.Tx, actor, org, shop, key string, m Movem
 		}
 		body, _ := json.Marshal(m)
 		hash := sha256.Sum256(body)
+		if _, fraction, _ := strings.Cut(m.Quantity, "."); strings.Trim(fraction, "0") != "" {
+			var discrete bool
+			if err := t.QueryRow(ctx, `SELECT p.unit IN ('dona','piece','pcs') FROM tezroq.products p JOIN tezroq.variants v ON v.product_id=p.id WHERE v.organization_id=$1 AND v.store_id=$2 AND v.id=$3`, org, shop, m.Variant).Scan(&discrete); err != nil {
+				return err
+			}
+			if discrete {
+				return ErrInvalid
+			}
+		}
 		var locked bool
 		if err = t.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))`, strings.Join([]string{org, shop, actor, m.Kind, key}, "/")).Scan(&locked); err != nil {
 			return err

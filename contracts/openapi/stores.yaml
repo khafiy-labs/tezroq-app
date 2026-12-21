@@ -22,6 +22,15 @@ components:
       type: object
       additionalProperties: false
       properties:
+        prepayment:
+          type: object
+          additionalProperties: false
+          properties:
+            percent: {type: integer, minimum: 0, maximum: 100}
+            minor: {type: integer, format: int64, minimum: 0}
+          oneOf:
+            - required: [percent]
+            - required: [minor]
         preparation_duration: {type: integer}
         ttl: {type: integer}
         reservation: {type: boolean}

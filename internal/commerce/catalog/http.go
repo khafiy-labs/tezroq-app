@@ -65,6 +65,7 @@ func failure(r *http.Request, out any, err error) error {
 }
 
 type input struct {
+	Extras map[string]pricing.Extra `json:"extras"`
 	Product
 	ProductID               string  `json:"product_id"`
 	Parent                  *string `json:"parent_id"`
@@ -100,6 +101,11 @@ func sellerRequest(w http.ResponseWriter, r *http.Request, tx pgx.Tx, user strin
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 		dec.DisallowUnknownFields()
 		if dec.Decode(&b) != nil || dec.Decode(new(any)) != io.EOF {
+			return nil, invalid
+		}
+	}
+	for id, extra := range b.Extras {
+		if kind != "variants" || strings.TrimSpace(id) == "" || extra.Minor < 0 {
 			return nil, invalid
 		}
 	}
@@ -205,7 +211,7 @@ func (a Writer) price(ctx context.Context, b input, confirm bool) (any, error) {
 	terms := pricing.Terms{}
 	for i, line := range b.Lines {
 		var rate pricing.Rate
-		err := a.tx.QueryRow(ctx, `SELECT p.unit,s.currency,v.price_minor FROM tezroq.variants v JOIN tezroq.products p ON p.id=v.product_id JOIN tezroq.stores s ON s.id=v.store_id WHERE v.id=$1 AND v.price_minor IS NOT NULL FOR SHARE OF v,p`, line.VariantID).Scan(&rate.Unit, &rate.Currency, &rate.Minor)
+		err := a.tx.QueryRow(ctx, `SELECT p.unit,s.currency,v.price_minor,v.extras FROM tezroq.variants v JOIN tezroq.products p ON p.id=v.product_id JOIN tezroq.stores s ON s.id=v.store_id WHERE v.id=$1 AND v.price_minor IS NOT NULL FOR SHARE OF v,p`, line.VariantID).Scan(&rate.Unit, &rate.Currency, &rate.Minor, &rate.Extras)
 		if err != nil {
 			return nil, err
 		}
@@ -253,7 +259,7 @@ func (a Writer) read(r *http.Request, kind string, public, cost bool) (any, erro
 		}
 		return search(ctx, a.tx, a.org, a.shop, Search{Query: q.Get("q"), Limit: limit, Category: q.Get("category_id"), Status: q.Get("status"), Cursor: q.Get("cursor"), OldestFirst: q.Get("order") == "asc"}, !public, cost)
 	}
-	fields := map[string]string{"products": "name,category_id,unit,status", "categories": "name,parent_id", "attributes": "name", "variants": "product_id,sku,barcode,combination,price_minor::text", "images": "product_id,media_id"}[kind]
+	fields := map[string]string{"products": "name,category_id,unit,status", "categories": "name,parent_id", "attributes": "name", "variants": "product_id,sku,barcode,combination,price_minor::text,extras", "images": "product_id,media_id"}[kind]
 	where := "true"
 	if public {
 		fields = "name,category_id,unit"
@@ -263,7 +269,7 @@ func (a Writer) read(r *http.Request, kind string, public, cost bool) (any, erro
 	}
 	if kind == "products" {
 		fields += `,ARRAY(SELECT media_id FROM tezroq.product_media WHERE product_id=products.id) AS images,
- (SELECT jsonb_agg(jsonb_build_object('id',id,'combination',combination,'price_minor',price_minor::text)) FROM tezroq.variants WHERE product_id=products.id) AS variants`
+ (SELECT jsonb_agg(jsonb_build_object('id',id,'combination',combination,'price_minor',price_minor::text,'extras',extras)) FROM tezroq.variants WHERE product_id=products.id) AS variants`
 	}
 	sql := "SELECT to_jsonb(x) FROM (SELECT id,xmin::text AS version," + fields + " FROM tezroq." + tables[kind] + " WHERE " + where
 	if id != "" {
@@ -299,7 +305,7 @@ func (a Writer) create(ctx context.Context, kind string, b input) (any, error) {
 		err = a.tx.QueryRow(ctx, "INSERT INTO tezroq.attributes(organization_id,store_id,name) VALUES($1,$2,$3) RETURNING id", a.org, a.shop, b.Name).Scan(&id)
 	case "variants":
 		if err = a.add(ctx, b.ProductID, Variant{SKU: b.SKU, Barcode: b.Barcode, Options: b.Options}); err == nil {
-			err = a.tx.QueryRow(ctx, "UPDATE tezroq.variants SET price_minor=$2 WHERE sku=$1 RETURNING id", b.SKU, b.Price).Scan(&id)
+			err = a.tx.QueryRow(ctx, "UPDATE tezroq.variants SET price_minor=$2,extras=coalesce($3,'{}'::jsonb) WHERE sku=$1 RETURNING id", b.SKU, b.Price, b.Extras).Scan(&id)
 		}
 	case "images":
 		err = a.tx.QueryRow(ctx, `INSERT INTO tezroq.product_media(organization_id,store_id,product_id,media_id)
@@ -375,7 +381,7 @@ func (a Writer) edit(ctx context.Context, kind, id, match, method string, b inpu
 			return nil, pgx.ErrNoRows
 		}
 	case "variants":
-		_, err = a.tx.Exec(ctx, "UPDATE tezroq.variants SET sku=coalesce(nullif($2,''),sku),barcode=coalesce(nullif($3,''),barcode),price_minor=coalesce($4,price_minor) WHERE id=$1", id, b.SKU, b.Barcode, b.Price)
+		_, err = a.tx.Exec(ctx, "UPDATE tezroq.variants SET sku=coalesce(nullif($2,''),sku),barcode=coalesce(nullif($3,''),barcode),price_minor=coalesce($4,price_minor),extras=coalesce($5,extras) WHERE id=$1", id, b.SKU, b.Barcode, b.Price, b.Extras)
 	}
 	return result{"id": id}, err
 }

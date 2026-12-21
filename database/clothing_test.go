@@ -108,6 +108,9 @@ func checkClothing(t *testing.T, dsn string) {
 		if err != nil {
 			return err
 		}
+		if err = wr.Transition(ctx, product, "published"); err != nil {
+			return err
+		}
 		if err = tx.QueryRow(ctx, `SELECT id::text FROM tezroq.variants WHERE product_id=$1`, product).Scan(&variant); err != nil {
 			return err
 		}

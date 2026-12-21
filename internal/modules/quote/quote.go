@@ -55,9 +55,10 @@ type Quote struct {
 	Production *string    `json:"production_task_id"`
 }
 
-// Advance is the required advance in minor units, rounded up.
+// Advance is the required advance in minor units, rounded half up.
 func Advance(total int64, percent int) int64 {
-	return (total*int64(percent) + 99) / 100
+	p := int64(percent)
+	return total/100*p + (total%100*p+50)/100
 }
 
 // scope sets the tenant context and checks the action on the warehouse's branch.

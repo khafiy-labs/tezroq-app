@@ -17,7 +17,7 @@ paths:
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/payments/{id}/refunds:
     post:
-      description: order.refund. Reserve funds.
+      description: order.refund. Reserve funds for 15 minutes.
       parameters:
         - {$ref: '#/components/parameters/Store'}
         - {$ref: '#/components/parameters/ID'}
@@ -30,6 +30,18 @@ paths:
   /stores/{store_id}/payments/{id}/refunds/confirm:
     post:
       description: order.refund. Repeat the reservation key and body as the same actor.
+      parameters:
+        - {$ref: '#/components/parameters/Store'}
+        - {$ref: '#/components/parameters/ID'}
+        - {$ref: '#/components/parameters/Key'}
+        - {$ref: '#/components/parameters/Origin'}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Refund'}}}}
+      responses:
+        '201': {$ref: '#/components/responses/Result'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/payments/{id}/refunds/cancel:
+    post:
+      description: order.refund. Cancel an unconfirmed hold. Repeat the reservation key and body as the same actor.
       parameters:
         - {$ref: '#/components/parameters/Store'}
         - {$ref: '#/components/parameters/ID'}

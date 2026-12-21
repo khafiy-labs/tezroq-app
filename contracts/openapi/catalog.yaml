@@ -294,6 +294,13 @@ components:
         - type: object
           properties:
             product_id: {type: string, format: uuid}
+            extras:
+              type: object
+              additionalProperties:
+                type: object
+                properties:
+                  Minor: {type: integer, format: int64, minimum: 0}
+                  OncePerLine: {type: boolean}
             price_minor: {type: string, pattern: '^[0-9]+$'}
     Attribute:
       type: object

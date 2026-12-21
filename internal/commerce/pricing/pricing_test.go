@@ -131,3 +131,20 @@ func TestFractionalDiscountPartialReturn(t *testing.T) {
 		t.Fatalf("partial return does not reconcile: %+v", q)
 	}
 }
+
+func TestDiscreteQuantityAndAdvance(t *testing.T) {
+	b := Book{"v": {Unit: "dona", Currency: "UZS", Minor: 100}}
+	for _, q := range []string{"1.5", "01"} {
+		if _, err := b.Calculate([]Selection{{"v", "dona", q, nil}}); err == nil {
+			t.Fatal(q)
+		}
+	}
+	terms := Terms{Lines: []OrderLine{{ID: "a", Selection: Selection{"v", "dona", "1.00", nil}}}, AdvanceMinor: 150}
+	if e, err := b.Estimate(terms, time.Now()); err != nil || e.Advance != 100 {
+		t.Fatal(e, err)
+	}
+	terms.AdvanceBPS = 5000
+	if _, err := b.Estimate(terms, time.Now()); err == nil {
+		t.Fatal("mixed advance")
+	}
+}

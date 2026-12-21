@@ -14,9 +14,10 @@ type Scope struct{ OrganizationID, StoreID, Currency string }
 
 // Service is built from the authorized store and its server-side price book.
 type Service struct {
-	Scope Scope
-	Book  pricing.Book
-	Rates DeliveryRates
+	AdvanceBPS, AdvanceMinor int64
+	Scope                    Scope
+	Book                     pricing.Book
+	Rates                    DeliveryRates
 }
 
 type Cart struct {
@@ -95,7 +96,7 @@ func (s Service) prepare(c Cart) (Draft, error) {
 	if c.scope != s.Scope || c.scope == (Scope{}) {
 		return Draft{}, ErrScope
 	}
-	e, err := s.Book.Estimate(pricing.Terms{Lines: c.lines}, time.Now().UTC())
+	e, err := s.Book.Estimate(pricing.Terms{AdvanceBPS: s.AdvanceBPS, AdvanceMinor: s.AdvanceMinor, Lines: c.lines}, time.Now().UTC())
 	if err != nil {
 		return Draft{}, err
 	}

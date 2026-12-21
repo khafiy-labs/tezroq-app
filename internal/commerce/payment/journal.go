@@ -23,6 +23,7 @@ const (
 	direct postingMode = iota
 	holdRefund
 	confirmRefund
+	cancelRefund
 )
 
 func (r Recorder) Post(ctx context.Context, t pgx.Tx, d Disbursement) (string, error) {
@@ -91,7 +92,7 @@ func (r Recorder) post(ctx context.Context, t pgx.Tx, d Disbursement, mode posti
  FROM tezroq.disbursements WHERE organization_id=$1 AND store_id=$2 AND kind=$3 AND source=$12`,
 		org, shop, d.Kind, r.Actor, d.Reason, d.Minor, d.Branch, d.Register, d.Currency, d.Payment, d.Original, d.Source).Scan(&id, &same)
 	if err == nil {
-		if !same {
+		if !same || mode == cancelRefund {
 			return "", ErrConflict
 		}
 		return id, nil
@@ -101,10 +102,20 @@ func (r Recorder) post(ctx context.Context, t pgx.Tx, d Disbursement, mode posti
 	}
 	if d.Kind == "refund" {
 		// A matching immutable disbursement consumes the hold permanently.
-		err = t.QueryRow(ctx, `SELECT id,actor_id=$4 AND payment_id=$5 AND amount_minor=$6 AND reason=$7
- FROM tezroq.refund_holds WHERE organization_id=$1 AND store_id=$2 AND source=$3`, org, shop, d.Source, r.Actor, d.Payment, d.Minor, d.Reason).Scan(&id, &same)
+		var active, cancelled bool
+		err = t.QueryRow(ctx, `SELECT id,actor_id=$4 AND payment_id=$5 AND amount_minor=$6 AND reason=$7,created_at+interval '15 minutes'>clock_timestamp(),cancelled_at IS NOT NULL
+ FROM tezroq.refund_holds WHERE organization_id=$1 AND store_id=$2 AND source=$3`, org, shop, d.Source, r.Actor, d.Payment, d.Minor, d.Reason).Scan(&id, &same, &active, &cancelled)
 		if err == nil {
 			if !same {
+				return "", ErrConflict
+			}
+			if mode == cancelRefund {
+				if !cancelled {
+					_, err = t.Exec(ctx, `UPDATE tezroq.refund_holds SET cancelled_at=clock_timestamp() WHERE organization_id=$1 AND store_id=$2 AND source=$3`, org, shop, d.Source)
+				}
+				return id, err
+			}
+			if !active || cancelled {
 				return "", ErrConflict
 			}
 			if mode == holdRefund {
@@ -112,12 +123,12 @@ func (r Recorder) post(ctx context.Context, t pgx.Tx, d Disbursement, mode posti
 			}
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return "", err
-		} else if mode == confirmRefund {
+		} else if mode == confirmRefund || mode == cancelRefund {
 			return "", ErrConflict
 		}
 		var used int64
 		err = t.QueryRow(ctx, `SELECT (SELECT coalesce(sum(h.amount_minor),0) FROM tezroq.refund_holds h
- WHERE h.organization_id=$1 AND h.store_id=$2 AND h.payment_id=$3 AND h.source<>$4
+ WHERE h.organization_id=$1 AND h.store_id=$2 AND h.payment_id=$3 AND h.source<>$4 AND h.cancelled_at IS NULL AND h.created_at+interval '15 minutes'>clock_timestamp()
  AND NOT EXISTS (SELECT FROM tezroq.disbursements d WHERE d.organization_id=$1 AND d.store_id=$2 AND d.kind='refund' AND d.source=h.source AND d.payment_id=h.payment_id))
  + coalesce(sum(CASE WHEN kind='refund' THEN amount_minor ELSE -amount_minor END),0)
  FROM tezroq.disbursements WHERE organization_id=$1 AND store_id=$2 AND payment_id=$3`, org, shop, d.Payment, d.Source).Scan(&used)

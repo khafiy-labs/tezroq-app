@@ -49,9 +49,9 @@ func failure(r *http.Request, status int, err error) error {
 		status = 404
 	case errors.Is(err, ErrForbidden):
 		status = 403
-	case errors.Is(err, ErrConfig), errors.Is(err, ErrConflict), errors.Is(err, inventory.ErrStock), errors.Is(err, pricing.ErrPriceChanged):
+	case errors.Is(err, ErrConfig), errors.Is(err, ErrConflict), errors.Is(err, inventory.ErrConflict), errors.Is(err, inventory.ErrCapacity), errors.Is(err, inventory.ErrStock), errors.Is(err, pricing.ErrPriceChanged):
 		status = 409
-	case errors.Is(err, ErrScope), errors.Is(err, ErrDelivery), errors.As(err, &db) && strings.HasPrefix(db.Code, "22"):
+	case errors.Is(err, ErrScope), errors.Is(err, inventory.ErrInvalid), errors.Is(err, ErrDelivery), errors.As(err, &db) && strings.HasPrefix(db.Code, "22"):
 		status = 422
 	default:
 		status = 500
@@ -184,6 +184,10 @@ func (s Service) basket(r *http.Request, t pgx.Tx, user, route string, b basket)
 	if err = t.QueryRow(ctx, `SELECT currency,delivery_rates,coalesce((SELECT max(version) FROM tezroq.settings_versions WHERE store_id=$1),0) FROM tezroq.stores WHERE id=$1`, shop).Scan(&s.Scope.Currency, &s.Rates, &version); err != nil {
 		return nil, err
 	}
+	s.AdvanceBPS, s.AdvanceMinor, err = store.AdvancePolicy(ctx, t, org, shop, version)
+	if err != nil {
+		return nil, err
+	}
 	id := chi.URLParam(r, "id")
 	if id == "" {
 		id = b.CartID
@@ -229,7 +233,7 @@ func (s Service) basket(r *http.Request, t pgx.Tx, user, route string, b basket)
 	for _, line := range items {
 		var rate pricing.Rate
 		rate.Currency = s.Scope.Currency
-		err = t.QueryRow(ctx, `SELECT p.unit,v.price_minor FROM tezroq.variants v JOIN tezroq.products p ON p.id=v.product_id WHERE v.id=$1 AND v.price_minor IS NOT NULL AND p.status<>'archived' FOR SHARE OF v,p`, line.Item.VariantID).Scan(&rate.Unit, &rate.Minor)
+		err = t.QueryRow(ctx, `SELECT p.unit,v.price_minor,v.extras FROM tezroq.variants v JOIN tezroq.products p ON p.id=v.product_id WHERE v.id=$1 AND v.price_minor IS NOT NULL AND p.status='published' FOR SHARE OF v,p`, line.Item.VariantID).Scan(&rate.Unit, &rate.Minor, &rate.Extras)
 		if err != nil {
 			return nil, err
 		}
