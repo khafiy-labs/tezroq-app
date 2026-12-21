@@ -22,7 +22,7 @@ for (const [app, link, title, missing] of [
 			);
 			if (app === "admin") {
 				const links = nav.getByRole("link");
-				await expect(links).toHaveCount(width < 768 ? 5 : 19);
+				await expect(links).toHaveCount(width < 768 ? 5 : 14);
 				if (width < 768) {
 					await expect(nav.getByRole("link", { name: "Menyu" })).toBeVisible();
 					await expect(links.locator("span:last-child")).toHaveCount(5);
@@ -53,7 +53,7 @@ for (const [app, link, title, missing] of [
 				page.locator("header svg.lucide[aria-hidden=true]"),
 			).toHaveCount(3);
 			await expect(nav.locator("a svg.lucide")).toHaveCount(
-				app === "admin" ? 19 : 3,
+				app === "admin" ? 14 : 3,
 			);
 			const press = (key: string) => page.keyboard.press(key);
 			await press("Tab");
@@ -82,8 +82,11 @@ for (const [app, link, title, missing] of [
 				"href",
 				link,
 			);
+			await expect(page.locator("html")).toHaveAttribute("lang", "ru");
 			await page.goto(origin + missing);
-			await expect(page.getByRole("heading")).toHaveText("Sahifa topilmadi");
+			await expect(page.getByRole("heading")).toHaveText(
+				app === "admin" ? "Страница не найдена" : "Sahifa topilmadi",
+			);
 		});
 	}
 }

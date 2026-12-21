@@ -426,3 +426,99 @@ test("the menu follows the permissions of the role", async ({ page }) => {
 		nav.getByRole("link", { name: "Yetkazish vazifalari" }),
 	).toBeVisible();
 });
+
+test("the admin keeps the language and theme after a reload", async ({
+	page,
+}) => {
+	await serve(page, (path) => {
+		if (path === "stores") return owned;
+	});
+	await page.goto(`${origin}/admin`);
+	await page.getByRole("combobox", { name: "Til" }).selectOption("ru");
+	await page.getByRole("button", { name: "Тёмный режим" }).click();
+	await page.reload();
+	const html = page.locator("html");
+	await expect(html).toHaveAttribute("lang", "ru");
+	await expect(html).toHaveAttribute("data-theme", "dark");
+	await page.goto(`${origin}/admin/sign-in`);
+	await expect(html).toHaveAttribute("lang", "ru");
+	await expect(html).toHaveAttribute("data-theme", "dark");
+});
+
+test("the menus hide screens without a working API", async ({ page }) => {
+	await page.setViewportSize({ width: 1440, height: 800 });
+	await serve(page, (path) => {
+		if (path === "stores")
+			return {
+				json: {
+					stores: [{ ...atlas, permissions: undefined, role: undefined }],
+				},
+			};
+	});
+	await page.goto(`${origin}/admin/menu`);
+	await expect(
+		page.getByRole("navigation").getByRole("link", { name: "Xodimlar" }),
+	).toBeVisible();
+	for (const name of [
+		"Mahsulotlar",
+		"Manzillar",
+		"Refundlar",
+		"Integratsiyalar",
+		"Tarif va limitlar",
+	])
+		await expect(page.getByRole("link", { name, exact: true })).toHaveCount(0);
+});
+
+for (const [saved, store] of [
+	["", "a"],
+	["b", "b"],
+] as const)
+	test(`a new session opens store ${store}`, async ({ page }) => {
+		if (saved)
+			await page.addInitScript(
+				(id) => localStorage.setItem("tezroq:store", id),
+				saved,
+			);
+		const bodies: unknown[] = [];
+		let chosen = "";
+		await serve(page, (path, route) => {
+			if (path === "stores")
+				return {
+					json: {
+						stores: ["a", "b"].map((id) => ({
+							...atlas,
+							store_id: id,
+							organization_id: "org-" + id,
+							name: id,
+							active: id === chosen,
+						})),
+					},
+				};
+			if (path === "session/store") {
+				bodies.push(route.request().postDataJSON());
+				chosen = store;
+				return { json: { store_id: store } };
+			}
+			if (path === `stores/${store}/orders`) return { json: { orders: [] } };
+		});
+		await page.goto(`${origin}/admin/orders`);
+		await expect(page.getByRole("button", { name: "Yangilash" })).toBeEnabled();
+		await page.getByRole("link", { name: "Bosh sahifa" }).first().click();
+		await expect(page.getByLabel("Do‘kon")).toHaveValue(store);
+		expect(bodies).toEqual([
+			{ organization_id: "org-" + store, store_id: store },
+		]);
+		expect(
+			await page.evaluate(() => localStorage.getItem("tezroq:store")),
+		).toBe(store);
+	});
+
+test("a refused store switch leaves the selector open", async ({ page }) => {
+	await serve(page, (path) => {
+		if (path === "stores")
+			return { json: { stores: [{ ...atlas, active: false }] } };
+	});
+	await page.goto(`${origin}/admin`);
+	await expect(page.getByLabel("Do‘kon")).toHaveValue("");
+	await expect(page.getByText("Yuklanmoqda…")).toHaveCount(0);
+});

@@ -13,6 +13,7 @@ import { ErrorState } from "./states";
 import {
 	ApiError,
 	type Language,
+	rememberStore,
 	request,
 	type Store,
 	useStores,
@@ -145,7 +146,8 @@ export function StorePanel({
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ organization_id, store_id }),
 			}),
-		onSuccess: (_, { store_id }) =>
+		onSuccess: (_, { store_id }) => {
+			rememberStore(store_id);
 			client.setQueriesData<{ stores: Store[] }>(
 				{ queryKey: ["my-stores"] },
 				(data) =>
@@ -155,7 +157,8 @@ export function StorePanel({
 							active: s.store_id === store_id,
 						})),
 					},
-			),
+			);
+		},
 	});
 	const stores = list.data?.stores ?? [];
 	const selected = change.variables ?? stores.find((s) => s.active);
