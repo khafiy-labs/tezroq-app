@@ -20,6 +20,12 @@ func checkEvents(t *testing.T, p *pgxpool.Pool, url string) {
 		t.Fatal("cannot inspect test database")
 	}
 	defer admin.Close(ctx)
+	var valid bool
+	err = admin.QueryRow(ctx, `SELECT indisvalid FROM pg_index
+		WHERE indexrelid = 'tezroq.receipt_expiry'::regclass AND indrelid = 'tezroq.inbox'::regclass`).Scan(&valid)
+	if err != nil || !valid {
+		t.Fatalf("missing or invalid receipt expiry index: %v", err)
+	}
 	var id string
 	var count int
 	if err := admin.QueryRow(ctx, `SELECT count(*),min(id::text) FROM tezroq.outbox WHERE dispatched_at IS NULL`).Scan(&count, &id); err != nil || count != 10 {
@@ -106,7 +112,7 @@ VALUES($1,$2,$3,'ru',true)`, seedAtlas, seedChil, seedMulti); err != nil {
 		t.Fatal(err)
 	}
 	replay := func(store, request string) error {
-		return events.Replay(ctx, p, job, seedAtlas, store, seedMulti, request)
+		return events.ReplayCommand(ctx, p, []string{"replay", fmt.Sprint(job), seedAtlas, store, seedMulti, request})
 	}
 	if events.Replay(ctx, p, job, seedBahor, seedBahorSt, seedMulti, "foreign") == nil {
 		t.Fatal("T01 foreign worker replay succeeded")
@@ -126,6 +132,18 @@ VALUES($1,$2,$3,'ru',true)`, seedAtlas, seedChil, seedMulti); err != nil {
 	if err := admin.QueryRow(ctx, `SELECT count(*) FROM tezroq.audit_log WHERE request_id='recovery' AND actor_id=$1 AND store_id=$2 AND diff->>'job_id'=$3`, seedMulti, seedChil, fmt.Sprint(job)).Scan(&count); err != nil || count != 1 {
 		t.Fatal(count, err)
 	}
+	if _, err := admin.Exec(ctx, `UPDATE tezroq.inbox SET completed_at=now()-interval '31 days' WHERE event_id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Exec(ctx, "SELECT tezroq.cleanup_receipts()"); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"outbox", "inbox", "deliveries_log"} {
+		if err := admin.QueryRow(ctx, "SELECT count(*) FROM tezroq."+table).Scan(&count); err != nil || count != 9 {
+			t.Fatal(table, count, err)
+		}
+	}
+
 }
 
 // Checkout committed with the previous River worker stopped. Order events
