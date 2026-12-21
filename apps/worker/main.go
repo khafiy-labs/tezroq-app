@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/khafiy-labs/tezroq-app/internal/startup"
 	"log"
+	"log/slog"
 	"os"
 	"os/signal"
 	"sync"
@@ -16,6 +17,7 @@ import (
 )
 
 func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 
 	cfg, err := startup.Load()
@@ -71,17 +73,15 @@ func main() {
 		ticker := time.NewTicker(time.Hour)
 		defer ticker.Stop()
 		for {
-			rows, err := pool.Query(ctx, "SELECT shop_id::text,day_checked::text FROM tezroq.report_alerts()")
+			var journal int64
+			err := pool.QueryRow(ctx, "UPDATE jobs.monitor SET stock=tezroq.stock_alerts(),journal=(SELECT count(*) FROM tezroq.report_alerts()) RETURNING journal").Scan(&journal)
+			if journal > 0 {
+				slog.Error("journal discrepancy", "count", journal)
+			}
 			if err == nil {
-				for rows.Next() {
-					var shop, day string
-					if err = rows.Scan(&shop, &day); err != nil {
-						break
-					}
-					log.Printf("CRITICAL journal discrepancy store=%s day=%s", shop, day)
-				}
-				rows.Close()
-				err = rows.Err()
+				ticker.Reset(time.Hour)
+			} else {
+				ticker.Reset(time.Minute)
 			}
 			if err != nil {
 				log.Print("daily report reconciliation failed: ", events.Cause(err))

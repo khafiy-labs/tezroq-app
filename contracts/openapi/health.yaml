@@ -2,10 +2,13 @@ openapi: 3.1.0
 info:
   title: Tezroq health
   version: 1.0.0
+servers:
+  - url: /
 security: []
 paths:
   /health/live:
     get:
+      summary: Check API liveness
       operationId: live
       responses:
         '200':
@@ -15,15 +18,50 @@ paths:
               $ref: '#/components/headers/RequestID'
   /health/ready:
     get:
+      summary: Check primary database and schema readiness
       operationId: ready
       responses:
         '200':
-          description: PostgreSQL responded
+          description: Primary PostgreSQL is reachable and Goose schema version is at least 48
           headers:
             X-Request-ID:
               $ref: '#/components/headers/RequestID'
         '503':
-          description: PostgreSQL unavailable or timed out
+          description: Database unavailable, standby, timed out or schema too old
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+  /health/worker:
+    get:
+      summary: Check the last worker dispatch
+      operationId: workerHealth
+      responses:
+        '200':
+          description: Worker dispatched within the last 30 seconds
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+        '503':
+          description: Dispatch missing, stale or unavailable
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+  /metrics:
+    get:
+      summary: Collect Prometheus metrics
+      operationId: prometheusMetrics
+      responses:
+        '200':
+          description: Prometheus metrics
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            text/plain:
+              schema:
+                type: string
+        '503':
+          description: Database or disk statistics unavailable
           headers:
             X-Request-ID:
               $ref: '#/components/headers/RequestID'

@@ -31,7 +31,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/database"
 )
 
-func health(ping func(context.Context) error) chi.Router {
+func health(ping func(context.Context) error, observers ...func(http.Handler) http.Handler) chi.Router {
 	r := chi.NewRouter()
 	// Do not persist caller-supplied values as audit correlation IDs.
 	r.Use(func(next http.Handler) http.Handler {
@@ -41,6 +41,9 @@ func health(ping func(context.Context) error) chi.Router {
 			identified.ServeHTTP(w, r)
 		})
 	})
+	for _, observe := range observers {
+		r.Use(observe)
+	}
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-Request-ID", middleware.GetReqID(r.Context()))
@@ -92,7 +95,9 @@ func main() {
 	var tasks sync.WaitGroup
 	defer tasks.Wait()
 	defer stop()
-	handler := health(pool.Ping)
+	shutdown := telemetry(ctx)
+	defer shutdown()
+	handler := monitored(pool)
 	api, err := loadAPI(ctx, cfg)
 	if err != nil {
 		log.Fatal(err)

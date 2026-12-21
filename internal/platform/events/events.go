@@ -134,6 +134,9 @@ func Run(ctx context.Context, pool *pgxpool.Pool, token string, send integration
 				slog.Warn("outbox dispatch failed", "cause", Cause(err))
 				continue
 			}
+			if _, err := pool.Exec(ctx, "UPDATE jobs.monitor SET dispatched=clock_timestamp()"); err != nil {
+				slog.Warn("dispatch heartbeat failed")
+			}
 			if !started {
 				if err := client.Start(ctx); err != nil {
 					return err
