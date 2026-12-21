@@ -16,6 +16,20 @@ func TestRuntimeGrants(t *testing.T) {
 	if url == "" {
 		t.Skip("set TEST_DATABASE_URL for a disposable PostgreSQL cluster")
 	}
+	for _, scenario := range []struct {
+		name, shop string
+		run        func(*testing.T, string)
+	}{
+		{"clothing", "20000000-0000-4000-8000-0000000000c1", checkClothing},
+		{"confectionery", "20000000-0000-4000-8000-0000000000c2", checkConfectionery},
+		{"furniture", "c0000000-0000-4000-8000-000000000002", checkQuotes},
+	} {
+		t.Run(scenario.name, func(t *testing.T) { checkRegression(t, url, scenario.shop, scenario.run) })
+	}
+}
+
+// Each configuration shares a fresh database with the full B17 regression suite.
+func checkRegression(t *testing.T, url, shop string, run func(*testing.T, string)) {
 	ctx := t.Context()
 	admin, err := pgx.Connect(ctx, url)
 	if err != nil {
@@ -87,7 +101,28 @@ func TestRuntimeGrants(t *testing.T) {
 		runtime.Close()
 	}
 	t.Run("checkout", func(t *testing.T) { checkCheckout(t, u.String()) })
-	t.Run("quotes", func(t *testing.T) { checkQuotes(t, u.String()) })
-	t.Run("clothing", func(t *testing.T) { checkClothing(t, u.String()) })
-	t.Run("confectionery", func(t *testing.T) { checkConfectionery(t, u.String()) })
+	t.Run("scenario", func(t *testing.T) {
+		db, err := pgx.Connect(ctx, u.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close(ctx)
+		snapshot := func() string {
+			var history string
+			if err := db.QueryRow(ctx, `SELECT jsonb_agg(v ORDER BY organization_id,store_id,version)::text
+ FROM tezroq.settings_versions v WHERE store_id <> $1`, shop).Scan(&history); err != nil {
+				t.Fatal(err)
+			}
+			return history
+		}
+		before := snapshot()
+		run(t, u.String())
+		if snapshot() != before {
+			t.Fatal("existing settings changed")
+		}
+		var versions int
+		if err := db.QueryRow(ctx, "SELECT count(*) FROM tezroq.settings_versions WHERE store_id=$1 AND version=1", shop).Scan(&versions); err != nil || versions != 1 {
+			t.Fatalf("missing initial settings: %v", err)
+		}
+	})
 }

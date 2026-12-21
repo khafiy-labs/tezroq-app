@@ -27,14 +27,18 @@ for rate in 20 50; do
  compose run --rm -T k6 run -q -e RATE="$rate" -e STORES="$stores" - < tests/load/profile.js &
  pid=$!
  while kill -0 "$pid" 2>/dev/null; do
-  ids=$(docker ps -q --filter "label=com.docker.compose.project=$project")
-  test -n "$ids" || exit 1
-  docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' $ids
-  sql -Atc "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock'"
+  ids=$(docker ps -q --filter "label=com.docker.compose.project=$project") || ids=""
+  if test -n "$ids"; then
+   docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' $ids || echo "Container metrics unavailable" >&2
+  else
+   echo "Container list unavailable" >&2
+  fi
+  sql -Atc "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock'" || echo "Lock metrics unavailable" >&2
   sleep 1
  done
  status=0
  wait "$pid" || status=$?
+ echo "k6 rate=$rate exit=$status"
  sql < tests/load/check.sql
  test "$status" -eq 0 || exit "$status"
 done

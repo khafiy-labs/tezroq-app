@@ -2,6 +2,7 @@ package database
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -48,6 +49,28 @@ func checkQuotes(t *testing.T, dsn string) {
 	in := func(fn func(tx pgx.Tx) error) error { return WithinTx(ctx, pool, fn) }
 	template, err := industries.New("furniture", 1, warehouse, time.Now())
 	must(err)
+	h := sha256.Sum256([]byte("quote-seller"))
+	_, err = admin.Exec(ctx, `INSERT INTO tezroq.sessions(digest,provider,external_id,organization_id,store_id) VALUES ($1,'email','multi@example.org',$2,$3)`, h[:], seedAtlas, yunusobod)
+	must(err)
+	router := chi.NewRouter()
+	store.Handler{DB: pool, Origin: "https://example.org"}.Register(router)
+	quote.Register(router, store.Handler{DB: pool, Origin: "https://example.org"})
+	call := func(method, path, body string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest(method, "/api/v1/stores/"+yunusobod+path, strings.NewReader(body))
+		r.Header.Set("Origin", "https://example.org")
+		r.AddCookie(&http.Cookie{Name: "__Host-session", Value: "quote-seller"})
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s %s: got %d want %d: %s", method, path, w.Code, want, w.Body)
+		}
+		return w.Body.String()
+	}
+	body, err := json.Marshal(template.Settings)
+	must(err)
+	call("PATCH", "/settings", string(body), 200)
+	call("PATCH", "/settings", string(body), 409)
 	offers := template.Demo.Quotes
 	week := offers[1].ValidUntil
 	percent := template.Modules["prepayment"]["percent"].(int)
@@ -232,23 +255,6 @@ func checkQuotes(t *testing.T, dsn string) {
 	}
 
 	// HTTP: the seller reads the quote and gets 409 for a stale version.
-	h := sha256.Sum256([]byte("quote-seller"))
-	_, err = admin.Exec(ctx, `INSERT INTO tezroq.sessions(digest,provider,external_id,organization_id,store_id) VALUES ($1,'email','multi@example.org',$2,$3)`, h[:], seedAtlas, yunusobod)
-	must(err)
-	router := chi.NewRouter()
-	quote.Register(router, store.Handler{DB: pool, Origin: "https://example.org"})
-	call := func(method, path, body string, want int) string {
-		t.Helper()
-		r := httptest.NewRequest(method, "/api/v1/stores/"+yunusobod+path, strings.NewReader(body))
-		r.Header.Set("Origin", "https://example.org")
-		r.AddCookie(&http.Cookie{Name: "__Host-session", Value: "quote-seller"})
-		w := httptest.NewRecorder()
-		router.ServeHTTP(w, r)
-		if w.Code != want {
-			t.Fatalf("%s %s: got %d want %d: %s", method, path, w.Code, want, w.Body)
-		}
-		return w.Body.String()
-	}
 	got := call("GET", "/quotes/"+id, "", 200)
 	if !strings.Contains(got, request) || !strings.Contains(got, `"status":"converted"`) || !strings.Contains(got, `"required_advance_minor":135000000`) || !strings.Contains(got, task) {
 		t.Fatalf("quote read: %s", got)
