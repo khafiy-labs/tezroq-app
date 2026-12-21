@@ -76,6 +76,9 @@ func TestMonitoringPostgres(t *testing.T) {
 	check := func(path string, status int) string {
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Header().Get("X-Request-ID") == "" {
+			t.Fatalf("%s missing request ID", path)
+		}
 		if w.Code != status {
 			t.Fatalf("%s got %d", path, w.Code)
 		}
@@ -90,6 +93,9 @@ func TestMonitoringPostgres(t *testing.T) {
 	_, err = worker.Exec(ctx, "UPDATE jobs.monitor SET dispatched=now(),stock=tezroq.stock_alerts(),journal=(SELECT count(*) FROM tezroq.report_alerts())")
 	must(err)
 	check("/health/worker", 200)
+	_, err = worker.Exec(ctx, "UPDATE jobs.monitor SET dispatched=now()-interval '31 seconds'")
+	must(err)
+	check("/health/worker", 503)
 	body := check("/metrics", 200)
 	for _, file := range []string{"alerts.yml", "alerts.test.yml"} {
 		rules, err := os.ReadFile("../../ops/monitoring/" + file)
