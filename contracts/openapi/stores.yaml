@@ -340,6 +340,8 @@ paths:
         gone, the server sends `event: closed` with `{"code": ...}` and ends
         the stream. A comment line keeps an idle stream alive every 15 seconds.
       responses:
+        '429':
+          description: Two concurrent streams per user per API instance (STREAM_LIMIT).
         '200':
           description: Event stream
           content:

@@ -54,6 +54,8 @@ paths:
           image/webp: {}
       responses:
         '200': *links
+        '429':
+          description: Two concurrent uploads per user per API instance (UPLOAD_LIMIT).
         default: *error
   /stores/{store_id}/media/{id}:
     get:

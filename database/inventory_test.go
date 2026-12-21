@@ -219,6 +219,12 @@ func checkReservations(t *testing.T, p *pgxpool.Pool, admin *pgx.Conn) {
 		}); err != nil {
 			t.Fatal(err)
 		}
+		// A delayed sweep must not make an expired slot look full.
+		var stale string
+		if err := admin.QueryRow(ctx, `INSERT INTO tezroq.reservations(organization_id,store_id,actor_id,batch_hash,expires_at,slot_id,slot_units)
+ VALUES($1,$2,$3,'stale',now()-interval '1 minute',$4,2) RETURNING id`, seedAtlas, seedChil, seedMulti, slot).Scan(&stale); err != nil {
+			t.Fatal(err)
+		}
 		start := make(chan struct{})
 		type outcome struct {
 			i   int
@@ -240,6 +246,9 @@ func checkReservations(t *testing.T, p *pgxpool.Pool, admin *pgx.Conn) {
 			} else if !errors.Is(r.err, inventory.ErrCapacity) {
 				t.Errorf("unexpected rejection: %v", r.err)
 			}
+		}
+		if _, err := admin.Exec(ctx, "DELETE FROM tezroq.reservations WHERE id=$1", stale); err != nil {
+			t.Fatal(err)
 		}
 		if winner < 0 {
 			t.Fatal("no winner")
@@ -273,6 +282,24 @@ func checkExpiry(t *testing.T, p *pgxpool.Pool, url string) {
  WHERE status='active' AND expires_at BETWEEN clock_timestamp()+interval '14 minutes' AND clock_timestamp()+interval '15 minutes'`)
 	if err != nil || tag.RowsAffected() != 1 {
 		t.Fatalf("default deadline: %v, %v", tag, err)
+	}
+	// A full page of broken holds must not starve the next deadline.
+	_, err = admin.Exec(ctx, `INSERT INTO tezroq.reservations(organization_id,store_id,actor_id,batch_hash,expires_at)
+ SELECT organization_id,store_id,actor_id,convert_to('broken-'||n,'UTF8'),now()-interval '2 hours'
+ FROM (SELECT * FROM tezroq.reservations WHERE status='active' LIMIT 1) r CROSS JOIN generate_series(1,100) n;
+ ALTER TABLE tezroq.reservations ADD CONSTRAINT broken_page CHECK(status!='released' OR substring(batch_hash from 1 for 7)!='broken-'::bytea) NOT VALID`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inventory.Sweep(ctx, p) == nil {
+		t.Fatal("missing sweep error")
+	}
+	var released bool
+	if err = admin.QueryRow(ctx, "SELECT count(*)=1 FROM tezroq.stock_movements WHERE request_key LIKE 'expiry/%'").Scan(&released); err != nil || !released {
+		t.Fatal("later hold starved", err)
+	}
+	if _, err = admin.Exec(ctx, "ALTER TABLE tezroq.reservations DROP CONSTRAINT broken_page; DELETE FROM tezroq.reservations WHERE substring(batch_hash from 1 for 7)='broken-'::bytea"); err != nil {
+		t.Fatal(err)
 	}
 	for range 2 {
 		if err = inventory.Sweep(ctx, p); err != nil {

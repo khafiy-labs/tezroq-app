@@ -3,6 +3,8 @@ package inventory
 import (
 	"context"
 	"fmt"
+	"github.com/khafiy-labs/tezroq-app/database/transaction"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -10,30 +12,42 @@ import (
 
 // Sweep retries overdue batches independently, including those missed during downtime.
 func Sweep(ctx context.Context, p *pgxpool.Pool) error {
-	rows, err := p.Query(ctx, `SELECT organization_id,store_id,id FROM tezroq.reservations
- WHERE status='active' AND expires_at<=statement_timestamp() ORDER BY expires_at,id LIMIT 100`)
-	if err != nil {
-		return err
-	}
-	type batch struct{ org, shop, id string }
-	batches, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (batch, error) {
-		var b batch
-		err := row.Scan(&b.org, &b.shop, &b.id)
-		return b, err
-	})
-	if err != nil {
-		return err
-	}
 	var first error
-	for _, b := range batches {
-		err = pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error {
-			return expire(ctx, tx, b.org, b.shop, b.id)
-		})
-		if err != nil && first == nil {
-			first = err
+	var after time.Time
+	last := "00000000-0000-0000-0000-000000000000"
+	cutoff := time.Now()
+	for {
+		rows, err := p.Query(ctx, `SELECT organization_id,store_id,id,expires_at FROM tezroq.reservations
+ WHERE status='active' AND expires_at<=$1 AND (expires_at,id)>($2,$3::uuid) ORDER BY expires_at,id LIMIT 100`, cutoff, after, last)
+		if err != nil {
+			return err
 		}
+		type batch struct {
+			org, shop, id string
+			deadline      time.Time
+		}
+		batches, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (batch, error) {
+			var b batch
+			err := row.Scan(&b.org, &b.shop, &b.id, &b.deadline)
+			return b, err
+		})
+		if err != nil {
+			return err
+		}
+		for _, b := range batches {
+			err = transaction.WithinRetryableTx(ctx, p, func(tx pgx.Tx) error {
+				return expire(ctx, tx, b.org, b.shop, b.id)
+			})
+			if err != nil && first == nil {
+				first = err
+			}
+		}
+		if len(batches) < 100 {
+			return first
+		}
+		tail := batches[len(batches)-1]
+		after, last = tail.deadline, tail.id
 	}
-	return first
 }
 
 func expire(ctx context.Context, tx pgx.Tx, org, shop, id string) error {

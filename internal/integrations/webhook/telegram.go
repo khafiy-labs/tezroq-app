@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"io"
 	"net/http"
 	"regexp"
@@ -83,7 +84,7 @@ func Telegram(pool *pgxpool.Pool, ref, secret string) http.HandlerFunc {
 		}
 		ctx := r.Context()
 		status, duplicate := 0, false
-		err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		err = transaction.WithinRetryableTx(ctx, pool, func(tx pgx.Tx) error {
 			// Row level security exposes only this bot and sender.
 			if _, e := tx.Exec(ctx, `SELECT set_config('app.telegram_bot',$1,true),set_config('app.telegram_sender',$2,true)`,
 				strconv.FormatInt(bot, 10), strconv.FormatInt(c.From.ID, 10)); e != nil {

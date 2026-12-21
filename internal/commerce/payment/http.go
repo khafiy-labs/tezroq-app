@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"io"
 	"net/http"
 	"strconv"
@@ -37,6 +38,10 @@ func (p problem) WriteError(w http.ResponseWriter) {
 	json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message_key": "payment." + strings.ToLower(code), "request_id": p.request, "fields": []any{}}})
 }
 func failure(r *http.Request, err error) error {
+	if transaction.Retryable(err) {
+		return err
+	}
+
 	var db *pgconn.PgError
 	status := 500
 	switch {
@@ -106,13 +111,17 @@ func Register(router chi.Router, h store.Handler, s Sandbox) {
 				return
 			}
 			var id string
-			err = pgx.BeginFunc(r.Context(), h.DB, func(tx pgx.Tx) error {
+			err = transaction.WithinRetryableTx(r.Context(), h.DB, func(tx pgx.Tx) error {
 				var saveErr error
 				id, saveErr = s.Callback(r.Context(), tx, s.Expected, e, sig)
 				return saveErr
 			})
 			if err != nil {
-				failure(r, err).(problem).WriteError(w)
+				if transaction.Retryable(err) {
+					problem{409, middleware.GetReqID(r.Context())}.WriteError(w)
+				} else {
+					failure(r, err).(problem).WriteError(w)
+				}
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")

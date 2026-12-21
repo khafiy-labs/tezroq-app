@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"io"
 	"net/http"
 	"strings"
@@ -48,7 +49,7 @@ func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 		var ids result
 		quota := errors.New("session quota")
 		unauthorized := false
-		err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		err = transaction.WithinRetryableTx(ctx, pool, func(tx pgx.Tx) error {
 			email, err := login.SellerEmail(ctx, tx, cookie.Value)
 			if err != nil {
 				unauthorized = errors.Is(err, pgx.ErrNoRows)
