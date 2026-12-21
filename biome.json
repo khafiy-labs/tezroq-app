@@ -5,7 +5,13 @@
 			"tests/**",
 			"apps/**",
 			"packages/**",
-			"!!apps/*/dist"
+			"!!apps/*/dist",
+			"!packages/design-tokens/tokens.css"
 		]
+	},
+	"css": {
+		"parser": {
+			"tailwindDirectives": true
+		}
 	}
 }

@@ -1,5 +1,17 @@
+import { AlertDialog } from "@base-ui/react/alert-dialog";
+import { cva, type VariantProps } from "class-variance-authority";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
+import { Button } from "./button";
+import { cn } from "./cn";
+
+const controlClass =
+	"mt-1.5 block w-full min-w-0 rounded-sm border border-border bg-panel px-3 py-2 type-input text-ink placeholder:text-muted focus-visible:border-focus focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-focus user-invalid:border-danger";
+const fileControl = cn(
+	controlClass,
+	"type-small file:me-3 file:rounded-xs file:border-0 file:bg-accent-soft file:px-3 file:py-1.5 file:font-semibold file:text-link",
+);
+const fieldLabel = "flex min-w-0 flex-col type-small font-semibold";
 
 export type Field = {
 	name: string;
@@ -13,21 +25,26 @@ export type Field = {
 	| { kind: "money" | "quantity" | "checkbox" | "image" }
 );
 
-type Input = Pick<Field, "name" | "required"> & { id?: string };
-export function MoneyInput(props: Input) {
+type Input = Pick<Field, "name" | "required"> & {
+	id?: string;
+	className?: string;
+};
+export function MoneyInput({ className, ...props }: Input) {
 	return (
 		<input
 			{...props}
+			className={cn(controlClass, "text-end tabular-nums", className)}
 			inputMode="decimal"
 			pattern="[0-9]{1,16}([.,][0-9]{1,2})?"
 			placeholder="125000.00"
 		/>
 	);
 }
-export function QuantityInput(props: Input) {
+export function QuantityInput({ className, ...props }: Input) {
 	return (
 		<input
 			{...props}
+			className={cn(controlClass, "text-end tabular-nums", className)}
 			inputMode="decimal"
 			pattern="[0-9]{1,14}([.,][0-9]{1,6})?"
 			placeholder="1.000000"
@@ -47,6 +64,7 @@ export function FieldRenderer({ field }: { field: Field }) {
 				return (
 					<input
 						{...props}
+						className={controlClass}
 						pattern=".*\S.*"
 						minLength={field.min}
 						maxLength={field.max}
@@ -58,6 +76,7 @@ export function FieldRenderer({ field }: { field: Field }) {
 				return (
 					<input
 						{...props}
+						className={controlClass}
 						type={kind}
 						min={field.min}
 						max={field.max}
@@ -65,13 +84,30 @@ export function FieldRenderer({ field }: { field: Field }) {
 					/>
 				);
 			case "checkbox":
-				return <input {...props} type="checkbox" />;
+				return (
+					<input
+						{...props}
+						className="size-4.5 accent-accent"
+						type="checkbox"
+					/>
+				);
 			case "image":
-				return <input {...props} type="file" accept="image/*" />;
+				return (
+					<input
+						{...props}
+						className={fileControl}
+						type="file"
+						accept="image/*"
+					/>
+				);
 			case "select":
 			case "multi-select":
 				return (
-					<select {...props} multiple={kind === "multi-select"}>
+					<select
+						{...props}
+						className={controlClass}
+						multiple={kind === "multi-select"}
+					>
 						{kind === "select" && <option value="" />}
 						{field.options.map((value) => (
 							<option key={value} value={value}>
@@ -84,9 +120,27 @@ export function FieldRenderer({ field }: { field: Field }) {
 				throw new Error("Unknown field kind");
 		}
 	}
-	return (
-		<label htmlFor={props.id}>
+	const text = (
+		<span className="text-ink">
 			{label}
+			{required && (
+				<span aria-hidden="true" className="ms-0.5 text-danger">
+					*
+				</span>
+			)}
+		</span>
+	);
+	return kind === "checkbox" ? (
+		<label
+			htmlFor={props.id}
+			className="flex min-w-0 flex-row-reverse items-center justify-end gap-2 type-small font-semibold"
+		>
+			{text}
+			{control()}
+		</label>
+	) : (
+		<label htmlFor={props.id} className={fieldLabel}>
+			{text}
 			{control()}
 		</label>
 	);
@@ -161,9 +215,10 @@ export function MediaUploader({
 	onSelect: (file: File | undefined) => void;
 }) {
 	return (
-		<label>
-			{label}
+		<label className={fieldLabel}>
+			<span className="text-ink">{label}</span>
 			<input
+				className={fileControl}
 				type="file"
 				accept="image/png,image/jpeg,image/webp"
 				onChange={(e) => onSelect(e.target.files?.[0])}
@@ -181,9 +236,10 @@ export function VariantBuilder({
 	onChange: (values: string[]) => void;
 }) {
 	return (
-		<label>
-			{label}
+		<label className={fieldLabel}>
+			<span className="text-ink">{label}</span>
 			<input
+				className={controlClass}
 				onChange={(e) =>
 					onChange([
 						...new Set(
@@ -195,7 +251,9 @@ export function VariantBuilder({
 					])
 				}
 			/>
-			<output>{values.join(" · ")}</output>
+			<output className="mt-1.5 type-small font-normal text-muted">
+				{values.join(" · ")}
+			</output>
 		</label>
 	);
 }
@@ -207,9 +265,13 @@ export function FilterBar({
 	onChange: (query: string) => void;
 }) {
 	return (
-		<label>
-			{label}
-			<input type="search" onChange={(e) => onChange(e.target.value)} />
+		<label className={cn(fieldLabel, "mt-6 max-w-md")}>
+			<span className="text-ink">{label}</span>
+			<input
+				className={controlClass}
+				type="search"
+				onChange={(e) => onChange(e.target.value)}
+			/>
 		</label>
 	);
 }
@@ -223,12 +285,16 @@ export function DataTable<T extends { id: string }>({
 	empty: string;
 }) {
 	return rows.length ? (
-		<div style={{ overflowX: "auto" }}>
-			<table>
+		<div className="mt-4 overflow-x-auto rounded-md border border-divider bg-panel">
+			<table className="w-full border-collapse type-table">
 				<thead>
 					<tr>
 						{columns.map((c) => (
-							<th key={c.label} scope="col">
+							<th
+								key={c.label}
+								scope="col"
+								className="bg-panel-sunken px-3 py-2.5 text-start type-caption whitespace-nowrap text-muted"
+							>
 								{c.label}
 							</th>
 						))}
@@ -236,9 +302,14 @@ export function DataTable<T extends { id: string }>({
 				</thead>
 				<tbody>
 					{rows.map((row) => (
-						<tr key={row.id}>
+						<tr key={row.id} className="hover:bg-panel-sunken">
 							{columns.map((c) => (
-								<td key={c.label}>{c.cell(row)}</td>
+								<td
+									key={c.label}
+									className="border-t border-divider px-3 py-2.5 text-start align-middle"
+								>
+									{c.cell(row)}
+								</td>
 							))}
 						</tr>
 					))}
@@ -246,11 +317,70 @@ export function DataTable<T extends { id: string }>({
 			</table>
 		</div>
 	) : (
-		<p>{empty}</p>
+		<p className="mt-4 type-body text-muted">{empty}</p>
 	);
 }
-export function StatusBadge({ children }: { children: ReactNode }) {
-	return <strong className="badge">{children}</strong>;
+export const badgeVariants = cva(
+	"inline-flex h-6 items-center gap-1.5 rounded-full ps-2 pe-2.5 type-caption whitespace-nowrap before:size-1.5 before:rounded-full before:bg-current",
+	{
+		variants: {
+			tone: {
+				neutral: "bg-neutral-soft text-muted",
+				warning: "bg-warning-soft text-warning",
+				info: "bg-info-soft text-info",
+				accent: "bg-accent text-on-accent",
+				success: "bg-success-soft text-success",
+				danger: "bg-danger-soft text-danger",
+			},
+		},
+		defaultVariants: { tone: "neutral" },
+	},
+);
+export type Tone = NonNullable<VariantProps<typeof badgeVariants>["tone"]>;
+
+const tones: Record<string, Tone> = {
+	pending: "warning",
+	partial: "warning",
+	held: "warning",
+	awaiting_pickup: "warning",
+	quoted: "warning",
+	review: "warning",
+	expired: "warning",
+	confirmed: "info",
+	processing: "info",
+	assigned: "info",
+	in_transit: "info",
+	committed: "info",
+	active: "info",
+	ready: "accent",
+	accepted: "accent",
+	completed: "success",
+	paid: "success",
+	delivered: "success",
+	picked_up: "success",
+	consumed: "success",
+	converted: "success",
+	published: "success",
+	cancelled: "danger",
+	failed: "danger",
+	returned: "danger",
+	rejected: "danger",
+	full: "danger",
+};
+/** Maps a status code to its badge tone; unknown codes stay neutral. */
+export function toneOf(status: string): Tone {
+	return tones[status] ?? "neutral";
+}
+
+/** Status label. Always pass the translated word: colour alone never carries the state. */
+export function StatusBadge({
+	children,
+	tone,
+}: {
+	children: ReactNode;
+	tone?: Tone;
+}) {
+	return <span className={badgeVariants({ tone })}>{children}</span>;
 }
 export function PermissionGate({
 	allowed,
@@ -270,43 +400,60 @@ export function ActivityTimeline({
 	events: { id: string; time: string; text: string }[];
 }) {
 	return (
-		<ol>
+		<ol className="mt-4 list-none p-0">
 			{events.map((e) => (
-				<li key={e.id}>
-					<time dateTime={e.time}>{e.time.slice(11, 19)} UTC</time> · {e.text}
+				<li
+					key={e.id}
+					className="relative pb-4 ps-6 type-small text-ink before:absolute before:start-[5px] before:top-1 before:size-2.5 before:rounded-full before:border-2 before:border-border before:bg-panel after:absolute after:start-[9.5px] after:top-4.5 after:bottom-0.5 after:w-px after:bg-divider last:pb-0 last:after:hidden first:before:border-accent first:before:bg-accent"
+				>
+					<time className="text-muted" dateTime={e.time}>
+						{e.time.slice(11, 19)} UTC
+					</time>{" "}
+					· {e.text}
 				</li>
 			))}
 		</ol>
 	);
 }
+/** Confirmation for risky actions. Escape, the backdrop's close and Cancel all call onCancel. */
 export function ConfirmDialog({
 	title,
 	cancel,
 	confirm,
 	onConfirm,
 	onCancel,
+	tone = "primary",
 }: {
 	title: string;
 	cancel: string;
 	confirm: string;
 	onConfirm: () => void;
 	onCancel: () => void;
+	tone?: "primary" | "danger";
 }) {
 	return (
-		<dialog
-			aria-label={title}
-			ref={(node) => {
-				if (node && !node.open) node.showModal();
+		<AlertDialog.Root
+			open
+			onOpenChange={(open) => {
+				if (!open) onCancel();
 			}}
-			onCancel={onCancel}
 		>
-			<p>{title}</p>
-			<button type="button" onClick={onCancel}>
-				{cancel}
-			</button>{" "}
-			<button type="button" onClick={onConfirm}>
-				{confirm}
-			</button>
-		</dialog>
+			<AlertDialog.Portal>
+				<AlertDialog.Backdrop className="fixed inset-0 bg-scrim" />
+				<AlertDialog.Popup className="fixed top-1/2 left-1/2 flex w-[min(calc(100%-2rem),25rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-md bg-panel-raised p-5 text-ink shadow-pop">
+					<AlertDialog.Title className="m-0 type-heading text-ink">
+						{title}
+					</AlertDialog.Title>
+					<div className="mt-2 flex flex-wrap justify-end gap-2">
+						<AlertDialog.Close render={<Button variant="secondary" />}>
+							{cancel}
+						</AlertDialog.Close>
+						<Button variant={tone} onClick={onConfirm}>
+							{confirm}
+						</Button>
+					</div>
+				</AlertDialog.Popup>
+			</AlertDialog.Portal>
+		</AlertDialog.Root>
 	);
 }
