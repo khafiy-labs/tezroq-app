@@ -772,6 +772,16 @@ func checkCheckout(t *testing.T, dsn string) {
 			data[k] = quote[k]
 		}
 		body := encode()
+		// Sequence increments survive rollback. Fail the first insert after body decoding.
+		must(execOK(admin.Exec(ctx, `CREATE SEQUENCE tezroq.retry_once;
+ CREATE FUNCTION tezroq.inject_deadlock() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+ BEGIN
+ IF nextval('tezroq.retry_once')=1 THEN RAISE EXCEPTION 'test deadlock' USING ERRCODE='40P01'; END IF;
+ RETURN NEW; END $$;
+ CREATE TRIGGER deadlock BEFORE INSERT ON tezroq.orders FOR EACH ROW EXECUTE FUNCTION tezroq.inject_deadlock()`)))
+		defer func() {
+			must(execOK(admin.Exec(ctx, "DROP TRIGGER deadlock ON tezroq.orders; DROP FUNCTION tezroq.inject_deadlock(); DROP SEQUENCE tezroq.retry_once")))
+		}()
 		responses := make(chan *httptest.ResponseRecorder, 20)
 		for range 20 {
 			go func() { responses <- call("POST", "checkout", "http-sale", body) }()

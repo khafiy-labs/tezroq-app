@@ -3,6 +3,7 @@ package inventory
 import (
 	"encoding/json"
 	"errors"
+	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"io"
 	"net/http"
 	"strconv"
@@ -34,6 +35,10 @@ func (p problem) WriteError(w http.ResponseWriter) {
 	json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message_key": "inventory." + strings.ToLower(code), "request_id": p.request, "fields": []any{}}})
 }
 func failure(r *http.Request, err error) error {
+	if transaction.Retryable(err) {
+		return err
+	}
+
 	var db *pgconn.PgError
 	status := 500
 	switch {

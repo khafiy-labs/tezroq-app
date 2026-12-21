@@ -3,6 +3,7 @@ package events
 import (
 	"context"
 	"errors"
+	"github.com/khafiy-labs/tezroq-app/database/transaction"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
@@ -30,7 +31,7 @@ func (t target) deliver(ctx context.Context, bot string, email integrations.Send
 
 func (w *receiver) notify(ctx context.Context, org, store, id string) error {
 	scoped := func(run func(pgx.Tx) error) error {
-		return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+		return transaction.WithinRetryableTx(ctx, w.pool, func(tx pgx.Tx) error {
 			if _, err := tx.Exec(ctx, `SELECT set_config('app.organization_id',$1,true),set_config('app.store_id',$2,true)`, org, store); err != nil {
 				return err
 			}
@@ -39,6 +40,7 @@ func (w *receiver) notify(ctx context.Context, org, store, id string) error {
 	}
 	var pending []target
 	err := scoped(func(tx pgx.Tx) error {
+		pending = nil
 		rows, err := tx.Query(ctx, `SELECT t.user_id::text,t.locale,c.channel,coalesce(t.address,''),coalesce(t.chat_id,0)
  FROM tezroq.notification_targets t CROSS JOIN (VALUES ('telegram'),('email')) c(channel)
  WHERE ((c.channel='telegram' AND t.telegram) OR (c.channel='email' AND t.address IS NOT NULL))

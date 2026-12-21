@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -132,7 +133,11 @@ func checkRoles(t *testing.T, p *pgxpool.Pool, url string) {
 	}
 
 	router := chi.NewRouter()
-	objects := &fakeMedia{}
+	objects := &fakeMedia{onPut: func() {
+		if p.Stat().AcquiredConns() != 0 {
+			t.Error("object PUT held pool connection")
+		}
+	}}
 	handler := store.Handler{DB: p, Origin: origin, Media: objects}
 	handler.Register(router)
 	call := func(method, path, user, body string) (int, map[string]any) {
@@ -140,6 +145,13 @@ func checkRoles(t *testing.T, p *pgxpool.Pool, url string) {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Origin", origin)
 		req.Header.Set("Content-Type", "image/webp")
+		if strings.HasSuffix(path, "/complete") {
+			req.Body = io.NopCloser(&checkedReader{strings.NewReader(body), func() {
+				if p.Stat().AcquiredConns() != 0 {
+					t.Error("body read held pool connection")
+				}
+			}})
+		}
 		req.AddCookie(&http.Cookie{Name: "__Host-session", Value: "role-" + user})
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
@@ -253,12 +265,18 @@ func checkRoles(t *testing.T, p *pgxpool.Pool, url string) {
 }
 
 type fakeMedia struct {
+	onPut           func()
 	signed, deleted int
 	fail            bool
 }
 
-func (*fakeMedia) Put(context.Context, string, string, []byte) error { return nil }
-func (f *fakeMedia) URL(context.Context, string) (string, error)     { f.signed++; return "temporary", nil }
+func (f *fakeMedia) Put(context.Context, string, string, []byte) error {
+	if f.onPut != nil {
+		f.onPut()
+	}
+	return nil
+}
+func (f *fakeMedia) URL(context.Context, string) (string, error) { f.signed++; return "temporary", nil }
 func (f *fakeMedia) Delete(context.Context, string) error {
 	if f.fail {
 		return context.DeadlineExceeded
@@ -266,3 +284,10 @@ func (f *fakeMedia) Delete(context.Context, string) error {
 	f.deleted++
 	return nil
 }
+
+type checkedReader struct {
+	source io.Reader
+	check  func()
+}
+
+func (r *checkedReader) Read(b []byte) (int, error) { r.check(); return r.source.Read(b) }

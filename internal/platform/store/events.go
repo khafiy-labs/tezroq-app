@@ -28,6 +28,7 @@ const lag = 10 * time.Second
 
 // stream remembers what was sent so that the look-back sends nothing twice.
 type stream struct {
+	user  string
 	since time.Time
 	sent  map[string]time.Time
 }
@@ -57,6 +58,7 @@ func (h Handler) poll(ctx context.Context, cookie, storeID string, st *stream) (
 		if err != nil {
 			return err
 		}
+		st.user = user
 		if st.sent == nil {
 			st.sent = map[string]time.Time{}
 			return tx.QueryRow(ctx, "SELECT now()").Scan(&st.since)
@@ -112,6 +114,11 @@ func (h Handler) events(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
+	if !streams.acquire(st.user) {
+		fail(w, &apiError{429, "STREAM_LIMIT", ""})
+		return
+	}
+	defer streams.release(st.user)
 	rc := http.NewResponseController(w)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "private, no-store")

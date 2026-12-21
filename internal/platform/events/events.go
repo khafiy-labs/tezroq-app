@@ -4,6 +4,7 @@ package events
 import (
 	"context"
 	"errors"
+	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
 	"log/slog"
 	"math/rand/v2"
@@ -30,7 +31,7 @@ type receiver struct {
 
 func (w *receiver) Work(ctx context.Context, job *river.Job[Receipt]) error {
 	var org, store, kind string
-	err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+	err := transaction.WithinRetryableTx(ctx, w.pool, func(tx pgx.Tx) error {
 		// Never accept tenant identifiers from the job.
 		if err := tx.QueryRow(ctx, `SELECT organization_id::text,store_id::text,kind FROM tezroq.outbox
  WHERE id=$1 AND dispatched_at IS NOT NULL`, job.Args.EventID).Scan(&org, &store, &kind); err != nil {
@@ -63,7 +64,7 @@ func newClient(pool *pgxpool.Pool, token string, send integrations.Send) (*river
 }
 
 func Dispatch(ctx context.Context, pool *pgxpool.Pool, client *river.Client[pgx.Tx]) error {
-	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+	return transaction.WithinRetryableTx(ctx, pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT id::text FROM tezroq.outbox WHERE dispatched_at IS NULL
  ORDER BY created_at,id LIMIT 100 FOR UPDATE SKIP LOCKED`)
 		if err != nil {
@@ -135,7 +136,7 @@ func (*receiver) NextRetry(job *river.Job[Receipt]) time.Time {
 // Replay is for trusted worker maintenance. Require the operator's authorized
 // store to match the persisted event. Only one caller can claim a discard.
 func Replay(ctx context.Context, pool *pgxpool.Pool, jobID int64, org, store, actor, request string) error {
-	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+	return transaction.WithinRetryableTx(ctx, pool, func(tx pgx.Tx) error {
 		var event string
 		err := tx.QueryRow(ctx, `UPDATE jobs.river_job j SET state='available',attempt=0,
  max_attempts=$4,finalized_at=NULL,scheduled_at=now()

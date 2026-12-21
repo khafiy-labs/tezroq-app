@@ -3,9 +3,11 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"io"
 	"net/http"
 	"regexp"
@@ -95,6 +97,9 @@ func reply(w http.ResponseWriter, status int, body any) {
 }
 
 func fail(w http.ResponseWriter, err error) {
+	if transaction.Retryable(err) {
+		err = &apiError{409, "CONFLICT", ""}
+	}
 	if custom, ok := err.(interface{ WriteError(http.ResponseWriter) }); ok {
 		custom.WriteError(w)
 		return
@@ -159,42 +164,7 @@ func (h Handler) SellerStatus(w http.ResponseWriter, r *http.Request, write bool
 }
 
 func (h Handler) sellerStatus(w http.ResponseWriter, r *http.Request, write bool, status int, reserve bool, fn func(pgx.Tx, string, *login.Seller) (any, error)) {
-	if write && (h.Origin == "" || r.Header.Get("Origin") != h.Origin) {
-		fail(w, errOrigin)
-		return
-	}
-	cookie, err := r.Cookie("__Host-session")
-	if err != nil || cookie.Value == "" {
-		fail(w, errUnauthorized)
-		return
-	}
-	var out any
-	err = pgx.BeginFunc(r.Context(), h.DB, func(tx pgx.Tx) error {
-		s, err := login.LockSeller(r.Context(), tx, cookie.Value, reserve)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return errUnauthorized
-		}
-		if err != nil {
-			return err
-		}
-		var userID string
-		err = tx.QueryRow(r.Context(), "SELECT id::text FROM tezroq.users WHERE email=$1", s.Email).Scan(&userID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			// A verified email without any store yet.
-			userID = ""
-		} else if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(r.Context(), `SELECT set_config('app.actor_id',$1,true), set_config('app.request_id',$2,true)`, userID, middleware.GetReqID(r.Context())); err != nil {
-			return err
-		}
-		selected := s
-		out, err = fn(tx, userID, &s)
-		if err == nil && s != selected {
-			return login.SelectStore(r.Context(), tx, cookie.Value, s.OrganizationID, s.StoreID)
-		}
-		return err
-	})
+	out, err := h.sellerTx(r, write, reserve, fn)
 	if err != nil {
 		fail(w, err)
 		return
@@ -572,4 +542,51 @@ func (h Handler) export(w http.ResponseWriter, r *http.Request) {
 		}
 		return map[string]string{"id": id, "status": state}, nil
 	})
+}
+
+func (h Handler) sellerTx(r *http.Request, write, reserve bool, fn func(pgx.Tx, string, *login.Seller) (any, error)) (any, error) {
+	if write && (h.Origin == "" || r.Header.Get("Origin") != h.Origin) {
+		return nil, errOrigin
+	}
+	cookie, err := r.Cookie("__Host-session")
+	if err != nil || cookie.Value == "" {
+		return nil, errUnauthorized
+	}
+	var out any
+	// Each JSON decoder bounds its reads. Replay only the consumed prefix on retry.
+	var prefix bytes.Buffer
+	original := r.Body
+	defer func() { r.Body = original }()
+
+	err = transaction.WithinRetryableTx(r.Context(), h.DB, func(tx pgx.Tx) error {
+		s, err := login.LockSeller(r.Context(), tx, cookie.Value, reserve)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errUnauthorized
+		}
+		if err != nil {
+			return err
+		}
+		var userID string
+		err = tx.QueryRow(r.Context(), "SELECT id::text FROM tezroq.users WHERE email=$1", s.Email).Scan(&userID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			// A verified email without any store yet.
+			userID = ""
+		} else if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(r.Context(), `SELECT set_config('app.actor_id',$1,true), set_config('app.request_id',$2,true)`, userID, middleware.GetReqID(r.Context())); err != nil {
+			return err
+		}
+		selected := s
+		if write && original != nil {
+			replay := bytes.NewReader(prefix.Bytes())
+			r.Body = io.NopCloser(io.MultiReader(replay, io.TeeReader(original, &prefix)))
+		}
+		out, err = fn(tx, userID, &s)
+		if err == nil && s != selected {
+			return login.SelectStore(r.Context(), tx, cookie.Value, s.OrganizationID, s.StoreID)
+		}
+		return err
+	})
+	return out, err
 }

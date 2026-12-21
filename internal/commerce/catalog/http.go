@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
@@ -38,6 +39,10 @@ var conflict = errors.New("version conflict")
 var forbidden = errors.New("forbidden")
 
 func failure(r *http.Request, out any, err error) error {
+	if transaction.Retryable(err) {
+		return err
+	}
+
 	if err == nil {
 		return nil
 	}
@@ -191,6 +196,9 @@ func Register(router chi.Router, h store.Handler) {
 			return err
 		})
 		if err != nil {
+			if transaction.Retryable(err) {
+				err = conflict
+			}
 			failure(r, nil, err).(problem).WriteError(w)
 			return
 		}

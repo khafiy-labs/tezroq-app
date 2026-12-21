@@ -63,6 +63,10 @@ func (h Handler) media(w http.ResponseWriter, r *http.Request) {
 		status = 201
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if !upload && r.Method == "POST" {
+		h.complete(w, r, id)
+		return
+	}
 	h.sellerStatus(w, r, r.Method == "POST", status, upload, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
@@ -102,26 +106,7 @@ func (h Handler) media(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		key := s.OrganizationID + "/" + s.StoreID + "/" + id
-		if r.Method == "POST" {
-			if ready {
-				return nil, &apiError{409, "ALREADY_COMPLETE", ""}
-			}
-			data, err := io.ReadAll(io.LimitReader(r.Body, maxUpload+1))
-			if err != nil {
-				return nil, invalidImage
-			}
-			thumb, cfg, err := preview(data, r.Header.Get("Content-Type"))
-			if err != nil {
-				return nil, err
-			}
-			typ, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-			if h.Media.Put(ctx, key, typ, data) != nil || h.Media.Put(ctx, key+".png", "image/png", thumb) != nil {
-				return nil, unavailable
-			}
-			if _, err = tx.Exec(ctx, "UPDATE tezroq.media SET expires_at=NULL,mime=$2,width=$3,height=$4 WHERE id=$1", id, typ, cfg.Width, cfg.Height); err != nil {
-				return nil, err
-			}
-		} else if !ready {
+		if !ready {
 			return nil, errNotFound
 		}
 		original, err := h.Media.URL(ctx, key)
@@ -137,7 +122,7 @@ func (h Handler) media(w http.ResponseWriter, r *http.Request) {
 }
 
 // Keep the reservation until both idempotent deletes succeed. Row locks
-// serialize cleanup with completion and other API replicas.
+// serialize cleanup workers. The cleanup policy skips active upload leases.
 func (h Handler) Cleanup(ctx context.Context) error {
 	return pgx.BeginFunc(ctx, h.DB, func(tx pgx.Tx) error {
 		var key string
@@ -153,4 +138,126 @@ func (h Handler) Cleanup(ctx context.Context) error {
 		}
 		return h.Media.Delete(ctx, key+".png")
 	})
+}
+
+// Claim the reservation before external I/O. Recheck the session, tenant,
+// permission and lease on commit. A crashed uploader cannot block it forever.
+func (h Handler) complete(w http.ResponseWriter, r *http.Request, id string) {
+	var owner, key string
+	var lease time.Time
+	var cfg image.Config
+	var typ string
+	finish := false
+	stage := func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
+		ctx := r.Context()
+		if s.StoreID != chi.URLParam(r, "store_id") {
+			return nil, errNotFound
+		}
+		if _, err := active(ctx, tx, user, s, access.MediaWrite); err != nil {
+			return nil, err
+		}
+		if h.Media == nil {
+			return nil, unavailable
+		}
+		if _, err := tx.Exec(ctx, "SELECT set_config('app.actor_id',$1,true)", user); err != nil {
+			return nil, err
+		}
+
+		if !uuidPattern.MatchString(id) {
+			return nil, errNotFound
+		}
+		k := s.OrganizationID + "/" + s.StoreID + "/" + id
+		if finish {
+			if owner != user || key != k {
+				return nil, errForbidden
+			}
+			tag, err := tx.Exec(ctx, "UPDATE tezroq.media SET expires_at=NULL,mime=$2,width=$3,height=$4,uploading_until=NULL WHERE id=$1 AND uploading_until=$5 AND uploading_until>clock_timestamp() AND expires_at>clock_timestamp()", id, typ, cfg.Width, cfg.Height, lease)
+			if err != nil {
+				return nil, err
+			}
+			if tag.RowsAffected() != 1 {
+				return nil, errNotFound
+			}
+			return nil, nil
+		}
+		owner, key = user, k
+		var ready, busy bool
+		err := tx.QueryRow(ctx, "SELECT expires_at IS NULL,coalesce(uploading_until>clock_timestamp(),false) FROM tezroq.media WHERE id=$1 AND (expires_at IS NULL OR expires_at>clock_timestamp()) FOR UPDATE", id).Scan(&ready, &busy)
+		if err == pgx.ErrNoRows {
+			return nil, errNotFound
+		}
+		if err != nil {
+			return nil, err
+		}
+		if ready || busy {
+			return nil, &apiError{409, "ALREADY_COMPLETE", ""}
+		}
+		return nil, tx.QueryRow(ctx, "UPDATE tezroq.media SET uploading_until=clock_timestamp()+interval '2 minutes' WHERE id=$1 RETURNING uploading_until", id).Scan(&lease)
+	}
+	if _, err := h.sellerTx(r, true, false, stage); err != nil {
+		fail(w, err)
+		return
+	}
+	defer func() {
+		if finish {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
+		defer cancel()
+		_, _ = h.sellerTx(r.WithContext(ctx), true, false, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
+			if user != owner || key != s.OrganizationID+"/"+s.StoreID+"/"+id {
+				return nil, errForbidden
+			}
+			if _, err := active(ctx, tx, user, s, access.MediaWrite); err != nil {
+				return nil, err
+			}
+			_, err := tx.Exec(ctx, "UPDATE tezroq.media SET uploading_until=NULL WHERE id=$1 AND uploading_until=$2", id, lease)
+			return nil, err
+		})
+	}()
+	if !uploads.acquire(owner) {
+		fail(w, &apiError{429, "UPLOAD_LIMIT", ""})
+		return
+	}
+	defer uploads.release(owner)
+	data, err := io.ReadAll(io.LimitReader(r.Body, maxUpload+1))
+	if err != nil {
+		fail(w, invalidImage)
+		return
+	}
+	thumb, cfg, err := preview(data, r.Header.Get("Content-Type"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	typ, _, _ = mime.ParseMediaType(r.Header.Get("Content-Type"))
+	ctx, cancel := context.WithDeadline(r.Context(), uploadDeadline(lease.Add(-time.Second)))
+	defer cancel()
+	if h.Media.Put(ctx, key, typ, data) != nil || h.Media.Put(ctx, key+".png", "image/png", thumb) != nil {
+		fail(w, unavailable)
+		return
+	}
+	finish = true
+	if _, err = h.sellerTx(r, true, false, stage); err != nil {
+		fail(w, err)
+		return
+	}
+	original, err := h.Media.URL(ctx, key)
+	if err != nil {
+		fail(w, unavailable)
+		return
+	}
+	small, err := h.Media.URL(ctx, key+".png")
+	if err != nil {
+		fail(w, unavailable)
+		return
+	}
+	reply(w, 200, map[string]string{"id": id, "url": original, "preview_url": small})
+}
+func uploadDeadline(end time.Time) time.Time {
+	limit := time.Now().Add(30 * time.Second)
+	if limit.Before(end) {
+		return limit
+	}
+	return end
 }

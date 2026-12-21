@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"io"
 	"net/http"
 	"strconv"
@@ -40,6 +41,10 @@ func (p problem) WriteError(w http.ResponseWriter) {
 	json.NewEncoder(w).Encode(result{"error": result{"code": code, "message_key": "cart." + strings.ToLower(code), "request_id": p.request, "fields": []any{}}})
 }
 func failure(r *http.Request, status int, err error) error {
+	if transaction.Retryable(err) {
+		return err
+	}
+
 	var db *pgconn.PgError
 	switch {
 	case err == nil && status < 400:
