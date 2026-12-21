@@ -1,5 +1,7 @@
-import { Navigation, NavIcon } from "./navigation";
-import { Menu, extra } from "./admin";
+import { NavIcon } from "./icons";
+import { Navigation } from "./navigation";
+import { Workspace } from "./workspace";
+import { Menu, extra, groups } from "./admin";
 import { StorePanel, Design } from "./stores";
 import { ProductExample } from "./example";
 import {
@@ -15,6 +17,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { messages } from "@tezroq/i18n";
 import "@tezroq/design-tokens/theme.css";
+import mark from "./assets/tezroq-symbol-primary.svg";
 import logoDark from "./assets/tezroq-horizontal-reverse.svg";
 import logo from "./assets/tezroq-horizontal-primary.svg";
 import { Button } from "./button";
@@ -72,10 +75,18 @@ export function mount(
 			document.documentElement.lang = lang;
 			document.documentElement.dataset.theme = dark ? "dark" : "light";
 			document.title = `${title} · ${messages[lang][app]} · Tezroq`;
-			if (previous.current !== path) main.current?.focus();
+			if (previous.current !== path) {
+				window.scrollTo(0, 0);
+				main.current?.focus({ preventScroll: true });
+			}
 			previous.current = path;
 		}, [lang, dark, path, title, app]);
 		const admin = app === "admin";
+		const [compact, setCompact] = useState(false);
+		const section =
+			groups.find(([, , keys]) => keys.some((k) => k === page))?.[
+				lang === "ru" ? 1 : 0
+			] ?? t.admin;
 		const language = (
 			<label
 				htmlFor="app-language"
@@ -123,32 +134,64 @@ export function mount(
 		return (
 			<div
 				className={cn(
-					"isolate mx-auto max-w-(--page-max) p-[clamp(1rem,4vw,3rem)] pt-[calc(var(--tg-safe-top,0px)+clamp(1rem,4vw,3rem))] pb-[calc(var(--tg-safe-bottom,0px)+clamp(1rem,4vw,3rem))]",
+					admin
+						? "isolate min-h-dvh bg-canvas [--bar:4.5rem] [--rail:15.5rem] md:grid md:grid-rows-[var(--bar)_1fr] md:grid-cols-[var(--rail)_minmax(0,1fr)]"
+						: "isolate mx-auto max-w-(--page-max) p-[clamp(1rem,4vw,3rem)] pt-[calc(var(--tg-safe-top,0px)+clamp(1rem,4vw,3rem))] pb-[calc(var(--tg-safe-bottom,0px)+clamp(1rem,4vw,3rem))]",
+					admin && compact && "md:[--rail:5rem]",
 					"max-md:pb-[calc(7rem+var(--tg-safe-bottom,0px))]",
 				)}
 			>
 				<a
-					className="absolute -top-40 start-4 z-10 rounded-sm border border-border bg-panel px-3 py-2 text-ink focus:top-4"
+					className="fixed -top-40 start-4 z-50 rounded-sm border border-border bg-panel px-3 py-2 text-ink focus:top-4"
 					href="#content"
 				>
 					{t.skip}
 				</a>
-				<header className="flex flex-wrap items-center gap-3 pb-2 max-[355px]:gap-2">
-					<span className="me-auto flex min-w-0 items-center gap-2">
-						<img
-							src={logo}
-							alt="Tezroq"
-							className="h-8 w-auto max-[355px]:h-6 dark:hidden"
-						/>
-						<img
-							src={logoDark}
-							alt="Tezroq"
-							className="hidden h-8 w-auto max-[355px]:h-6 dark:block"
-						/>
-						<span className="hidden type-heading text-muted sm:inline">
-							/ {t[app]}
+				<header
+					className={cn(
+						"flex items-center gap-3 max-[355px]:gap-2",
+						admin
+							? "sticky top-0 z-30 col-span-full min-h-(--bar) border-b border-divider bg-panel px-4 pt-(--tg-safe-top) md:ps-0 md:pe-6"
+							: "flex-wrap pb-2",
+					)}
+				>
+					<span
+						className={cn(
+							"me-auto flex min-w-0 items-center gap-2",
+							admin &&
+								"md:me-0 md:h-full md:w-(--rail) md:justify-center md:border-e md:border-divider",
+						)}
+					>
+						{admin && compact && (
+							<img src={mark} className="hidden size-9 md:block" alt="Tezroq" />
+						)}
+						<span className={cn(admin && compact && "md:hidden")}>
+							<img
+								src={logo}
+								alt="Tezroq"
+								className="h-8 w-auto max-[355px]:h-6 dark:hidden"
+							/>
+							<img
+								src={logoDark}
+								alt="Tezroq"
+								className="hidden h-8 w-auto max-[355px]:h-6 dark:block"
+							/>
 						</span>
+						{!admin && (
+							<span className="hidden type-heading text-muted sm:inline">
+								/ {t[app]}
+							</span>
+						)}
 					</span>
+					{admin && (
+						<div className="me-auto hidden min-w-0 items-center gap-3 ps-3 type-small text-muted md:flex">
+							<span className="hidden lg:inline">{t.admin} /</span>
+							{section !== t.admin && (
+								<span className="hidden lg:inline">{section} /</span>
+							)}
+							<strong className="truncate text-ink">{title}</strong>
+						</div>
+					)}
 					{!telegram && language}
 					{!telegram && (
 						<Button
@@ -162,14 +205,10 @@ export function mount(
 						</Button>
 					)}
 				</header>
-				<div
-					className={cn(
-						"mt-5",
-						admin &&
-							"md:grid md:grid-cols-[14rem_minmax(0,1fr)] md:items-start md:gap-6",
-					)}
-				>
+				<div className={admin ? "contents" : "mt-5"}>
 					<Navigation
+						compact={compact}
+						onToggle={() => setCompact(!compact)}
 						admin={admin}
 						t={t}
 						ru={lang === "ru"}
@@ -179,9 +218,21 @@ export function mount(
 						id="content"
 						ref={main}
 						tabIndex={-1}
-						className="min-w-0 rounded-md bg-canvas [overflow-wrap:anywhere]"
+						className={cn(
+							"min-w-0 bg-canvas [overflow-wrap:anywhere]",
+							admin && "relative scroll-mt-(--bar) p-4 md:p-6 xl:p-8",
+						)}
 					>
-						<h1 className="m-0 mb-4 type-title-lg text-ink">{title}</h1>
+						<h1
+							className={cn(
+								"m-0 mb-4 type-title-lg text-ink",
+								admin &&
+									(page === "home" || page === "create") &&
+									"lg:flex lg:min-h-15 lg:items-center lg:pe-84",
+							)}
+						>
+							{title}
+						</h1>
 						{admin && (page === "home" || page === "create") && (
 							<StorePanel lang={lang} create={page === "create"} />
 						)}
@@ -192,6 +243,8 @@ export function mount(
 							<Design lang={lang} />
 						) : page === "products" ? (
 							<ProductExample ru={lang === "ru"} />
+						) : admin && page && !["home", "create", "menu"].includes(page) ? (
+							<Workspace key={page} page={page} t={t} ru={lang === "ru"} />
 						) : (
 							page &&
 							!["home", "create", "menu"].includes(page) && (

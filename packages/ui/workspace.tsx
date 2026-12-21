@@ -1,0 +1,605 @@
+import { Dialog } from "@base-ui/react/dialog";
+import {
+	QueryClient,
+	QueryClientProvider,
+	useQuery,
+} from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useState } from "react";
+import { Button } from "./button";
+import { controlClass, Select, StatusBadge } from "./components";
+import { formatMoney } from "./format";
+import { NavIcon } from "./icons";
+import { ApiError, request } from "./stores";
+
+type Row = Record<string, unknown>;
+type Column = [string, string, string];
+type Source = { path: string; list?: string; columns: Column[] };
+const status: Column = ["status", "Holat", "Статус"];
+const journal: Source = {
+	path: "journal",
+	columns: [
+		["created_at", "Sana", "Дата"],
+		["kind", "Amal", "Операция"],
+		["debit", "Debet", "Дебет"],
+		["credit", "Kredit", "Кредит"],
+		["amount_minor", "Summa", "Сумма"],
+	],
+};
+const sources: Record<string, Source> = {
+	orders: {
+		path: "orders",
+		list: "orders",
+		columns: [
+			["order_id", "Buyurtma", "Заказ"],
+			status,
+			["delivery_minor", "Yetkazish", "Доставка"],
+			["total_minor", "Jami", "Итого"],
+		],
+	},
+	customers: {
+		path: "customers",
+		columns: [
+			["display_name", "Ism", "Имя"],
+			["id", "Mijoz ID", "ID клиента"],
+		],
+	},
+	delivery: {
+		path: "deliveries",
+		columns: [["id", "Topshiriq", "Задание"], status],
+	},
+	inventory: {
+		path: "inventory",
+		columns: [
+			["variant_id", "Variant", "Вариант"],
+			["on_hand", "Omborda", "В наличии"],
+			["reserved", "Bron", "Бронь"],
+			["available", "Erkin", "Доступно"],
+		],
+	},
+	reservations: {
+		path: "inventory/reservations",
+		columns: [
+			["variant_id", "Variant", "Вариант"],
+			["quantity", "Miqdor", "Количество"],
+			status,
+			["expires_at", "Tugashi", "Истекает"],
+		],
+	},
+	staff: {
+		path: "staff",
+		list: "members",
+		columns: [
+			["email", "Email", "Email"],
+			["role", "Rol", "Роль"],
+			["blocked", "Holat", "Статус"],
+		],
+	},
+	transactions: journal,
+	finance: journal,
+	reports: {
+		path: "reports/sales",
+		list: "customers",
+		columns: [
+			["id", "Mijoz", "Клиент"],
+			["orders", "Buyurtmalar", "Заказы"],
+			["sales_minor", "Savdo", "Продажи"],
+		],
+	},
+	settings: {
+		path: "stores",
+		list: "stores",
+		columns: [
+			["name", "Do‘kon", "Магазин"],
+			["slug", "Havola nomi", "Адрес"],
+			["role", "Rol", "Роль"],
+			["active", "Holat", "Статус"],
+		],
+	},
+};
+const related: Record<string, [string, string, string]> = {
+	addresses: [
+		"delivery",
+		"Manzil yetkazish topshirig‘iga bog‘langan. Alohida manzillar ro‘yxati hali ulanmagan.",
+		"Адрес связан с доставкой. Отдельный список адресов пока недоступен.",
+	],
+	refunds: [
+		"transactions",
+		"Qaytarilgan to‘lovlarni tranzaksiyalar jurnalida tekshiring.",
+		"Возвраты можно проверить в журнале операций.",
+	],
+	integrations: [
+		"design",
+		"Integratsiyalar boshqaruvi hali ulanmagan. Vitrina havolasini do‘kon dizaynida sozlang.",
+		"Управление интеграциями пока недоступно. Ссылку на витрину можно настроить в дизайне магазина.",
+	],
+	plan: [
+		"settings",
+		"Tarif ma’lumotlari hali ulanmagan.",
+		"Информация о тарифе пока недоступна.",
+	],
+};
+const totals: Column[] = [
+	["sales_minor", "Savdo", "Продажи"],
+	["receipts_minor", "Tushum", "Поступления"],
+	["refunds_minor", "Qaytarildi", "Возвраты"],
+	["expenses_minor", "Xarajat", "Расходы"],
+];
+const labels = new Map<string, [string, string]>([
+	["draft", ["Qoralama", "Черновик"]],
+	["pending", ["Kutilmoqda", "Ожидает"]],
+	["confirmed", ["Tasdiqlangan", "Подтверждён"]],
+	["processing", ["Jarayonda", "В работе"]],
+	["ready", ["Tayyor", "Готов"]],
+	["completed", ["Yakunlangan", "Выполнен"]],
+	["cancelled", ["Bekor qilingan", "Отменён"]],
+	["paid", ["To‘langan", "Оплачен"]],
+	["delivered", ["Yetkazilgan", "Доставлен"]],
+	["owner", ["Egasi", "Владелец"]],
+	["seller", ["Sotuvchi", "Продавец"]],
+	["admin", ["Administrator", "Администратор"]],
+	["courier", ["Kuryer", "Курьер"]],
+	["finance", ["Moliya", "Финансы"]],
+	["warehouse", ["Ombor", "Склад"]],
+]);
+function localized(value: string, ru: boolean) {
+	return labels.get(value)?.[ru ? 1 : 0] ?? value;
+}
+function OrderLink({
+	id,
+	path,
+	ru,
+}: {
+	id: string;
+	path: string;
+	ru: boolean;
+}) {
+	const [open, setOpen] = useState(false);
+	const detail = useQuery({
+		queryKey: [path, id],
+		enabled: open,
+		retry: false,
+		gcTime: 0,
+		queryFn: ({ signal }) =>
+			request<{
+				lines: { sku: string; name: string; quantity: string; unit: string }[];
+				currency: string;
+				total_minor: string;
+			}>(path + "/" + encodeURIComponent(id), { signal }),
+	});
+	return (
+		<Dialog.Root open={open} onOpenChange={setOpen}>
+			<Dialog.Trigger
+				className="cursor-pointer font-semibold text-link underline-offset-4 hover:underline"
+				title={id}
+			>
+				#{id.slice(-8)}
+			</Dialog.Trigger>
+			<Dialog.Portal>
+				<Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim" />
+				<Dialog.Popup className="fixed inset-y-0 end-0 z-50 flex w-full max-w-md flex-col gap-4 overflow-y-auto bg-panel p-6 text-ink shadow-pop">
+					<div className="flex items-center justify-between">
+						<Dialog.Title className="type-title">
+							{ru ? "Заказ" : "Buyurtma"} #{id.slice(-8)}
+						</Dialog.Title>
+						<Dialog.Close render={<Button variant="secondary" size="sm" />}>
+							{ru ? "Закрыть" : "Yopish"}
+						</Dialog.Close>
+					</div>
+					<Dialog.Description className="break-all type-small text-muted">
+						{id}
+					</Dialog.Description>
+					{detail.isError ? (
+						<p role="alert">{ru ? "Ошибка загрузки" : "Yuklashda xato"}</p>
+					) : detail.isFetching || !detail.data ? (
+						<p>{ru ? "Загрузка…" : "Yuklanmoqda…"}</p>
+					) : (
+						<>
+							{detail.data.lines?.map((line, i) => (
+								<div
+									key={[line.sku, i].join("-")}
+									className="flex justify-between gap-4 border-b border-divider py-3"
+								>
+									<span className="break-words">{line.name}</span>
+									<strong className="shrink-0">
+										{line.quantity} {line.unit}
+									</strong>
+								</div>
+							))}
+							<strong className="type-heading">
+								{ru ? "Итого" : "Jami"} ·{" "}
+								{display(
+									detail.data.total_minor,
+									"total_minor",
+									detail.data.currency,
+									ru,
+								)}
+							</strong>
+						</>
+					)}
+				</Dialog.Popup>
+			</Dialog.Portal>
+		</Dialog.Root>
+	);
+}
+function display(value: unknown, key: string, currency: unknown, ru: boolean) {
+	if (value === undefined || value === null || value === "") return "—";
+	if (
+		key.endsWith("_minor") &&
+		currency === "UZS" &&
+		/^-?\d+$/.test(String(value))
+	)
+		return formatMoney(
+			{ amount_minor: String(value), currency },
+			ru ? "ru" : "uz",
+		);
+	if (key.endsWith("_at"))
+		return new Date(String(value)).toLocaleString(ru ? "ru" : "uz");
+	if (key === "blocked")
+		return value
+			? ru
+				? "Заблокирован"
+				: "Bloklangan"
+			: ru
+				? "Активен"
+				: "Faol";
+	if (key === "active") return value ? (ru ? "Выбран" : "Tanlangan") : "—";
+	return String(value);
+}
+type Props = { page: string; t: Record<string, string>; ru: boolean };
+export function Workspace({ page, t, ru }: Props) {
+	const [client] = useState(() => new QueryClient());
+	const link = related[page];
+	if (link)
+		return (
+			<section className="rounded-md border border-divider bg-panel p-6">
+				<NavIcon name={page} />
+				<p className="my-4 text-muted">{link[ru ? 2 : 1]}</p>
+				<Link className="font-semibold text-link" to={"/" + link[0]}>
+					{t[link[0]]} →
+				</Link>
+			</section>
+		);
+	return (
+		<QueryClientProvider client={client}>
+			<Records page={page} ru={ru} t={t} source={sources[page]} />
+		</QueryClientProvider>
+	);
+}
+function Records({ page, ru, t, source }: Props & { source: Source }) {
+	const warehouse = page === "inventory" || page === "reservations";
+	const report = page === "reports";
+	const [field, setField] = useState(() =>
+		report ? new Intl.DateTimeFormat("sv-SE").format(new Date()) : "",
+	);
+	const [history, setHistory] = useState<string[]>([]);
+	const cursor = history.at(-1) ?? "";
+	const [query, setQuery] = useState("");
+	const [filter, setFilter] = useState("");
+	const ready = warehouse
+		? /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(field)
+		: !report || !!field;
+	const records = useQuery({
+		queryKey: [page, field, cursor, ru],
+		enabled: ready,
+		retry: false,
+		gcTime: 0,
+		queryFn: async ({ signal }) => {
+			const init = {
+				signal,
+				headers: { "Accept-Language": ru ? "ru" : "uz-Latn" },
+			};
+
+			const result = await request<{
+				stores: { active: boolean; store_id: string; name: string }[];
+			}>("stores", init);
+			const store = result.stores.find((s) => s.active);
+			if (!store && page !== "settings") throw new ApiError(409);
+			const params = new URLSearchParams();
+			if (cursor) params.set("cursor", cursor);
+			if (warehouse) params.set("warehouse_id", field);
+			if (report) params.set("day", field);
+			const path =
+				page === "staff"
+					? "staff"
+					: "stores/" +
+						encodeURIComponent(store?.store_id ?? "") +
+						"/" +
+						source.path;
+			const data: Row =
+				page === "settings"
+					? result
+					: await request<Row>(path + (params.size ? "?" + params : ""), init);
+			if (!Array.isArray(data[source.list ?? "items"])) throw new Error();
+			return { data, path, store: store?.name };
+		},
+	});
+	const data =
+		records.isFetching || records.error ? undefined : records.data?.data;
+	const error =
+		records.error instanceof ApiError
+			? records.error.status
+			: records.error
+				? 500
+				: undefined;
+	const rows = (data?.[source.list ?? "items"] ?? []) as Row[];
+	const next = typeof data?.next_cursor === "string" ? data.next_cursor : "";
+	const index = ru ? 2 : 1;
+	const visible = rows.filter(
+		(row) =>
+			(!filter || row.status === filter) &&
+			source.columns.some(([k]) =>
+				localized(display(row[k], k, row.currency ?? data?.currency, ru), ru)
+					.toLowerCase()
+					.includes(query.trim().toLowerCase()),
+			),
+	);
+	const statuses = [
+		...new Set(
+			rows
+				.map((r) => r.status)
+				.filter((v): v is string => typeof v === "string"),
+		),
+	];
+	const search = ru ? "Поиск на странице" : "Sahifada qidirish";
+	return (
+		<div className="grid min-w-0 gap-4">
+			<div className="flex flex-wrap items-center gap-3">
+				{records.data?.store && (
+					<span className="me-auto flex items-center gap-2 type-small font-semibold text-muted">
+						<NavIcon name="inventory" />
+						{records.data?.store}
+					</span>
+				)}
+				{(warehouse || report) && (
+					<label className="flex min-w-0 flex-wrap items-center gap-2 type-small font-semibold">
+						{warehouse ? (ru ? "ID склада" : "Ombor ID") : ru ? "Дата" : "Sana"}
+						<input
+							type={warehouse ? "text" : "date"}
+							className={controlClass + " mt-0 w-auto"}
+							value={field}
+							onChange={(e) => {
+								setHistory([]);
+								setFilter("");
+								setField(e.target.value.trim());
+							}}
+						/>
+					</label>
+				)}
+				<Button
+					variant="secondary"
+					disabled={!ready || (!data && !error)}
+					onClick={() => void records.refetch()}
+				>
+					{ru ? "Обновить" : "Yangilash"}
+				</Button>
+			</div>
+			{report && data && (
+				<>
+					<div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+						{totals.map((col) => (
+							<div
+								key={col[0]}
+								className="rounded-md border border-divider bg-panel p-4"
+							>
+								<div className="type-small text-muted">{col[index]}</div>
+								<strong className="type-heading tabular-nums">
+									{display(data[col[0]], col[0], data.currency, ru)}
+								</strong>
+							</div>
+						))}
+					</div>
+					{!!(data.cost_incomplete || data.journal_warning) && (
+						<p role="alert" className="text-warning">
+							{ru
+								? "Проверьте себестоимость и журнал операций."
+								: "Tannarx va tranzaksiyalar jurnalini tekshiring."}
+						</p>
+					)}
+				</>
+			)}
+			<section className="min-w-0 overflow-hidden rounded-md border border-divider bg-panel">
+				<div className="flex flex-wrap items-center gap-3 p-4">
+					<strong className="me-auto type-heading">
+						{report
+							? t.customers
+							: page === "finance"
+								? t.transactions
+								: t[page]}
+						{data && " · " + visible.length}
+					</strong>
+					{data && (
+						<>
+							<input
+								type="search"
+								aria-label={search}
+								placeholder={search}
+								className="min-h-(--size-control) w-full rounded-sm border border-divider bg-canvas px-3 type-small sm:w-56"
+								value={query}
+								onChange={(e) => setQuery(e.target.value)}
+							/>
+							{!!(statuses.length || filter) && (
+								<Select
+									aria-label={status[index]}
+									value={filter}
+									onChange={(e) => setFilter(e.target.value)}
+								>
+									<option value="">
+										{ru ? "Все статусы" : "Barcha holatlar"}
+									</option>
+									{statuses.map((v) => (
+										<option key={v} value={v}>
+											{localized(v, ru)}
+										</option>
+									))}
+								</Select>
+							)}
+						</>
+					)}
+				</div>
+				<div className="overflow-x-auto">
+					<table className="w-full border-collapse text-start type-table">
+						<thead className="border-y border-divider bg-panel-sunken text-muted max-sm:sr-only">
+							<tr>
+								{source.columns.map((c) => (
+									<th
+										key={c[0]}
+										className="px-4 py-3 text-start whitespace-nowrap"
+									>
+										{c[index]}
+									</th>
+								))}
+							</tr>
+						</thead>
+						<tbody>
+							{visible.map((row) => (
+								<tr
+									key={String(
+										row.id ??
+											row.order_id ??
+											row.user_id ??
+											row.store_id ??
+											row.variant_id ?? [row.source_id, row.kind, row.debit],
+									)}
+									className="border-b border-divider hover:bg-accent-soft max-sm:grid max-sm:gap-2 max-sm:p-4 max-sm:first:border-t"
+								>
+									{source.columns.map((column) => {
+										const k = column[0];
+										const value = display(
+											row[k],
+											k,
+											row.currency ?? data?.currency,
+											ru,
+										);
+										return (
+											<td
+												key={k}
+												className="sm:max-w-72 sm:min-w-28 sm:px-4 sm:py-4 tabular-nums first:font-semibold max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-4 max-sm:text-end"
+											>
+												<span
+													aria-hidden="true"
+													className="shrink-0 type-caption text-muted sm:hidden"
+												>
+													{column[index]}
+												</span>
+												{k === "order_id" && records.data ? (
+													<OrderLink
+														path={records.data.path}
+														id={value}
+														ru={ru}
+													/>
+												) : k === "status" || k === "role" ? (
+													<StatusBadge
+														tone={
+															[
+																"paid",
+																"completed",
+																"delivered",
+																"confirmed",
+															].includes(value)
+																? "success"
+																: [
+																			"cancelled",
+																			"canceled",
+																			"rejected",
+																		].includes(value)
+																	? "danger"
+																	: "neutral"
+														}
+													>
+														{localized(value, ru)}
+													</StatusBadge>
+												) : (
+													value
+												)}
+											</td>
+										);
+									})}
+								</tr>
+							))}
+						</tbody>
+					</table>
+				</div>
+				{!visible.length && (
+					<div
+						className="flex min-h-56 flex-col items-center justify-center gap-3 p-5 text-center text-muted"
+						role={error ? "alert" : "status"}
+					>
+						<span className="rounded-md bg-accent-soft p-3 text-link">
+							<NavIcon name={page} />
+						</span>
+						{!ready ? (
+							warehouse ? (
+								ru ? (
+									"Введите UUID склада"
+								) : (
+									"Ombor UUID raqamini kiriting"
+								)
+							) : ru ? (
+								"Выберите дату"
+							) : (
+								"Sanani tanlang"
+							)
+						) : error === 401 || error === 409 ? (
+							<Link className="text-link" to="/">
+								{ru ? "Войти и выбрать магазин" : "Kirish va do‘kon tanlash"} →
+							</Link>
+						) : error === 403 ? (
+							ru ? (
+								"Нет доступа"
+							) : (
+								"Ruxsat yo‘q"
+							)
+						) : error ? (
+							ru ? (
+								"Не удалось загрузить данные"
+							) : (
+								"Ma’lumotlarni yuklab bo‘lmadi"
+							)
+						) : !data ? (
+							ru ? (
+								"Загрузка…"
+							) : (
+								"Yuklanmoqda…"
+							)
+						) : query || filter ? (
+							ru ? (
+								"Ничего не найдено"
+							) : (
+								"Natija topilmadi"
+							)
+						) : (
+							t.empty
+						)}
+					</div>
+				)}
+				{(next || cursor) && (
+					<div className="flex items-center justify-end gap-3 p-4">
+						<Button
+							variant="secondary"
+							disabled={!cursor}
+							onClick={() => {
+								setHistory(history.slice(0, -1));
+								setFilter("");
+								setQuery("");
+							}}
+						>
+							{ru ? "Назад" : "Oldingi"}
+						</Button>
+						{history.length + 1}
+						<Button
+							disabled={!next}
+							onClick={() => {
+								setHistory([...history, next]);
+								setFilter("");
+								setQuery("");
+							}}
+						>
+							{ru ? "Далее" : "Keyingi"}
+						</Button>
+					</div>
+				)}
+			</section>
+		</div>
+	);
+}

@@ -32,12 +32,12 @@ const errors: Record<number, [string, string]> = {
 	429: ["So‘rovlar ko‘p. Biroz kuting", "Слишком много запросов. Подождите"],
 	0: ["Tarmoq ulanishini tekshiring", "Проверьте соединение"],
 };
-class ApiError extends Error {
+export class ApiError extends Error {
 	constructor(readonly status: number) {
 		super();
 	}
 }
-async function request<T>(path: string, init: RequestInit): Promise<T> {
+export async function request<T>(path: string, init: RequestInit): Promise<T> {
 	const response = await fetch("/api/v1/" + path, {
 		cache: "no-store",
 		...init,
@@ -92,8 +92,11 @@ function Settings({ store, lang }: { store: Store; lang: Language }) {
 		},
 	});
 	return (
-		<>
-			<label className={cn(checkLabel, "mt-6")}>
+		<div className="mt-5 rounded-md border border-divider bg-panel p-4">
+			<strong className="mb-3 block type-heading">
+				{lang === "ru" ? "Доступные функции" : "Do‘kon imkoniyatlari"}
+			</strong>
+			<label className={cn(checkLabel, "mb-3")}>
 				<input
 					className={check}
 					type="checkbox"
@@ -123,7 +126,7 @@ function Settings({ store, lang }: { store: Store; lang: Language }) {
 					))}
 				</ul>
 			)}
-		</>
+		</div>
 	);
 }
 
@@ -168,7 +171,7 @@ function Stores({ lang, create }: { lang: Language; create: boolean }) {
 		);
 	return (
 		<section className="mt-6">
-			<div className="relative rounded-lg border border-divider bg-panel transition-colors hover:border-accent focus-within:border-focus">
+			<div className="relative max-w-md lg:absolute lg:top-6 lg:end-6 xl:top-8 xl:end-8 lg:w-80 rounded-lg border border-divider bg-panel transition-colors hover:border-accent focus-within:border-focus">
 				<span
 					aria-hidden="true"
 					className="pointer-events-none absolute start-4 top-1/2 z-10 grid size-11 -translate-y-1/2 place-items-center rounded-md bg-accent-soft type-heading text-link"
@@ -176,12 +179,12 @@ function Stores({ lang, create }: { lang: Language; create: boolean }) {
 					{selected?.name.slice(0, 1).toUpperCase() ?? "–"}
 				</span>
 				<label htmlFor="active-store" className="block">
-					<span className="pointer-events-none absolute start-18 top-3 z-10 type-caption font-semibold text-muted">
+					<span className="pointer-events-none absolute start-18 top-3 lg:top-1.5 z-10 type-caption font-semibold text-muted">
 						{lang === "ru" ? "Магазин" : "Do‘kon"}
 					</span>
 					<Select
 						id="active-store"
-						className="mt-0 h-19 rounded-lg border-0 bg-transparent ps-18 pe-12 pt-7 pb-3 type-heading font-bold"
+						className="mt-0 h-19 lg:h-15 lg:pt-6 lg:pb-1 rounded-lg border-0 bg-transparent ps-18 pe-12 pt-7 pb-3 type-heading font-bold"
 						disabled={change.isPending}
 						value={selected?.store_id ?? ""}
 						onChange={(e) => {
@@ -357,8 +360,9 @@ export function Design({ lang }: { lang: Language }) {
 			draft.product_link,
 		);
 	return (
-		<section className="my-6 rounded-md border border-divider bg-panel p-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] items-start gap-6">
+		<section className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.8fr)]">
 			<form
+				className="rounded-md border border-divider bg-panel p-5"
 				onChange={() => setSaved(false)}
 				onSubmit={async (e) => {
 					e.preventDefault();
@@ -456,7 +460,7 @@ export function Design({ lang }: { lang: Language }) {
 			</form>
 			<div
 				style={storePreviewStyle(draft.color, scheme)}
-				className="flex flex-col gap-3 rounded-md border border-divider bg-canvas p-4"
+				className="flex flex-col gap-3 rounded-lg border border-divider bg-panel p-5 lg:sticky lg:top-24"
 			>
 				<h2 className="m-0 type-caption text-muted uppercase">
 					{ru ? "Предпросмотр" : "Oldindan ko‘rish"}

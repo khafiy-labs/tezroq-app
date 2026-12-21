@@ -1,10 +1,10 @@
+import { NavIcon } from "./icons";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { buttonVariants } from "./button";
 import { KpiCard } from "./order";
 
-const grid =
-	"my-6 grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-4";
+const grid = "my-6 grid gap-4 sm:grid-cols-2 2xl:grid-cols-4";
 export const groups = [
 	[
 		"Operatsiyalar",
@@ -48,8 +48,9 @@ export function Menu({ ru, t }: { ru: boolean; t: Record<string, string> }) {
 						<div key={key}>
 							<Link
 								to={key === "home" ? "/" : "/" + key}
-								className="block rounded-sm px-2 py-1.5 text-link no-underline hover:bg-accent-soft"
+								className="flex items-center gap-3 rounded-sm px-2 py-2.5 text-link no-underline hover:bg-accent-soft"
 							>
+								<NavIcon name={key} />
 								{t[key] ?? extra[key as keyof typeof extra][ru ? 1 : 0]}
 							</Link>
 						</div>
@@ -99,7 +100,7 @@ export function Overview({
 	if (create) {
 		const allowed = actions.filter(([permission]) => data.actions[permission]);
 		return (
-			<section className="mt-6 flex flex-wrap gap-2">
+			<section className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
 				{allowed.length
 					? allowed.map(([, path, uz, rus]) => (
 							<a
@@ -110,8 +111,12 @@ export function Overview({
 									"?create=" +
 									encodeURIComponent(uz)
 								}
-								className={buttonVariants({ variant: "secondary" })}
+								className={
+									buttonVariants({ variant: "secondary" }) +
+									" min-h-24 border-divider hover:bg-accent-soft"
+								}
 							>
+								<NavIcon name={path} />
 								{ru ? rus : uz}
 							</a>
 						))
@@ -153,11 +158,25 @@ export function Overview({
 					? "Сегодня и вчера · текущие задачи, долг и склад"
 					: "Bugun va kecha · joriy vazifalar, qarz va ombor"}
 			</p>
-			<div className="my-4 grid grid-cols-2 gap-2 lg:grid-cols-4 lg:gap-4 lg:[&>button:nth-child(n+5)]:col-span-2">
+			<div className="my-4 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:gap-4 ">
 				{keys.length
 					? keys.map((key) => (
 							<KpiCard
 								key={key}
+								icon={
+									<NavIcon
+										name={
+											{
+												handover: "reports",
+												receipt: "finance",
+												tasks: "reservations",
+												low: "inventory",
+												new: "orders",
+												due: "transactions",
+											}[key]
+										}
+									/>
+								}
 								label={metrics[key][i]}
 								value={total(key)}
 								pressed={filter === key}

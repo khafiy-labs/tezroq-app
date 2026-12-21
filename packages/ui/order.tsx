@@ -97,6 +97,7 @@ export function PaymentSummary({
 
 /** Dashboard metric. The whole card opens the filtered list. */
 export function KpiCard({
+	icon,
 	label,
 	value,
 	unit,
@@ -113,6 +114,7 @@ export function KpiCard({
 	onOpen?: () => void;
 	/** Set when the card acts as a filter toggle. */
 	pressed?: boolean;
+	icon?: ReactNode;
 }) {
 	return (
 		<button
@@ -121,7 +123,14 @@ export function KpiCard({
 			aria-pressed={pressed}
 			className="flex min-w-0 w-full cursor-pointer flex-col items-start gap-1 rounded-md border border-divider bg-panel p-3 sm:p-4 text-start hover:border-border aria-pressed:border-accent aria-pressed:bg-accent-soft"
 		>
-			<span className="type-small text-muted">{label}</span>
+			<span className="flex w-full items-center justify-between gap-2 type-small text-muted">
+				{label}
+				{icon && (
+					<span className="hidden rounded-sm bg-accent-soft p-2 text-link sm:flex">
+						{icon}
+					</span>
+				)}
+			</span>
 			<span className="type-heading xl:type-kpi text-ink tabular-nums">
 				{value}
 				{unit && <span className="ms-1 type-body text-muted">{unit}</span>}
