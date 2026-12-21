@@ -3,6 +3,10 @@ import { groups } from "./admin";
 import { cn } from "./cn";
 
 const symbols: Record<string, string> = {
+	globe:
+		"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM2 12h20M12 2c-5 5-5 15 0 20 5-5 5-15 0-20Z",
+	moon: "M21 14A9.5 9.5 0 0 1 10 3a9.5 9.5 0 1 0 11 11Z",
+	sun: "M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5",
 	home: "M3 10 12 3l9 7v11h-6v-7H9v7H3Z",
 	orders: "M5 3h14v18l-3-2-4 2-4-2-3 2ZM9 8h6m-6 5h4",
 	create: "M5 12h14M12 5v14",
@@ -54,7 +58,7 @@ export function Navigation({
 		const classes = cn(
 			"flex min-w-0 items-center gap-2 rounded-sm type-small font-semibold text-muted no-underline hover:bg-panel-sunken hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-link",
 			admin
-				? "flex-col justify-center gap-1 px-0.5 py-2 text-center type-caption [overflow-wrap:anywhere] md:flex-row md:justify-start md:gap-3 md:px-3 md:py-2.5 md:text-start md:type-body"
+				? "flex-col justify-center gap-1.5 px-0.5 py-2.5 text-center type-caption max-[380px]:tracking-tight max-[350px]:px-0 max-[350px]:text-[0.6875rem] [overflow-wrap:anywhere] md:flex-row md:justify-start md:gap-3 md:px-3 md:py-2.5 md:text-start md:type-body"
 				: "flex-1 justify-center px-3 py-3",
 			admin && !primary.includes(key) && "hidden md:flex",
 			key === "create" &&
@@ -96,7 +100,7 @@ export function Navigation({
 			className={cn(
 				"fixed inset-x-0 bottom-0 z-20 border-t border-divider bg-panel pb-[max(env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))]",
 				admin
-					? "grid grid-cols-5 md:sticky md:top-0 md:flex md:max-h-dvh md:flex-col md:gap-1 md:overflow-y-auto md:rounded-md md:border md:p-3"
+					? "grid grid-cols-[1fr_1.25fr_1fr_1.25fr_0.9fr] md:sticky md:top-0 md:flex md:max-h-dvh md:flex-col md:gap-1 md:overflow-y-auto md:rounded-md md:border md:p-3"
 					: "flex gap-2 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] md:static md:mb-4 md:rounded-md md:border md:p-1",
 			)}
 		>

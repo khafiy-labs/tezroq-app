@@ -19,7 +19,7 @@ import logoDark from "./assets/tezroq-horizontal-reverse.svg";
 import logo from "./assets/tezroq-horizontal-primary.svg";
 import { Button } from "./button";
 import { cn } from "./cn";
-import { controlClass } from "./components";
+import { Select } from "./components";
 import {
 	isTelegram,
 	startTelegram,
@@ -77,11 +77,38 @@ export function mount(
 		}, [lang, dark, path, title, app]);
 		const admin = app === "admin";
 		const language = (
-			<label className="flex items-center gap-2 type-small font-semibold text-muted">
-				<span className="sr-only lg:not-sr-only">{t.language}</span>
-				<select
-					className={cn(controlClass, "mt-0 w-auto py-1.5")}
+			<label
+				htmlFor="app-language"
+				className="relative flex items-center gap-2 type-small font-semibold text-muted"
+			>
+				<span className="sr-only">{t.language}</span>
+				<span
+					aria-hidden="true"
+					className="pointer-events-none absolute start-3 z-10 text-link"
+				>
+					<NavIcon name="globe" />
+				</span>
+				<Select
+					id="app-language"
+					className="mt-0 h-(--size-tap) w-auto rounded-full ps-10 pe-9 py-0 items-center type-small font-semibold hover:bg-accent-soft"
 					value={lang}
+					onKeyDown={(e) => {
+						// Customizable selects open on arrows. Preserve direct language switching while closed.
+						if (
+							e.altKey ||
+							e.ctrlKey ||
+							e.metaKey ||
+							e.shiftKey ||
+							e.target !== e.currentTarget ||
+							!CSS.supports("appearance", "base-select") ||
+							e.currentTarget.matches(":open")
+						)
+							return;
+						if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+							e.preventDefault();
+							setLang(e.key === "ArrowDown" ? "ru" : "uz-Latn");
+						}
+					}}
 					onChange={(e) => setLang(e.target.value === "ru" ? "ru" : "uz-Latn")}
 				>
 					<option lang="uz-Latn" value="uz-Latn">
@@ -90,7 +117,7 @@ export function mount(
 					<option lang="ru" value="ru">
 						Русский
 					</option>
-				</select>
+				</Select>
 			</label>
 		);
 		return (
@@ -106,13 +133,17 @@ export function mount(
 				>
 					{t.skip}
 				</a>
-				<header className="flex flex-wrap items-center gap-2 border-b border-divider pb-4">
+				<header className="flex flex-wrap items-center gap-3 pb-2 max-[355px]:gap-2">
 					<span className="me-auto flex min-w-0 items-center gap-2">
-						<img src={logo} alt="Tezroq" className="h-8 w-auto dark:hidden" />
+						<img
+							src={logo}
+							alt="Tezroq"
+							className="h-8 w-auto max-[355px]:h-6 dark:hidden"
+						/>
 						<img
 							src={logoDark}
 							alt="Tezroq"
-							className="hidden h-8 w-auto dark:block"
+							className="hidden h-8 w-auto max-[355px]:h-6 dark:block"
 						/>
 						<span className="hidden type-heading text-muted sm:inline">
 							/ {t[app]}
@@ -123,13 +154,11 @@ export function mount(
 						<Button
 							variant="secondary"
 							aria-pressed={dark}
-							className="aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-link"
+							className="size-(--size-tap) rounded-full border-divider p-0 text-ink hover:bg-accent-soft hover:text-link aria-pressed:bg-accent-soft aria-pressed:text-link"
 							onClick={() => setDark(!dark)}
 						>
-							<span className="sr-only sm:not-sr-only">{t.dark}</span>
-							<span aria-hidden="true" className="sm:hidden">
-								{dark ? "☀" : "☾"}
-							</span>
+							<span className="sr-only">{t.dark}</span>
+							<NavIcon name={dark ? "sun" : "moon"} />
 						</Button>
 					)}
 				</header>

@@ -21,3 +21,51 @@
 		outline-offset: 2px;
 	}
 }
+
+/* Keep the platform picker on engines without customizable selects. */
+@supports (appearance: base-select) {
+	/* biome-ignore lint/correctness/noUnknownPseudoElement: CSS customizable select, guarded by @supports. */
+	.tz-select::picker(select) {
+		appearance: base-select;
+	}
+	.tz-select {
+		appearance: base-select;
+		display: flex;
+		align-items: center;
+	}
+	/* biome-ignore lint/correctness/noUnknownPseudoElement: CSS customizable select, guarded by @supports. */
+	.tz-select::picker-icon {
+		display: none;
+	}
+	/* biome-ignore lint/correctness/noUnknownPseudoElement: CSS customizable select, guarded by @supports. */
+	.tz-select::picker(select) {
+		margin-block: calc(var(--spacing) * 2);
+		padding: var(--spacing);
+		border: 1px solid var(--divider);
+		border-radius: var(--radius-md);
+		background: var(--panel-raised);
+		color: var(--ink);
+		box-shadow: var(--shadow-pop);
+		max-height: 45dvh;
+	}
+	.tz-select option {
+		min-height: var(--size-tap);
+		padding-inline: calc(var(--spacing) * 3);
+		border-radius: var(--radius-sm);
+		font: inherit;
+		overflow-wrap: anywhere;
+	}
+	.tz-select option:checked {
+		color: var(--link);
+		background: var(--accent-soft);
+		font-weight: 700;
+	}
+	.tz-select option:hover {
+		background: var(--panel-sunken);
+	}
+	/* biome-ignore lint/correctness/noUnknownPseudoElement: CSS customizable select, guarded by @supports. */
+	.tz-select option::checkmark {
+		order: 1;
+		margin-inline-start: auto;
+	}
+}

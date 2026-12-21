@@ -27,6 +27,9 @@ for (const [app, link, title, missing] of [
 				"href",
 				"/site.webmanifest",
 			);
+			const language = page.getByRole("combobox", { name: "Til" });
+			await expect(language).toHaveCSS("padding-right", "36px");
+			await expect(page.locator("header svg")).toHaveCount(3);
 			const press = (key: string) => page.keyboard.press(key);
 			await press("Tab");
 			await expect(page.getByText("Asosiy mazmunga o‘tish")).toBeFocused();

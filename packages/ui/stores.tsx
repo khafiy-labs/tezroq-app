@@ -8,7 +8,7 @@ import {
 import { useState, useEffect } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
-import { controlClass, fieldLabel } from "./components";
+import { Select, controlClass, fieldLabel } from "./components";
 
 const check = "size-4.5 accent-accent";
 const checkLabel = "flex items-center gap-2 type-small font-semibold text-ink";
@@ -168,19 +168,20 @@ function Stores({ lang, create }: { lang: Language; create: boolean }) {
 		);
 	return (
 		<section className="mt-6">
-			<div className="flex items-center gap-3 rounded-md border border-divider bg-panel p-4">
+			<div className="relative rounded-lg border border-divider bg-panel transition-colors hover:border-accent focus-within:border-focus">
 				<span
 					aria-hidden="true"
-					className="grid size-12 shrink-0 place-items-center rounded-full bg-accent-soft type-heading text-link"
+					className="pointer-events-none absolute start-4 top-1/2 z-10 grid size-11 -translate-y-1/2 place-items-center rounded-md bg-accent-soft type-heading text-link"
 				>
 					{selected?.name.slice(0, 1).toUpperCase() ?? "–"}
 				</span>
-				<label className={cn(fieldLabel, "min-w-0 flex-1 sm:max-w-sm")}>
-					<span className="text-ink">
+				<label htmlFor="active-store" className="block">
+					<span className="pointer-events-none absolute start-18 top-3 z-10 type-caption font-semibold text-muted">
 						{lang === "ru" ? "Магазин" : "Do‘kon"}
 					</span>
-					<select
-						className={controlClass}
+					<Select
+						id="active-store"
+						className="mt-0 h-19 rounded-lg border-0 bg-transparent ps-18 pe-12 pt-7 pb-3 type-heading font-bold"
 						disabled={change.isPending}
 						value={selected?.store_id ?? ""}
 						onChange={(e) => {
@@ -196,7 +197,7 @@ function Stores({ lang, create }: { lang: Language; create: boolean }) {
 								{s.name}
 							</option>
 						))}
-					</select>
+					</Select>
 				</label>
 			</div>
 			{change.error ? (
