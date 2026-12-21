@@ -6,7 +6,9 @@ ALTER POLICY tenant ON tezroq.carts USING (
 );
 ALTER TABLE tezroq.member_scopes
  DROP CONSTRAINT member_scopes_organization_id_store_id_branch_id_fkey,
- ADD FOREIGN KEY (organization_id,store_id,branch_id) REFERENCES tezroq.branches ON DELETE RESTRICT;
+ ADD CONSTRAINT member_scopes_organization_id_store_id_branch_id_fkey
+ FOREIGN KEY (organization_id,store_id,branch_id) REFERENCES tezroq.branches ON DELETE RESTRICT NOT VALID;
+ALTER TABLE tezroq.member_scopes VALIDATE CONSTRAINT member_scopes_organization_id_store_id_branch_id_fkey;
 
 DROP POLICY expired_read ON tezroq.media;
 DROP POLICY expired_delete ON tezroq.media;
