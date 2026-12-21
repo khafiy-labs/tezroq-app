@@ -244,6 +244,28 @@
     ]
   },
   {
+    "parent": "KHA-96",
+    "requires": [
+      "KHA-18",
+      "KHA-89",
+      "KHA-19"
+    ],
+    "children": [
+      "KHA-97",
+      "KHA-98",
+      "KHA-99",
+      "KHA-100",
+      "KHA-101",
+      "KHA-102",
+      "KHA-103",
+      "KHA-104",
+      "KHA-105",
+      "KHA-106",
+      "KHA-107",
+      "KHA-108"
+    ]
+  },
+  {
     "parent": "KHA-17",
     "requires": [
       "KHA-4",
