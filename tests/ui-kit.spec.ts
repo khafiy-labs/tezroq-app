@@ -171,3 +171,84 @@ createRoot(document.querySelector("#root")).render(h(App));
 		await server.close();
 	}
 });
+
+test("form schema mirrors field constraints", async () => {
+	const { formSchema, ruMessages } = await import("../packages/ui/form-schema");
+	const schema = formSchema(
+		[
+			{
+				name: "title",
+				label: "t",
+				kind: "text",
+				required: true,
+				min: 2,
+				max: 6,
+			},
+			{ name: "count", label: "c", kind: "number", min: 1, max: 4 },
+			{ name: "price", label: "p", kind: "money", required: true },
+			{ name: "agree", label: "a", kind: "checkbox", required: true },
+		],
+		ruMessages,
+	);
+	const issues = (value: object) =>
+		Object.fromEntries(
+			(schema.safeParse(value).error?.issues ?? []).map((i) => [
+				i.path[0],
+				i.message,
+			]),
+		);
+	expect(issues({ title: " ", count: "", price: "", agree: false })).toEqual({
+		title: "Обязательное поле",
+		price: "Обязательное поле",
+		agree: "Обязательное поле",
+	});
+	expect(
+		issues({ title: "A", count: "9", price: "1.234", agree: true }),
+	).toEqual({
+		title: "Минимум 2 символов",
+		count: "Не больше 4",
+		price: "Неверный формат",
+	});
+	expect(
+		issues({ title: "Atlas", count: "2", price: "125000,25", agree: true }),
+	).toEqual({});
+});
+
+test("dynamic form shows errors next to fields", async ({ page }) => {
+	const { createServer } = await import("vite");
+	const server = await createServer({
+		configFile: false,
+		server: { host: "127.0.0.1", port: 0 },
+	});
+	try {
+		await server.listen();
+		const fixture = `
+<div id="root"></div><script type="module">
+import {createElement as h} from "react";
+import {createRoot} from "react-dom/client";
+import {DynamicForm} from "/packages/ui/components.tsx";
+createRoot(document.querySelector("#root")).render(h(DynamicForm, {
+	fields: [{name: "name", label: "Nomi", kind: "text", required: true, min: 2}],
+	onSubmit: (data) => document.body.dataset.result = String(data.get("name")),
+}, h("button", null, "Save")));
+</script>`;
+		const body = await server.transformIndexHtml("/form-errors.html", fixture);
+		await page.route("**/form-errors.html", (route) =>
+			route.fulfill({ contentType: "text/html", body }),
+		);
+		await page.goto(`${server.resolvedUrls?.local[0]}form-errors.html`);
+		const name = page.getByLabel("Nomi");
+		await page.getByRole("button", { name: "Save" }).click();
+		await expect(name).toBeFocused();
+		await expect(name).toHaveAttribute("aria-invalid", "true");
+		await expect(name).toHaveAccessibleDescription("Majburiy maydon");
+		await name.fill("A");
+		await expect(name).toHaveAccessibleDescription("Kamida 2 belgi");
+		await name.fill("Atlas");
+		await expect(name).not.toHaveAttribute("aria-invalid");
+		await page.getByRole("button", { name: "Save" }).click();
+		await expect(page.locator("body")).toHaveAttribute("data-result", "Atlas");
+	} finally {
+		await server.close();
+	}
+});
