@@ -2,7 +2,6 @@
 -- Older receipts were recorded before notification and cannot prove success.
 ALTER TABLE tezroq.inbox ADD COLUMN completed_at timestamptz;
 GRANT UPDATE(completed_at) ON tezroq.inbox TO tezroq_worker;
-CREATE INDEX receipt_expiry ON tezroq.inbox(completed_at,event_id) WHERE consumer='receipt';
 CREATE POLICY receipt_cleanup ON tezroq.inbox TO tezroq_migrate USING (true);
 CREATE POLICY delivery_cleanup ON tezroq.deliveries_log TO tezroq_migrate USING (true);
 CREATE POLICY event_cleanup ON tezroq.outbox TO tezroq_migrate USING (true);

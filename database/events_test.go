@@ -20,6 +20,12 @@ func checkEvents(t *testing.T, p *pgxpool.Pool, url string) {
 		t.Fatal("cannot inspect test database")
 	}
 	defer admin.Close(ctx)
+	var valid bool
+	err = admin.QueryRow(ctx, `SELECT indisvalid FROM pg_index
+		WHERE indexrelid = 'tezroq.receipt_expiry'::regclass AND indrelid = 'tezroq.inbox'::regclass`).Scan(&valid)
+	if err != nil || !valid {
+		t.Fatalf("missing or invalid receipt expiry index: %v", err)
+	}
 	var id string
 	var count int
 	if err := admin.QueryRow(ctx, `SELECT count(*),min(id::text) FROM tezroq.outbox WHERE dispatched_at IS NULL`).Scan(&count, &id); err != nil || count != 10 {
