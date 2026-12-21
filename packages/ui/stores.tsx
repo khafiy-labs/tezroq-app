@@ -6,6 +6,9 @@ import {
 	useQuery,
 } from "@tanstack/react-query";
 import { useState, useEffect } from "react";
+import { Button } from "./button";
+import { storePreviewStyle, storeTheme } from "./store-theme";
+import { useDocumentScheme } from "./storefront";
 
 type Language = "uz-Latn" | "ru";
 type Store = {
@@ -249,6 +252,7 @@ export function Design({ lang }: { lang: Language }) {
 		settings: Settings;
 	}>();
 	const [draft, setDraft] = useState(defaults);
+	const scheme = useDocumentScheme();
 	const [error, setError] = useState<Error>();
 	const [busy, setBusy] = useState(false);
 	const [saved, setSaved] = useState(false);
@@ -382,7 +386,7 @@ export function Design({ lang }: { lang: Language }) {
 					{saved && <output>{ru ? "Сохранено" : "Saqlandi"}</output>}
 				</fieldset>
 			</form>
-			<div style={{ borderTop: "6px solid " + draft.color }}>
+			<div style={storePreviewStyle(draft.color, scheme)}>
 				<h2>{ru ? "Предпросмотр" : "Oldindan ko‘rish"}</h2>
 				{/^https:\/\/[a-zA-Z0-9.-]+\/[a-zA-Z0-9_./-]+$/.test(draft.logo) && (
 					<img
@@ -417,6 +421,16 @@ export function Design({ lang }: { lang: Language }) {
 						/>
 					</label>
 				</p>
+				<Button size="block" disabled={!draft.open}>
+					{ru ? "Оформить заказ" : "Buyurtma berish"}
+				</Button>
+				{storeTheme(draft.color, scheme).adjusted && (
+					<p>
+						{ru
+							? "Цвет немного изменён, чтобы текст читался"
+							: "Rang matn o‘qilishi uchun biroz o‘zgartirildi"}
+					</p>
+				)}
 			</div>
 		</section>
 	);

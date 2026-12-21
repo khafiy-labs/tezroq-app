@@ -4,10 +4,16 @@
 	"private": true,
 	"type": "module",
 	"exports": {
-		"./components": "./components.tsx",
 		"./button": "./button.tsx",
 		"./cn": "./cn.ts",
-		"./shell": "./shell.tsx"
+		"./components": "./components.tsx",
+		"./format": "./format.ts",
+		"./inputs": "./inputs.tsx",
+		"./order": "./order.tsx",
+		"./shell": "./shell.tsx",
+		"./states": "./states.tsx",
+		"./store-theme": "./store-theme.ts",
+		"./storefront": "./storefront.tsx"
 	},
 	"dependencies": {
 		"@base-ui/react": "1.9.0",

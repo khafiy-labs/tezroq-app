@@ -1,6 +1,6 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { cva, type VariantProps } from "class-variance-authority";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { ReactNode } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
@@ -207,23 +207,65 @@ export function DynamicForm({
 		</form>
 	);
 }
+const imageTypes = ["image/png", "image/jpeg", "image/webp"];
+/**
+ * One product image: JPG, PNG or WebP up to 10 MiB. Shows a preview; a wrong
+ * file shows `wrongFile` and calls onSelect(undefined) without uploading.
+ */
 export function MediaUploader({
 	label,
 	onSelect,
+	maxBytes = 10 * 1024 * 1024,
+	wrongFile = "Faqat JPG, PNG yoki WebP, 10 MiB gacha",
 }: {
 	label: string;
 	onSelect: (file: File | undefined) => void;
+	maxBytes?: number;
+	wrongFile?: string;
 }) {
+	const [preview, setPreview] = useState<string>();
+	const [invalid, setInvalid] = useState(false);
+	const errorId = useId();
+	useEffect(
+		() => () => {
+			if (preview) URL.revokeObjectURL(preview);
+		},
+		[preview],
+	);
 	return (
-		<label className={fieldLabel}>
-			<span className="text-ink">{label}</span>
-			<input
-				className={fileControl}
-				type="file"
-				accept="image/png,image/jpeg,image/webp"
-				onChange={(e) => onSelect(e.target.files?.[0])}
-			/>
-		</label>
+		<div className="flex min-w-0 flex-col gap-2">
+			<label className={fieldLabel}>
+				<span className="text-ink">{label}</span>
+				<input
+					className={fileControl}
+					type="file"
+					accept={imageTypes.join(",")}
+					aria-invalid={invalid || undefined}
+					aria-describedby={invalid ? errorId : undefined}
+					onChange={(e) => {
+						const file = e.target.files?.[0];
+						const ok =
+							!file ||
+							(imageTypes.includes(file.type) && file.size <= maxBytes);
+						setInvalid(!ok);
+						setPreview(ok && file ? URL.createObjectURL(file) : undefined);
+						onSelect(ok ? file : undefined);
+					}}
+				/>
+			</label>
+			{preview && (
+				<img
+					src={preview}
+					alt=""
+					className="size-18 rounded-sm bg-panel-sunken object-cover"
+				/>
+			)}
+			{invalid && (
+				<span id={errorId} role="alert" className="type-small text-danger">
+					{wrongFile}
+				</span>
+			)}
+		</div>
 	);
 }
 export function VariantBuilder({
