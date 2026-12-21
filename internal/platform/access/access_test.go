@@ -23,7 +23,7 @@ func TestCan(t *testing.T) {
 		{"own branch", seller, OrderRead, Target{BranchID: "b1"}, true},
 		{"foreign branch", seller, OrderRead, Target{BranchID: "b2"}, false},
 		{"branch list without target", seller, OrderRead, Target{}, true},
-		{"no branch rows means every branch", unscoped, OrderRead, Target{BranchID: "b2"}, true},
+		{"no branch rows means no access", unscoped, OrderRead, Target{BranchID: "b2"}, false},
 		{"missing permission", seller, ProductCostRead, Target{}, false},
 		{"courier own delivery", courier, DeliveryRead, Target{AssigneeID: self}, true},
 		{"courier foreign delivery", courier, DeliveryRead, Target{AssigneeID: other}, false},
@@ -37,7 +37,7 @@ func TestCan(t *testing.T) {
 	if got := seller.BranchList(); len(got) != 1 || got[0] != "b1" {
 		t.Errorf("BranchList = %v", got)
 	}
-	if unscoped.BranchList() != nil {
-		t.Error("unscoped BranchList must be nil")
+	if unscoped.BranchList() == nil {
+		t.Error("unscoped BranchList must be empty, not nil")
 	}
 }

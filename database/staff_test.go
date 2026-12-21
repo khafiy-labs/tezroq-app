@@ -120,8 +120,8 @@ func checkStaff(t *testing.T, p *pgxpool.Pool, url string) {
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 	var rejection map[string]any
-	if rec.Code != 403 || strings.Contains(rec.Header().Get("Content-Type"), "text/event-stream") ||
-		json.Unmarshal(rec.Body.Bytes(), &rejection) != nil || len(rejection) != 1 || code(rejection) != "FORBIDDEN" {
+	if rec.Code != 404 || strings.Contains(rec.Header().Get("Content-Type"), "text/event-stream") ||
+		json.Unmarshal(rec.Body.Bytes(), &rejection) != nil || len(rejection) != 1 || code(rejection) != "STORE_NOT_FOUND" {
 		t.Fatal("T01 foreign dashboard must return only a denial")
 	}
 
@@ -134,6 +134,7 @@ func checkStaff(t *testing.T, p *pgxpool.Pool, url string) {
 	expect("POST", "/api/v1/staff/invitations", "seller", `{"email":"x@example.org","role":"courier"}`, 403, "FORBIDDEN")
 
 	// Invitation validation.
+	expect("POST", "/api/v1/staff/invitations", "admin", `{"email":"x@example.org","role":"seller"}`, 422, "INVALID_STAFF:branch_ids")
 	invite := func(user, mail, role string, branches ...string) map[string]any {
 		t.Helper()
 		b, _ := json.Marshal(map[string]any{"email": mail, "role": role, "branch_ids": append([]string{}, branches...)})
@@ -149,6 +150,7 @@ func checkStaff(t *testing.T, p *pgxpool.Pool, url string) {
 		{"admin", "boss@example.org", "admin", nil, "FORBIDDEN"},
 		{"admin", "not an email", "seller", nil, "INVALID_STAFF:email"},
 		{"admin", "x@example.org", "king", nil, "INVALID_STAFF:role"},
+		{"admin", "x@example.org", "seller", nil, "INVALID_STAFF:branch_ids"},
 		{"admin", "x@example.org", "finance", []string{d1}, "INVALID_STAFF:branch_ids"},
 		{"admin", "x@example.org", "seller", []string{seedBranches[seedYunus][0]}, "INVALID_STAFF:branch_ids"},
 		{"admin", "x@example.org", "seller", []string{"nope"}, "INVALID_STAFF:branch_ids"},

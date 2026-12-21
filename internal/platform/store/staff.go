@@ -5,7 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
+
 	"errors"
 	"net/http"
 	"net/mail"
@@ -107,7 +107,14 @@ func storeError(err error) error {
 
 // checkBranches validates the branch scope for role in the active store.
 func checkBranches(ctx context.Context, tx pgx.Tx, s *login.Seller, role string, ids []string) error {
+	branched, err := access.Branched(ctx, tx, role)
+	if err != nil {
+		return err
+	}
 	if len(ids) == 0 {
+		if branched {
+			return invalid("branch_ids")
+		}
 		return nil
 	}
 	if len(ids) > 50 {
@@ -117,10 +124,6 @@ func checkBranches(ctx context.Context, tx pgx.Tx, s *login.Seller, role string,
 		if !uuidPattern.MatchString(id) {
 			return invalid("branch_ids")
 		}
-	}
-	branched, err := access.Branched(ctx, tx, role)
-	if err != nil {
-		return err
 	}
 	if !branched {
 		return invalid("branch_ids")
@@ -334,6 +337,9 @@ func (h Handler) updateMember(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
+		if branched && role != x.Role && input.BranchIDs == nil {
+			return nil, invalid("branch_ids")
+		}
 		var branches []string
 		if input.BranchIDs != nil {
 			branches = dedupe(*input.BranchIDs)
@@ -414,20 +420,15 @@ func (h Handler) accept(w http.ResponseWriter, r *http.Request) {
 	sum := sha256.Sum256([]byte(input.Token))
 	h.seller(w, r, true, func(tx pgx.Tx, _ string, s *login.Seller) (any, error) {
 		ctx := r.Context()
-		var org, store, id, email string
-		err := tx.QueryRow(ctx, `SELECT set_config('app.invitation', $1, true)`, hex.EncodeToString(sum[:])).Scan(new(string))
-		if err != nil {
-			return nil, err
-		}
-		err = tx.QueryRow(ctx, `SELECT organization_id::text, store_id::text, id::text, email
- FROM tezroq.invitations WHERE token_digest = $1`, sum[:]).Scan(&org, &store, &id, &email)
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !strings.EqualFold(email, s.Email)) {
+		var org, store, id string
+		err := tx.QueryRow(ctx, "SELECT * FROM tezroq.find_invitation($1,$2)", sum[:], s.Email).Scan(&org, &store, &id)
+		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, errInvitationNotFound
 		}
 		if err != nil {
 			return nil, err
 		}
-		if _, err := tx.Exec(ctx, `SELECT set_config('app.invitation', '', true), set_config('app.user_id', '', true),
+		if _, err := tx.Exec(ctx, `SELECT set_config('app.user_id', '', true),
  set_config('app.organization_id', $1, true), set_config('app.store_id', $2, true)`, org, store); err != nil {
 			return nil, err
 		}
@@ -450,6 +451,9 @@ func (h Handler) accept(w http.ResponseWriter, r *http.Request) {
 			return nil, errInvitationNotFound
 		}
 		if err != nil {
+			return nil, err
+		}
+		if err := checkBranches(ctx, tx, &login.Seller{OrganizationID: org, StoreID: store}, role, branches); err != nil {
 			return nil, err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO tezroq.memberships (organization_id, store_id, user_id, role)

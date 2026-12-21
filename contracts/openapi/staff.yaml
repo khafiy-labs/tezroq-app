@@ -8,7 +8,7 @@ info:
     members. role.manage (owner) is needed as well to grant owner or admin
     and to change a member or invitation that has one of those roles. A store
     always keeps one active owner, also under concurrent requests (LAST_OWNER).
-    Only seller and warehouse take branch_ids; an empty list means every branch.
+    Seller and warehouse require at least one branch ID on invitation or role change. Other roles accept no branch IDs.
 servers: [{url: /api/v1}]
 components:
   securitySchemes:

@@ -46,8 +46,7 @@ type Scope string
 const (
 	// ScopeStore covers the whole active store.
 	ScopeStore Scope = "store"
-	// ScopeBranch covers the member's branches, or every branch when the
-	// member has no branch scope rows.
+	// ScopeBranch covers only explicitly assigned branches.
 	ScopeBranch Scope = "branch"
 	// ScopeAssigned covers only records assigned to the member.
 	ScopeAssigned Scope = "assigned"
@@ -65,7 +64,7 @@ type Member struct {
 	UserID      string
 	Role        string
 	Permissions map[Action]Scope
-	// Branches is nil when the member may work in every branch.
+	// Branches lists explicit assignments. Use BranchList for filtering.
 	Branches map[string]bool
 }
 
@@ -89,7 +88,7 @@ func (m Member) Can(a Action, t Target) bool {
 	case ScopeStore:
 		return true
 	case ScopeBranch:
-		return t.BranchID == "" || m.InBranch(t.BranchID)
+		return len(m.Branches) > 0 && (t.BranchID == "" || m.InBranch(t.BranchID))
 	case ScopeAssigned:
 		return t.AssigneeID != "" && t.AssigneeID == m.UserID
 	}
@@ -98,13 +97,25 @@ func (m Member) Can(a Action, t Target) bool {
 
 // InBranch reports whether branchID is inside the member's branch scope.
 func (m Member) InBranch(branchID string) bool {
-	return m.Branches == nil || m.Branches[branchID]
+	return m.allBranches() || m.Branches[branchID]
+}
+
+func (m Member) allBranches() bool {
+	if m.Branches != nil {
+		return false
+	}
+	for _, scope := range m.Permissions {
+		if scope == ScopeBranch {
+			return false
+		}
+	}
+	return true
 }
 
 // BranchList returns the member's branch IDs, or nil for every branch. It
 // suits a `branch_id = ANY($1) OR $1 IS NULL` filter.
 func (m Member) BranchList() []string {
-	if m.Branches == nil {
+	if m.allBranches() {
 		return nil
 	}
 	ids := make([]string, 0, len(m.Branches))
