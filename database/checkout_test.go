@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -56,6 +58,67 @@ func checkCheckout(t *testing.T, dsn string) {
 	r.Delivery = &cart.Delivery{Phone: "900000001", Zone: "east"}
 	r.Profile = &customer.Profile{Name: "Test", Phone: "90 000 00 00", Tags: []string{"new"}, Consents: map[string]bool{"marketing": false}}
 	must(admin.QueryRow(ctx, "SELECT coalesce(max(version),0) FROM tezroq.settings_versions WHERE store_id=$1", seedChil).Scan(&r.SettingsVersion))
+	t.Run("checkout100", func(t *testing.T) {
+		must := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		cfg, err := pgx.ParseConfig(u.String())
+		must(err)
+		counter := new(queryCount)
+		cfg.Tracer = counter
+		conn, err := pgx.ConnectConfig(ctx, cfg)
+		must(err)
+		defer conn.Close(ctx)
+		tx, err := conn.Begin(ctx)
+		must(err)
+		defer tx.Rollback(ctx)
+		must(store.Scope(ctx, tx, seedMulti, seedAtlas, seedChil))
+		_, err = tx.Exec(ctx, `UPDATE tezroq.stock_balances SET on_hand=reserved+100 WHERE warehouse_id=$1 AND variant_id=$2`, warehouse, variant)
+		must(err)
+		lines := make([]cart.ManualLine, 100)
+		for i := range lines {
+			lines[i] = cart.ManualLine{ID: strconv.Itoa(i), Item: pricing.Selection{VariantID: variant, Quantity: "1", Unit: "pcs"}}
+		}
+		bulk := r
+		bulk.Draft, err = s.Manual(lines)
+		must(err)
+		bulk.PricingRevision = bulk.Draft.Estimate.Version
+		trial, err := tx.Begin(ctx)
+		must(err)
+		counter.calls = 0
+		id, err := s.Checkout(ctx, trial, seedMulti, "bulk100", bulk)
+		must(err)
+		t.Logf("checkout100: %d SQL calls", counter.calls)
+		if counter.calls > 40 {
+			t.Fatalf("checkout used %d SQL calls", counter.calls)
+		}
+		var remaining string
+		must(tx.QueryRow(ctx, `SELECT (on_hand-reserved)::text FROM tezroq.stock_balances WHERE warehouse_id=$1 AND variant_id=$2`, warehouse, variant).Scan(&remaining))
+		if strings.Trim(remaining, "0.") != "" {
+			t.Fatal("batch reserved wrong total")
+		}
+		var count int
+		must(tx.QueryRow(ctx, `SELECT count(*) FROM tezroq.order_items WHERE order_id=$1`, id).Scan(&count))
+		if count != 100 {
+			t.Fatalf("got %d items", count)
+		}
+		must(trial.Rollback(ctx))
+		if counter.batch.SQL == "" {
+			t.Fatal("missing batch reservation")
+		}
+		rows, err := tx.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+counter.batch.SQL, counter.batch.Args...)
+		must(err)
+		plan, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		must(err)
+		for _, line := range plan {
+			if strings.Contains(line, "Execution Time:") || strings.Contains(line, "Update on stock_balances") || strings.Contains(line, "Insert on stock_movements") || strings.Contains(line, "Function Scan") || strings.HasPrefix(line, "  Buffers:") {
+				t.Log(line)
+			}
+		}
+	})
 	run := func() (string, error) {
 		var id string
 		err := WithinTx(ctx, pool, func(tx pgx.Tx) error {
@@ -109,6 +172,49 @@ func checkCheckout(t *testing.T, dsn string) {
 			t.Fatal("inconsistent order")
 		}
 	}
+	t.Run("orders10k", func(t *testing.T) {
+		must := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		tx, err := admin.Begin(ctx)
+		must(err)
+		defer tx.Rollback(ctx)
+		_, err = tx.Exec(ctx, `WITH holds AS (
+ INSERT INTO tezroq.reservations(organization_id,store_id,actor_id,batch_hash,expires_at)
+ SELECT $1,$2,$3,sha256(('bench-'||n)::bytea),now()+interval '1 hour'
+ FROM generate_series(1,10000-(SELECT count(*) FROM tezroq.orders WHERE organization_id=$1 AND store_id=$2)) n RETURNING *
+ ), purchases AS (
+ INSERT INTO tezroq.orders(organization_id,store_id,actor_id,request_key,request_hash,reservation_id,contact,currency,total,branch_id)
+ SELECT h.organization_id,h.store_id,h.actor_id,h.id::text,h.batch_hash,h.id,'fixture','UZS',0,o.branch_id
+ FROM holds h JOIN tezroq.orders o ON o.id=$4 RETURNING *)
+ INSERT INTO tezroq.order_history(organization_id,store_id,order_id,version,actor_id,status,reason)
+ SELECT organization_id,store_id,id,1,actor_id,'pending','fixture' FROM purchases`, seedAtlas, seedChil, seedMulti, first)
+		must(err)
+		_, err = tx.Exec(ctx, "ANALYZE tezroq.orders; ANALYZE tezroq.order_history; SET LOCAL ROLE tezroq_api")
+		must(err)
+		must(store.Scope(ctx, tx, seedMulti, seedAtlas, seedChil))
+		sql, err := os.ReadFile("../internal/commerce/cart/orders.sql")
+		must(err)
+		rows, err := tx.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+string(sql)+" ORDER BY o.id LIMIT 26", seedAtlas, seedChil)
+		must(err)
+		plan, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		must(err)
+		found := false
+		for _, line := range plan {
+			if strings.Contains(line, "Index") && strings.Contains(line, " on orders ") {
+				found = true
+			}
+			if !strings.Contains(line, "Cond:") && !strings.Contains(line, "Filter:") {
+				t.Log(line)
+			}
+		}
+		if !found {
+			t.Fatal("order page did not use an index")
+		}
+	})
 	t.Run("T07", func(t *testing.T) { checkOrderRecovery(t, admin, dsn, first) })
 	// The same contact may belong to multiple people and organizations.
 	must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
@@ -737,6 +843,9 @@ func checkCheckout(t *testing.T, dsn string) {
 			router.ServeHTTP(w, req)
 			return w
 		}
+		if w := call("GET", "orders?limit=1", "", ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"next_cursor"`) || !strings.Contains(w.Body.String(), `"order_id"`) {
+			t.Fatalf("order page status %d", w.Code)
+		}
 		data := map[string]any{"lines": []cart.ManualLine{{ID: "a", Item: pricing.Selection{VariantID: variant, Unit: "pcs", Quantity: "1", Extras: []string{"decor"}}}}, "warehouse": warehouse, "contact": "fixture"}
 		encode := func() string { b, e := json.Marshal(data); must(e); return string(b) }
 		data["shared"] = false
@@ -909,7 +1018,23 @@ func checkCheckout(t *testing.T, dsn string) {
 		checkMoney("POST", refunds+"/confirm", "http-refund", refund, 201)
 		exp := checkMoney("POST", "expenses", "http-exp", `{"branch_id":"`+branch+`","register":"cash","currency":"UZS","amount_minor":"5","reason":"paper"}`, 201)
 		checkMoney("POST", "journal/"+exp+"/reversals", "http-undo", `{"reason":"duplicate"}`, 201)
-		checkMoney("GET", "journal?limit=1", "", "", 200)
+		for _, path := range []string{"journal?limit=1", "inventory/movements?warehouse_id=" + warehouse + "&limit=1", "orders?limit=1"} {
+			var prev string
+			for i := 0; i < 2; i++ {
+				query := path
+				if prev != "" {
+					query += "&cursor=" + url.QueryEscape(prev)
+				}
+				w := call("GET", query, "", "")
+				var page struct {
+					Next string `json:"next_cursor"`
+				}
+				if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &page) != nil || i == 0 && page.Next == "" || i > 0 && page.Next == prev {
+					t.Fatalf("cursor did not advance on %s page %d, status %d", strings.Split(path, "?")[0], i, w.Code)
+				}
+				prev = page.Next
+			}
+		}
 
 		sandbox := payment.Sandbox{Fake: payment.Fake{Recorder: rec, Secret: make([]byte, 32)}, Expected: payment.Amount{Order: id, Currency: "UZS", Minor: 10}}
 		callbacks := chi.NewRouter()
@@ -990,3 +1115,18 @@ func checkCheckout(t *testing.T, dsn string) {
 	})
 }
 func execOK(_ pgconn.CommandTag, err error) error { return err }
+
+type queryCount struct {
+	calls int
+	batch pgx.TraceQueryStartData
+}
+
+func (c *queryCount) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
+	c.calls++
+	if strings.HasPrefix(d.SQL, "WITH input AS MATERIALIZED") {
+		c.batch = d
+		c.batch.Args = append([]any(nil), d.Args...)
+	}
+	return ctx
+}
+func (*queryCount) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}

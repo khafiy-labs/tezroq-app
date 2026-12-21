@@ -3,8 +3,10 @@ package cart
 import (
 	"bytes"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/json"
 	"errors"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"io"
 	"net/http"
@@ -101,7 +103,7 @@ func Register(router chi.Router, h store.Handler) {
 				}
 				switch route {
 				case "GET orders", "GET orders/{id}":
-					out, err := readOrders(r, tx, m, id)
+					out, err := svc.readOrders(r, tx, m, id)
 					return out, failure(r, 0, err)
 				case "PATCH orders/{id}/address":
 					var b struct {
@@ -235,14 +237,34 @@ func (s Service) basket(r *http.Request, t pgx.Tx, user, route string, b basket)
 	if len(items) > 100 {
 		return nil, ErrScope
 	}
-	for _, line := range items {
-		var rate pricing.Rate
-		rate.Currency = s.Scope.Currency
-		err = t.QueryRow(ctx, `SELECT p.unit,v.price_minor,v.extras FROM tezroq.variants v JOIN tezroq.products p ON p.id=v.product_id WHERE v.id=$1 AND v.price_minor IS NOT NULL AND p.status='published' FOR SHARE OF v,p`, line.Item.VariantID).Scan(&rate.Unit, &rate.Minor, &rate.Extras)
-		if err != nil {
-			return nil, err
+	if len(items) > 0 {
+		ids := make([]string, len(items))
+		for i, line := range items {
+			ids[i] = line.Item.VariantID
 		}
-		s.Book[line.Item.VariantID] = rate
+		rows, e := t.Query(ctx, `SELECT v.id::text,p.unit,v.price_minor,v.extras FROM tezroq.variants v JOIN tezroq.products p
+ ON (p.organization_id,p.store_id,p.id)=(v.organization_id,v.store_id,v.product_id)
+ WHERE v.organization_id=$1 AND v.store_id=$2 AND v.id=ANY($3::uuid[]) AND v.price_minor IS NOT NULL AND p.status='published' ORDER BY v.id FOR SHARE OF v,p`, org, shop, ids)
+		if e != nil {
+			return nil, e
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var variant string
+			rate := pricing.Rate{Currency: s.Scope.Currency}
+			if e = rows.Scan(&variant, &rate.Unit, &rate.Minor, &rate.Extras); e != nil {
+				return nil, e
+			}
+			s.Book[variant] = rate
+		}
+		if rows.Err() != nil {
+			return nil, rows.Err()
+		}
+		for _, id := range ids {
+			if _, ok := s.Book[id]; !ok {
+				return nil, pgx.ErrNoRows
+			}
+		}
 	}
 	var draft Draft
 	if len(items) > 0 || route != "POST carts" {
@@ -291,44 +313,71 @@ func loadFacts(r *http.Request, t pgx.Tx, id string) (OrderFacts, error) {
 	return f, err
 }
 
-func readOrders(r *http.Request, t pgx.Tx, m access.Member, id string) (any, error) {
+//go:embed orders.sql
+var orderListSQL string
+
+func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id string) (any, error) {
 	if !m.Allows(access.OrderRead) {
 		return nil, ErrForbidden
+	}
+	if id == "" {
+		var cursor pgtype.UUID
+		if raw := r.URL.Query().Get("cursor"); raw != "" && cursor.Scan(raw) != nil {
+			return nil, ErrScope
+		}
+		args := []any{s.Scope.OrganizationID, s.Scope.StoreID}
+		filter := ""
+		switch m.Permissions[access.OrderRead] {
+		case access.ScopeStore:
+		case access.ScopeBranch:
+			filter = " AND o.branch_id=ANY($3::uuid[])"
+			args = append(args, m.BranchList())
+		case access.ScopeAssigned:
+			filter = " AND h.assignee=$3"
+			args = append(args, m.UserID)
+		default:
+			return nil, ErrForbidden
+		}
+		data, err := page(r, t, orderListSQL+filter, "o.id", args...)
+		if err != nil {
+			return nil, err
+		}
+		out := data.(result)
+		items := out["items"].([]map[string]any)
+		for _, item := range items {
+			item["order_id"] = item["id"]
+			delete(item, "id")
+		}
+		return result{"orders": items, "next_cursor": out["next_cursor"]}, nil
 	}
 	ctx := r.Context()
 	rows, err := t.Query(ctx, `SELECT o.id,o.branch_id,o.status,o.currency,o.total::text,h.version,coalesce(h.assignee::text,''),coalesce(h.address,''),o.delivery_minor::text
  FROM tezroq.orders o JOIN LATERAL (SELECT version,address,assignee FROM tezroq.order_history WHERE order_id=o.id ORDER BY version DESC LIMIT 1) h ON true
- WHERE o.branch_id IS NOT NULL AND ($1='' OR o.id=nullif($1,'')::uuid) ORDER BY o.id`, id)
+ WHERE o.branch_id IS NOT NULL AND o.id=$1 AND o.organization_id=$2 AND o.store_id=$3`, id, s.Scope.OrganizationID, s.Scope.StoreID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	list := []result{}
-	for rows.Next() {
-		var order, branch, status, currency, total, assigned, address, delivery string
-		var version int64
-		if err = rows.Scan(&order, &branch, &status, &currency, &total, &version, &assigned, &address, &delivery); err != nil {
-			return nil, err
+	if !rows.Next() {
+		if rows.Err() != nil {
+			return nil, rows.Err()
 		}
-		if !m.Can(access.OrderRead, access.Target{BranchID: branch, AssigneeID: assigned}) {
-			continue
-		}
-		item := result{"order_id": order, "status": status, "currency": currency, "total_minor": total, "version": version, "delivery_minor": delivery}
-		if id != "" {
-			rows.Close()
-			var lines json.RawMessage
-			err = t.QueryRow(ctx, `SELECT coalesce(json_agg(json_build_object('name',name,'sku',sku,'quantity',quantity::text,'unit',unit,'unit_price',unit_price::text) ORDER BY line_no),'[]') FROM tezroq.order_items WHERE order_id=$1`, id).Scan(&lines)
-			item["lines"] = lines
-			item["address"] = address
-			return item, err
-		}
-		list = append(list, item)
-	}
-	if rows.Err() != nil {
-		return nil, rows.Err()
-	}
-	if id != "" {
 		return nil, pgx.ErrNoRows
 	}
-	return result{"orders": list}, nil
+	var order, branch, status, currency, total, assigned, address, delivery string
+	var version int64
+	if err = rows.Scan(&order, &branch, &status, &currency, &total, &version, &assigned, &address, &delivery); err != nil {
+		return nil, err
+	}
+	if !m.Can(access.OrderRead, access.Target{BranchID: branch, AssigneeID: assigned}) {
+		return nil, pgx.ErrNoRows
+	}
+	item := result{"order_id": order, "status": status, "currency": currency, "total_minor": total, "version": version, "delivery_minor": delivery}
+
+	rows.Close()
+	var lines json.RawMessage
+	err = t.QueryRow(ctx, `SELECT coalesce(json_agg(json_build_object('name',name,'sku',sku,'quantity',quantity::text,'unit',unit,'unit_price',unit_price::text) ORDER BY line_no),'[]') FROM tezroq.order_items WHERE order_id=$1`, id).Scan(&lines)
+	item["lines"] = lines
+	item["address"] = address
+	return item, err
 }
