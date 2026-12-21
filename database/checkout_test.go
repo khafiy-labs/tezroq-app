@@ -44,6 +44,10 @@ func checkCheckout(t *testing.T, dsn string) {
 	defer pool.Close()
 	var variant, warehouse string
 	must(admin.QueryRow(ctx, `SELECT variant_id,warehouse_id FROM tezroq.stock_balances WHERE store_id=$1 AND on_hand>reserved LIMIT 1`, seedChil).Scan(&variant, &warehouse))
+	publish := func() {
+		must(execOK(admin.Exec(ctx, `UPDATE tezroq.products SET status='published' WHERE id=(SELECT product_id FROM tezroq.variants WHERE id=$1)`, variant)))
+	}
+	publish()
 	s := cart.Service{Scope: cart.Scope{OrganizationID: seedAtlas, StoreID: seedChil, Currency: "UZS"}, Book: pricing.Book{variant: {Currency: "UZS", Unit: "pcs", Minor: 45_000_000}}}
 	d, err := s.Manual([]cart.ManualLine{{ID: "a", Item: pricing.Selection{VariantID: variant, Quantity: "1", Unit: "pcs"}}})
 	must(err)
@@ -182,6 +186,19 @@ func checkCheckout(t *testing.T, dsn string) {
 			if err := inventory.TransitionOrder(ctx, tx, seedAtlas, seedChil, reservation, seedMulti, "confirmed"); !errors.Is(err, inventory.ErrStock) {
 				t.Fatalf("confirmation: %v", err)
 			}
+			if status == "released" {
+				// Model the stock returned by the expiry worker.
+				_, err = tx.Exec(ctx, `UPDATE tezroq.stock_balances SET reserved=reserved-1 WHERE warehouse_id=$1 AND variant_id=$2`, warehouse, variant)
+				check(err)
+			}
+			_, err = tx.Exec(ctx, "SET LOCAL ROLE tezroq_api")
+			check(err)
+			code, err := s.TransitionOrder(ctx, tx, seedMulti, "late-confirm", cart.Transition{OrderID: first, ExpectedVersion: 1, Status: "confirmed", Reason: "paid"}, cart.OrderFacts{Paid: 45000000, SlotAvailable: true})
+			check(err)
+			check(tx.QueryRow(ctx, `SELECT status='confirmed' AND stock_review_at IS NULL AND reservation_id<>$2 FROM tezroq.orders WHERE id=$1`, first, reservation).Scan(&valid))
+			if code != 200 || !valid {
+				t.Fatalf("late confirmation %d", code)
+			}
 		})
 	}
 	must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
@@ -269,6 +286,7 @@ func checkCheckout(t *testing.T, dsn string) {
 	if before != after {
 		t.Fatal("archive changed snapshot")
 	}
+	publish()
 	edit := cart.AddressEdit{OrderID: first, ExpectedVersion: 1, Address: "new", Reason: "correction"}
 	for _, tc := range []struct {
 		key  string
@@ -703,7 +721,7 @@ func checkCheckout(t *testing.T, dsn string) {
 		digest := sha256.Sum256([]byte("cart-test"))
 		must(execOK(admin.Exec(ctx, `INSERT INTO tezroq.sessions(digest,provider,external_id,organization_id,store_id) VALUES($1,'email','multi@example.org',$2,$3)`, digest[:], seedAtlas, seedChil)))
 		must(execOK(admin.Exec(ctx, "UPDATE tezroq.stock_balances SET on_hand=on_hand+1 WHERE warehouse_id=$1 AND variant_id=$2", warehouse, variant)))
-		must(execOK(admin.Exec(ctx, "UPDATE tezroq.variants SET price_minor=45000000 WHERE id=$1", variant)))
+		must(execOK(admin.Exec(ctx, `UPDATE tezroq.variants SET price_minor=36000000,extras='{"decor":{"Minor":9000000,"OncePerLine":true}}' WHERE id=$1`, variant)))
 		must(execOK(admin.Exec(ctx, "UPDATE tezroq.products SET status='published',unit='pcs' WHERE id=(SELECT product_id FROM tezroq.variants WHERE id=$1)", variant)))
 		router := chi.NewRouter()
 		inventory.Register(router, store.Handler{DB: pool, Origin: origin})
@@ -719,9 +737,14 @@ func checkCheckout(t *testing.T, dsn string) {
 			router.ServeHTTP(w, req)
 			return w
 		}
-		data := map[string]any{"lines": []cart.ManualLine{{ID: "a", Item: pricing.Selection{VariantID: variant, Unit: "pcs", Quantity: "1"}}}, "warehouse": warehouse, "contact": "fixture"}
+		data := map[string]any{"lines": []cart.ManualLine{{ID: "a", Item: pricing.Selection{VariantID: variant, Unit: "pcs", Quantity: "1", Extras: []string{"decor"}}}}, "warehouse": warehouse, "contact": "fixture"}
 		encode := func() string { b, e := json.Marshal(data); must(e); return string(b) }
 		data["shared"] = false
+		must(execOK(admin.Exec(ctx, `UPDATE tezroq.products SET status='draft' WHERE id=(SELECT product_id FROM tezroq.variants WHERE id=$1)`, variant)))
+		if w := call("POST", "carts", "", encode()); w.Code != 404 {
+			t.Fatal("draft cart", w.Code)
+		}
+		publish()
 		cartResponse := call("POST", "carts", "", encode())
 		if cartResponse.Code != 201 {
 			t.Fatalf("cart %d %s", cartResponse.Code, cartResponse.Body)
@@ -866,6 +889,12 @@ func checkCheckout(t *testing.T, dsn string) {
 		refund := `{"amount_minor":"100","currency":"UZS","reason":"return"}`
 		checkMoney("POST", refunds+"/confirm", "missing-hold", refund, 409)
 		checkMoney("POST", refunds, "over", strings.Replace(refund, "100", "101", 1), 409)
+		checkMoney("POST", refunds, "cancel-me", refund, 201)
+		checkMoney("POST", refunds+"/cancel", "cancel-me", refund, 201)
+		checkMoney("POST", refunds+"/confirm", "cancel-me", refund, 409)
+		checkMoney("POST", refunds, "expire-me", refund, 201)
+		must(execOK(admin.Exec(ctx, `UPDATE tezroq.refund_holds SET created_at=now()-interval '16 minutes' WHERE payment_id=$1`, pid)))
+		checkMoney("POST", refunds+"/confirm", "expire-me", refund, 409)
 		checkMoney("POST", refunds, "http-refund", refund, 201)
 		checkMoney("POST", refunds+"/confirm", "http-refund", refund, 201)
 		exp := checkMoney("POST", "expenses", "http-exp", `{"branch_id":"`+branch+`","register":"cash","currency":"UZS","amount_minor":"5","reason":"paper"}`, 201)
@@ -886,6 +915,10 @@ func checkCheckout(t *testing.T, dsn string) {
 			}
 		}
 
+		checkMoney("POST", path+"/payments", "repay", strings.ReplaceAll(strings.Replace(cash, "100", "44999990", 1), "http-cash", "repay"), 201)
+		if w := call("POST", path+"/transitions", "finish-http", `{"expected_version":4,"status":"completed","reason":"paid"}`); w.Code != 200 {
+			t.Fatal(w.Code, w.Body)
+		}
 		stockPath := "inventory/movements"
 		checkMoney("GET", "inventory?warehouse_id=e0000000-0000-4000-8000-000000000002", "", "", 404)
 		receiptBody := `{"kind":"receipt","warehouse_id":"` + warehouse + `","variant_id":"` + variant + `","quantity":"1"}`

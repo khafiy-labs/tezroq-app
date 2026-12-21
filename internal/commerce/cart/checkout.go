@@ -100,6 +100,10 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		if currency != s.Scope.Currency || version != r.SettingsVersion {
 			return ErrConfig
 		}
+		s.AdvanceBPS, s.AdvanceMinor, err = store.AdvancePolicy(ctx, t, org, shop, version)
+		if err != nil {
+			return err
+		}
 		estimate, err := s.QuoteCheckout(r, time.Now().UTC())
 		if err != nil {
 			return err
@@ -151,7 +155,7 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 			return err
 		}
 		_, err = t.Exec(ctx, `INSERT INTO tezroq.orders(organization_id,store_id,id,actor_id,request_key,request_hash,contact,currency,total,reservation_id,media_ids,source,policy_version,pricing_revision,branch_id,recipient_phone,delivery_zone,delivery_minor,required_advance)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::text[]::uuid[],'{}'),$12,$13,$14,$15,nullif($16,''),nullif($17,''),$18,least($9::bigint,(SELECT advance_minor FROM tezroq.stores WHERE id=$2)))`, org, shop, id, actor, key, hash[:], r.Contact, currency, estimate.Total, reservation, r.Media, r.Draft.Source, version, estimate.Version, branch, phone, zone, estimate.Delivery)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::text[]::uuid[],'{}'),$12,$13,$14,$15,nullif($16,''),nullif($17,''),$18,$19)`, org, shop, id, actor, key, hash[:], r.Contact, currency, estimate.Total, reservation, r.Media, r.Draft.Source, version, estimate.Version, branch, phone, zone, estimate.Delivery, estimate.Advance)
 		if err != nil {
 			return err
 		}
@@ -181,7 +185,7 @@ func saveItems(ctx context.Context, t pgx.Tx, id string, d Draft, q pricing.Quot
  (organization_id,store_id,order_id,line_no,variant_id,name,sku,combination,cost_minor,unit,quantity,selected_fields,unit_price,gross,discount)
  SELECT v.organization_id,v.store_id,$3,$4,v.id,p.name,v.sku,v.combination,p.cost_minor,$6,$7::text::numeric,coalesce($8::text[],'{}'),$9,$10,$11
  FROM tezroq.variants v JOIN tezroq.products p ON (p.organization_id,p.store_id,p.id)=(v.organization_id,v.store_id,v.product_id)
- WHERE v.organization_id=$1 AND v.store_id=$2 AND v.id=$5`, d.Scope.OrganizationID, d.Scope.StoreID, id, i+1, x.VariantID, x.Unit, x.Quantity, x.Extras, book[x.VariantID].Minor, q.Gross[i], q.Gross[i]-q.Lines[i])
+ WHERE v.organization_id=$1 AND v.store_id=$2 AND v.id=$5 AND p.status='published' FOR SHARE OF p`, d.Scope.OrganizationID, d.Scope.StoreID, id, i+1, x.VariantID, x.Unit, x.Quantity, x.Extras, book[x.VariantID].Minor, q.Gross[i], q.Gross[i]-q.Lines[i])
 		if err != nil {
 			return err
 		}

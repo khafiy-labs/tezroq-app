@@ -18,8 +18,13 @@ type timing struct {
 	Preparation *int `json:"preparation_duration,omitempty"`
 	TTL         *int `json:"ttl,omitempty"`
 }
+type Prepayment struct {
+	Percent *int64 `json:"percent,omitempty"`
+	Minor   *int64 `json:"minor,omitempty"`
+}
 type layer struct {
-	Invite *bool `json:"staff_invite,omitempty"`
+	Prepayment *Prepayment `json:"prepayment,omitempty"`
+	Invite     *bool       `json:"staff_invite,omitempty"`
 	timing
 	Made        *bool   `json:"made_to_order,omitempty"`
 	Stock       *bool   `json:"stock,omitempty"`
@@ -71,6 +76,12 @@ func (l layers) resolve() (layer, error) {
 	off, ttl, resource := false, 900, "stock"
 	out := layer{Invite: &on, Stock: &off, Reservation: &off, Made: &off, Resource: &resource, timing: timing{TTL: &ttl}}
 	for _, v := range []layer{l.Template, l.Store, l.Category, l.Product, {timing: l.Variant}} {
+		if p := v.Prepayment; p != nil {
+			if (p.Percent == nil) == (p.Minor == nil) || p.Percent != nil && (*p.Percent < 0 || *p.Percent > 100) || p.Minor != nil && *p.Minor < 0 {
+				return layer{}, invalidConfig("prepayment")
+			}
+			out.Prepayment = p
+		}
 		overlay(&out.Invite, v.Invite)
 		overlay(&out.Made, v.Made)
 		overlay(&out.Stock, v.Stock)
@@ -177,7 +188,16 @@ func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 				return nil, conflict
 			}
 		}
-		return map[string]any{"version": version, "schema_version": 1, "layers": data, "effective": effective, "capabilities": capabilities(member, entitled, effective)}, nil
+		// Schema 1 response layers are closed. Report policies separately so
+		// existing readers can continue decoding the original layer shapes.
+		policies := map[string]*Prepayment{}
+		for key, v := range map[string]*layer{"template": &data.Template, "store": &data.Store, "category": &data.Category, "product": &data.Product, "effective": &effective} {
+			if v.Prepayment != nil {
+				policies[key] = v.Prepayment
+				v.Prepayment = nil
+			}
+		}
+		return map[string]any{"prepayments": policies, "version": version, "schema_version": 1, "layers": data, "effective": effective, "capabilities": capabilities(member, entitled, effective)}, nil
 	})
 }
 
@@ -192,6 +212,25 @@ func snapshot(ctx context.Context, tx pgx.Tx, s *login.Seller) (int64, layers, b
  WHERE organization_id=s.organization_id AND store_id=s.id ORDER BY version DESC LIMIT 1
  ) v ON true WHERE s.organization_id=$1 AND s.id=$2`, s.OrganizationID, s.StoreID).Scan(&version, &data, &entitled)
 	return version, data, entitled, err
+}
+
+func AdvancePolicy(ctx context.Context, tx pgx.Tx, org, shop string, version int64) (bps, minor int64, err error) {
+	var data layers
+	err = tx.QueryRow(ctx, `SELECT advance_minor,coalesce((SELECT layers FROM tezroq.settings_versions WHERE organization_id=$1 AND store_id=$2 AND version=$3),'{}'::jsonb) FROM tezroq.stores WHERE organization_id=$1 AND id=$2`, org, shop, version).Scan(&minor, &data)
+	if err != nil {
+		return
+	}
+	effective, err := data.resolve()
+	if err != nil {
+		return
+	}
+	if p := effective.Prepayment; p != nil {
+		if p.Percent != nil {
+			return *p.Percent * 100, 0, nil
+		}
+		minor = *p.Minor
+	}
+	return
 }
 
 const inviteAction = "staff.invite"

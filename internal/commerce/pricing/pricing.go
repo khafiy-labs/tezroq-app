@@ -42,7 +42,7 @@ type Quote struct {
 	Total                                int64
 }
 
-var quantity = regexp.MustCompile(`^[0-9]{1,14}(\.[0-9]{1,6})?$`)
+var quantity = regexp.MustCompile(`^(0|[1-9][0-9]{0,13})(\.[0-9]{1,6})?$`)
 
 func (b Book) Calculate(items []Selection) (Quote, error) {
 	if len(items) == 0 {
@@ -75,7 +75,7 @@ func (r Rate) line(item Selection) (*big.Int, error) {
 		return nil, errors.New("invalid rate, unit or quantity")
 	}
 	qty, ok := new(big.Rat).SetString(item.Quantity)
-	if !ok || qty.Sign() <= 0 {
+	if !ok || qty.Sign() <= 0 || (r.Unit == "dona" || r.Unit == "piece" || r.Unit == "pcs") && !qty.IsInt() {
 		return nil, errors.New("nonpositive quantity")
 	}
 	unit, once := big.NewInt(r.Minor), new(big.Int)
@@ -201,9 +201,9 @@ var ErrPriceChanged = errors.New("PRICE_CHANGED")
 
 // Terms are resolved by the server, including delivery in minor units.
 type Terms struct {
-	Lines                []OrderLine
-	Discount             *Discount
-	Delivery, AdvanceBPS int64
+	Lines                              []OrderLine
+	Discount                           *Discount
+	Delivery, AdvanceBPS, AdvanceMinor int64
 }
 
 type Estimate struct {
@@ -218,10 +218,11 @@ func (b Book) Estimate(t Terms, now time.Time) (Estimate, error) {
 	if err != nil {
 		return Estimate{}, err
 	}
-	if t.Delivery < 0 || t.Delivery > math.MaxInt64-q.Total || t.AdvanceBPS < 0 || t.AdvanceBPS > 10000 {
+	if t.AdvanceMinor < 0 || t.AdvanceMinor > 0 && t.AdvanceBPS != 0 || t.Delivery < 0 || t.Delivery > math.MaxInt64-q.Total || t.AdvanceBPS < 0 || t.AdvanceBPS > 10000 {
 		return Estimate{}, errors.New("invalid delivery or advance")
 	}
 	e := Estimate{Merchandise: q, Delivery: t.Delivery, Total: q.Total + t.Delivery}
+	e.Advance = min(t.AdvanceMinor, e.Total)
 	if t.AdvanceBPS > 0 {
 		e.Advance, err = (&Discount{BasisPoints: t.AdvanceBPS}).amount(e.Total, now)
 		if err != nil {

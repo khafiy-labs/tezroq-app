@@ -119,7 +119,8 @@ func (r Recorder) save(ctx context.Context, t pgx.Tx, key, method, source string
 	err = t.QueryRow(ctx, `INSERT INTO tezroq.payments
  (organization_id,store_id,actor_id,order_id,amount_minor,method,source,request_key,currency)
  SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9
- WHERE (SELECT coalesce(sum(amount_minor),0) FROM tezroq.payments
+ WHERE (SELECT coalesce(sum(p.amount_minor-coalesce((SELECT sum(CASE d.kind WHEN 'refund' THEN d.amount_minor WHEN 'reversal' THEN -d.amount_minor ELSE 0 END)
+ FROM tezroq.disbursements d WHERE d.payment_id=p.id AND d.organization_id=$1 AND d.store_id=$2),0)),0) FROM tezroq.payments p
  WHERE organization_id=$1 AND store_id=$2 AND order_id=$4) <= $10::bigint
  ON CONFLICT DO NOTHING RETURNING id`, org, shop, actor, a.Order, a.Minor, method, source, key, currency, total-a.Minor).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {

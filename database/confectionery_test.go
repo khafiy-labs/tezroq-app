@@ -82,6 +82,13 @@ func checkConfectionery(t *testing.T, dsn string) {
 		t.Fatalf("confectionery template: %d %s", w.Code, w.Body)
 	}
 
+	var config struct{ Prepayments map[string]store.Prepayment }
+	must(json.Unmarshal(w.Body.Bytes(), &config))
+	for _, key := range []string{"template", "effective"} {
+		if p := config.Prepayments[key].Percent; p == nil || *p != 50 {
+			t.Fatalf("missing %s policy", key)
+		}
+	}
 	var variant string
 	demo := template.Demo
 	must(in(func(tx pgx.Tx) error {
@@ -97,6 +104,9 @@ func checkConfectionery(t *testing.T, dsn string) {
 		if err != nil {
 			return err
 		}
+		if err = wr.Transition(ctx, product, "published"); err != nil {
+			return err
+		}
 		if err = tx.QueryRow(ctx, `SELECT id::text FROM tezroq.variants WHERE product_id=$1`, product).Scan(&variant); err != nil {
 			return err
 		}
@@ -106,13 +116,12 @@ func checkConfectionery(t *testing.T, dsn string) {
 	var slot, image string
 	must(admin.QueryRow(ctx, `INSERT INTO tezroq.calendar_slots(organization_id,store_id,starts_at,capacity) VALUES($1,$2,$3,$4) RETURNING id`, org, shop, template.Modules["scheduled"]["slot"], demo.Capacity).Scan(&slot))
 	must(admin.QueryRow(ctx, `INSERT INTO tezroq.media(organization_id,store_id,owner_id,mime,expires_at) VALUES($1,$2,$3,'image/png',now()+interval '1 hour') RETURNING id`, org, shop, owner).Scan(&image))
-	percent := template.Modules["prepayment"]["percent"].(int)
-	exec(`UPDATE tezroq.stores SET advance_minor=$2 WHERE id=$1`, shop, (demo.UnitMinor*int64(demo.Quantity)+demo.DecorationMinor)*int64(percent)/100)
+
 	must(in(func(tx pgx.Tx) error {
 		_, err := inventory.ReserveScheduledOrder(ctx, tx, owner, org, shop, []inventory.ReservationLine{{Key: "prior", Warehouse: warehouse, Variant: variant, Quantity: strconv.Itoa(demo.Booked)}}, inventory.SlotRequest{ID: slot, Units: int64(demo.Booked)})
 		return err
 	}))
-	svc := cart.Service{Scope: cart.Scope{OrganizationID: org, StoreID: shop, Currency: "UZS"}, Book: pricing.Book{variant: {Currency: "UZS", Unit: demo.Unit, Minor: demo.UnitMinor, Extras: map[string]pricing.Extra{"decor": {Minor: demo.DecorationMinor, OncePerLine: true}, demo.Inscription: {}}}}}
+	svc := cart.Service{AdvanceBPS: 5000, Scope: cart.Scope{OrganizationID: org, StoreID: shop, Currency: "UZS"}, Book: pricing.Book{variant: {Currency: "UZS", Unit: demo.Unit, Minor: demo.UnitMinor, Extras: map[string]pricing.Extra{"decor": {Minor: demo.DecorationMinor, OncePerLine: true}, demo.Inscription: {}}}}}
 	checkout := func(key string, kg int) (string, error) {
 		c, err := svc.New()
 		must(err)

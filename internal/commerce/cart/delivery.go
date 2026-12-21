@@ -50,7 +50,7 @@ func (s Service) QuoteCheckout(r CheckoutRequest, now time.Time) (pricing.Estima
 	if r.Draft.Scope != s.Scope {
 		return pricing.Estimate{}, ErrScope
 	}
-	terms := pricing.Terms{Lines: r.Draft.Lines}
+	terms := pricing.Terms{AdvanceBPS: s.AdvanceBPS, AdvanceMinor: s.AdvanceMinor, Lines: r.Draft.Lines}
 	if d := r.Delivery; d != nil {
 		if strings.TrimSpace(r.Address) == "" {
 			return pricing.Estimate{}, ErrDelivery
