@@ -11,7 +11,10 @@ Shared React components for the admin and the storefront. Styling comes only fro
 | `@tezroq/ui/order` | `PriceBreakdown`, `PaymentSummary`, `KpiCard` |
 | `@tezroq/ui/states` | `Skeleton`, `EmptyState`, `ErrorState`, `OfflineBanner`, `LockedNotice` |
 | `@tezroq/ui/storefront` | Mini App: `ProductCard`, `VariantPicker`, `ReservationTimer`, `QuoteCard`, `useDocumentScheme` |
-| `@tezroq/ui/store-theme` | `storeTheme`, `applyStoreTheme`, `telegramScheme`, `onTelegramTheme` |
+| `@tezroq/ui/store-theme` | `storeTheme`, `applyStoreTheme`, `storePreviewStyle` |
+| `@tezroq/ui/telegram` | Mini App layer: `startTelegram` (ready, expand, theme, safe area → `--tg-safe-*`), `useBackButton`, `useMainButton`, `useSettingsButton`, `useClosingConfirmation`, `haptic`, `isTelegram`. No-ops outside Telegram. |
 | `@tezroq/ui/format` | `formatMoney` (tiyin strings), `formatQuantity` |
 
 Rules: components take translated text as props; money is always `{ amount_minor: string, currency: "UZS" }` and is never converted to a JavaScript number; a status is always shown with its word, not colour alone.
+
+In Telegram the storefront hides its own theme toggle (Telegram decides light/dark), moves the language choice into Telegram's Settings menu, and uses Telegram's back button instead of an in-page one. Primary actions (add to cart, place order, accept quote) should use `useMainButton` and render the in-page `Button` only when it returns false.
