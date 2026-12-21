@@ -1,0 +1,45 @@
+import { cva, type VariantProps } from "class-variance-authority";
+import type { ButtonHTMLAttributes } from "react";
+import { cn } from "./cn";
+
+export const buttonVariants = cva(
+	"inline-flex items-center justify-center gap-2 rounded-sm border border-transparent px-4 whitespace-nowrap transition-colors duration-150 motion-reduce:transition-none disabled:cursor-not-allowed disabled:bg-disabled disabled:text-on-disabled aria-busy:cursor-progress",
+	{
+		variants: {
+			variant: {
+				primary:
+					"bg-accent text-on-accent hover:bg-accent-hover active:bg-accent-active",
+				secondary:
+					"border-border bg-panel text-ink hover:bg-panel-sunken disabled:border-transparent",
+				ghost: "bg-transparent text-link hover:bg-accent-soft",
+				danger: "bg-danger text-on-danger",
+			},
+			size: {
+				md: "min-h-(--size-control) type-body-strong",
+				sm: "min-h-(--size-control-sm) px-3 type-small font-semibold",
+				block: "min-h-(--size-tap) w-full type-body-strong",
+			},
+		},
+		defaultVariants: { variant: "primary", size: "md" },
+	},
+);
+
+export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
+	VariantProps<typeof buttonVariants>;
+
+/** Action button. One primary button per screen; destructive actions use `danger`. */
+export function Button({
+	className,
+	variant,
+	size,
+	type = "button",
+	...props
+}: ButtonProps) {
+	return (
+		<button
+			type={type}
+			className={cn(buttonVariants({ variant, size }), className)}
+			{...props}
+		/>
+	);
+}

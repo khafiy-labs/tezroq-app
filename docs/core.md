@@ -30,7 +30,7 @@ Dastlabki qarorlar — alohida Git monorepo, bitta PostgreSQL klasteri, umumiy T
 | Kesh | Redis, zarurat o‘lchangach | Ommaviy katalog keshi, vaqtinchalik limitlar |
 | Kontrakt | OpenAPI 3.1, generatsiya qilingan TypeScript client | API va frontend mosligi |
 | Interfeys | React, TypeScript strict, Vite, TanStack Router/Query/Table/Virtual | Sotuvchi admini va xaridor Mini App |
-| UI | Tailwind CSS, Radix UI, shadcn/ui, React Hook Form, Zod | Komponentlar, formalar, validatsiya |
+| UI | Tailwind CSS v4, Base UI (shadcn/ui uslubida), class-variance-authority, React Hook Form, Zod | Komponentlar, formalar, validatsiya. Ranglar va o‘lchamlar faqat `packages/design-tokens/tokens.json` dan |
 | Lokal holat | Zustand | Faqat bir nechta ekran ulashadigan vaqtinchalik UI holati |
 | Fayllar | S3-compatible storage | Mahsulot rasmlari, yopiq buyurtma fayllari |
 | Operatsiyalar | Docker Compose, Caddy, GitHub Actions | HTTPS, build, migratsiya, chiqarish |
