@@ -2,10 +2,6 @@
 ALTER TABLE tezroq.sessions ADD created_at timestamptz NOT NULL DEFAULT now(),
  ADD uploads integer NOT NULL DEFAULT 0, ADD organizations integer NOT NULL DEFAULT 0;
 ALTER TABLE tezroq.telegram_updates ADD received_at timestamptz NOT NULL DEFAULT now();
-CREATE INDEX sessions_expiry ON tezroq.sessions(expires_at);
-CREATE INDEX proofs_age ON tezroq.sessions(created_at) WHERE telegram_proof IS NOT NULL;
-CREATE INDEX links_expiry ON tezroq.login_links(expires_at);
-CREATE INDEX updates_age ON tezroq.telegram_updates(received_at);
 
 -- Prefer the existing lowercase account. Keep all references valid in one transaction.
 LOCK TABLE tezroq.users IN ACCESS EXCLUSIVE MODE;
@@ -13,7 +9,6 @@ CREATE TEMP TABLE merged_users ON COMMIT DROP AS
  SELECT id, canonical FROM (
  SELECT id, first_value(id) OVER (PARTITION BY lower(email) ORDER BY email=lower(email) DESC,id) canonical
  FROM tezroq.users) u WHERE id<>canonical;
-CREATE UNIQUE INDEX ON merged_users(id);
 
 -- +goose StatementBegin
 DO $$
@@ -63,8 +58,8 @@ BEGIN
 END $$;
 -- +goose StatementEnd
 UPDATE tezroq.users SET email=lower(email) WHERE email<>lower(email);
-ALTER TABLE tezroq.users ADD CONSTRAINT normalized_email CHECK(email=lower(email));
-CREATE UNIQUE INDEX users_lower_email ON tezroq.users(lower(email));
+ALTER TABLE tezroq.users ADD CONSTRAINT normalized_email CHECK(email=lower(email)) NOT VALID;
+ALTER TABLE tezroq.users VALIDATE CONSTRAINT normalized_email;
 UPDATE tezroq.sessions SET external_id=lower(external_id) WHERE provider='email';
 
 CREATE POLICY cleanup_updates ON tezroq.telegram_updates TO tezroq_migrate
@@ -85,7 +80,6 @@ GRANT EXECUTE ON FUNCTION tezroq.cleanup_login() TO tezroq_worker;
 -- Restore a pre-migration backup to separate merged identities.
 DROP FUNCTION tezroq.cleanup_login();
 DROP POLICY cleanup_updates ON tezroq.telegram_updates;
-DROP INDEX tezroq.users_lower_email,tezroq.sessions_expiry,tezroq.links_expiry;
 ALTER TABLE tezroq.users DROP CONSTRAINT normalized_email;
 ALTER TABLE tezroq.telegram_updates DROP COLUMN received_at;
 ALTER TABLE tezroq.sessions DROP COLUMN created_at, DROP COLUMN uploads, DROP COLUMN organizations;
