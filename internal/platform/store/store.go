@@ -155,6 +155,10 @@ func (h Handler) seller(w http.ResponseWriter, r *http.Request, write bool, fn f
 
 // SellerStatus runs a seller operation in a session-bound transaction and writes its response.
 func (h Handler) SellerStatus(w http.ResponseWriter, r *http.Request, write bool, status int, fn func(pgx.Tx, string, *login.Seller) (any, error)) {
+	h.sellerStatus(w, r, write, status, false, fn)
+}
+
+func (h Handler) sellerStatus(w http.ResponseWriter, r *http.Request, write bool, status int, reserve bool, fn func(pgx.Tx, string, *login.Seller) (any, error)) {
 	if write && (h.Origin == "" || r.Header.Get("Origin") != h.Origin) {
 		fail(w, errOrigin)
 		return
@@ -166,7 +170,7 @@ func (h Handler) SellerStatus(w http.ResponseWriter, r *http.Request, write bool
 	}
 	var out any
 	err = pgx.BeginFunc(r.Context(), h.DB, func(tx pgx.Tx) error {
-		s, err := login.ActiveSeller(r.Context(), tx, cookie.Value)
+		s, err := login.LockSeller(r.Context(), tx, cookie.Value, reserve)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errUnauthorized
 		}

@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: Tezroq login
+  description: Per API instance per minute, 20 requests per IP, 5 sends per normalized email and 10 verified attempts per Telegram ID. Refresh rotates the cookie for up to one hour within a 30-day absolute lifetime.
   version: 1.0.0
 servers:
   - url: /api/v1

@@ -28,6 +28,20 @@ func main() {
 	}
 	defer pool.Close()
 	var tasks sync.WaitGroup
+	startup.Go(&tasks, stop, func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if _, err := pool.Exec(ctx, "SELECT tezroq.cleanup_login()"); err != nil {
+					log.Print("login cleanup failed")
+				}
+			}
+		}
+	})
 	defer tasks.Wait()
 	defer stop()
 	startup.Go(&tasks, stop, func() {

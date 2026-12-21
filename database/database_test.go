@@ -9,10 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"crypto/sha256"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/khafiy-labs/tezroq-app/database/dbsql"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/pressly/goose/v3"
 )
 
@@ -63,12 +65,21 @@ func TestPostgres(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err = p.UpTo(ctx, 1); err != nil {
+				if _, err = p.UpTo(ctx, 40); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := pool.Exec(ctx, "INSERT INTO tezroq.users(email) VALUES ('Case@example.org'),('case@example.org')"); err != nil {
 					t.Fatal(err)
 				}
 			}
 			if err := Migrate(ctx, pool); err != nil {
 				t.Fatal(err)
+			}
+			if path == "previous" {
+				var n int
+				if err := pool.QueryRow(ctx, "SELECT count(*) FROM tezroq.users WHERE lower(email)='case@example.org'").Scan(&n); err != nil || n != 1 {
+					t.Fatalf("identity merge %d %v", n, err)
+				}
 			}
 			for _, role := range []string{API, Worker} {
 				u.User = urlpkg.User(role)
@@ -77,6 +88,32 @@ func TestPostgres(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer runtime.Close()
+				if path == "previous" && role == API {
+					checkLogin(t, runtime)
+					var linked bool
+					if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM tezroq.sessions s JOIN tezroq.users u ON u.email=s.external_id WHERE u.email='case@example.org')`).Scan(&linked); err != nil || !linked {
+						t.Fatal("mixed-case login lost existing identity")
+					}
+					h := sha256.Sum256([]byte("quota"))
+					if _, err := pool.Exec(ctx, `INSERT INTO tezroq.sessions(digest,provider,external_id,uploads) VALUES ($1,'email','case@example.org',99)`, h[:]); err != nil {
+						t.Fatal(err)
+					}
+					err = pgx.BeginFunc(ctx, runtime, func(tx pgx.Tx) error {
+						for _, want := range []bool{true, false} {
+							ok, err := login.ReserveMedia(ctx, tx, "quota")
+							if err != nil {
+								return err
+							}
+							if ok != want {
+								return errors.New("media quota")
+							}
+						}
+						return nil
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
 				var safe bool
 				err = runtime.QueryRow(ctx, `SELECT NOT rolsuper AND NOT rolbypassrls
  AND NOT pg_has_role(current_user,'tezroq_migrate','MEMBER')

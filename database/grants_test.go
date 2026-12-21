@@ -95,6 +95,7 @@ func checkRegression(t *testing.T, url, shop string, run func(*testing.T, string
 		}
 		if role == Worker {
 			u.User = urlpkg.User("postgres")
+			t.Run("login cleanup", func(t *testing.T) { checkLoginCleanup(t, runtime, u.String()) })
 			t.Run("expiry", func(t *testing.T) { checkExpiry(t, runtime, u.String()) })
 			t.Run("events", func(t *testing.T) { checkEvents(t, runtime, u.String()) })
 		}
