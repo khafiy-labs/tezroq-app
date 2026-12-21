@@ -70,6 +70,8 @@ type Summary struct {
 	Slug           string `json:"slug"`
 	Role           string `json:"role"`
 	Active         bool   `json:"active"`
+	// Permissions lists the actions of Role. It helps a client hide screens.
+	Permissions []string `json:"permissions"`
 }
 
 var (
@@ -128,6 +130,8 @@ type Handler struct {
 	DB     *pgxpool.Pool
 	Media  Objects
 	Origin string
+	// Invite emails an invitation token. Nil means that email is disabled.
+	Invite func(to, token string) error
 	// EventInterval is how often the dashboard stream polls; zero means 1s.
 	EventInterval time.Duration
 }
@@ -192,7 +196,8 @@ func (h Handler) list(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.Exec(ctx, "SELECT set_config('app.user_id', $1, true)", userID); err != nil {
 			return nil, err
 		}
-		rows, err := tx.Query(ctx, `SELECT s.organization_id::text, s.id::text, s.name, s.slug, m.role
+		rows, err := tx.Query(ctx, `SELECT s.organization_id::text, s.id::text, s.name, s.slug, m.role,
+ array(SELECT permission FROM tezroq.role_permissions p WHERE p.role = m.role ORDER BY permission)
  FROM tezroq.memberships m
  JOIN tezroq.stores s ON s.organization_id = m.organization_id AND s.id = m.store_id
  WHERE m.user_id = $1::uuid AND m.blocked_at IS NULL ORDER BY s.name, s.id LIMIT 200`, userID)
@@ -201,7 +206,7 @@ func (h Handler) list(w http.ResponseWriter, r *http.Request) {
 		}
 		for rows.Next() {
 			var x Summary
-			if err := rows.Scan(&x.OrganizationID, &x.StoreID, &x.Name, &x.Slug, &x.Role); err != nil {
+			if err := rows.Scan(&x.OrganizationID, &x.StoreID, &x.Name, &x.Slug, &x.Role, &x.Permissions); err != nil {
 				return nil, err
 			}
 			x.Active = x.OrganizationID == s.OrganizationID && x.StoreID == s.StoreID

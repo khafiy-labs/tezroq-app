@@ -26,9 +26,10 @@ test:
 verify: dependencies build lint format-check typecheck test
 
 COMPOSE_PROJECT ?= tezroq
+export LOCAL_UID ?= $(shell id -u)
 .PHONY: up down migrate seed
 up:
-	mkdir -p .local-bin
+	mkdir -p .local-bin .local-mail
 	CGO_ENABLED=0 GOOS=linux go build -trimpath -o .local-bin/ ./apps/api ./apps/worker ./apps/migrate
 	cp infra/Dockerfile .local-bin/
 	cp /etc/ssl/certs/ca-certificates.crt .local-bin/

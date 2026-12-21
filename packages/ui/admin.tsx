@@ -32,11 +32,50 @@ export const extra = {
 	plan: ["Tarif va limitlar", "Тариф и лимиты"],
 	create: ["Yaratish", "Создать"],
 	menu: ["Menyu", "Меню"],
+	invite: ["Taklif", "Приглашение"],
 };
-export function Menu({ ru, t }: { ru: boolean; t: Record<string, string> }) {
+const needs: Record<string, string> = {
+	orders: "order.read",
+	products: "catalog.read",
+	inventory: "inventory.read",
+	reservations: "inventory.read",
+	customers: "customer.read",
+	addresses: "delivery.read",
+	delivery: "delivery.read",
+	finance: "finance.read",
+	transactions: "finance.read",
+	refunds: "finance.read",
+	reports: "report.read",
+	design: "store.settings_update",
+	staff: "staff.manage",
+	integrations: "store.settings_update",
+	plan: "plan.manage",
+};
+/** Hides screens only. The API checks every request. Unknown permissions show all screens. */
+export function canOpen(key: string, permissions?: string[]) {
+	if (!permissions) return true;
+	if (key === "create")
+		return actions.some(([permission]) => permissions.includes(permission));
+	return !needs[key] || permissions.includes(needs[key]);
+}
+export function Menu({
+	ru,
+	t,
+	permissions,
+}: {
+	ru: boolean;
+	t: Record<string, string>;
+	permissions?: string[];
+}) {
+	const visible = groups
+		.map(
+			([uz, rus, keys]) =>
+				[uz, rus, keys.filter((key) => canOpen(key, permissions))] as const,
+		)
+		.filter(([, , keys]) => keys.length);
 	return (
 		<section className={grid}>
-			{groups.map(([uz, rus, keys]) => (
+			{visible.map(([uz, rus, keys]) => (
 				<div
 					key={uz}
 					className="flex flex-col gap-1 rounded-md border border-divider bg-panel shadow-card p-4"

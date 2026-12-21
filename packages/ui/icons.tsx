@@ -34,6 +34,7 @@ import {
 	ClipboardPlus,
 	TrendingUp,
 	Store,
+	CircleUserRound,
 } from "lucide-react";
 const icons: Record<string, LucideIcon> = {
 	home: House,
@@ -70,6 +71,7 @@ const icons: Record<string, LucideIcon> = {
 	new: ClipboardPlus,
 	handover: TrendingUp,
 	store: Store,
+	account: CircleUserRound,
 };
 
 export function NavIcon({

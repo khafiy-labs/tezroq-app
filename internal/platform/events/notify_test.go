@@ -12,7 +12,7 @@ func TestNotification(t *testing.T) {
 	}
 	recipient := target{channel: "email", locale: "uz-Latn", address: "admin@example.test"}
 	called := false
-	msg, err = recipient.deliver(t.Context(), "", func(to, body string) error {
+	msg, err = recipient.deliver(t.Context(), "", func(to, _, body string) error {
 		called = true
 		if to != recipient.address || body != "Mahsulot limitidan bir birlik ishlatildi." {
 			t.Fatal("wrong email")
@@ -22,7 +22,7 @@ func TestNotification(t *testing.T) {
 	if !called || err != nil || msg != nil {
 		t.Fatal("email delivery")
 	}
-	_, err = recipient.deliver(t.Context(), "", func(string, string) error { return errors.New("private") })
+	_, err = recipient.deliver(t.Context(), "", func(string, string, string) error { return errors.New("private") })
 	if err == nil || err.Error() != "notification email unavailable" {
 		t.Fatal("unsafe retry")
 	}

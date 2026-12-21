@@ -1,9 +1,14 @@
 package integrations
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"fmt"
+	"io"
+	"mime"
+	"mime/quotedprintable"
+	"net/mail"
 	"os"
 	"strings"
 	"testing"
@@ -28,11 +33,25 @@ func TestTelegram(t *testing.T) {
 }
 func TestMail(t *testing.T) {
 	d := t.TempDir()
-	if Local(d)("a@example.org", "fixture") != nil {
+	if Local(d)("a@example.org", "subject", "fixture") != nil {
 		t.Fatal("write")
 	}
 	files, _ := os.ReadDir(d)
-	if len(files) != 1 || Address("a@example.org\r\nBcc: other@example.org") || SMTP("", "", "", "")("a@example.org", "fixture") == nil {
+	if len(files) != 1 || Address("a@example.org\r\nBcc: other@example.org") || SMTP("", "", "", "")("a@example.org", "subject", "fixture") == nil {
 		t.Fatal("mail adapters")
+	}
+	link := "https://example.org/admin/invite#" + strings.Repeat("a", 43)
+	data, err := message("shop@example.org", "a@example.org", InviteSubject, InviteText(link), time.Unix(0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := mail.ReadMessage(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject, _ := new(mime.WordDecoder).DecodeHeader(m.Header.Get("Subject"))
+	body, _ := io.ReadAll(quotedprintable.NewReader(m.Body))
+	if _, err := m.Header.Date(); err != nil || m.Header.Get("Message-ID") == "" || subject != InviteSubject || !strings.Contains(string(body), link) {
+		t.Fatal("mail message")
 	}
 }

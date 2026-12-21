@@ -12,3 +12,4 @@ coverage/
 .codex/auth.json
 __pycache__/
 .local-bin/
+.local-mail/

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "./button";
 import { controlClass, fieldLabel } from "./components";
+import { request } from "./session";
 
 const failures: Record<number, [string, string]> = {
 	422: ["Email manzilini tekshiring", "Проверьте адрес почты"],
@@ -21,11 +22,12 @@ export function SignIn({ ru, onReady }: { ru: boolean; onReady: () => void }) {
 	const i = ru ? 1 : 0;
 
 	async function check() {
-		const response = await fetch("/api/v1/stores", {
-			cache: "no-store",
-		}).catch(() => undefined);
-		if (response?.ok) onReady();
-		return !!response?.ok;
+		const ready = await request("stores").then(
+			() => true,
+			() => false,
+		);
+		if (ready) onReady();
+		return ready;
 	}
 	const latest = useRef(check);
 	latest.current = check;

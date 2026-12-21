@@ -1,5 +1,5 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import { groups } from "./admin";
+import { canOpen, groups } from "./admin";
 import { cn } from "./cn";
 
 import { NavIcon } from "./icons";
@@ -11,6 +11,7 @@ export function Navigation({
 	ru,
 	t,
 	backTo,
+	permissions,
 }: {
 	admin: boolean;
 	compact: boolean;
@@ -18,6 +19,7 @@ export function Navigation({
 	ru: boolean;
 	t: Record<string, string>;
 	backTo?: string;
+	permissions?: string[];
 }) {
 	const path = useLocation().pathname;
 	function item(key: string) {
@@ -78,20 +80,28 @@ export function Navigation({
 			</Link>
 		);
 	}
+	const sections = groups
+		.map(([uz, rus, keys]) => {
+			const all: string[] = keys.flatMap((key) =>
+				key === "orders" ? [key, "create"] : [key],
+			);
+			return [uz, rus, all.filter((key) => canOpen(key, permissions))] as const;
+		})
+		.filter(([, , keys]) => keys.length);
 	return (
 		<nav
 			aria-label={admin ? t.admin : t.storefront}
 			className={cn(
 				"fixed inset-x-0 bottom-0 z-20 border-t border-divider bg-panel pb-[max(env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))]",
 				admin
-					? "grid grid-cols-5 max-md:px-2 md:sticky md:inset-auto md:top-(--bar) md:flex md:h-[calc(100dvh-var(--bar))] md:flex-col md:gap-3 md:border-t-0 md:border-e md:py-3"
+					? "grid auto-cols-fr grid-flow-col max-md:px-2 md:sticky md:inset-auto md:top-(--bar) md:flex md:h-[calc(100dvh-var(--bar))] md:flex-col md:gap-3 md:border-t-0 md:border-e md:py-3"
 					: "flex gap-2 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] md:static md:mb-4 md:rounded-md md:border md:p-1",
 			)}
 		>
 			{admin ? (
 				<>
 					<div className="contents md:flex md:flex-1 md:flex-col md:gap-1 md:overflow-y-auto md:overscroll-contain md:px-3 md:[scrollbar-width:thin] md:[&_a]:shrink-0">
-						{groups.map(([uz, rus, keys]) => (
+						{sections.map(([uz, rus, keys]) => (
 							<div key={uz} className="contents">
 								<strong
 									className={cn(
@@ -101,9 +111,7 @@ export function Navigation({
 								>
 									{ru ? rus : uz}
 								</strong>
-								{keys.flatMap((key) =>
-									key === "orders" ? [item(key), item("create")] : [item(key)],
-								)}
+								{keys.map(item)}
 							</div>
 						))}
 						{item("menu")}

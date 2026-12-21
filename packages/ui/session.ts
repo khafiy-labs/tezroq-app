@@ -1,0 +1,126 @@
+import { useQuery } from "@tanstack/react-query";
+import { useSyncExternalStore } from "react";
+
+export type Language = "uz-Latn" | "ru";
+export type Store = {
+	organization_id: string;
+	store_id: string;
+	active: boolean;
+	name: string;
+	role?: string;
+	permissions?: string[];
+};
+export class ApiError extends Error {
+	constructor(
+		readonly status: number,
+		readonly code?: string,
+	) {
+		super();
+	}
+}
+
+const renewEvery = 30 * 60_000;
+const renewedKey = "tezroq:renewed";
+const listeners = new Set<() => void>();
+let signedOut = false;
+let attempted = 0;
+let renewedHere = 0;
+
+function setSignedOut(value: boolean) {
+	if (signedOut === value) return;
+	signedOut = value;
+	for (const notify of listeners) notify();
+}
+export function useSignedOut() {
+	return useSyncExternalStore(
+		(notify) => {
+			listeners.add(notify);
+			return () => listeners.delete(notify);
+		},
+		() => signedOut,
+	);
+}
+export function signedIn() {
+	setSignedOut(false);
+}
+
+async function exclusive<T>(run: () => Promise<T>): Promise<T> {
+	if (!navigator.locks) return run();
+	return await navigator.locks.request("tezroq:session", run);
+}
+function renewedAt() {
+	try {
+		return Math.max(renewedHere, Number(localStorage.getItem(renewedKey)) || 0);
+	} catch {
+		return renewedHere;
+	}
+}
+function post(action: string) {
+	return fetch("/api/v1/auth/" + action, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: "{}",
+	}).catch(() => undefined);
+}
+
+async function renew() {
+	if (Date.now() - Math.max(renewedAt(), attempted) < renewEvery) return;
+	attempted = Date.now();
+	await exclusive(async () => {
+		if (Date.now() - renewedAt() < renewEvery) return;
+		const response = await post("refresh");
+		if (response?.status !== 204) return;
+		renewedHere = Date.now();
+		try {
+			localStorage.setItem(renewedKey, String(renewedHere));
+		} catch {
+			/* This tab still knows the time. */
+		}
+	});
+}
+
+export async function request<T>(
+	path: string,
+	init: RequestInit = {},
+): Promise<T> {
+	const send = () =>
+		fetch("/api/v1/" + path, { cache: "no-store", ...init }).catch(() => {
+			throw new ApiError(0);
+		});
+	const started = Date.now();
+	let response = await send();
+	if (response.status === 401) {
+		// A renewal in any tab replaces the cookie, so a request in flight can carry the old one.
+		await exclusive(async () => {});
+		if (renewedAt() >= started) response = await send();
+	}
+	if (response.status === 401) setSignedOut(true);
+	if (!response.ok) {
+		const body = await response.json().catch(() => undefined);
+		throw new ApiError(response.status, body?.error?.code);
+	}
+	const data = await response.json();
+	void renew();
+	return data;
+}
+
+export function signOut(everywhere: boolean) {
+	return exclusive(async () => {
+		const response = await post(everywhere ? "logout-all" : "logout");
+		const done = response?.status === 204 || response?.status === 401;
+		if (done) setSignedOut(true);
+		return done;
+	});
+}
+
+export function useStores(lang: Language, enabled = true) {
+	return useQuery({
+		queryKey: ["my-stores", lang],
+		enabled,
+		queryFn: ({ signal }) =>
+			request<{ stores: Store[] }>("stores", {
+				signal,
+				headers: { "Accept-Language": lang },
+			}),
+	});
+}

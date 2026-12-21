@@ -1,11 +1,6 @@
 import { CircleCheck, CircleMinus } from "lucide-react";
 import { Overview, type Snapshot } from "./admin";
-import {
-	QueryClient,
-	QueryClientProvider,
-	useMutation,
-	useQuery,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
@@ -15,16 +10,15 @@ const check = "size-4.5 accent-accent";
 const checkLabel = "flex items-center gap-2 type-small font-semibold text-ink";
 import { storePreviewStyle, storeTheme } from "./store-theme";
 import { ErrorState } from "./states";
-import { SignIn } from "./sign-in";
+import {
+	ApiError,
+	type Language,
+	request,
+	type Store,
+	useStores,
+} from "./session";
 import { useDocumentScheme } from "./storefront";
 
-type Language = "uz-Latn" | "ru";
-type Store = {
-	organization_id: string;
-	store_id: string;
-	active: boolean;
-	name: string;
-};
 const errors: Record<number, [string, string]> = {
 	401: ["Qayta kiring", "Войдите снова"],
 	403: ["Ruxsat yo‘q", "Нет доступа"],
@@ -33,21 +27,6 @@ const errors: Record<number, [string, string]> = {
 	429: ["So‘rovlar ko‘p. Biroz kuting", "Слишком много запросов. Подождите"],
 	0: ["Tarmoq ulanishini tekshiring", "Проверьте соединение"],
 };
-export class ApiError extends Error {
-	constructor(readonly status: number) {
-		super();
-	}
-}
-export async function request<T>(path: string, init: RequestInit): Promise<T> {
-	const response = await fetch("/api/v1/" + path, {
-		cache: "no-store",
-		...init,
-	}).catch(() => {
-		throw new ApiError(0);
-	});
-	if (!response.ok) throw new ApiError(response.status);
-	return response.json();
-}
 function Failure({
 	error,
 	lang,
@@ -150,15 +129,15 @@ function Settings({ store, lang }: { store: Store; lang: Language }) {
 	);
 }
 
-function Stores({ lang, create }: { lang: Language; create: boolean }) {
-	const list = useQuery({
-		queryKey: ["my-stores", lang],
-		queryFn: ({ signal }) =>
-			request<{ stores: Store[] }>("stores", {
-				signal,
-				headers: { "Accept-Language": lang },
-			}),
-	});
+export function StorePanel({
+	lang,
+	create,
+}: {
+	lang: Language;
+	create: boolean;
+}) {
+	const client = useQueryClient();
+	const list = useStores(lang);
 	const change = useMutation({
 		mutationFn: ({ organization_id, store_id }: Store) =>
 			request<Store>("session/store", {
@@ -166,11 +145,20 @@ function Stores({ lang, create }: { lang: Language; create: boolean }) {
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ organization_id, store_id }),
 			}),
+		onSuccess: (_, { store_id }) =>
+			client.setQueriesData<{ stores: Store[] }>(
+				{ queryKey: ["my-stores"] },
+				(data) =>
+					data && {
+						stores: data.stores.map((s) => ({
+							...s,
+							active: s.store_id === store_id,
+						})),
+					},
+			),
 	});
 	const stores = list.data?.stores ?? [];
 	const selected = change.variables ?? stores.find((s) => s.active);
-	if (list.error instanceof ApiError && list.error.status === 401)
-		return <SignIn ru={lang === "ru"} onReady={() => list.refetch()} />;
 	if (list.error)
 		return (
 			<Failure error={list.error} lang={lang} retry={() => list.refetch()} />
@@ -181,14 +169,7 @@ function Stores({ lang, create }: { lang: Language; create: boolean }) {
 				{lang === "ru" ? "Загрузка…" : "Yuklanmoqda…"}
 			</p>
 		);
-	if (!stores.length)
-		return (
-			<p className="rounded-md bg-panel p-5 text-muted">
-				{lang === "ru"
-					? "Нет доступных магазинов"
-					: "Hozircha sizga biriktirilgan do‘kon yo‘q"}
-			</p>
-		);
+	if (!stores.length) return <CreateStore lang={lang} />;
 	return (
 		<section className="mt-6">
 			<div className="relative max-w-md lg:absolute lg:top-6 lg:end-6 xl:top-8 xl:end-8 lg:w-80 rounded-lg border border-divider bg-panel shadow-card transition-colors hover:border-accent focus-within:border-focus">
@@ -249,25 +230,58 @@ function Stores({ lang, create }: { lang: Language; create: boolean }) {
 	);
 }
 
-export function StorePanel({
-	lang,
-	create,
-}: {
-	lang: Language;
-	create: boolean;
-}) {
-	const [client] = useState(
-		() =>
-			new QueryClient({
-				defaultOptions: {
-					queries: { retry: false, gcTime: 0, refetchOnWindowFocus: false },
-				},
+function CreateStore({ lang }: { lang: Language }) {
+	const ru = lang === "ru";
+	const client = useQueryClient();
+	const [name, setName] = useState("");
+	const create = useMutation({
+		mutationFn: () =>
+			request("organizations", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ name: name.trim() }),
 			}),
-	);
+		onSuccess: () => client.invalidateQueries({ queryKey: ["my-stores"] }),
+	});
 	return (
-		<QueryClientProvider client={client}>
-			<Stores lang={lang} create={create} />
-		</QueryClientProvider>
+		<form
+			className="grid max-w-lg gap-4 rounded-md border border-divider bg-panel p-5 shadow-card"
+			onSubmit={(e) => {
+				e.preventDefault();
+				create.mutate();
+			}}
+		>
+			<strong className="type-heading">
+				{ru ? "Откройте магазин" : "Do‘kon oching"}
+			</strong>
+			<p className="m-0 type-small text-muted">
+				{ru
+					? "У вас пока нет магазина. Если вас пригласили как сотрудника, откройте ссылку из письма."
+					: "Sizda hali do‘kon yo‘q. Xodim sifatida taklif qilingan bo‘lsangiz, xatdagi havolani oching."}
+			</p>
+			<label className={fieldLabel}>
+				<span className="text-ink">{ru ? "Название" : "Nomi"}</span>
+				<input
+					className={controlClass}
+					name="name"
+					maxLength={120}
+					pattern=".*\S.*"
+					required
+					value={name}
+					onChange={(e) => setName(e.target.value)}
+				/>
+			</label>
+			<Button type="submit" disabled={create.isPending || create.isSuccess}>
+				{ru ? "Создать магазин" : "Do‘kon yaratish"}
+			</Button>
+			{create.error && (
+				<p role="alert" className="m-0 type-small text-danger">
+					{(create.error instanceof ApiError &&
+						errors[create.error.status]?.[ru ? 1 : 0]) ||
+						(ru ? "Магазин не создан" : "Do‘kon yaratilmadi")}
+				</p>
+			)}
+		</form>
 	);
 }
 function Dashboard({

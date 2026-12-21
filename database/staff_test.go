@@ -77,7 +77,14 @@ func checkStaff(t *testing.T, p *pgxpool.Pool, url string) {
 
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
-	store.Handler{DB: p, Origin: origin}.Register(router)
+	mailed := map[string]string{}
+	store.Handler{DB: p, Origin: origin, Invite: func(to, token string) error {
+		mailed[to] = token
+		if to == emails["gone"] {
+			return errors.New("mail unavailable")
+		}
+		return nil
+	}}.Register(router)
 	call := func(method, path, user, body string) (int, map[string]any) {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -186,6 +193,9 @@ func checkStaff(t *testing.T, p *pgxpool.Pool, url string) {
 	if len(token) != 43 {
 		t.Fatalf("invitation reply %v", out)
 	}
+	if out["email_sent"] != true || mailed[emails["new"]] != token {
+		t.Fatalf("invitation email %v", out)
+	}
 	if got := code(invite("admin", strings.ToUpper(emails["new"]), "courier")); got != "INVITATION_PENDING:email" {
 		t.Fatalf("second open invitation: %s", got)
 	}
@@ -220,6 +230,9 @@ func checkStaff(t *testing.T, p *pgxpool.Pool, url string) {
 	// Revoked and expired invitations cannot be accepted.
 	out = invite("admin", emails["gone"], "courier")
 	gone, _ := out["token"].(string)
+	if gone == "" || out["email_sent"] != false {
+		t.Fatalf("failed invitation email %v", out)
+	}
 	expect("DELETE", "/api/v1/staff/invitations/"+out["id"].(string), "seller", "", 403, "FORBIDDEN")
 	expect("DELETE", "/api/v1/staff/invitations/"+out["id"].(string), "admin", "", 200, "")
 	expect("DELETE", "/api/v1/staff/invitations/"+out["id"].(string), "admin", "", 404, "INVITATION_NOT_FOUND")
@@ -236,6 +249,14 @@ func checkStaff(t *testing.T, p *pgxpool.Pool, url string) {
 	}
 	if out := invite("admin", emails["late"], "courier"); out["token"] == nil {
 		t.Fatalf("expired invitation blocks a new one: %v", out)
+	}
+	if _, err := admin.Exec(ctx, `INSERT INTO tezroq.invitations(organization_id,store_id,email,role,token_digest,invited_by,revoked_at)
+ SELECT $1,$2,'quota'||n||'@example.org','courier',sha256(('quota'||n)::bytea),$3,now() FROM generate_series(1,50) n`,
+		seedAtlas, seedChil, seedMulti); err != nil {
+		t.Fatal(err)
+	}
+	if got := code(invite("admin", "x@example.org", "courier")); got != "INVITATION_LIMIT" {
+		t.Fatalf("daily invitation limit: %s", got)
 	}
 	// RLS alone hides another store's invitations.
 	err = pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error {
@@ -260,6 +281,10 @@ func checkStaff(t *testing.T, p *pgxpool.Pool, url string) {
 	expect("PATCH", staff, "seller", `{"blocked":true}`, 403, "FORBIDDEN")
 	expect("PATCH", staff, "admin", `{"blocked":true}`, 200, "")
 	expect("GET", "/api/v1/store", "new", "", 409, "STORE_NOT_SELECTED")
+	granted := expect("GET", "/api/v1/stores", "multi", "", 200, "")["stores"].([]any)[0].(map[string]any)
+	if list, _ := granted["permissions"].([]any); !slices.Contains(list, any("staff.manage")) {
+		t.Fatalf("owner permissions %v", granted)
+	}
 	if out := expect("GET", "/api/v1/stores", "new", "", 200, ""); len(out["stores"].([]any)) != 0 {
 		t.Fatalf("blocked member lists %v", out["stores"])
 	}

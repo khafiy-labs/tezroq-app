@@ -18,10 +18,13 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/signal"
+	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -98,11 +101,19 @@ func main() {
 		log.Fatal(err)
 	}
 	origin := api.origin
-	svc := login.Service{DB: pool, Origin: origin, Address: integrations.Address, Send: cfg.Send, Buyer: func(raw string, now time.Time) (string, []byte) { return integrations.Telegram(cfg.Token, raw, now) }}
+	svc := login.Service{DB: pool, Origin: origin, Admin: api.admin, Proxies: api.proxies, Address: integrations.Address, Buyer: func(raw string, now time.Time) (string, []byte) { return integrations.Telegram(cfg.Token, raw, now) }}
+	stores := store.Handler{DB: pool, Origin: origin}
+	if cfg.Send != nil {
+		svc.Send = func(to, link string) error {
+			return cfg.Send(to, integrations.LoginSubject, integrations.LoginText(link))
+		}
+		stores.Invite = func(to, token string) error {
+			return cfg.Send(to, integrations.InviteSubject, integrations.InviteText(origin+api.admin+"invite#"+token))
+		}
+	}
 	svc.Register(handler)
 	handler.Post("/api/v1/webhooks/telegram/{bot_ref}", webhook.Telegram(pool, api.bot, api.secret))
 	handler.Post("/api/v1/organizations", organization.Create(pool, origin))
-	stores := store.Handler{DB: pool, Origin: origin}
 	if bucket := api.bucket; bucket != nil {
 		stores.Media = bucket
 		startup.Go(&tasks, stop, func() {
@@ -149,17 +160,33 @@ func newServer(ctx context.Context, h http.Handler) *http.Server {
 	return &http.Server{Addr: ":8080", Handler: h, ReadTimeout: 35 * time.Second, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 40 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 }
 
+var adminPath = regexp.MustCompile(`^/([a-z0-9-]+/)*$`)
+
 type apiConfig struct {
-	origin, bot, secret string
-	bucket              *integrations.Bucket
-	sandbox             payment.Sandbox
+	origin, admin, bot, secret string
+	proxies                    []netip.Prefix
+	bucket                     *integrations.Bucket
+	sandbox                    payment.Sandbox
 }
 
 func loadAPI(ctx context.Context, c startup.Config) (apiConfig, error) {
 	a := apiConfig{origin: os.Getenv("LOGIN_ORIGIN"), bot: os.Getenv("TELEGRAM_BOT_ID"), secret: os.Getenv("TELEGRAM_WEBHOOK_SECRET")}
 	u, e := url.Parse(a.origin)
-	if a.origin != "" && (e != nil || u.Host == "" || a.origin != "https://"+u.Host) || a.origin == "" && c.Send != nil {
+	if a.origin != "" && (e != nil || u.Host == "" || a.origin != "https://"+u.Host && (c.Env != "local" || u.Hostname() != "localhost" || a.origin != "http://"+u.Host)) || a.origin == "" && c.Send != nil {
 		return a, errors.New("invalid LOGIN_ORIGIN")
+	}
+	if a.admin = os.Getenv("ADMIN_PATH"); a.admin == "" {
+		a.admin = "/admin/"
+	}
+	if !adminPath.MatchString(a.admin) {
+		return a, errors.New("invalid ADMIN_PATH")
+	}
+	for _, raw := range strings.Fields(os.Getenv("TRUSTED_PROXIES")) {
+		prefix, err := netip.ParsePrefix(raw)
+		if err != nil {
+			return a, errors.New("invalid TRUSTED_PROXIES")
+		}
+		a.proxies = append(a.proxies, prefix)
 	}
 	botID, parseErr := strconv.ParseInt(a.bot, 10, 64)
 	if (a.bot == "") != (a.secret == "") || a.bot != "" && (parseErr != nil || botID <= 0) {

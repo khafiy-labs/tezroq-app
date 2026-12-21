@@ -51,6 +51,7 @@ components:
         branch_ids: {type: array, items: {type: string, format: uuid}}
         expires_at: {type: string, format: date-time, description: 7 days after creation}
         token: {type: string, description: "One-time token, only in the reply that creates the invitation"}
+        email_sent: {type: boolean, description: "False if the email was not sent. Only in the reply that creates the invitation"}
   responses:
     Error:
       description: Error
@@ -101,6 +102,7 @@ paths:
         '403': {description: INVALID_ORIGIN or FORBIDDEN (requires staff.manage and current plan and configuration for staff.invite), $ref: '#/components/responses/Error'}
         '409': {description: 'ALREADY_MEMBER, INVITATION_PENDING (field email) or STORE_NOT_SELECTED', $ref: '#/components/responses/Error'}
         '422': {description: 'INVALID_STAFF with field email, role or branch_ids', $ref: '#/components/responses/Error'}
+        '429': {description: INVITATION_LIMIT (50 invitations per store in 24 hours), $ref: '#/components/responses/Error'}
   /staff/invitations/{invitation_id}:
     delete:
       operationId: revokeInvitation

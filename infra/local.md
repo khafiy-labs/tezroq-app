@@ -10,6 +10,8 @@ Atlas Chilonzor also has chilonzor-{admin,seller,warehouse,finance,courier}@exam
 one per standard role; the seller and the warehouse keeper are limited to one branch.
 The worker waits for shutdown until job processing is added in B07.
 
+Local login emails appear in .local-mail. Read docs/login.md for the steps.
+
 Only use disposable test data. PostgreSQL trusts the private Compose
 network and has no published port. SeaweedFS S3 accepts anonymous requests
 at http://127.0.0.1:18333. Neither service is configured for durable storage.

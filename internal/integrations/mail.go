@@ -1,8 +1,12 @@
 package integrations
 
 import (
+	"bytes"
+	"crypto/rand"
 	"crypto/tls"
 	"errors"
+	"mime"
+	"mime/quotedprintable"
 	"net"
 	"net/mail"
 	"net/smtp"
@@ -11,7 +15,42 @@ import (
 	"time"
 )
 
-type Send func(to, link string) error
+type Send func(to, subject, text string) error
+
+const LoginSubject = "Tezroq: kirish · вход"
+
+func LoginText(link string) string {
+	return "Tezroq adminkasiga kirish uchun havolani oching. Havola 10 daqiqa ishlaydi.\n" +
+		"Откройте ссылку, чтобы войти в Tezroq. Ссылка действует 10 минут.\n\n" + link +
+		"\n\nAgar siz so‘ramagan bo‘lsangiz, xatga e’tibor bermang.\nЕсли вы не запрашивали вход, проигнорируйте письмо.\n"
+}
+
+const InviteSubject = "Tezroq: do‘konga taklif · приглашение в магазин"
+
+func InviteText(link string) string {
+	return "Sizni Tezroq do‘koniga xodim sifatida taklif qilishdi. Havola 7 kun ishlaydi.\n" +
+		"Вас пригласили в магазин Tezroq как сотрудника. Ссылка действует 7 дней.\n\n" + link +
+		"\n\nShu email bilan kiring. Agar taklifni kutmagan bo‘lsangiz, xatga e’tibor bermang.\n" +
+		"Войдите с этим адресом почты. Если вы не ждали приглашения, проигнорируйте письмо.\n"
+}
+
+func message(from, to, subject, text string, now time.Time) ([]byte, error) {
+	var b bytes.Buffer
+	domain := from[strings.LastIndexByte(from, '@')+1:]
+	for _, h := range [][2]string{
+		{"From", from}, {"To", to}, {"Subject", mime.QEncoding.Encode("utf-8", subject)},
+		{"Date", now.Format(time.RFC1123Z)}, {"Message-ID", "<" + rand.Text() + "@" + domain + ">"},
+		{"MIME-Version", "1.0"}, {"Content-Type", "text/plain; charset=utf-8"},
+		{"Content-Transfer-Encoding", "quoted-printable"},
+	} {
+		b.WriteString(h[0] + ": " + h[1] + "\r\n")
+	}
+	b.WriteString("\r\n")
+	body := quotedprintable.NewWriter(&b)
+	_, err := body.Write([]byte(text))
+	err = errors.Join(err, body.Close())
+	return b.Bytes(), err
+}
 
 func Address(s string) bool {
 	a, e := mail.ParseAddress(s)
@@ -20,20 +59,24 @@ func Address(s string) bool {
 
 // Local writes private messages into an operator-owned development directory.
 func Local(dir string) Send {
-	return func(to, link string) error {
+	return func(to, subject, text string) error {
 		f, e := os.CreateTemp(dir, "login-*.eml")
 		if e != nil {
 			return e
 		}
-		_, e = f.WriteString("To: " + to + "\r\nSubject: Tezroq\r\n\r\n" + link + "\r\n")
+		_, e = f.WriteString("To: " + to + "\r\nSubject: " + subject + "\r\n\r\n" + text + "\r\n")
 		return errors.Join(e, f.Close())
 	}
 }
 
 func SMTP(host, user, password, from string) Send {
-	return func(to, link string) error {
+	return func(to, subject, text string) error {
 		if host == "" || user == "" || password == "" || !Address(from) {
 			return errors.New("invalid SMTP configuration")
+		}
+		data, e := message(from, to, subject, text, time.Now())
+		if e != nil {
+			return e
 		}
 		conn, e := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", net.JoinHostPort(host, "465"), &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
 		if e != nil {
@@ -60,7 +103,7 @@ func SMTP(host, user, password, from string) Send {
 		if e != nil {
 			return e
 		}
-		if _, e = w.Write([]byte("From: " + from + "\r\nTo: " + to + "\r\nSubject: Tezroq\r\n\r\n" + link + "\r\n")); e != nil {
+		if _, e = w.Write(data); e != nil {
 			return e
 		}
 		return w.Close()

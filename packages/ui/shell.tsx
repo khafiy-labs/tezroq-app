@@ -1,9 +1,18 @@
 import { NavIcon } from "./icons";
 import { Navigation } from "./navigation";
 import { Workspace } from "./workspace";
+import { Account } from "./account";
 import { Menu, extra, groups } from "./admin";
+import { AcceptInvitation } from "./invitations";
+import { signedIn, useSignedOut, useStores } from "./session";
+import { SignIn } from "./sign-in";
 import { StorePanel, Design } from "./stores";
 import { ProductExample } from "./example";
+import {
+	QueryClient,
+	QueryClientProvider,
+	useQueryClient,
+} from "@tanstack/react-query";
 import {
 	createRootRoute,
 	createRoute,
@@ -115,6 +124,11 @@ export function mount(
 			previous.current = path;
 		}, [lang, dark, path, title, app]);
 		const admin = app === "admin";
+		const client = useQueryClient();
+		const signedOut = useSignedOut();
+		const stores = useStores(lang, admin && !signedOut);
+		const known = admin && !signedOut ? stores.data?.stores : undefined;
+		const permissions = known?.find((s) => s.active)?.permissions;
 		const [compact, setCompact] = useState(false);
 		const section =
 			groups.find(([, , keys]) => keys.some((k) => k === page))?.[
@@ -237,6 +251,22 @@ export function mount(
 							<NavIcon name={dark ? "sun" : "moon"} />
 						</Button>
 					)}
+					{known && (
+						<Account
+							ru={lang === "ru"}
+							trigger={
+								<Button
+									variant="secondary"
+									className="hidden size-(--size-tap) rounded-full border-divider p-0 text-ink hover:bg-accent-soft hover:text-link md:inline-flex"
+								/>
+							}
+						>
+							<span className="sr-only">
+								{lang === "ru" ? "Аккаунт" : "Hisob"}
+							</span>
+							<NavIcon name="account" />
+						</Account>
+					)}
 				</header>
 				<div className={admin ? "contents" : "mt-3"}>
 					<Navigation
@@ -246,6 +276,7 @@ export function mount(
 						t={t}
 						ru={lang === "ru"}
 						backTo={options.backTo}
+						permissions={permissions}
 					/>
 					<main
 						id="content"
@@ -267,11 +298,34 @@ export function mount(
 						>
 							{title}
 						</h1>
-						{admin && (page === "home" || page === "create") && (
+						{admin && !signedOut && (page === "home" || page === "create") && (
 							<StorePanel lang={lang} create={page === "create"} />
 						)}
-						{admin && page === "menu" && <Menu ru={lang === "ru"} t={t} />}
-						{!admin && page && catalog ? (
+						{admin && !signedOut && page === "menu" && (
+							<>
+								<Menu ru={lang === "ru"} t={t} permissions={permissions} />
+								{known && (
+									<Account
+										ru={lang === "ru"}
+										trigger={<Button variant="secondary" size="block" />}
+									>
+										<NavIcon name="account" />
+										{lang === "ru" ? "Выйти" : "Chiqish"}
+									</Account>
+								)}
+							</>
+						)}
+						{admin && signedOut && page ? (
+							<SignIn
+								ru={lang === "ru"}
+								onReady={() => {
+									signedIn();
+									void client.resetQueries({ queryKey: ["my-stores"] });
+								}}
+							/>
+						) : admin && page === "invite" ? (
+							<AcceptInvitation ru={lang === "ru"} />
+						) : !admin && page && catalog ? (
 							catalog(lang === "ru", page)
 						) : page === "design" ? (
 							<Design lang={lang} />
@@ -325,7 +379,16 @@ export function mount(
 		routeTree: root.addChildren(routes),
 		basepath: import.meta.env.BASE_URL,
 	});
+	const client = new QueryClient({
+		defaultOptions: {
+			queries: { retry: false, gcTime: 0, refetchOnWindowFocus: false },
+		},
+	});
 	const container = document.getElementById("root");
 	if (container)
-		createRoot(container).render(<RouterProvider router={router} />);
+		createRoot(container).render(
+			<QueryClientProvider client={client}>
+				<RouterProvider router={router} />
+			</QueryClientProvider>,
+		);
 }

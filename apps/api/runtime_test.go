@@ -60,7 +60,7 @@ func TestShutdownStream(t *testing.T) {
 }
 
 func TestProductionConfig(t *testing.T) {
-	for _, key := range strings.Fields("LOGIN_ORIGIN TELEGRAM_BOT_ID TELEGRAM_WEBHOOK_SECRET PAYMENT_SANDBOX MEDIA_ENDPOINT MEDIA_BUCKET MEDIA_ACCESS_KEY MEDIA_SECRET_KEY") {
+	for _, key := range strings.Fields("LOGIN_ORIGIN ADMIN_PATH TRUSTED_PROXIES TELEGRAM_BOT_ID TELEGRAM_WEBHOOK_SECRET PAYMENT_SANDBOX MEDIA_ENDPOINT MEDIA_BUCKET MEDIA_ACCESS_KEY MEDIA_SECRET_KEY") {
 		t.Setenv(key, "")
 	}
 	cfg := startup.Config{Env: "production"}
@@ -75,11 +75,18 @@ func TestProductionConfig(t *testing.T) {
 	if w.Code != 404 {
 		t.Fatal(w.Code)
 	}
-	for _, key := range []string{"PAYMENT_SANDBOX", "MEDIA_ENDPOINT", "LOGIN_ORIGIN"} {
+	for _, key := range []string{"PAYMENT_SANDBOX", "MEDIA_ENDPOINT", "LOGIN_ORIGIN", "ADMIN_PATH", "TRUSTED_PROXIES"} {
 		t.Setenv(key, "invalid")
 		if _, err := loadAPI(t.Context(), cfg); err == nil {
 			t.Fatal(key)
 		}
 		t.Setenv(key, "")
+	}
+	t.Setenv("LOGIN_ORIGIN", "http://localhost:5173")
+	if _, err := loadAPI(t.Context(), cfg); err == nil {
+		t.Fatal("production accepts an HTTP origin")
+	}
+	if a, err := loadAPI(t.Context(), startup.Config{Env: "local"}); err != nil || a.admin != "/admin/" {
+		t.Fatal("local origin", err)
 	}
 }
