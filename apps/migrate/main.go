@@ -15,7 +15,7 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	pool, err := database.Open(ctx, os.Getenv("DATABASE_URL"), database.Migrator, "1", time.Minute)
+	pool, err := database.Open(ctx, os.Getenv("DATABASE_URL"), database.Migrator, "1", 15*time.Minute)
 	if err != nil {
 		log.Fatal("invalid migration database configuration")
 	}

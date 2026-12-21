@@ -124,8 +124,7 @@ CREATE POLICY tenant ON tezroq.member_scopes USING (
 );
 
 -- +goose Down
-DROP TABLE tezroq.member_scopes;
-ALTER TABLE tezroq.memberships DROP CONSTRAINT memberships_role;
-DELETE FROM tezroq.memberships WHERE role <> 'owner';
-ALTER TABLE tezroq.memberships ADD CONSTRAINT memberships_role_check CHECK (role = 'owner');
-DROP TABLE tezroq.role_permissions, tezroq.permissions, tezroq.roles;
+-- Irreversible: restore from backup or roll forward.
+-- +goose StatementBegin
+DO $$ BEGIN RAISE EXCEPTION 'irreversible migration'; END $$;
+-- +goose StatementEnd

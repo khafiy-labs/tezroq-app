@@ -1,3 +1,4 @@
+-- +goose NO TRANSACTION
 -- +goose Up
 CREATE TABLE tezroq.calendar_slots (
  organization_id uuid NOT NULL,
@@ -21,9 +22,11 @@ GRANT SELECT,INSERT,UPDATE(revision) ON tezroq.calendar_slots TO tezroq_api;
 ALTER TABLE tezroq.reservations
  ADD COLUMN slot_id uuid,
  ADD COLUMN slot_units bigint,
- ADD CHECK ((slot_id IS NULL)=(slot_units IS NULL) AND slot_units>0),
- ADD FOREIGN KEY(organization_id,store_id,slot_id) REFERENCES tezroq.calendar_slots;
-CREATE INDEX reservations_slot ON tezroq.reservations(organization_id,store_id,slot_id)
+ ADD CONSTRAINT reservation_units CHECK ((slot_id IS NULL)=(slot_units IS NULL) AND slot_units>0) NOT VALID,
+ ADD CONSTRAINT reservation_slot FOREIGN KEY(organization_id,store_id,slot_id) REFERENCES tezroq.calendar_slots NOT VALID;
+ALTER TABLE tezroq.reservations VALIDATE CONSTRAINT reservation_units;
+ALTER TABLE tezroq.reservations VALIDATE CONSTRAINT reservation_slot;
+CREATE INDEX CONCURRENTLY reservations_slot ON tezroq.reservations(organization_id,store_id,slot_id)
  WHERE slot_id IS NOT NULL AND status<>'released';
 
 -- +goose Down

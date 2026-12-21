@@ -88,6 +88,9 @@ func Open(ctx context.Context, url, role, replicas string, timeout time.Duration
 		return nil, errors.New("pool minimum exceeds budget")
 	}
 	cfg.ConnConfig.RuntimeParams["statement_timeout"] = strconv.FormatInt(timeout.Milliseconds(), 10)
+	if role == Migrator {
+		cfg.ConnConfig.RuntimeParams["lock_timeout"] = "3s"
+	}
 	return pgxpool.NewWithConfig(ctx, cfg)
 }
 

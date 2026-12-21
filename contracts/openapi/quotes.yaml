@@ -44,7 +44,7 @@ components:
     Forbidden: {description: Permission missing, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
     NotFound: {description: Quote or task not in the active store, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
     Invalid: {description: Invalid body or move, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
-    Stale: {description: Not the current version, or the quote expired, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    Stale: {description: "Not the current version, or the quote expired", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
 security: [{seller: []}]
 paths:
   /stores/{store_id}/quotes:
