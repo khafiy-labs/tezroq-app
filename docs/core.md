@@ -154,7 +154,7 @@ Har bir bandda ishlar va qabul testi berilgan. `Bog‘liq` bandlar tugagach ishn
 
 **Bog‘liq** — B02.
 
-- [ ] Sotuvchi uchun email orqali bir martalik kirish havolasi, Telegram xaridori uchun serverda tekshirilgan initData oqimini yarating. Lokal email adapteri va ishlab chiqarish uchun SMTP konfiguratsiyasini ajrating.
+- [ ] Sotuvchi uchun email orqali bir martalik kirish havolasi, Google va Telegram orqali kirish (OpenID Connect, PKCE), Telegram xaridori uchun serverda tekshirilgan initData oqimini yarating. Lokal email adapteri va ishlab chiqarish uchun SMTP konfiguratsiyasini ajrating.
 - [ ] Bir martalik tokenni xeshlangan holda saqlang, 10 daqiqada eskirsin. Sessiyani yangilang, chiqish va barcha qurilmalardan chiqishni qo‘llang. Brauzerda Secure, HttpOnly, SameSite cookie va holatni o‘zgartiruvchi so‘rovlarda CSRF himoyasi bo‘lsin.
 - [ ] Telegram tasdiqlashida bot konteksti, imzo, auth_date va eskirishni tekshiring. Boshlang‘ich almashuv oynasi 5 daqiqa. Bir xil tasdiqdan takroran sessiya yaratishni bloklang. Xaridor identifikatsiyasi sotuvchi huquqini bermaydi.
 
@@ -323,7 +323,7 @@ API bazasi `/api/v1`. Quyida `S` sotuvchi uchun `/stores/{store_id}`, `P` xarido
 
 | Amal | Endpoint | Shart |
 |---|---|---|
-| Kirish | POST /auth/email/request, /auth/email/verify, /auth/telegram, /auth/logout | Rate limit va tasdiq |
+| Kirish | POST /auth/email/request, /auth/email/verify, /auth/telegram, /auth/logout, /auth/{provider}/start, GET /auth/{provider}/callback | Rate limit va tasdiq |
 | Profil | GET /me, /me/stores | Faol sessiya |
 | Do‘kon | POST /organizations, GET/PATCH S/settings, GET S/effective-config | Owner yoki tegishli ruxsat |
 | Xodim | POST S/invitations, PATCH S/members/{id} | members.manage |

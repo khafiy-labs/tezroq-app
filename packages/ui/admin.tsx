@@ -33,6 +33,7 @@ export const extra = {
 	create: ["Yaratish", "Создать"],
 	menu: ["Menyu", "Меню"],
 	invite: ["Taklif", "Приглашение"],
+	"sign-in": ["Kirish", "Вход"],
 };
 const needs: Record<string, string> = {
 	orders: "order.read",

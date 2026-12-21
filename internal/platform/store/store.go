@@ -571,12 +571,8 @@ func (h Handler) sellerTx(r *http.Request, write, reserve bool, fn func(pgx.Tx, 
 		if err != nil {
 			return err
 		}
-		var userID string
-		err = tx.QueryRow(r.Context(), "SELECT id::text FROM tezroq.users WHERE email=$1", s.Email).Scan(&userID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			// A verified email without any store yet.
-			userID = ""
-		} else if err != nil {
+		userID, err := login.FindUser(r.Context(), tx, s)
+		if err != nil {
 			return err
 		}
 		if _, err := tx.Exec(r.Context(), `SELECT set_config('app.actor_id',$1,true), set_config('app.request_id',$2,true)`, userID, middleware.GetReqID(r.Context())); err != nil {

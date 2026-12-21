@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Tezroq login
-  description: Per API instance per minute, 20 requests per IP, 5 sends per normalized email and 10 verified attempts per Telegram ID. An email session ends after 12 idle hours. A Telegram session ends after one idle hour. Refresh rotates the cookie and starts a new idle period within a 30-day absolute lifetime.
+  description: Per API instance per minute, 20 requests per IP, 5 sends per normalized email and 10 verified attempts per Telegram ID. A seller session ends after 12 idle hours. A Telegram buyer session ends after one idle hour. Refresh rotates the cookie and starts a new idle period within a 30-day absolute lifetime.
   version: 1.0.0
 servers:
   - url: /api/v1
@@ -143,6 +143,118 @@ paths:
           headers:
             X-Request-ID:
               schema: {type: string}
+  /auth/providers:
+    get:
+      operationId: loginProviders
+      summary: Configured external logins and the ones linked to the active session (no pagination)
+      responses:
+        '200':
+          description: Provider names. The linked list is empty without a seller session
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [providers, linked]
+                properties:
+                  providers: {type: array, items: {type: string, enum: [google, telegram]}}
+                  linked: {type: array, items: {type: string, enum: [google, telegram]}}
+        '503':
+          description: Service unavailable
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+  /auth/{provider}/start:
+    post:
+      operationId: startProviderLogin
+      summary: Start an authorization code flow with PKCE (no pagination)
+      parameters:
+        - in: path
+          name: provider
+          required: true
+          schema: {type: string, enum: [google, telegram], example: google}
+        - in: header
+          name: Origin
+          required: true
+          schema: {type: string, example: https://example.org}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                link: {type: boolean, description: Add the provider to the user of the active session, example: false}
+      responses:
+        '200':
+          description: Open the URL in the same browser within ten minutes
+          headers:
+            Set-Cookie:
+              schema: {type: string}
+            X-Request-ID:
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url]
+                properties:
+                  url: {type: string, format: uri}
+        '400':
+          description: Malformed JSON
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '403':
+          description: Missing or mismatched origin
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '404':
+          description: Provider not configured
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+        '429':
+          description: Request limit exceeded
+          headers:
+            X-Request-ID:
+              schema: {type: string}
+  /auth/{provider}/callback:
+    get:
+      operationId: finishProviderLogin
+      summary: Redirect target of the provider (no pagination)
+      parameters:
+        - in: path
+          name: provider
+          required: true
+          schema: {type: string, enum: [google, telegram], example: google}
+        - in: query
+          name: code
+          schema: {type: string}
+        - in: query
+          name: state
+          schema: {type: string}
+        - in: query
+          name: error
+          schema: {type: string}
+      responses:
+        '303':
+          description: Redirect to the sign-in page of the admin panel. A failure adds the error parameter with cancelled, expired, limit, taken, email or failed
+          headers:
+            Location:
+              schema: {type: string}
+            Set-Cookie:
+              schema: {type: string}
+            X-Request-ID:
+              schema: {type: string}
+        '404':
+          description: Provider not configured
+          headers:
+            X-Request-ID:
+              schema: {type: string}
   /auth/refresh:
     post:
       operationId: refreshSession
@@ -244,7 +356,7 @@ paths:
   /auth/logout-all:
     post:
       operationId: logoutAll
-      summary: Expire all sessions for this provider and identity (active session, no pagination)
+      summary: Expire all sessions of this user (active session, no pagination)
       security:
         - session: []
       parameters:

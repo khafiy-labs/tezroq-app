@@ -117,7 +117,7 @@ components:
         currency: {type: string, pattern: '^[A-Z]{3}$', example: UZS}
   responses:
     Unauthorized:
-      description: UNAUTHORIZED (active email session required)
+      description: UNAUTHORIZED (active seller session required)
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
     Forbidden:
       description: FORBIDDEN (the member's role lacks the permission; see migration 007)

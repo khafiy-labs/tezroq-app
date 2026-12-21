@@ -7,18 +7,58 @@ Never log request bodies or cookies.
 
 ## Seller session
 
+The admin panel has a separate login page at `ADMIN_PATH` + `sign-in`.
+The seller logs in with an email link, Google or Telegram. All three methods open the same type of session.
 The seller requests an email link. The link works one time within ten minutes.
 The token stays in the URL fragment until the seller presses the button on `/login`.
 The session cookie ends after 12 idle hours. The absolute limit is 30 days.
 The admin panel refreshes the cookie at most one time in 30 minutes, after a successful request.
 A Web Lock and a timestamp in `localStorage` coordinate the refresh between tabs.
-When the API answers 401, the admin panel shows the login form.
+When the API answers 401, the admin panel opens the login page. After the login, it returns to the previous page.
 
 ## Buyer session
 
 The Mini App posts the raw `WebApp.initData` string in the `initData` field to
 `/api/v1/auth/telegram` within five minutes. The cookie ends after one idle hour.
-A Telegram identity gives no seller access.
+A Mini App identity gives no seller access. The seller login with Telegram is a separate flow.
+
+## Google and Telegram
+
+The API uses OpenID Connect with the authorization code flow and PKCE. The libraries are `go-oidc` and `golang.org/x/oauth2`.
+The login page shows a provider only if both of its variables are set.
+
+| Provider | Variables | Redirect URL |
+| --- | --- | --- |
+| Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `LOGIN_ORIGIN` + `/api/v1/auth/google/callback` |
+| Telegram | `TELEGRAM_CLIENT_ID`, `TELEGRAM_CLIENT_SECRET` | `LOGIN_ORIGIN` + `/api/v1/auth/telegram/callback` |
+
+### Set up Google
+
+1. Open **Google Auth Platform** in a Google Cloud project for Tezroq.
+2. Create an OAuth client of the type **Web application**.
+3. Add the redirect URL.
+4. Put the client ID and the client secret in the environment of the API.
+5. Restart the API.
+
+### Set up Telegram
+
+1. Open the @BotFather mini app and select the bot.
+2. Open **Login Widget**.
+3. Add the redirect URL to the allowed URLs.
+4. Put the client ID and the client secret in the environment of the API.
+5. Restart the API.
+
+If `LOGIN_ORIGIN` changes, add the new redirect URL at both providers before you restart the API.
+
+### Accounts
+
+The table `tezroq.identities` connects a provider account to one user.
+
+- Google opens the user that has the same email. This applies only to Gmail and Google Workspace addresses, because Google is not authoritative for other addresses.
+- A seller with another address logs in with the email link and then links Google in the account window.
+- Telegram confirms no email. A first login with an unknown Telegram account creates a new user.
+- A seller links Google and Telegram in the account window. If a Telegram account belongs to a user without an email and stores, the link moves it.
+- An invitation needs its email. A Telegram user first logs in with that email and then links Telegram.
 
 ## Invitations
 
@@ -63,5 +103,7 @@ Do not include a network that clients can use directly. Such a client can forge 
 
 ## Migration and rollback
 
-Apply migration 004 before you update the API. The 12-hour session needs no new migration.
-Roll back the API first and keep the tables. Down removes pending links and sessions.
+Apply migrations 004 and 050 before you update the API.
+Roll back the API first and keep the tables. The previous API refuses the sessions of users without an email.
+Down of 050 removes the provider links and gives each user without an email the address `<user ID>@telegram.invalid`.
+Down of 004 removes pending links and sessions.

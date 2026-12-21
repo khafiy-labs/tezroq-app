@@ -37,7 +37,8 @@ components:
       required: [user_id, email, role, branch_ids, blocked]
       properties:
         user_id: {type: string, format: uuid}
-        email: {type: string, format: email}
+        email: {type: string, format: email, description: Empty for a member that logs in only with Telegram}
+        name: {type: string, description: Telegram name of a member. Empty for a user with an email login}
         role: {$ref: '#/components/schemas/Role'}
         branch_ids: {type: array, items: {type: string, format: uuid}}
         blocked: {type: boolean}

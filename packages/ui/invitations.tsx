@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Account } from "./account";
 import { Button } from "./button";
@@ -257,7 +257,9 @@ export function Invitations({
 export function AcceptInvitation({ ru }: { ru: boolean }) {
 	const client = useQueryClient();
 	const navigate = useNavigate();
-	const [token] = useState(() => location.hash.slice(1));
+	// The router knows the hash before the browser URL changes.
+	const { hash } = useLocation();
+	const [token] = useState(hash);
 	const accept = useMutation({
 		mutationFn: () =>
 			request("invitations/accept", {

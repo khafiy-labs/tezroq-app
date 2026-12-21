@@ -34,6 +34,8 @@ type Member struct {
 	Role      string   `json:"role"`
 	BranchIDs []string `json:"branch_ids"`
 	Blocked   bool     `json:"blocked"`
+	// Name identifies a member that logs in with Telegram and has no email.
+	Name string `json:"name"`
 }
 
 // Invitation is an open staff invitation. Token is only set in the reply that
@@ -159,11 +161,11 @@ func (h Handler) staff(w http.ResponseWriter, r *http.Request) {
 		if _, err := active(ctx, tx, userID, s, access.StaffManage); err != nil {
 			return nil, err
 		}
-		rows, err := tx.Query(ctx, `SELECT m.user_id::text, u.email, m.role,
+		rows, err := tx.Query(ctx, `SELECT m.user_id::text, coalesce(u.email,''), m.role,
  array(SELECT branch_id::text FROM tezroq.member_scopes x WHERE (x.organization_id, x.store_id, x.user_id) =
-  (m.organization_id, m.store_id, m.user_id) ORDER BY branch_id), m.blocked_at IS NOT NULL
+  (m.organization_id, m.store_id, m.user_id) ORDER BY branch_id), m.blocked_at IS NOT NULL, coalesce(u.name,'')
  FROM tezroq.memberships m JOIN tezroq.users u ON u.id = m.user_id
- WHERE m.organization_id = $1::uuid AND m.store_id = $2::uuid ORDER BY u.email LIMIT 500`, s.OrganizationID, s.StoreID)
+ WHERE m.organization_id = $1::uuid AND m.store_id = $2::uuid ORDER BY u.email, m.user_id LIMIT 500`, s.OrganizationID, s.StoreID)
 		if err != nil {
 			return nil, err
 		}
@@ -308,7 +310,7 @@ func target(ctx context.Context, tx pgx.Tx, s *login.Seller, m access.Member, id
 	if !uuidPattern.MatchString(id) {
 		return x, errMemberNotFound
 	}
-	err := tx.QueryRow(ctx, `SELECT m.user_id::text, u.email, m.role, m.blocked_at IS NOT NULL
+	err := tx.QueryRow(ctx, `SELECT m.user_id::text, coalesce(u.email,''), m.role, m.blocked_at IS NOT NULL
  FROM tezroq.memberships m JOIN tezroq.users u ON u.id = m.user_id
  WHERE m.organization_id = $1::uuid AND m.store_id = $2::uuid AND m.user_id = $3::uuid
  FOR NO KEY UPDATE OF m`, s.OrganizationID, s.StoreID, id).Scan(&x.UserID, &x.Email, &x.Role, &x.Blocked)
@@ -454,9 +456,7 @@ func (h Handler) accept(w http.ResponseWriter, r *http.Request) {
  set_config('app.organization_id', $1, true), set_config('app.store_id', $2, true)`, org, store); err != nil {
 			return nil, err
 		}
-		var userID string
-		err = tx.QueryRow(ctx, `WITH ins AS (INSERT INTO tezroq.users (email) VALUES ($1) ON CONFLICT (email) DO NOTHING RETURNING id)
- SELECT id::text FROM ins UNION ALL SELECT id::text FROM tezroq.users WHERE email = $1 LIMIT 1`, s.Email).Scan(&userID)
+		userID, err := login.EnsureUser(ctx, tx, *s)
 		if err != nil {
 			return nil, err
 		}

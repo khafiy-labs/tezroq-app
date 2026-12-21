@@ -20,6 +20,7 @@ import (
 )
 
 type DB interface {
+	Begin(context.Context) (pgx.Tx, error)
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
@@ -33,11 +34,13 @@ type Service struct {
 	Admin string
 	// Proxies lists reverse proxies besides loopback.
 	Proxies []netip.Prefix
-	mu      sync.Mutex
-	minute  int64
-	counts  map[string]int
-	keys    []string
-	next    int
+	// Providers holds the configured external logins by name.
+	Providers map[string]Provider
+	mu        sync.Mutex
+	minute    int64
+	counts    map[string]int
+	keys      []string
+	next      int
 }
 
 // A trusted reverse proxy appends the peer address to X-Forwarded-For.
@@ -93,6 +96,9 @@ func digest(v string) []byte { h := sha256.Sum256([]byte(v)); return h[:] }
 
 func (s *Service) Register(r chi.Router) {
 	r.Get("/login", s.page())
+	r.Get("/api/v1/auth/providers", s.providers)
+	r.Post("/api/v1/auth/{provider}/start", s.start)
+	r.Get("/api/v1/auth/{provider}/callback", s.callback)
 	for _, path := range []string{"email/request", "email/verify", "telegram", "refresh", "logout", "logout-all"} {
 		r.Post("/api/v1/auth/"+path, func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(s.handle(w, r, path))
@@ -100,16 +106,34 @@ func (s *Service) Register(r chi.Router) {
 	}
 }
 
-func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) int {
+func (s *Service) adminPath() string {
+	if s.Admin == "" {
+		return "/"
+	}
+	return s.Admin
+}
+
+// admit returns zero or the status that refuses the request.
+func (s *Service) admit(r *http.Request, needOrigin bool) int {
 	if !s.allow(s.clientIP(r), 20) {
 		return 429
 	}
-	sessionAction := path == "refresh" || path == "logout" || path == "logout-all"
-	if origin := r.Header.Get("Origin"); (sessionAction && origin == "") || (origin != "" && origin != s.Origin) {
+	if origin := r.Header.Get("Origin"); (needOrigin && origin == "") || (origin != "" && origin != s.Origin) {
 		return 403
 	}
 	if strings.TrimSpace(strings.SplitN(r.Header.Get("Content-Type"), ";", 2)[0]) != "application/json" {
 		return 400
+	}
+	return 0
+}
+
+func setSession(w http.ResponseWriter, secret string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{Name: "__Host-session", Value: secret, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: maxAge})
+}
+
+func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) int {
+	if status := s.admit(r, path == "refresh" || path == "logout" || path == "logout-all"); status != 0 {
+		return status
 	}
 	var input struct{ Email, Token, InitData string }
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16384))
@@ -134,7 +158,7 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) in
 		switch path {
 		case "refresh":
 			err = s.DB.QueryRow(ctx, `UPDATE tezroq.sessions SET digest=$2, expires_at=least(
- now()+CASE provider WHEN 'email' THEN make_interval(secs=>$3) ELSE interval '1 hour' END,created_at+interval '30 days')
+ now()+CASE provider WHEN 'telegram' THEN interval '1 hour' ELSE make_interval(secs=>$3) END,created_at+interval '30 days')
  WHERE digest=$1 AND expires_at>now() AND created_at>now()-interval '30 days'
  RETURNING ceil(extract(epoch FROM expires_at-now()))::int`, current, digest(secret), sellerIdle).Scan(&maxAge)
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -195,19 +219,21 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) in
 	if path != "refresh" && tag.RowsAffected() == 0 {
 		return 401
 	}
-	http.SetCookie(w, &http.Cookie{Name: "__Host-session", Value: secret, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: maxAge})
+	setSession(w, secret, maxAge)
 	return 204
 }
 
-// Seller is an active email session and the store it has selected, if any.
+// Seller is an active seller session and the store it has selected, if any.
+// UserID is set only for a user without an email.
 type Seller struct {
 	Email          string
+	UserID         string
 	OrganizationID string
 	StoreID        string
 }
 
 // ActiveSeller locks the active seller session until the operation completes.
-// It returns pgx.ErrNoRows when the cookie has no active email session.
+// It returns pgx.ErrNoRows when the cookie has no active seller session.
 func ActiveSeller(ctx context.Context, tx pgx.Tx, cookie string) (Seller, error) {
 	return LockSeller(ctx, tx, cookie, false)
 }
@@ -219,9 +245,10 @@ func LockSeller(ctx context.Context, tx pgx.Tx, cookie string, write bool) (Sell
 		lock = " FOR UPDATE"
 	}
 	var s Seller
-	err := tx.QueryRow(ctx, `SELECT external_id, coalesce(organization_id::text,''), coalesce(store_id::text,'')
- FROM tezroq.sessions WHERE digest=$1 AND provider='email' AND expires_at>now()`+lock, digest(cookie)).
-		Scan(&s.Email, &s.OrganizationID, &s.StoreID)
+	err := tx.QueryRow(ctx, `SELECT CASE provider WHEN 'email' THEN external_id ELSE '' END,
+ CASE provider WHEN 'user' THEN external_id ELSE '' END, coalesce(organization_id::text,''), coalesce(store_id::text,'')
+ FROM tezroq.sessions WHERE digest=$1 AND provider IN ('email','user') AND expires_at>now()`+lock, digest(cookie)).
+		Scan(&s.Email, &s.UserID, &s.OrganizationID, &s.StoreID)
 	return s, err
 }
 
@@ -229,19 +256,34 @@ func LockSeller(ctx context.Context, tx pgx.Tx, cookie string, write bool) (Sell
 // must have verified the membership in the same transaction.
 func SelectStore(ctx context.Context, tx pgx.Tx, cookie, organizationID, storeID string) error {
 	tag, err := tx.Exec(ctx, `UPDATE tezroq.sessions SET organization_id=$2, store_id=$3
- WHERE digest=$1 AND provider='email' AND expires_at>now()`, digest(cookie), organizationID, storeID)
+ WHERE digest=$1 AND provider IN ('email','user') AND expires_at>now()`, digest(cookie), organizationID, storeID)
 	if err == nil && tag.RowsAffected() != 1 {
 		err = pgx.ErrNoRows
 	}
 	return err
 }
 
-// SellerEmail locks the active seller session until the operation completes.
-func SellerEmail(ctx context.Context, tx pgx.Tx, cookie string) (string, error) {
-	var email string
-	err := tx.QueryRow(ctx, `SELECT external_id FROM tezroq.sessions
- WHERE digest=$1 AND provider='email' AND expires_at>now() FOR UPDATE`, digest(cookie)).Scan(&email)
-	return email, err
+// FindUser returns an empty ID for a verified email without a user yet.
+func FindUser(ctx context.Context, tx pgx.Tx, s Seller) (string, error) {
+	if s.UserID != "" {
+		return s.UserID, nil
+	}
+	var id string
+	err := tx.QueryRow(ctx, "SELECT id::text FROM tezroq.users WHERE email=$1", s.Email).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
+// EnsureUser creates the user of a verified email on first use.
+func EnsureUser(ctx context.Context, tx pgx.Tx, s Seller) (string, error) {
+	if s.UserID == "" {
+		if _, err := tx.Exec(ctx, "INSERT INTO tezroq.users(email) VALUES ($1) ON CONFLICT (email) DO NOTHING", s.Email); err != nil {
+			return "", err
+		}
+	}
+	return FindUser(ctx, tx, s)
 }
 
 // ReserveMedia counts successful reservations across refreshes and store switches.

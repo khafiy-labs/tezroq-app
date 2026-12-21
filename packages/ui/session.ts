@@ -40,6 +40,29 @@ export function useSignedOut() {
 		() => signedOut,
 	);
 }
+const returnKey = "tezroq:return";
+/** Keeps the page of this tab, with the invitation token in its hash, during a login. */
+export function rememberPage() {
+	try {
+		sessionStorage.setItem(
+			returnKey,
+			location.pathname + location.search + location.hash,
+		);
+	} catch {
+		/* The login then opens the home page. */
+	}
+}
+export function takePage() {
+	const base = import.meta.env.BASE_URL;
+	try {
+		const page = sessionStorage.getItem(returnKey);
+		sessionStorage.removeItem(returnKey);
+		if (page?.startsWith(base) && !page.startsWith("//")) return page;
+	} catch {
+		/* Open the home page. */
+	}
+	return base;
+}
 export function signedIn() {
 	setSignedOut(false);
 }

@@ -106,7 +106,7 @@ func main() {
 		log.Fatal(err)
 	}
 	origin := api.origin
-	svc := login.Service{DB: pool, Origin: origin, Admin: api.admin, Proxies: api.proxies, Address: integrations.Address, Buyer: func(raw string, now time.Time) (string, []byte) { return integrations.Telegram(cfg.Token, raw, now) }}
+	svc := login.Service{DB: pool, Origin: origin, Admin: api.admin, Proxies: api.proxies, Providers: api.providers, Address: integrations.Address, Buyer: func(raw string, now time.Time) (string, []byte) { return integrations.Telegram(cfg.Token, raw, now) }}
 	stores := store.Handler{DB: pool, Origin: origin}
 	if cfg.Send != nil {
 		svc.Send = func(to, link string) error {
@@ -170,6 +170,7 @@ var adminPath = regexp.MustCompile(`^/([a-z0-9-]+/)*$`)
 type apiConfig struct {
 	origin, admin, bot, secret string
 	proxies                    []netip.Prefix
+	providers                  map[string]login.Provider
 	bucket                     *integrations.Bucket
 	sandbox                    payment.Sandbox
 }
@@ -192,6 +193,19 @@ func loadAPI(ctx context.Context, c startup.Config) (apiConfig, error) {
 			return a, errors.New("invalid TRUSTED_PROXIES")
 		}
 		a.proxies = append(a.proxies, prefix)
+	}
+	a.providers = map[string]login.Provider{}
+	for name, connect := range map[string]func(id, secret, redirect string) *integrations.OIDC{
+		"google": integrations.Google, "telegram": integrations.TelegramLogin,
+	} {
+		prefix := strings.ToUpper(name)
+		id, secret := os.Getenv(prefix+"_CLIENT_ID"), os.Getenv(prefix+"_CLIENT_SECRET")
+		if (id == "") != (secret == "") || id != "" && a.origin == "" {
+			return a, errors.New("incomplete " + name + " login configuration")
+		}
+		if id != "" {
+			a.providers[name] = connect(id, secret, a.origin+"/api/v1/auth/"+name+"/callback")
+		}
 	}
 	botID, parseErr := strconv.ParseInt(a.bot, 10, 64)
 	if (a.bot == "") != (a.secret == "") || a.bot != "" && (parseErr != nil || botID <= 0) {

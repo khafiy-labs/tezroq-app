@@ -50,7 +50,7 @@ func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 		quota := errors.New("session quota")
 		unauthorized := false
 		err = transaction.WithinRetryableTx(ctx, pool, func(tx pgx.Tx) error {
-			email, err := login.SellerEmail(ctx, tx, cookie.Value)
+			seller, err := login.LockSeller(ctx, tx, cookie.Value, true)
 			if err != nil {
 				unauthorized = errors.Is(err, pgx.ErrNoRows)
 				return err
@@ -62,7 +62,11 @@ func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 			if !ok {
 				return quota
 			}
-			if err := provision(ctx, tx, email, strings.TrimSpace(input.Name), &ids); err != nil {
+			user, err := login.EnsureUser(ctx, tx, seller)
+			if err != nil {
+				return err
+			}
+			if err := provision(ctx, tx, user, strings.TrimSpace(input.Name), &ids); err != nil {
 				return err
 			}
 			// The new store becomes the active one for this session.
@@ -85,7 +89,7 @@ func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 	}
 }
 
-func provision(ctx context.Context, tx pgx.Tx, email, name string, ids *result) error {
+func provision(ctx context.Context, tx pgx.Tx, user, name string, ids *result) error {
 	var branch string
 	err := tx.QueryRow(ctx, `SELECT set_config('app.organization_id',gen_random_uuid()::text,true),
  set_config('app.store_id',gen_random_uuid()::text,true), gen_random_uuid()::text`).Scan(&ids.Organization, &ids.Store, &branch)
@@ -93,14 +97,13 @@ func provision(ctx context.Context, tx pgx.Tx, email, name string, ids *result) 
 		return err
 	}
 	batch := new(pgx.Batch)
-	batch.Queue("INSERT INTO tezroq.users(email) VALUES ($1) ON CONFLICT (email) DO NOTHING", email)
-	batch.Queue(`SELECT set_config('app.actor_id',id::text,true), set_config('app.request_id',$2,true) FROM tezroq.users WHERE email=$1`, email, middleware.GetReqID(ctx))
+	batch.Queue(`SELECT set_config('app.actor_id',$1,true), set_config('app.request_id',$2,true)`, user, middleware.GetReqID(ctx))
 	batch.Queue("INSERT INTO tezroq.organizations(id,name) VALUES ($1,$2)", ids.Organization, name)
 	batch.Queue("INSERT INTO tezroq.stores(organization_id,id,name) VALUES ($1,$2,$3)", ids.Organization, ids.Store, name)
 	batch.Queue("INSERT INTO tezroq.branches(organization_id,store_id,id,name) VALUES ($1,$2,$3,'Asosiy filial')", ids.Organization, ids.Store, branch)
 	batch.Queue(`INSERT INTO tezroq.warehouses(organization_id,store_id,branch_id,name,is_default)
  VALUES ($1,$2,$3,'Asosiy ombor',true)`, ids.Organization, ids.Store, branch)
 	batch.Queue(`INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role)
- VALUES ($1,$2,(SELECT id FROM tezroq.users WHERE email=$3),'owner')`, ids.Organization, ids.Store, email)
+ VALUES ($1,$2,$3,'owner')`, ids.Organization, ids.Store, user)
 	return tx.SendBatch(ctx, batch).Close()
 }
