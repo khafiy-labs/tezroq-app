@@ -188,7 +188,16 @@ func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 				return nil, conflict
 			}
 		}
-		return map[string]any{"version": version, "schema_version": 1, "layers": data, "effective": effective, "capabilities": capabilities(member, entitled, effective)}, nil
+		// Schema 1 response layers are closed. Report policies separately so
+		// existing readers can continue decoding the original layer shapes.
+		policies := map[string]*Prepayment{}
+		for key, v := range map[string]*layer{"template": &data.Template, "store": &data.Store, "category": &data.Category, "product": &data.Product, "effective": &effective} {
+			if v.Prepayment != nil {
+				policies[key] = v.Prepayment
+				v.Prepayment = nil
+			}
+		}
+		return map[string]any{"prepayments": policies, "version": version, "schema_version": 1, "layers": data, "effective": effective, "capabilities": capabilities(member, entitled, effective)}, nil
 	})
 }
 

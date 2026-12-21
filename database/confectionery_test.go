@@ -82,6 +82,13 @@ func checkConfectionery(t *testing.T, dsn string) {
 		t.Fatalf("confectionery template: %d %s", w.Code, w.Body)
 	}
 
+	var config struct{ Prepayments map[string]store.Prepayment }
+	must(json.Unmarshal(w.Body.Bytes(), &config))
+	for _, key := range []string{"template", "effective"} {
+		if p := config.Prepayments[key].Percent; p == nil || *p != 50 {
+			t.Fatalf("missing %s policy", key)
+		}
+	}
 	var variant string
 	demo := template.Demo
 	must(in(func(tx pgx.Tx) error {
