@@ -141,3 +141,23 @@ rad etadi. Ishlaydigan yo‘llar yuqoridagi uch minimal ssenariy bilan cheklanga
 - Mahalliy k6 va T12 umumiy sintetik ma’lumotdan foydalanadi. Har soha
   uchun alohida staging yuklamasi, media omborini tiklash va avvalgi
   image bilan moslikni tekshirish kerak. Production qarori o‘zgarmadi.
+
+### KHA-76 · 2026-12-21 · umumiy B17 sinovlari
+
+Avvalgi T12 tiklash sinovlari (`bash tests/restore.sh`) uch marta o‘tdi.
+RPO/RTO millisekundlarda 5533/6231, 7214/5527 va 6065/5695.
+
+`sh tests/load/run.sh` yuqoridagi 10 do‘konli v1 profilida ishladi.
+Konteyner yoki bloklanish namunasi olinmasa ogohlantirish chiqadi.
+k6 chiqish kodi va SQL invariantlari majburiy. Birinchi sinovda 50/s da
+48 VU band bo‘lib, 34 iteratsiya tashlandi (kod 99, p99 2,24 s).
+Chegaralar o‘zgartirilmasdan keyingi uch sinovda SQL tekshiruvlari o‘tdi,
+HTTP xatolari va tashlangan iteratsiyalar 0 bo‘ldi.
+
+| Takror | 20/s so‘rovlar | 50/s so‘rovlar | 50/s workload p95 / p99 |
+| --- | --- | --- | --- |
+| 1 | 602 | 1502 | 356,61 ms / 1,07 s |
+| 2 | 602 | 1502 | 68,8 ms / 162,15 ms |
+| 3 | 602 | 1501 | 47,85 ms / 93,41 ms |
+
+Kechikish o‘zgaruvchan. §7.1 staging ko‘rsatkichlari tasdiqlanmadi.
