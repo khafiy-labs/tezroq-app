@@ -42,30 +42,57 @@ function Catalog({ ru }: { ru: boolean }) {
 	}, []);
 	if (code === null)
 		return (
-			<p>{ru ? "Откройте ссылку магазина" : "Do‘kon havolasini oching"}</p>
+			<p className="mt-4 text-muted">
+				{ru ? "Откройте ссылку магазина" : "Do‘kon havolasini oching"}
+			</p>
 		);
 	if (!slug || slug.includes("--") || items === null)
 		return (
-			<p role="alert">{ru ? "Ссылка недоступна" : "Havola mavjud emas"}</p>
+			<p
+				role="alert"
+				className="mt-4 rounded-sm bg-danger-soft px-4 py-3 type-small text-danger"
+			>
+				{ru ? "Ссылка недоступна" : "Havola mavjud emas"}
+			</p>
 		);
-	if (!items) return <output>{ru ? "Загрузка…" : "Yuklanmoqda…"}</output>;
+	if (!items)
+		return (
+			<output className="mt-4 block text-muted">
+				{ru ? "Загрузка…" : "Yuklanmoqda…"}
+			</output>
+		);
 	return (
-		<section>
-			<h2>{slug}</h2>
-			{!items.length && <p>{ru ? "Нет товаров" : "Mahsulot yo‘q"}</p>}
+		<section className="mt-4 flex flex-col gap-3">
+			<h2 className="m-0 type-title text-ink">{slug}</h2>
+			{!items.length && (
+				<p className="m-0 text-muted">{ru ? "Нет товаров" : "Mahsulot yo‘q"}</p>
+			)}
 			{items.map((product) =>
 				id ? (
-					<article key={product.id}>
-						<h3>{product.name}</h3>
-						<ul>
+					<article
+						key={product.id}
+						className="rounded-md border border-divider p-4"
+					>
+						<h3 className="m-0 type-heading text-ink">{product.name}</h3>
+						<ul className="mt-2 mb-0 flex list-none flex-wrap gap-2 p-0">
 							{product.variants?.map((v) => (
-								<li key={v.id}>{v.combination.join(" · ")}</li>
+								<li
+									key={v.id}
+									className="rounded-full bg-neutral-soft px-3 py-1 type-small text-ink"
+								>
+									{v.combination.join(" · ")}
+								</li>
 							))}
 						</ul>
 					</article>
 				) : (
-					<p key={product.id}>
-						<a href={`/?startapp=${slug}_${product.id}`}>{product.name}</a>
+					<p key={product.id} className="m-0">
+						<a
+							className="flex min-h-(--size-tap) items-center rounded-md border border-divider px-4 type-body-strong text-ink no-underline hover:bg-panel-sunken"
+							href={`/?startapp=${slug}_${product.id}`}
+						>
+							{product.name}
+						</a>
 					</p>
 				),
 			)}

@@ -7,6 +7,11 @@ import {
 } from "@tanstack/react-query";
 import { useState, useEffect } from "react";
 import { Button } from "./button";
+import { cn } from "./cn";
+import { controlClass, fieldLabel } from "./components";
+
+const check = "size-4.5 accent-accent";
+const checkLabel = "flex items-center gap-2 type-small font-semibold text-ink";
 import { storePreviewStyle, storeTheme } from "./store-theme";
 import { useDocumentScheme } from "./storefront";
 
@@ -51,12 +56,17 @@ function Failure({
 }) {
 	const ru = lang === "ru";
 	return (
-		<div role="alert">
-			{(error instanceof ApiError && errors[error.status]?.[ru ? 1 : 0]) ||
-				(ru ? "Ошибка загрузки" : "Yuklashda xato")}{" "}
-			<button type="button" onClick={retry}>
+		<div
+			role="alert"
+			className="mt-4 flex flex-wrap items-center gap-3 rounded-sm bg-danger-soft px-4 py-3 type-small text-danger"
+		>
+			<span className="me-auto text-danger">
+				{(error instanceof ApiError && errors[error.status]?.[ru ? 1 : 0]) ||
+					(ru ? "Ошибка загрузки" : "Yuklashda xato")}
+			</span>
+			<Button variant="secondary" size="sm" onClick={retry}>
 				{ru ? "Повторить" : "Qayta urinish"}
-			</button>
+			</Button>
 		</div>
 	);
 }
@@ -83,8 +93,9 @@ function Settings({ store, lang }: { store: Store; lang: Language }) {
 	});
 	return (
 		<>
-			<label>
+			<label className={cn(checkLabel, "mt-6")}>
 				<input
+					className={check}
 					type="checkbox"
 					checked={enabledOnly}
 					onChange={(e) => setEnabledOnly(e.target.checked)}
@@ -98,9 +109,15 @@ function Settings({ store, lang }: { store: Store; lang: Language }) {
 					retry={() => config.refetch()}
 				/>
 			) : (
-				<ul aria-busy={config.isPending}>
+				<ul
+					aria-busy={config.isPending}
+					className="mt-2 mb-0 list-none rounded-md border border-divider p-0 type-table empty:hidden"
+				>
 					{config.data?.map(([name, on]) => (
-						<li key={name}>
+						<li
+							key={name}
+							className="border-t border-divider px-3 py-2 first:border-t-0"
+						>
 							{name} · {on ? "✓" : "−"}
 						</li>
 					))}
@@ -135,10 +152,11 @@ function Stores({ lang, create }: { lang: Language; create: boolean }) {
 		);
 	if (!stores.length) return null;
 	return (
-		<section>
-			<label>
-				{lang === "ru" ? "Магазин" : "Do‘kon"}{" "}
+		<section className="mt-6">
+			<label className={cn(fieldLabel, "max-w-sm")}>
+				<span className="text-ink">{lang === "ru" ? "Магазин" : "Do‘kon"}</span>
 				<select
+					className={controlClass}
 					disabled={change.isPending}
 					value={selected?.store_id ?? ""}
 					onChange={(e) => {
@@ -221,7 +239,11 @@ function Dashboard({
 			),
 	});
 	if (query.isPending)
-		return <p>{lang === "ru" ? "Загрузка…" : "Yuklanmoqda…"}</p>;
+		return (
+			<p className="mt-4 text-muted">
+				{lang === "ru" ? "Загрузка…" : "Yuklanmoqda…"}
+			</p>
+		);
 	if (query.error)
 		return (
 			<div>
@@ -292,7 +314,12 @@ export function Design({ lang }: { lang: Language }) {
 				}}
 			/>
 		);
-	if (!source) return <p aria-busy="true">…</p>;
+	if (!source)
+		return (
+			<p aria-busy="true" className="mt-4 text-muted">
+				…
+			</p>
+		);
 	const { path, name, settings } = source;
 	const fields = [
 		["open", "Do‘kon ochiq", "Магазин открыт"],
@@ -304,7 +331,7 @@ export function Design({ lang }: { lang: Language }) {
 			draft.product_link,
 		);
 	return (
-		<section className="cards">
+		<section className="my-6 grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] items-start gap-6">
 			<form
 				onChange={() => setSaved(false)}
 				onSubmit={async (e) => {
@@ -330,22 +357,29 @@ export function Design({ lang }: { lang: Language }) {
 					}
 				}}
 			>
-				<fieldset disabled={busy}>
-					<legend>{name}</legend>
-					<p>
-						<label>
+				<fieldset
+					disabled={busy}
+					className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0"
+				>
+					<legend className="mb-4 p-0 type-heading text-ink">{name}</legend>
+					<p className="m-0">
+						<label className={checkLabel}>
 							{ru ? "Цвет" : "Rang"}{" "}
 							<input
+								className="h-10 w-14 cursor-pointer rounded-sm border border-border bg-panel p-1"
 								type="color"
 								value={draft.color}
 								onChange={(e) => setDraft({ ...draft, color: e.target.value })}
 							/>
 						</label>
 					</p>
-					<p>
-						<label>
-							{ru ? "Логотип" : "Logotip"} (HTTPS){" "}
+					<p className="m-0">
+						<label className={fieldLabel}>
+							<span className="text-ink">
+								{ru ? "Логотип" : "Logotip"} (HTTPS)
+							</span>
 							<input
+								className={controlClass}
 								type="url"
 								maxLength={512}
 								value={draft.logo}
@@ -354,9 +388,10 @@ export function Design({ lang }: { lang: Language }) {
 						</label>
 					</p>
 					{fields.map(([key, uz, rus]) => (
-						<p key={key}>
-							<label>
+						<p key={key} className="m-0">
+							<label className={checkLabel}>
 								<input
+									className={check}
 									type="checkbox"
 									checked={draft[key]}
 									onChange={(e) =>
@@ -367,9 +402,12 @@ export function Design({ lang }: { lang: Language }) {
 							</label>
 						</p>
 					))}
-					<label>
-						{ru ? "Ссылка на товар" : "Mahsulot havolasi"}{" "}
+					<label className={fieldLabel}>
+						<span className="text-ink">
+							{ru ? "Ссылка на товар" : "Mahsulot havolasi"}
+						</span>
 						<input
+							className={controlClass}
 							type="url"
 							placeholder="https://t.me/bot?startapp=..."
 							value={draft.product_link}
@@ -378,43 +416,67 @@ export function Design({ lang }: { lang: Language }) {
 							}
 						/>
 					</label>
-					<p>
-						<button disabled={!!draft.product_link && !validLink} type="submit">
+					<p className="m-0">
+						<Button disabled={!!draft.product_link && !validLink} type="submit">
 							{ru ? "Сохранить" : "Saqlash"}
-						</button>
+						</Button>
 					</p>
-					{saved && <output>{ru ? "Сохранено" : "Saqlandi"}</output>}
+					{saved && (
+						<output className="type-small font-semibold text-success">
+							{ru ? "Сохранено" : "Saqlandi"}
+						</output>
+					)}
 				</fieldset>
 			</form>
-			<div style={storePreviewStyle(draft.color, scheme)}>
-				<h2>{ru ? "Предпросмотр" : "Oldindan ko‘rish"}</h2>
+			<div
+				style={storePreviewStyle(draft.color, scheme)}
+				className="flex flex-col gap-3 rounded-md border border-divider bg-canvas p-4"
+			>
+				<h2 className="m-0 type-caption text-muted uppercase">
+					{ru ? "Предпросмотр" : "Oldindan ko‘rish"}
+				</h2>
 				{/^https:\/\/[a-zA-Z0-9.-]+\/[a-zA-Z0-9_./-]+$/.test(draft.logo) && (
 					<img
+						className="rounded-sm"
 						src={draft.logo}
 						width={64}
 						referrerPolicy="no-referrer"
 						alt={name}
 					/>
 				)}
-				<h3>{name}</h3>
-				<p>
+				<h3 className="m-0 type-heading text-ink">{name}</h3>
+				<p className="m-0 type-small text-muted">
 					{draft.open ? (ru ? "Открыто" : "Ochiq") : ru ? "Закрыто" : "Yopiq"}
 				</p>
 				{validLink && (
-					<a href={draft.product_link} target="_blank" rel="noreferrer">
+					<a
+						className="text-link"
+						href={draft.product_link}
+						target="_blank"
+						rel="noreferrer"
+					>
 						{ru ? "Товар" : "Mahsulot"}
 					</a>
 				)}
-				<p>
-					<label>
-						{ru ? "Имя" : "Ism"} {draft.require_name && "*"}
-						<input required={draft.require_name} disabled={!draft.open} />
+				<p className="m-0">
+					<label className={fieldLabel}>
+						<span className="text-ink">
+							{ru ? "Имя" : "Ism"} {draft.require_name && "*"}
+						</span>
+						<input
+							className={cn(controlClass, "disabled:bg-disabled")}
+							required={draft.require_name}
+							disabled={!draft.open}
+						/>
 					</label>
 				</p>
-				<p>
-					<label>
-						{ru ? "Телефон" : "Telefon"} {draft.require_phone && "*"}
+				<p className="m-0">
+					<label className={fieldLabel}>
+						<span className="text-ink">
+							{ru ? "Телефон" : "Telefon"} {draft.require_phone && "*"}
+						</span>
 						<input
+							className={cn(controlClass, "disabled:bg-disabled")}
 							type="tel"
 							required={draft.require_phone}
 							disabled={!draft.open}
@@ -425,7 +487,7 @@ export function Design({ lang }: { lang: Language }) {
 					{ru ? "Оформить заказ" : "Buyurtma berish"}
 				</Button>
 				{storeTheme(draft.color, scheme).adjusted && (
-					<p>
+					<p className="m-0 type-small text-muted">
 						{ru
 							? "Цвет немного изменён, чтобы текст читался"
 							: "Rang matn o‘qilishi uchun biroz o‘zgartirildi"}

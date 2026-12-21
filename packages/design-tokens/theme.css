@@ -3,10 +3,9 @@
 @source "../ui";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
-/* Element defaults live in the base layer so component utilities always win. */
+/* Page defaults only. Every screen styles itself with token utilities. */
 @layer base {
 	:root {
-		--radius: var(--radius-md);
 		font: 100% / 1.5 var(--font-sans);
 		background: var(--canvas);
 		color: var(--ink);
@@ -15,121 +14,10 @@
 		color-scheme: dark;
 	}
 	body {
-		max-width: var(--page-max);
-		margin: auto;
-		padding: clamp(1rem, 4vw, 3rem);
-	}
-	header,
-	nav {
-		display: flex;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: 0.75rem;
-	}
-	strong {
-		margin-right: auto;
-		font-size: 1.35rem;
-		color: var(--link);
-	}
-	span,
-	p {
-		color: var(--muted);
-	}
-	nav {
-		margin: 2rem 0;
-		gap: 0.25rem;
-	}
-	a,
-	button,
-	select {
-		display: inline-block;
-		padding: 0.65rem 0.8rem;
-		border-radius: var(--radius);
-		font: inherit;
-		color: inherit;
-		cursor: pointer;
-	}
-	button,
-	select,
-	.skip {
-		background: var(--panel);
-		border: 1px solid var(--border);
-	}
-	a[aria-current],
-	button[aria-pressed="true"] {
-		background: var(--accent);
-		color: var(--on-accent);
-	}
-	main {
-		padding: clamp(1rem, 4vw, 3rem);
-		background: var(--panel);
-		border-radius: var(--radius);
-		overflow-wrap: anywhere;
-	}
-	h1 {
 		margin: 0;
-		font-size: clamp(1.6rem, 4vw, 2.5rem);
-		overflow-wrap: anywhere;
 	}
 	:focus-visible {
 		outline: 2px solid var(--focus);
 		outline-offset: 2px;
-	}
-	.skip {
-		position: absolute;
-		top: -10rem;
-	}
-	.skip:focus {
-		top: 1rem;
-	}
-	.example {
-		overflow-wrap: anywhere;
-	}
-	.example form {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
-		align-items: start;
-		gap: 1rem;
-		margin: 1.5rem 0;
-	}
-	.example button[type="submit"] {
-		background: var(--accent);
-		color: var(--on-accent);
-		border-color: transparent;
-	}
-	.cards {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-		gap: 1rem;
-		margin-block: 1.5rem;
-	}
-	.cards button {
-		text-align: start;
-	}
-	.cards b {
-		font-size: 1.4rem;
-	}
-	@media (max-width: 700px) {
-		body:has(nav.admin) {
-			padding-bottom: 6rem;
-		}
-		nav.admin {
-			position: fixed;
-			bottom: 0;
-			left: 0;
-			right: 0;
-			margin: 0;
-			background: var(--panel);
-			z-index: 2;
-			display: grid;
-			grid-template-columns: repeat(5, 1fr);
-			gap: 0;
-		}
-		nav.admin a {
-			padding: 0.75rem 0.1rem;
-			font-size: 0.75rem;
-			text-align: center;
-			overflow-wrap: anywhere;
-		}
 	}
 }

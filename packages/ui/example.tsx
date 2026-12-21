@@ -11,6 +11,10 @@ import {
 	StatusBadge,
 	VariantBuilder,
 } from "./components";
+import { Button } from "./button";
+
+const toggle = "flex items-center gap-2 type-small font-semibold text-ink";
+const check = "size-4.5 accent-accent";
 
 type Draft = {
 	name: string;
@@ -34,38 +38,46 @@ export function ProductExample({ ru }: { ru: boolean }) {
 	const quantity = ru ? "Количество" : "Miqdor";
 	const options = ru ? "Варианты" : "Variantlar";
 	return (
-		<section className="example">
-			<p>
+		<section className="mt-2">
+			<p className="mt-0 mb-4 type-small text-muted">
 				{ru
 					? "Пример · данные хранятся до выхода со страницы"
 					: "Misol · ma’lumot sahifa yopilguncha saqlanadi"}
 			</p>
-			<label>
-				<input
-					type="checkbox"
-					checked={edit}
-					onChange={() => {
-						setEdit(!edit);
-						setImage(undefined);
-						setVariants([]);
-					}}
-				/>
-				{ru ? "Право изменения" : "Tahrirlash huquqi"}
-			</label>
-			<label>
-				<input
-					type="checkbox"
-					checked={enabled}
-					onChange={() => {
-						setEnabled(!enabled);
-						setVariants([]);
-					}}
-				/>
-				{options}
-			</label>
+			<div className="flex flex-wrap gap-x-6 gap-y-2">
+				<label className={toggle}>
+					<input
+						className={check}
+						type="checkbox"
+						checked={edit}
+						onChange={() => {
+							setEdit(!edit);
+							setImage(undefined);
+							setVariants([]);
+						}}
+					/>
+					{ru ? "Право изменения" : "Tahrirlash huquqi"}
+				</label>
+				<label className={toggle}>
+					<input
+						className={check}
+						type="checkbox"
+						checked={enabled}
+						onChange={() => {
+							setEnabled(!enabled);
+							setVariants([]);
+						}}
+					/>
+					{options}
+				</label>
+			</div>
 			<PermissionGate
 				allowed={edit}
-				fallback={<p>{ru ? "Только чтение" : "Faqat ko‘rish"}</p>}
+				fallback={
+					<p className="mt-6 text-muted">
+						{ru ? "Только чтение" : "Faqat ko‘rish"}
+					</p>
+				}
 			>
 				<DynamicForm
 					fields={[
@@ -100,7 +112,9 @@ export function ProductExample({ ru }: { ru: boolean }) {
 							onChange={setVariants}
 						/>
 					</FeatureGate>
-					<button type="submit">{ru ? "Добавить" : "Qo‘shish"}</button>
+					<Button type="submit" className="self-end">
+						{ru ? "Добавить" : "Qo‘shish"}
+					</Button>
 				</DynamicForm>
 				{draft && (
 					<ConfirmDialog
@@ -144,7 +158,9 @@ export function ProductExample({ ru }: { ru: boolean }) {
 					{
 						label: ru ? "Статус" : "Holat",
 						cell: () => (
-							<StatusBadge>{ru ? "Черновик" : "Qoralama"}</StatusBadge>
+							<StatusBadge tone="neutral">
+								{ru ? "Черновик" : "Qoralama"}
+							</StatusBadge>
 						),
 					},
 				]}
