@@ -1,3 +1,4 @@
+import { TrendingUp, TrendingDown } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "./cn";
 import { formatMoney, type Locale, type Money } from "./format";
@@ -138,13 +139,17 @@ export function KpiCard({
 			{delta && (
 				<span
 					className={cn(
-						"type-small font-semibold",
+						"inline-flex items-center gap-1 type-small font-semibold",
 						direction === "up" && "text-success",
 						direction === "down" && "text-danger",
 						direction === "flat" && "text-muted",
 					)}
 				>
-					{direction === "up" ? "▲ " : direction === "down" ? "▼ " : ""}
+					{direction === "up" ? (
+						<TrendingUp aria-hidden="true" size={16} />
+					) : direction === "down" ? (
+						<TrendingDown aria-hidden="true" size={16} />
+					) : null}
 					{delta}
 				</span>
 			)}

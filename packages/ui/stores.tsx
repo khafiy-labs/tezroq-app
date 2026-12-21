@@ -1,3 +1,4 @@
+import { CircleCheck, CircleMinus } from "lucide-react";
 import { Overview, type Snapshot } from "./admin";
 import {
 	QueryClient,
@@ -121,7 +122,26 @@ function Settings({ store, lang }: { store: Store; lang: Language }) {
 							key={name}
 							className="border-t border-divider px-3 py-2 first:border-t-0"
 						>
-							{name} · {on ? "✓" : "−"}
+							<span className="flex items-center gap-2">
+								{on ? (
+									<CircleCheck
+										className="shrink-0 text-success"
+										size={17}
+										strokeWidth={1.8}
+										role="img"
+										aria-label={lang === "ru" ? "Доступно" : "Ruxsat bor"}
+									/>
+								) : (
+									<CircleMinus
+										className="shrink-0 text-muted"
+										size={17}
+										strokeWidth={1.8}
+										role="img"
+										aria-label={lang === "ru" ? "Недоступно" : "Ruxsat yo‘q"}
+									/>
+								)}{" "}
+								{name}
+							</span>
 						</li>
 					))}
 				</ul>

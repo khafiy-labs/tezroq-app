@@ -1,3 +1,4 @@
+import { RefreshCw, ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { Dialog } from "@base-ui/react/dialog";
 import {
 	QueryClient,
@@ -347,7 +348,7 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 			<div className="flex flex-wrap items-center gap-3">
 				{records.data?.store && (
 					<span className="me-auto flex items-center gap-2 type-small font-semibold text-muted">
-						<NavIcon name="inventory" />
+						<NavIcon name="store" />
 						{records.data?.store}
 					</span>
 				)}
@@ -371,6 +372,14 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 					disabled={!ready || (!data && !error)}
 					onClick={() => void records.refetch()}
 				>
+					<RefreshCw
+						aria-hidden="true"
+						size={16}
+						strokeWidth={1.8}
+						className={
+							records.isFetching ? "motion-safe:animate-spin" : undefined
+						}
+					/>
 					{ru ? "Обновить" : "Yangilash"}
 				</Button>
 			</div>
@@ -410,14 +419,22 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 					</strong>
 					{data && (
 						<>
-							<input
-								type="search"
-								aria-label={search}
-								placeholder={search}
-								className="min-h-(--size-control) w-full rounded-sm border border-divider bg-canvas px-3 type-small sm:w-56"
-								value={query}
-								onChange={(e) => setQuery(e.target.value)}
-							/>
+							<span className="relative w-full sm:w-56">
+								<Search
+									aria-hidden="true"
+									size={17}
+									strokeWidth={1.8}
+									className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted"
+								/>
+								<input
+									type="search"
+									aria-label={search}
+									placeholder={search}
+									className="min-h-(--size-control) w-full rounded-sm border border-divider bg-canvas ps-10 pe-3 type-small"
+									value={query}
+									onChange={(e) => setQuery(e.target.value)}
+								/>
+							</span>
 							{!!(statuses.length || filter) && (
 								<Select
 									aria-label={status[index]}
@@ -584,6 +601,7 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 								setQuery("");
 							}}
 						>
+							<ChevronLeft aria-hidden="true" size={16} />
 							{ru ? "Назад" : "Oldingi"}
 						</Button>
 						{history.length + 1}
@@ -596,6 +614,7 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 							}}
 						>
 							{ru ? "Далее" : "Keyingi"}
+							<ChevronRight aria-hidden="true" size={16} />
 						</Button>
 					</div>
 				)}

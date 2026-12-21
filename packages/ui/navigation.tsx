@@ -22,7 +22,7 @@ export function Navigation({
 	function item(key: string) {
 		const to = key === "home" || key === "catalog" ? "/" : "/" + key;
 		const classes = cn(
-			"flex min-w-0 items-center gap-2 rounded-sm type-small font-semibold text-muted no-underline hover:bg-panel-sunken hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-link",
+			"group flex min-w-0 items-center gap-2 rounded-sm type-small font-semibold text-muted no-underline hover:bg-panel-sunken hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-link",
 			admin
 				? "flex-col justify-center gap-1.5 px-0.5 py-2.5 text-center type-caption max-[380px]:tracking-tight max-[350px]:px-0 max-[350px]:text-[0.6875rem] [overflow-wrap:anywhere] md:flex-row md:justify-start md:gap-3 md:px-3 md:py-2 md:text-start md:type-small"
 				: "flex-1 justify-center px-3 py-3",
@@ -39,7 +39,10 @@ export function Navigation({
 							"rounded-full bg-accent p-1 text-on-accent md:bg-transparent md:p-0 md:text-inherit",
 					)}
 				>
-					<NavIcon name={key} />
+					<NavIcon
+						name={key}
+						className="size-5 shrink-0 group-aria-[current=page]:stroke-[2.2] max-md:size-[22px]"
+					/>
 				</span>
 				<span className={cn(compact && "md:sr-only")}>{t[key]}</span>
 			</>
@@ -99,7 +102,7 @@ export function Navigation({
 						onClick={onToggle}
 						className="mx-3 hidden shrink-0 items-center justify-center gap-2 rounded-sm border border-divider bg-panel py-2 type-small text-muted hover:bg-panel-sunken md:flex"
 					>
-						<NavIcon name="panel" />
+						<NavIcon name={compact ? "expand" : "panel"} />
 						{!compact && (ru ? "Свернуть" : "Ixchamlash")}
 					</button>
 				</>

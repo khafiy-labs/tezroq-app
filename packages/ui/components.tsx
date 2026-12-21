@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { cva, type VariantProps } from "class-variance-authority";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -45,18 +46,11 @@ export function Select({
 			>
 				{children}
 			</select>
-			<svg
+			<ChevronDown
 				aria-hidden="true"
-				viewBox="0 0 20 20"
-				fill="none"
-				stroke="currentColor"
-				strokeWidth="1.8"
-				strokeLinecap="round"
-				strokeLinejoin="round"
+				strokeWidth={1.8}
 				className="pointer-events-none absolute end-3 top-1/2 size-5 -translate-y-1/2 text-muted peer-open:rotate-180 peer-open:text-link"
-			>
-				<path d="m5 8 5 5 5-5" />
-			</svg>
+			/>
 		</span>
 	);
 }

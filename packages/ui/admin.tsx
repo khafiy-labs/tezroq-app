@@ -163,20 +163,7 @@ export function Overview({
 					? keys.map((key) => (
 							<KpiCard
 								key={key}
-								icon={
-									<NavIcon
-										name={
-											{
-												handover: "reports",
-												receipt: "finance",
-												tasks: "reservations",
-												low: "inventory",
-												new: "orders",
-												due: "transactions",
-											}[key]
-										}
-									/>
-								}
+								icon={<NavIcon name={key} />}
 								label={metrics[key][i]}
 								value={total(key)}
 								pressed={filter === key}

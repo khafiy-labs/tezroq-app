@@ -29,7 +29,12 @@ for (const [app, link, title, missing] of [
 			);
 			const language = page.getByRole("combobox", { name: "Til" });
 			await expect(language).toHaveCSS("padding-right", "36px");
-			await expect(page.locator("header svg")).toHaveCount(3);
+			await expect(
+				page.locator("header svg.lucide[aria-hidden=true]"),
+			).toHaveCount(3);
+			await expect(nav.locator("a svg.lucide")).toHaveCount(
+				app === "admin" ? 19 : 2,
+			);
 			const press = (key: string) => page.keyboard.press(key);
 			await press("Tab");
 			await expect(page.getByText("Asosiy mazmunga o‘tish")).toBeFocused();
