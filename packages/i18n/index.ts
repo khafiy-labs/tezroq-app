@@ -12,6 +12,8 @@ const uz = {
 	missing: "Sahifa topilmadi",
 	welcome: "Do‘konni boshqarish uchun bo‘lim tanlang.",
 	empty: "Hozircha bu yerda hech narsa yo‘q.",
+	settings: "Sozlamalar",
+	close: "Yopish",
 };
 const ru: typeof uz = {
 	admin: "Управление",
@@ -27,5 +29,7 @@ const ru: typeof uz = {
 	missing: "Страница не найдена",
 	welcome: "Выберите раздел для управления магазином.",
 	empty: "Здесь пока ничего нет.",
+	settings: "Настройки",
+	close: "Закрыть",
 };
 export const messages = { "uz-Latn": uz, ru };

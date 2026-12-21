@@ -8,8 +8,10 @@ import {
 	RouterProvider,
 	Link,
 	useLocation,
+	useNavigate,
 } from "@tanstack/react-router";
-import { useLayoutEffect, useRef, useState } from "react";
+import { Dialog } from "@base-ui/react/dialog";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { messages } from "@tezroq/i18n";
 import "@tezroq/design-tokens/theme.css";
@@ -18,6 +20,12 @@ import logo from "./assets/tezroq-horizontal-primary.svg";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { controlClass } from "./components";
+import {
+	isTelegram,
+	startTelegram,
+	useBackButton,
+	useSettingsButton,
+} from "./telegram";
 
 type Page =
 	| keyof typeof extra
@@ -30,6 +38,10 @@ export function mount(
 	app: "admin" | "storefront",
 	pages: Record<string, Page>,
 	catalog?: (ru: boolean) => React.ReactNode,
+	options: {
+		/** Where Telegram's back button leads from the start page (e.g. a product opened by link). */
+		backTo?: string;
+	} = {},
 ) {
 	if (app === "admin")
 		for (const key of Object.keys(extra)) pages["/" + key] = key as Page;
@@ -38,6 +50,15 @@ export function mount(
 		const page = pages[path];
 		const [lang, setLang] = useState<keyof typeof messages>("uz-Latn");
 		const [dark, setDark] = useState(false);
+		const [telegram] = useState(isTelegram);
+		const [settings, setSettings] = useState(false);
+		const navigate = useNavigate();
+		useEffect(() => startTelegram((scheme) => setDark(scheme === "dark")), []);
+		useBackButton(telegram && (path !== "/" || !!options.backTo), () => {
+			if (path !== "/") navigate({ to: "/" });
+			else if (options.backTo) location.assign(options.backTo);
+		});
+		useSettingsButton(() => setSettings(true));
 		const t: Record<string, string> = {
 			...messages[lang],
 			...Object.fromEntries(
@@ -55,10 +76,27 @@ export function mount(
 			previous.current = path;
 		}, [lang, dark, path, title, app]);
 		const admin = app === "admin";
+		const language = (
+			<label className="flex items-center gap-2 type-small font-semibold text-muted">
+				{t.language}
+				<select
+					className={cn(controlClass, "mt-0 w-auto py-1.5")}
+					value={lang}
+					onChange={(e) => setLang(e.target.value === "ru" ? "ru" : "uz-Latn")}
+				>
+					<option lang="uz-Latn" value="uz-Latn">
+						O‘zbekcha
+					</option>
+					<option lang="ru" value="ru">
+						Русский
+					</option>
+				</select>
+			</label>
+		);
 		return (
 			<div
 				className={cn(
-					"mx-auto max-w-(--page-max) p-[clamp(1rem,4vw,3rem)]",
+					"mx-auto max-w-(--page-max) p-[clamp(1rem,4vw,3rem)] pt-[calc(var(--tg-safe-top,0px)+clamp(1rem,4vw,3rem))] pb-[calc(var(--tg-safe-bottom,0px)+clamp(1rem,4vw,3rem))]",
 					admin && "max-[700px]:pb-28",
 				)}
 			>
@@ -78,38 +116,24 @@ export function mount(
 						/>
 						<span className="type-heading text-muted">/ {t[app]}</span>
 					</span>
-					<label className="flex items-center gap-2 type-small font-semibold text-muted">
-						{t.language}
-						<select
-							className={cn(controlClass, "mt-0 w-auto py-1.5")}
-							value={lang}
-							onChange={(e) =>
-								setLang(e.target.value === "ru" ? "ru" : "uz-Latn")
-							}
+					{!telegram && language}
+					{!telegram && (
+						<Button
+							variant="secondary"
+							aria-pressed={dark}
+							className="aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-link"
+							onClick={() => setDark(!dark)}
 						>
-							<option lang="uz-Latn" value="uz-Latn">
-								O‘zbekcha
-							</option>
-							<option lang="ru" value="ru">
-								Русский
-							</option>
-						</select>
-					</label>
-					<Button
-						variant="secondary"
-						aria-pressed={dark}
-						className="aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-link"
-						onClick={() => setDark(!dark)}
-					>
-						{t.dark}
-					</Button>
+							{t.dark}
+						</Button>
+					)}
 				</header>
 				<nav
 					aria-label={t[app]}
 					className={cn(
 						"my-6 flex flex-wrap gap-1",
 						admin &&
-							"max-[700px]:fixed max-[700px]:inset-x-0 max-[700px]:bottom-0 max-[700px]:z-20 max-[700px]:m-0 max-[700px]:grid max-[700px]:min-h-(--size-nav-bottom) max-[700px]:grid-cols-5 max-[700px]:gap-0 max-[700px]:border-t max-[700px]:border-divider max-[700px]:bg-panel max-[700px]:pb-[env(safe-area-inset-bottom)]",
+							"max-[700px]:fixed max-[700px]:inset-x-0 max-[700px]:bottom-0 max-[700px]:z-20 max-[700px]:m-0 max-[700px]:grid max-[700px]:min-h-(--size-nav-bottom) max-[700px]:grid-cols-5 max-[700px]:gap-0 max-[700px]:border-t max-[700px]:border-divider max-[700px]:bg-panel max-[700px]:pb-[max(env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))]",
 					)}
 				>
 					{(admin
@@ -159,6 +183,28 @@ export function mount(
 						)
 					)}
 				</main>
+				{telegram && (
+					<Dialog.Root open={settings} onOpenChange={setSettings}>
+						<Dialog.Portal>
+							<Dialog.Backdrop className="fixed inset-0 bg-scrim" />
+							<Dialog.Popup className="fixed inset-x-0 bottom-0 flex flex-col gap-4 rounded-t-lg bg-panel-raised px-4 pt-3 pb-[calc(var(--tg-safe-bottom,0px)+1rem)] text-ink shadow-pop">
+								<span
+									aria-hidden="true"
+									className="mx-auto h-1 w-9 rounded-full bg-divider"
+								/>
+								<Dialog.Title className="m-0 type-heading text-ink">
+									{t.settings}
+								</Dialog.Title>
+								{language}
+								<Dialog.Close
+									render={<Button variant="secondary" size="block" />}
+								>
+									{t.close}
+								</Dialog.Close>
+							</Dialog.Popup>
+						</Dialog.Portal>
+					</Dialog.Root>
+				)}
 			</div>
 		);
 	}
