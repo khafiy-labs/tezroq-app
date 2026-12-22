@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	urlpkg "net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
@@ -140,6 +142,7 @@ func checkRoles(t *testing.T, p *pgxpool.Pool, url string) {
 	}}
 	handler := store.Handler{DB: p, Origin: origin, Media: objects}
 	handler.Register(router)
+	inventory.Register(router, handler)
 	call := func(method, path, user, body string) (int, map[string]any) {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -231,6 +234,46 @@ func checkRoles(t *testing.T, p *pgxpool.Pool, url string) {
 	}
 	if code, out := call("GET", "/api/v1/branches", "courier", ""); code != 403 || errCode(out) != "FORBIDDEN" {
 		t.Errorf("courier lists branches: %d %v", code, out)
+	}
+	// Warehouses follow the same branch scope and never cross stores.
+	const first = "e0000000-0000-4000-8000-000000000001"
+	var second string
+	if err := admin.QueryRow(ctx, `INSERT INTO tezroq.warehouses(organization_id,store_id,branch_id,name)
+ VALUES ($1,$2,$3,'Ikkinchi ombor') RETURNING id`, seedAtlas, seedChil, d2).Scan(&second); err != nil {
+		t.Fatal(err)
+	}
+	stock := "/api/v1/stores/" + seedChil + "/inventory/warehouses"
+	for u, want := range map[string][]string{"multi": {first, second}, "admin": {first, second}, "seller": {first}, "warehouse": {second}} {
+		code, out := call("GET", stock, u, "")
+		if code != 200 {
+			t.Fatalf("%s lists warehouses: %d %v", u, code, out)
+		}
+		var got []string
+		for _, x := range out["items"].([]any) {
+			x := x.(map[string]any)
+			got = append(got, x["id"].(string))
+			names := [2]any{x["name"], x["branch_name"]}
+			if len(x) != 3 || names != map[string][2]any{first: {"Chilonzor ombori", "Chilonzor bozori"}, second: {"Ikkinchi ombor", "Chilonzor 9-kvartal"}}[x["id"].(string)] {
+				t.Errorf("warehouse %v", x)
+			}
+		}
+		if !slices.Equal(got, want) || out["next_cursor"] != "" {
+			t.Errorf("%s lists warehouses %v, want %v", u, out, want)
+		}
+	}
+	_, out = call("GET", stock+"?limit=1", "multi", "")
+	next := urlpkg.QueryEscape(out["next_cursor"].(string))
+	if _, out = call("GET", stock+"?limit=1&cursor="+next, "multi", ""); len(out["items"].([]any)) != 1 || out["items"].([]any)[0].(map[string]any)["id"] != second || out["next_cursor"] != "" {
+		t.Errorf("second warehouse page: %v", out)
+	}
+	if code, out := call("GET", stock, "courier", ""); code != 403 || errCode(out) != "FORBIDDEN" {
+		t.Errorf("courier lists warehouses: %d %v", code, out)
+	}
+	if code, _ := call("GET", "/api/v1/stores/"+seedYunus+"/inventory/warehouses", "multi", ""); code != 404 {
+		t.Errorf("warehouses of an inactive store: %d", code)
+	}
+	if _, err := admin.Exec(ctx, "DELETE FROM tezroq.warehouses WHERE id=$1", second); err != nil {
+		t.Fatal(err)
 	}
 	if code, _ := call("GET", "/api/v1/store", "courier", ""); code != 200 {
 		t.Errorf("courier reads store: %d", code)

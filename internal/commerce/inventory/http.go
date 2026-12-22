@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -57,7 +58,7 @@ func Register(router chi.Router, h store.Handler) {
 
 func register(router chi.Router, h store.Handler, slots api.Limiter) {
 	for _, route := range []struct{ method, path string }{
-		{"GET", ""}, {"GET", "/movements"}, {"GET", "/reservations"}, {"GET", "/stock-reviews"}, {"POST", "/movements"},
+		{"GET", ""}, {"GET", "/movements"}, {"GET", "/reservations"}, {"GET", "/stock-reviews"}, {"GET", "/warehouses"}, {"POST", "/movements"},
 	} {
 		path := route.path
 		write := route.method == "POST"
@@ -99,7 +100,7 @@ func list(r *http.Request, tx pgx.Tx, user string, s *login.Seller, path string)
 	if q.Has("limit") {
 		limit, _ = strconv.Atoi(q.Get("limit"))
 	}
-	if warehouse == "" || limit < 1 || limit > 100 {
+	if warehouse == "" && path != "/warehouses" || limit < 1 || limit > 100 {
 		return nil, ErrInvalid
 	}
 	org, shop := s.OrganizationID, s.StoreID
@@ -109,6 +110,18 @@ func list(r *http.Request, tx pgx.Tx, user string, s *login.Seller, path string)
 	member, err := access.Load(ctx, tx, org, shop, user)
 	if err != nil {
 		return nil, err
+	}
+	if path == "/warehouses" {
+		if !member.Can(access.InventoryRead, access.Target{}) {
+			return nil, ErrDenied
+		}
+		var branches []string // Nil means every branch.
+		if member.Permissions[access.InventoryRead] != access.ScopeStore {
+			branches = member.BranchList()
+		}
+		return page(ctx, tx, `SELECT w.name||'/'||w.id AS k,w.id,w.name,b.name AS branch_name
+ FROM tezroq.warehouses w JOIN tezroq.branches b ON (b.organization_id,b.store_id,b.id)=(w.organization_id,w.store_id,w.branch_id)
+ WHERE w.organization_id=$1 AND w.store_id=$2 AND ($3::text[] IS NULL OR w.branch_id=ANY($3::text[]::uuid[]))`, org, shop, branches, q.Get("cursor"), limit)
 	}
 	var branch string
 	if err = tx.QueryRow(ctx, "SELECT branch_id FROM tezroq.warehouses WHERE organization_id=$1 AND store_id=$2 AND id=$3", org, shop, warehouse).Scan(&branch); err != nil {
@@ -166,7 +179,13 @@ func list(r *http.Request, tx pgx.Tx, user string, s *login.Seller, path string)
 		warehouse = branch
 		query = `SELECT stock_review_at::text||'/'||id AS k,id AS order_id,stock_review_at FROM tezroq.orders WHERE organization_id=$1 AND store_id=$2 AND branch_id=$3 AND stock_review_at IS NOT NULL`
 	}
-	rows, err := tx.Query(ctx, "SELECT k,to_jsonb(x)-'k' FROM ("+query+") x WHERE k>$4 ORDER BY k LIMIT $5", org, shop, warehouse, q.Get("cursor"), limit+1)
+	return page(ctx, tx, query, org, shop, warehouse, q.Get("cursor"), limit)
+}
+
+// page runs a query whose unique column k orders the rows and is the cursor.
+// The query filters by organization $1, store $2 and filter $3.
+func page(ctx context.Context, tx pgx.Tx, query, org, shop string, filter any, cursor string, limit int) (any, error) {
+	rows, err := tx.Query(ctx, "SELECT k,to_jsonb(x)-'k' FROM ("+query+") x WHERE k>$4 ORDER BY k LIMIT $5", org, shop, filter, cursor, limit+1)
 	if err != nil {
 		return nil, err
 	}

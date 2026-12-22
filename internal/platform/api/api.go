@@ -39,6 +39,8 @@ func (e *Error) WriteError(w http.ResponseWriter) {
 type Problem struct {
 	Status                int
 	Module, Code, Request string
+	// Fields lists the request fields that caused the error.
+	Fields []any
 	// Extra adds top-level members next to "error".
 	Extra map[string]any
 }
@@ -54,8 +56,12 @@ func NewProblem(r *http.Request, module string, status int, code string) Problem
 func (p Problem) Error() string { return p.Code }
 
 func (p Problem) WriteError(w http.ResponseWriter) {
+	fields := p.Fields
+	if fields == nil {
+		fields = []any{}
+	}
 	body := map[string]any{"error": map[string]any{
-		"code": p.Code, "message_key": p.Module + "." + strings.ToLower(p.Code), "request_id": p.Request, "fields": []any{},
+		"code": p.Code, "message_key": p.Module + "." + strings.ToLower(p.Code), "request_id": p.Request, "fields": fields,
 	}}
 	for key, value := range p.Extra {
 		body[key] = value

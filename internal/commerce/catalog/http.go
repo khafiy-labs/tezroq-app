@@ -37,6 +37,7 @@ func failure(r *http.Request, out any, err error) error {
 	}
 	var db *pgconn.PgError
 	errors.As(err, &db)
+	var taken *SKUTakenError
 	status, code := 500, "CATALOG_FAILED"
 	switch {
 	case errors.Is(err, pricing.ErrPriceChanged):
@@ -47,6 +48,8 @@ func failure(r *http.Request, out any, err error) error {
 		status, code = 404, "NOT_FOUND"
 	case err == forbidden:
 		status, code = 403, "FORBIDDEN"
+	case errors.As(err, &taken):
+		status, code = 409, "SKU_TAKEN"
 	case err == conflict, db != nil && db.Code == "23505":
 		status, code = 409, "CONFLICT"
 	case err == invalid, err == ErrSearch, db != nil && (strings.HasPrefix(db.Code, "22") || strings.HasPrefix(db.Code, "23")):
@@ -57,12 +60,17 @@ func failure(r *http.Request, out any, err error) error {
 	}
 	p := api.NewProblem(r, "catalog", status, code)
 	p.Extra = map[string]any{"current": out}
+	if taken != nil {
+		p.Fields = []any{result{"path": "sku", "value": taken.SKU}}
+	}
 	return p
 }
 
 type input struct {
 	Extras map[string]pricing.Extra `json:"extras"`
 	Product
+	// Barcode shadows Product.Barcode to tell an empty value from a missing one.
+	Barcode                 *string
 	ProductID               string  `json:"product_id"`
 	Parent                  *string `json:"parent_id"`
 	Media                   string  `json:"media_id"`
@@ -99,6 +107,9 @@ func sellerRequest(w http.ResponseWriter, r *http.Request, tx pgx.Tx, user strin
 		if dec.Decode(&b) != nil || dec.Decode(new(any)) != io.EOF {
 			return nil, invalid
 		}
+	}
+	if b.Barcode != nil {
+		b.Product.Barcode = *b.Barcode
 	}
 	for id, extra := range b.Extras {
 		if kind != "variants" || strings.TrimSpace(id) == "" || extra.Minor < 0 {
@@ -259,8 +270,13 @@ func (a Writer) read(r *http.Request, kind string, public, cost bool) (any, erro
 		fields += ",CASE WHEN cost_minor IS NOT NULL THEN jsonb_build_object('amount_minor',cost_minor::text,'currency','UZS') END AS cost"
 	}
 	if kind == "products" {
+		private := ""
+		if !public {
+			private = ",'sku',sku,'barcode',barcode,'version',xmin::text"
+			fields += `,(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'media_id',media_id,'version',xmin::text) ORDER BY id),'[]') FROM tezroq.product_media WHERE product_id=products.id) AS product_images`
+		}
 		fields += `,ARRAY(SELECT media_id FROM tezroq.product_media WHERE product_id=products.id) AS images,
- (SELECT jsonb_agg(jsonb_build_object('id',id,'combination',combination,'price_minor',price_minor::text,'extras',extras)) FROM tezroq.variants WHERE product_id=products.id) AS variants`
+ (SELECT jsonb_agg(jsonb_build_object('id',id,'combination',combination,'price_minor',price_minor::text,'extras',extras` + private + `)) FROM tezroq.variants WHERE product_id=products.id) AS variants`
 	}
 	sql := "SELECT to_jsonb(x) FROM (SELECT id,xmin::text AS version," + fields + " FROM tezroq." + tables[kind] + " WHERE " + where
 	if id != "" {
@@ -295,7 +311,7 @@ func (a Writer) create(ctx context.Context, kind string, b input) (any, error) {
 	case "attributes":
 		err = a.tx.QueryRow(ctx, "INSERT INTO tezroq.attributes(organization_id,store_id,name) VALUES($1,$2,$3) RETURNING id", a.org, a.shop, b.Name).Scan(&id)
 	case "variants":
-		if err = a.add(ctx, b.ProductID, Variant{SKU: b.SKU, Barcode: b.Barcode, Options: b.Options}); err == nil {
+		if err = a.add(ctx, b.ProductID, Variant{SKU: b.SKU, Barcode: b.Product.Barcode, Options: b.Options}); err == nil {
 			err = a.tx.QueryRow(ctx, "UPDATE tezroq.variants SET price_minor=$2,extras=coalesce($3,'{}'::jsonb) WHERE sku=$1 RETURNING id", b.SKU, b.Price, b.Extras).Scan(&id)
 		}
 	case "images":
@@ -377,7 +393,8 @@ func (a Writer) edit(ctx context.Context, kind, id, match, method string, b inpu
 			return nil, pgx.ErrNoRows
 		}
 	case "variants":
-		_, err = a.tx.Exec(ctx, "UPDATE tezroq.variants SET sku=coalesce(nullif($2,''),sku),barcode=coalesce(nullif($3,''),barcode),price_minor=coalesce($4,price_minor),extras=coalesce($5,extras) WHERE id=$1", id, b.SKU, b.Barcode, b.Price, b.Extras)
+		_, err = a.tx.Exec(ctx, "UPDATE tezroq.variants SET sku=coalesce(nullif($2,''),sku),barcode=CASE WHEN $3::text IS NULL THEN barcode ELSE nullif($3,'') END,price_minor=coalesce($4,price_minor),extras=coalesce($5,extras) WHERE id=$1", id, b.SKU, b.Barcode, b.Price, b.Extras)
+		err = skuTaken(err, b.SKU)
 	}
 	return result{"id": id}, err
 }
