@@ -28,7 +28,7 @@ async function fillRequired(page: Page) {
 	await page.getByLabel("Kategoriya").selectOption("cat-1");
 	await page.getByLabel("SKU").fill("KOY-014");
 }
-for (const width of [1440, 768, 390])
+for (const width of [1440, 768, 390, 360])
 	test(`the product list at ${width}`, async ({ page }) => {
 		const { errors } = await serve(page);
 		const row = (id: string, name: string, status: string, price?: string) => ({
@@ -61,6 +61,20 @@ for (const width of [1440, 768, 390])
 		await expect(rows.nth(1)).toContainText("E’lon qilingan");
 		await expect(rows.nth(1)).toContainText(/189\s000\sso‘m dan/);
 		expect(await overflow(page)).toBe(0);
+		// The heading and both buttons share one row.
+		const middles = await Promise.all(
+			[
+				page.getByRole("heading", { level: 1, name: "Mahsulotlar" }),
+				button(page, "Yangilash"),
+				page.getByRole("link", { name: "Yangi mahsulot" }),
+			].map(async (item) => {
+				const box = await item.boundingBox();
+				return box ? box.y + box.height / 2 : Number.NaN;
+			}),
+		);
+		for (const middle of middles)
+			expect(Math.abs(middle - middles[0])).toBeLessThanOrEqual(1);
+		await shot(page, `list-${width}`);
 		await button(page, "Keyingi").click();
 		await expect(rows).toHaveCount(1);
 		await expect(rows).toContainText("Arxivda");

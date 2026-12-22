@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Plus, RefreshCw } from "lucide-react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { Button, buttonVariants } from "./button";
 import { DataTable, StatusBadge, toneOf } from "./components";
 import { formatMoney, type Money } from "./format";
@@ -68,7 +69,16 @@ export function NoStore({
 	);
 }
 
-export function Products({ store, ru }: { store: Store; ru: boolean }) {
+export function Products({
+	store,
+	ru,
+	actions,
+}: {
+	store: Store;
+	ru: boolean;
+	/** The place for the buttons, next to the page heading. */
+	actions: HTMLElement | null;
+}) {
 	const [history, setHistory] = useState<string[]>([]);
 	const cursor = history.at(-1) ?? "";
 	const products = useQuery({
@@ -87,9 +97,11 @@ export function Products({ store, ru }: { store: Store; ru: boolean }) {
 	const create = store.permissions?.includes("catalog.write") && (
 		<Link
 			to="/products/new"
-			className={buttonVariants({ className: "min-h-(--size-tap)" })}
+			className={buttonVariants({
+				className: "min-h-(--size-tap) max-md:px-3",
+			})}
 		>
-			<Plus aria-hidden="true" size={18} />
+			<Plus aria-hidden="true" size={18} className="max-md:hidden" />
 			{ru ? "Новый товар" : "Yangi mahsulot"}
 		</Link>
 	);
@@ -103,25 +115,32 @@ export function Products({ store, ru }: { store: Store; ru: boolean }) {
 		products.error instanceof ApiError && products.error.status === 403;
 	return (
 		<div className="grid min-w-0 gap-4">
-			<div className="flex flex-wrap items-center justify-end gap-3">
-				<Button
-					variant="secondary"
-					className="min-h-(--size-tap)"
-					disabled={products.isFetching}
-					onClick={() => void products.refetch()}
-				>
-					<RefreshCw
-						aria-hidden="true"
-						size={16}
-						strokeWidth={1.8}
-						className={
-							products.isFetching ? "motion-safe:animate-spin" : undefined
-						}
-					/>
-					{ru ? "Обновить" : "Yangilash"}
-				</Button>
-				{create}
-			</div>
+			{actions &&
+				createPortal(
+					<>
+						<Button
+							variant="secondary"
+							className="min-h-(--size-tap) max-md:w-(--size-tap) max-md:p-0"
+							disabled={products.isFetching}
+							onClick={() => void products.refetch()}
+						>
+							<RefreshCw
+								aria-hidden="true"
+								size={16}
+								strokeWidth={1.8}
+								className={
+									products.isFetching ? "motion-safe:animate-spin" : undefined
+								}
+							/>
+							{/* A phone has room for one label next to the heading. */}
+							<span className="max-md:sr-only">
+								{ru ? "Обновить" : "Yangilash"}
+							</span>
+						</Button>
+						{create}
+					</>,
+					actions,
+				)}
 			{products.isError ? (
 				<ErrorState
 					title={
