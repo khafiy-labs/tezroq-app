@@ -71,3 +71,7 @@ divided by its replica count, rounded down. Three API replicas get 16 each
 and two workers get 12 each. With two migration slots that leaves 26 of 100
 for operations and reserved slots. Counts above the role limit fail startup.
 Keep HTTP calls outside WithinTx and send side effects only after commit.
+
+## Cyrus
+
+Linear’da Cyrus’ga biriktirilgan task alohida branch’da bajariladi va PR ochiladi. PR’ni loyiha egasi tekshirib, merge qiladi.
