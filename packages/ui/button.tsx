@@ -1,5 +1,5 @@
 import { cva, type VariantProps } from "class-variance-authority";
-import type { ButtonHTMLAttributes } from "react";
+import type { ComponentProps } from "react";
 import { cn } from "./cn";
 
 export const buttonVariants = cva(
@@ -24,7 +24,7 @@ export const buttonVariants = cva(
 	},
 );
 
-export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
+export type ButtonProps = ComponentProps<"button"> &
 	VariantProps<typeof buttonVariants>;
 
 /** Action button. One primary button per screen; destructive actions use `danger`. */

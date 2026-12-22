@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import { cn } from "./cn";
 
 const SCALE = 1_000_000n;
@@ -109,6 +110,28 @@ export function QuantityStepper({
 	);
 }
 
+/** On/off control. The children are its label, and the whole row is the touch target. */
+export function Switch({
+	className,
+	children,
+	...props
+}: Omit<ComponentProps<"input">, "type" | "role" | "checked"> & {
+	checked: boolean;
+}) {
+	return (
+		<label className={cn("flex min-h-(--size-tap) items-center", className)}>
+			{children}
+			<input
+				{...props}
+				type="checkbox"
+				role="switch"
+				aria-checked={props.checked}
+				className="relative h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-border transition-colors duration-150 after:absolute after:top-0.5 after:start-0.5 after:size-4 after:rounded-full after:bg-panel after:transition-[inset-inline-start] after:duration-150 checked:bg-accent checked:after:start-4.5 checked:after:bg-on-accent disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none motion-reduce:after:transition-none"
+			/>
+		</label>
+	);
+}
+
 /** Option × value matrix (e.g. colour × size); each switch turns one combination on or off. */
 export function VariantMatrix({
 	caption,
@@ -116,6 +139,7 @@ export function VariantMatrix({
 	rows,
 	columns,
 	enabled,
+	locked,
 	onToggle,
 	summary,
 }: {
@@ -124,18 +148,20 @@ export function VariantMatrix({
 	rows: string[];
 	columns: string[];
 	enabled: (row: string, column: string) => boolean;
+	/** A locked combination cannot change. */
+	locked?: (row: string, column: string) => boolean;
 	onToggle: (row: string, column: string, on: boolean) => void;
 	summary?: string;
 }) {
 	return (
-		<div className="overflow-x-auto rounded-md border border-divider bg-panel">
+		<div className="relative min-w-0 overflow-x-auto rounded-md border border-divider bg-panel">
 			<table className="w-full border-collapse type-table">
 				<caption className="sr-only">{caption}</caption>
 				<thead>
 					<tr>
 						<th
 							scope="col"
-							className="sticky start-0 bg-panel-sunken px-3 py-2.5 text-start type-caption text-muted"
+							className="sticky start-0 z-1 bg-panel-sunken px-3 py-2.5 text-start type-caption text-muted"
 						>
 							{corner}
 						</th>
@@ -143,7 +169,7 @@ export function VariantMatrix({
 							<th
 								key={c}
 								scope="col"
-								className="bg-panel-sunken px-3 py-2.5 text-start type-caption text-muted"
+								className="bg-panel-sunken px-2.5 py-2.5 text-start type-caption text-muted"
 							>
 								{c}
 							</th>
@@ -155,20 +181,18 @@ export function VariantMatrix({
 						<tr key={r}>
 							<th
 								scope="row"
-								className="sticky start-0 border-t border-divider bg-panel px-3 py-2.5 text-start font-semibold text-ink"
+								className="sticky start-0 z-1 max-w-40 border-t border-divider bg-panel px-3 text-start font-semibold wrap-anywhere text-ink"
 							>
 								{r}
 							</th>
 							{columns.map((c) => (
-								<td key={c} className="border-t border-divider px-3 py-2.5">
-									<input
-										type="checkbox"
-										role="switch"
+								<td key={c} className="border-t border-divider p-0">
+									<Switch
+										className="px-2.5"
 										aria-label={`${r} ${c}`}
 										checked={enabled(r, c)}
-										aria-checked={enabled(r, c)}
+										disabled={locked?.(r, c)}
 										onChange={(e) => onToggle(r, c, e.target.checked)}
-										className="relative h-5 w-9 cursor-pointer appearance-none rounded-full bg-border transition-colors duration-150 after:absolute after:top-0.5 after:start-0.5 after:size-4 after:rounded-full after:bg-panel after:transition-[inset-inline-start] after:duration-150 checked:bg-accent checked:after:start-4.5 checked:after:bg-on-accent motion-reduce:transition-none motion-reduce:after:transition-none"
 									/>
 								</td>
 							))}
@@ -178,6 +202,47 @@ export function VariantMatrix({
 			</table>
 			{summary && (
 				<p className="m-0 border-t border-divider px-3 py-2 type-small text-muted">
+					{summary}
+				</p>
+			)}
+		</div>
+	);
+}
+
+/** The same switches as a list, for one attribute or for more than two. */
+export function VariantList({
+	caption,
+	items,
+	onToggle,
+	summary,
+}: {
+	caption: string;
+	items: { key: string; name: string; on: boolean; locked?: boolean }[];
+	onToggle: (key: string, on: boolean) => void;
+	summary?: string;
+}) {
+	return (
+		<div className="min-w-0">
+			<ul aria-label={caption} className="m-0 list-none p-0">
+				{items.map(({ key, name, on, locked }) => (
+					<li key={key} className="border-t border-divider">
+						<Switch
+							className="justify-between gap-3"
+							checked={on}
+							disabled={locked}
+							onChange={(e) => onToggle(key, e.target.checked)}
+						>
+							<span
+								className={cn("min-w-0 wrap-anywhere", !on && "text-muted")}
+							>
+								{name}
+							</span>
+						</Switch>
+					</li>
+				))}
+			</ul>
+			{summary && (
+				<p className="m-0 border-t border-divider pt-2 type-small text-muted">
 					{summary}
 				</p>
 			)}

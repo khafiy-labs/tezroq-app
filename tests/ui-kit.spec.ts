@@ -2,11 +2,17 @@ import { expect, test } from "@playwright/test";
 import {
 	formatMoney,
 	formatQuantity,
+	formatSize,
 	groupMoney,
 	parseMoney,
 	parseQuantity,
 } from "../packages/ui/format";
 import { stepQuantity } from "../packages/ui/inputs";
+import {
+	repeatedSkus,
+	skuCodes,
+	variantRows,
+} from "../packages/ui/product-variants";
 import { contrast, storeTheme } from "../packages/ui/store-theme";
 
 const NBSP = "\u00a0";
@@ -49,6 +55,64 @@ test("typed money and quantities become API text", () => {
 	expect(parseQuantity("0,000")).toBe("0");
 	for (const wrong of ["", "-1", "1,1234567", "kg"])
 		expect(parseQuantity(wrong), wrong).toBeUndefined();
+});
+
+test("file sizes round up", () => {
+	expect(formatSize(2.1 * 1024 * 1024)).toBe(`2,1${NBSP}MB`);
+	expect(formatSize(14 * 1024 * 1024, "ru")).toBe(`14${NBSP}МБ`);
+	expect(formatSize(10 * 1024 * 1024 + 1)).toBe(`10,1${NBSP}MB`);
+	expect(formatSize(1)).toBe(`1${NBSP}KB`);
+});
+
+test("SKU codes stay short and never repeat", () => {
+	expect(skuCodes(["Qora", "Oq", "Ko‘k"])).toEqual(["QOR", "OQ", "KOK"]);
+	expect(skuCodes(["S", "M", "L", "XL"])).toEqual(["S", "M", "L", "XL"]);
+	expect(skuCodes(["XXXL", "XXXXL"])).toEqual(["XXX", "XXXX"]);
+	expect(skuCodes(["Qora", "Qoramtir", "QORA"])).toEqual([
+		"QOR",
+		"QORA",
+		"QORA2",
+	]);
+	expect(skuCodes(["Чёрный", "Белый"])).toEqual(["CHY", "BEL"]);
+	expect(skuCodes(["1000 ml", "1500 ml", "№"])).toEqual([
+		"1000ML",
+		"1500ML",
+		"3",
+	]);
+});
+
+test("variant rows for one, two and three attributes", () => {
+	const color = { key: "a", name: "Rang", values: ["Qora", "Oq"] };
+	const size = { key: "b", name: " O‘lcham ", values: ["S", "M", "L"] };
+	const sleeve = { key: "c", name: "Yeng", values: ["Kalta", "Uzun"] };
+	const rows = (attributes: (typeof color)[], edits = {}, sku = "KOY-014") =>
+		variantRows({ on: true, attributes, edits }, sku, "189 000");
+	expect(rows([])).toEqual([]);
+	expect(rows([size]).map(({ name }) => name)).toEqual(["S", "M", "L"]);
+	const two = rows([color, size]);
+	expect(two).toHaveLength(6);
+	expect(two[4]).toMatchObject({
+		name: "Oq M",
+		sku: "KOY-014-OQ-M",
+		price: "189 000",
+		options: { Rang: "Oq", "O‘lcham": "M" },
+	});
+	const three = rows([color, size, sleeve]);
+	expect(three).toHaveLength(12);
+	expect(three[0]).toMatchObject({
+		name: "Qora, S, Kalta",
+		sku: "KOY-014-QOR-S-KAL",
+	});
+	// An attribute without values changes nothing.
+	expect(rows([color, { ...size, values: [] }])).toHaveLength(2);
+	const edits = { [two[0].key]: { sku: "KOY-014-OQ-M ", price: "1" } };
+	const edited = rows([color, size], edits, "NEW");
+	expect(edited[0]).toMatchObject({ sku: "KOY-014-OQ-M ", price: "1" });
+	expect(edited[1].sku).toBe("NEW-QOR-M");
+	expect([...repeatedSkus(edited)]).toEqual([]);
+	expect([...repeatedSkus(rows([color, size], edits))]).toEqual([
+		"KOY-014-OQ-M",
+	]);
 });
 
 test("store colours stay readable in both schemes", () => {
@@ -111,7 +175,7 @@ const m = (amount_minor) => ({amount_minor, currency: "UZS"});
 function App() {
 	const [qty, setQty] = useState("1.75");
 	const [sel, setSel] = useState({size: "M"});
-	const [file, setFile] = useState("none");
+	const [files, setFiles] = useState([]);
 	return h("div", null,
 		h(QuantityStepper, {label: "Tort", value: qty, onChange: setQty, step: "0.25", max: "2", unit: "kg", decrease: "Kamaytirish", increase: "Ko‘paytirish"}),
 		h("p", {"data-qty": qty}),
@@ -128,8 +192,9 @@ function App() {
 			{label: "Bo‘sh", amount: m("0"), sign: "-"},
 			{label: "Chegirma", amount: m("2550000"), sign: "-"}],
 			split: [{label: "Avans", amount: m("12475000")}]}),
-		h(MediaUploader, {label: "Rasm", onSelect: (f) => setFile(f ? f.name : "none")}),
-		h("p", {"data-file": file}),
+		h(MediaUploader, {label: "Rasm", dropText: "", hint: "JPG", items: files.map((f, i) => ({key: String(i), name: f.name, text: f.type, error: f.type === "image/heic", retry: f.type === "image/heic"})),
+			onFiles: (f) => setFiles([...files, ...f]), onRetry: () => setFiles([]), onRemove: (key) => setFiles(files.filter((_, i) => String(i) !== key)),
+			removeLabel: (n) => "Remove " + n, retryLabel: (n) => "Retry " + n}),
 		h(ReservationTimer, {expiresAt: new Date(Date.now() + 1500).toISOString(),
 			title: "Band", text: "To‘lang", expiredTitle: "Bron tugadi", expiredText: "Yangilang",
 			refresh: "Yangilash", onRefresh: () => {}}));
@@ -171,25 +236,24 @@ createRoot(document.querySelector("#root")).render(h(App));
 			`\u221225${NBSP}500${NBSP}so‘m`,
 		);
 
-		await page.getByLabel("Rasm").setInputFiles({
-			name: "photo.heic",
-			mimeType: "image/heic",
+		const file = (name: string, mimeType: string) => ({
+			name,
+			mimeType,
 			buffer: Buffer.alloc(1),
 		});
-		await expect(page.getByRole("alert").first()).toBeVisible();
-		await expect(page.locator("[data-file]")).toHaveAttribute(
-			"data-file",
-			"none",
-		);
-		await page.getByLabel("Rasm").setInputFiles({
-			name: "photo.png",
-			mimeType: "image/png",
-			buffer: Buffer.alloc(1),
-		});
-		await expect(page.locator("[data-file]")).toHaveAttribute(
-			"data-file",
-			"photo.png",
-		);
+		const chooser = page.waitForEvent("filechooser");
+		await page.getByRole("button", { name: "Rasm" }).click();
+		await (await chooser).setFiles([
+			file("photo.heic", "image/heic"),
+			file("photo.png", "image/png"),
+		]);
+		await expect(page.getByRole("alert").first()).toHaveText("image/heic");
+		await expect(page.getByRole("button", { name: /^Retry/ })).toHaveCount(1);
+		await page.getByRole("button", { name: "Remove photo.png" }).click();
+		await expect(page.getByText("photo.png")).toHaveCount(0);
+		await expect(page.getByRole("button", { name: "Rasm" })).toBeFocused();
+		await page.getByRole("button", { name: "Retry photo.heic" }).click();
+		await expect(page.getByText("photo.heic")).toHaveCount(0);
 
 		await expect(page.getByText("Bron tugadi")).toBeVisible({ timeout: 5000 });
 		await expect(page.getByRole("button", { name: "Yangilash" })).toBeVisible();
