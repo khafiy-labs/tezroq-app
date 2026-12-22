@@ -1,5 +1,5 @@
 import { CircleCheck, CircleMinus } from "lucide-react";
-import { Overview, type Snapshot } from "./admin";
+import { Overview, OverviewSkeleton, type Snapshot } from "./admin";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect } from "react";
 import { Button } from "./button";
@@ -9,14 +9,15 @@ import { Select, controlClass, fieldLabel } from "./components";
 const check = "size-4.5 accent-accent";
 const checkLabel = "flex items-center gap-2 type-small font-semibold text-ink";
 import { storePreviewStyle, storeTheme } from "./store-theme";
-import { ErrorState } from "./states";
+import { NavIcon } from "./icons";
+import { ErrorState, Skeleton } from "./states";
 import {
 	ApiError,
 	type Language,
-	rememberStore,
 	request,
 	type Store,
 	useStores,
+	type useSwitchStore,
 } from "./session";
 import { useDocumentScheme } from "./storefront";
 
@@ -28,7 +29,7 @@ const errors: Record<number, [string, string]> = {
 	429: ["So‘rovlar ko‘p. Biroz kuting", "Слишком много запросов. Подождите"],
 	0: ["Tarmoq ulanishini tekshiring", "Проверьте соединение"],
 };
-function Failure({
+export function Failure({
 	error,
 	lang,
 	retry,
@@ -130,105 +131,117 @@ function Settings({ store, lang }: { store: Store; lang: Language }) {
 	);
 }
 
+/** Shows the active store in the header. A seller with more stores can switch here. */
+export function StoreSwitch({
+	stores,
+	change,
+	lang,
+}: {
+	stores?: Store[];
+	change: ReturnType<typeof useSwitchStore>;
+	lang: Language;
+}) {
+	const label = lang === "ru" ? "Магазин" : "Do‘kon";
+	const box = "flex h-(--size-tap) w-full min-w-0 items-center md:w-60";
+	if (!stores)
+		return (
+			<span className={box}>
+				<Skeleton className="h-4 w-36" />
+			</span>
+		);
+	const [only] = stores;
+	if (!only) return <span className={box} />;
+	const active = stores.find((s) => s.active);
+	const icon = (
+		<span className="pointer-events-none text-link">
+			<NavIcon name="store" />
+		</span>
+	);
+	if (stores.length === 1 && only.active)
+		return (
+			<span className={cn(box, "gap-2 type-small font-semibold text-ink")}>
+				{icon}
+				<span className="sr-only">{label}: </span>
+				<span className="truncate">{only.name}</span>
+			</span>
+		);
+	const selected = change.isPending
+		? change.variables.store_id
+		: active?.store_id;
+	return (
+		<label htmlFor="active-store" className={cn(box, "relative")}>
+			<span className="sr-only">{label}</span>
+			<span aria-hidden="true" className="absolute start-3 z-10">
+				{icon}
+			</span>
+			<span className="min-w-0 flex-1">
+				<Select
+					id="active-store"
+					className="h-(--size-tap) items-center rounded-full py-0 ps-10 pe-9 type-small font-semibold hover:bg-accent-soft"
+					disabled={change.isPending}
+					value={selected ?? ""}
+					onChange={(e) => {
+						const next = stores.find((s) => s.store_id === e.target.value);
+						if (next) change.mutate(next);
+					}}
+				>
+					<option disabled value="">
+						{lang === "ru" ? "Выберите магазин" : "Do‘konni tanlang"}
+					</option>
+					{stores.map((s) => (
+						<option key={s.store_id} value={s.store_id}>
+							{s.name}
+						</option>
+					))}
+				</Select>
+			</span>
+		</label>
+	);
+}
+
 export function StorePanel({
 	lang,
 	create,
+	switching,
 }: {
 	lang: Language;
 	create: boolean;
+	switching: boolean;
 }) {
-	const client = useQueryClient();
-	const list = useStores(lang);
-	const change = useMutation({
-		mutationFn: ({ organization_id, store_id }: Store) =>
-			request<Store>("session/store", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ organization_id, store_id }),
-			}),
-		onSuccess: (_, { store_id }) => {
-			rememberStore(store_id);
-			client.setQueriesData<{ stores: Store[] }>(
-				{ queryKey: ["my-stores"] },
-				(data) =>
-					data && {
-						stores: data.stores.map((s) => ({
-							...s,
-							active: s.store_id === store_id,
-						})),
-					},
-			);
-		},
-	});
-	const stores = list.data?.stores ?? [];
-	const selected = change.variables ?? stores.find((s) => s.active);
+	const list = useStores();
 	if (list.error)
 		return (
 			<Failure error={list.error} lang={lang} retry={() => list.refetch()} />
 		);
 	if (list.isPending)
 		return (
-			<p className="text-muted">
+			<output className="sr-only">
 				{lang === "ru" ? "Загрузка…" : "Yuklanmoqda…"}
+			</output>
+		);
+	const { stores } = list.data;
+	if (!stores.length) return <CreateStore lang={lang} />;
+	const store = stores.find((s) => s.active);
+	if (switching)
+		return (
+			<OverviewSkeleton
+				create={create}
+				ru={lang === "ru"}
+				permissions={store?.permissions}
+			/>
+		);
+	if (!store)
+		return (
+			<p className="text-muted">
+				{lang === "ru"
+					? "Выберите магазин вверху страницы."
+					: "Sahifa tepasida do‘konni tanlang."}
 			</p>
 		);
-	if (!stores.length) return <CreateStore lang={lang} />;
 	return (
-		<section className="mt-6">
-			<div className="relative max-w-md lg:absolute lg:top-6 lg:end-6 xl:top-8 xl:end-8 lg:w-80 rounded-lg border border-divider bg-panel shadow-card transition-colors hover:border-accent focus-within:border-focus">
-				<span
-					aria-hidden="true"
-					className="pointer-events-none absolute start-4 top-1/2 z-10 grid size-11 -translate-y-1/2 place-items-center rounded-md bg-accent-soft type-heading text-link"
-				>
-					{selected?.name.slice(0, 1).toUpperCase() ?? "–"}
-				</span>
-				<label htmlFor="active-store" className="block">
-					<span className="pointer-events-none absolute start-18 top-3 lg:top-1.5 z-10 type-caption font-semibold text-muted">
-						{lang === "ru" ? "Магазин" : "Do‘kon"}
-					</span>
-					<Select
-						id="active-store"
-						className="mt-0 h-19 lg:h-15 lg:pt-6 lg:pb-1 rounded-lg border-0 bg-transparent ps-18 pe-12 pt-7 pb-3 type-heading"
-						disabled={change.isPending}
-						value={selected?.store_id ?? ""}
-						onChange={(e) => {
-							const next = stores.find((s) => s.store_id === e.target.value);
-							if (next) change.mutate(next);
-						}}
-					>
-						<option disabled value="">
-							—
-						</option>
-						{stores.map((s) => (
-							<option key={s.store_id} value={s.store_id}>
-								{s.name}
-							</option>
-						))}
-					</Select>
-				</label>
-			</div>
-			{change.error ? (
-				<Failure
-					error={change.error}
-					lang={lang}
-					retry={() => change.mutate(change.variables)}
-				/>
-			) : (
-				selected &&
-				!change.isPending && (
-					<>
-						<Dashboard
-							key={selected.store_id}
-							store={selected}
-							lang={lang}
-							create={create}
-						/>
-						{!create && (
-							<Settings key={selected.store_id} store={selected} lang={lang} />
-						)}
-					</>
-				)
-			)}
+		<section key={store.store_id}>
+			<Dashboard store={store} lang={lang} create={create} />
+			{!create && <Settings store={store} lang={lang} />}
 		</section>
 	);
 }
@@ -306,9 +319,11 @@ function Dashboard({
 	});
 	if (query.isPending)
 		return (
-			<p className="mt-4 text-muted">
-				{lang === "ru" ? "Загрузка…" : "Yuklanmoqda…"}
-			</p>
+			<OverviewSkeleton
+				create={create}
+				ru={lang === "ru"}
+				permissions={store.permissions}
+			/>
 		);
 	if (query.error)
 		return (

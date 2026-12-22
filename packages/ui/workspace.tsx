@@ -7,15 +7,18 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { type CSSProperties, useRef, useState } from "react";
 import { Button } from "./button";
+import { cn } from "./cn";
 import { controlClass, Select, StatusBadge } from "./components";
 import { formatMoney } from "./format";
 import { NavIcon } from "./icons";
 import { type Invitation, Invitations } from "./invitations";
 import { ApiError, request, type Store } from "./session";
+import { Skeleton } from "./states";
 
 type Row = Record<string, unknown>;
+type Result = { data: Row; path: string; permissions: string[] };
 type Column = [string, string, string];
 type Source = { path: string; list?: string; columns: Column[] };
 const status: Column = ["status", "Holat", "Статус"];
@@ -430,8 +433,15 @@ function display(value: unknown, key: string, currency: unknown, ru: boolean) {
 	if (key === "active") return value ? (ru ? "Выбран" : "Tanlangan") : "—";
 	return String(value);
 }
-type Props = { page: string; t: Record<string, string>; ru: boolean };
-export function Workspace({ page, t, ru }: Props) {
+type Props = {
+	page: string;
+	t: Record<string, string>;
+	ru: boolean;
+	store?: Store;
+	/** True while the active store is not known. */
+	waiting: boolean;
+};
+export function Workspace({ page, t, ru, store, waiting }: Props) {
 	const [client] = useState(() => new QueryClient());
 	const link = related[page];
 	if (link)
@@ -446,11 +456,27 @@ export function Workspace({ page, t, ru }: Props) {
 		);
 	return (
 		<QueryClientProvider client={client}>
-			<Records page={page} ru={ru} t={t} source={sources[page]} />
+			<Records
+				page={page}
+				ru={ru}
+				t={t}
+				source={sources[page]}
+				store={store}
+				waiting={waiting}
+			/>
 		</QueryClientProvider>
 	);
 }
-function Records({ page, ru, t, source }: Props & { source: Source }) {
+/** Four rows have the height of the empty state. */
+const placeholders = [1, 2, 3, 4];
+function Records({
+	page,
+	ru,
+	t,
+	source,
+	store,
+	waiting,
+}: Props & { source: Source }) {
 	const warehouse = page === "inventory" || page === "reservations";
 	const report = page === "reports";
 	const [field, setField] = useState(() =>
@@ -463,20 +489,21 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 	const ready = warehouse
 		? /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(field)
 		: !report || !!field;
-	const records = useQuery({
+	const records = useQuery<Result>({
 		queryKey: [page, field, cursor, ru],
-		enabled: ready,
+		enabled: ready && !waiting,
 		retry: false,
 		gcTime: 0,
+		// Keep the rows during a page or language change. Rows of another warehouse or day do not stay.
+		placeholderData: (old, query) =>
+			query?.queryKey[1] === field ? old : undefined,
 		queryFn: async ({ signal }) => {
 			const init = {
 				signal,
 				headers: { "Accept-Language": ru ? "ru" : "uz-Latn" },
 			};
-
-			const result = await request<{ stores: Store[] }>("stores", init);
-			const store = result.stores.find((s) => s.active);
-			if (!store && page !== "settings") throw new ApiError(409);
+			const settings = page === "settings";
+			if (!store && !settings) throw new ApiError(409);
 			const params = new URLSearchParams();
 			if (cursor) params.set("cursor", cursor);
 			if (warehouse) params.set("warehouse_id", field);
@@ -488,21 +515,20 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 						encodeURIComponent(store?.store_id ?? "") +
 						"/" +
 						source.path;
-			const data: Row =
-				page === "settings"
-					? result
-					: await request<Row>(path + (params.size ? "?" + params : ""), init);
+			const data = await request<Row>(
+				settings ? "stores" : path + (params.size ? "?" + params : ""),
+				init,
+			);
 			if (!Array.isArray(data[source.list ?? "items"])) throw new Error();
 			return {
 				data,
 				path,
-				store: store?.name,
 				permissions: store?.permissions ?? [],
 			};
 		},
 	});
-	const data =
-		records.isFetching || records.error ? undefined : records.data?.data;
+	const data = records.error ? undefined : records.data?.data;
+	const loading = waiting || (ready && !data && !records.error);
 	const error =
 		records.error instanceof ApiError
 			? records.error.status
@@ -531,54 +557,31 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 	const search = ru ? "Поиск на странице" : "Sahifada qidirish";
 	return (
 		<div className="grid min-w-0 gap-4">
-			<div className="flex flex-wrap items-center gap-3">
-				{records.data?.store && (
-					<span className="me-auto flex items-center gap-2 type-small font-semibold text-muted">
-						<NavIcon name="store" />
-						{records.data?.store}
-					</span>
-				)}
-				{(warehouse || report) && (
-					<label className="flex min-w-0 flex-wrap items-center gap-2 type-small font-semibold">
-						{warehouse ? (ru ? "ID склада" : "Ombor ID") : ru ? "Дата" : "Sana"}
-						<input
-							type={warehouse ? "text" : "date"}
-							className={controlClass + " mt-0 w-auto"}
-							value={field}
-							onChange={(e) => {
-								setHistory([]);
-								setFilter("");
-								setField(e.target.value.trim());
-							}}
-						/>
-					</label>
-				)}
-				<Button
-					variant="secondary"
-					disabled={!ready || (!data && !error)}
-					onClick={() => void records.refetch()}
-				>
-					<RefreshCw
-						aria-hidden="true"
-						size={16}
-						strokeWidth={1.8}
-						className={
-							records.isFetching ? "motion-safe:animate-spin" : undefined
-						}
+			{(warehouse || report) && (
+				<label className="flex min-w-0 flex-wrap items-center gap-2 type-small font-semibold">
+					{warehouse ? (ru ? "ID склада" : "Ombor ID") : ru ? "Дата" : "Sana"}
+					<input
+						type={warehouse ? "text" : "date"}
+						className={controlClass + " mt-0 w-auto"}
+						value={field}
+						onChange={(e) => {
+							setHistory([]);
+							setFilter("");
+							setField(e.target.value.trim());
+						}}
 					/>
-					{ru ? "Обновить" : "Yangilash"}
-				</Button>
-			</div>
-			{page === "staff" && records.data && !records.error && (
+				</label>
+			)}
+			{page === "staff" && store && !records.error && (
 				<Invitations
-					items={(records.data.data.invitations ?? []) as Invitation[]}
-					permissions={records.data.permissions}
+					items={(data?.invitations ?? []) as Invitation[]}
+					permissions={store.permissions ?? []}
 					ru={ru}
 					label={(role) => localized(role, ru)}
 					refresh={() => void records.refetch()}
 				/>
 			)}
-			{report && data && (
+			{report && !records.error && (
 				<>
 					<div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
 						{totals.map((col) => (
@@ -588,12 +591,14 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 							>
 								<div className="type-small text-muted">{col[index]}</div>
 								<strong className="type-heading tabular-nums">
-									{display(data[col[0]], col[0], data.currency, ru)}
+									{loading
+										? "…"
+										: display(data?.[col[0]], col[0], data?.currency, ru)}
 								</strong>
 							</div>
 						))}
 					</div>
-					{!!(data.cost_incomplete || data.journal_warning) && (
+					{!!(data?.cost_incomplete || data?.journal_warning) && (
 						<p role="alert" className="text-warning">
 							{ru
 								? "Проверьте себестоимость и журнал операций."
@@ -609,10 +614,28 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 							? t.customers
 							: page === "finance"
 								? t.transactions
-								: t[page]}
-						{data && " · " + visible.length}
+								: ru
+									? "На странице"
+									: "Sahifada"}
+						{" · "}
+						{loading ? "…" : visible.length}
 					</strong>
-					{data && (
+					<Button
+						variant="secondary"
+						disabled={!ready || loading}
+						onClick={() => void records.refetch()}
+					>
+						<RefreshCw
+							aria-hidden="true"
+							size={16}
+							strokeWidth={1.8}
+							className={
+								records.isFetching ? "motion-safe:animate-spin" : undefined
+							}
+						/>
+						{ru ? "Обновить" : "Yangilash"}
+					</Button>
+					{!records.error && (
 						<>
 							<span className="relative w-full sm:w-56">
 								<Search
@@ -630,8 +653,9 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 									onChange={(e) => setQuery(e.target.value)}
 								/>
 							</span>
-							{!!(statuses.length || filter) && (
+							{source.columns.includes(status) && (
 								<Select
+									className="min-h-(--size-control) py-2 type-small"
 									aria-label={status[index]}
 									value={filter}
 									onChange={(e) => setFilter(e.target.value)}
@@ -650,7 +674,14 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 					)}
 				</div>
 				<div className="overflow-x-auto">
-					<table className="w-full border-collapse text-start type-table">
+					<table
+						aria-busy={loading}
+						style={{ "--cols": source.columns.length } as CSSProperties}
+						className={cn(
+							"w-full table-fixed border-collapse text-start type-table transition-opacity sm:min-w-[calc(var(--cols)*7rem)]",
+							records.isPlaceholderData && "opacity-60",
+						)}
+					>
 						<thead className="border-y border-divider bg-panel-sunken text-muted max-sm:sr-only">
 							<tr>
 								{source.columns.map((c) => (
@@ -664,6 +695,25 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 							</tr>
 						</thead>
 						<tbody>
+							{loading &&
+								placeholders.map((row) => (
+									<tr
+										key={row}
+										className="h-14 border-b border-divider last:border-b-0 max-sm:block max-sm:p-4"
+									>
+										{source.columns.map(([key], i) => (
+											<td
+												key={key}
+												className={cn(
+													"max-sm:py-1.5 sm:px-4",
+													i > 0 ? "max-sm:hidden" : "max-sm:block",
+												)}
+											>
+												<Skeleton className="w-2/3" />
+											</td>
+										))}
+									</tr>
+								))}
 							{visible.map((row) => (
 								<tr
 									key={String(
@@ -686,7 +736,7 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 										return (
 											<td
 												key={k}
-												className="sm:max-w-72 sm:min-w-28 sm:px-4 sm:py-4 tabular-nums first:font-semibold max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-4 max-sm:text-end"
+												className="sm:px-4 sm:py-4 tabular-nums first:font-semibold max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-4 max-sm:text-end"
 											>
 												<span
 													aria-hidden="true"
@@ -736,7 +786,12 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 						</tbody>
 					</table>
 				</div>
-				{!visible.length && (
+				{loading && (
+					<output className="sr-only">
+						{ru ? "Загрузка…" : "Yuklanmoqda…"}
+					</output>
+				)}
+				{!loading && !visible.length && (
 					<div
 						className="flex min-h-56 flex-col items-center justify-center gap-3 p-5 text-center text-muted"
 						role={error ? "alert" : "status"}
@@ -772,12 +827,6 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 							) : (
 								"Ma’lumotlarni yuklab bo‘lmadi"
 							)
-						) : !data ? (
-							ru ? (
-								"Загрузка…"
-							) : (
-								"Yuklanmoqda…"
-							)
 						) : query || filter ? (
 							ru ? (
 								"Ничего не найдено"
@@ -793,7 +842,7 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 					<div className="flex items-center justify-end gap-3 p-4">
 						<Button
 							variant="secondary"
-							disabled={!cursor}
+							disabled={!cursor || records.isPlaceholderData}
 							onClick={() => {
 								setHistory(history.slice(0, -1));
 								setFilter("");
@@ -805,7 +854,7 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 						</Button>
 						{history.length + 1}
 						<Button
-							disabled={!next}
+							disabled={!next || records.isPlaceholderData}
 							onClick={() => {
 								setHistory([...history, next]);
 								setFilter("");
