@@ -387,6 +387,7 @@ export function MediaUploader({
 	hint,
 	items,
 	disabled,
+	readOnly,
 	onFiles,
 	onRemove,
 	onRetry,
@@ -399,6 +400,8 @@ export function MediaUploader({
 	hint: string;
 	items: MediaItem[];
 	disabled?: boolean;
+	/** Shows the images without any action. */
+	readOnly?: boolean;
 	onFiles: (files: File[]) => void;
 	onRemove: (key: string) => void;
 	onRetry: (key: string) => void;
@@ -427,7 +430,7 @@ export function MediaUploader({
 		<div
 			className="grid min-w-0 gap-2"
 			onDragOver={(e) => {
-				if (hasFiles(e) && !disabled) setOver(true);
+				if (hasFiles(e) && !disabled && !readOnly) setOver(true);
 			}}
 			onDragLeave={(e) => {
 				if (!e.currentTarget.contains(e.relatedTarget as Node | null))
@@ -437,7 +440,7 @@ export function MediaUploader({
 				if (!hasFiles(e)) return;
 				e.preventDefault();
 				setOver(false);
-				if (!disabled) onFiles([...e.dataTransfer.files]);
+				if (!disabled && !readOnly) onFiles([...e.dataTransfer.files]);
 			}}
 		>
 			{items.length > 0 && (
@@ -490,7 +493,7 @@ export function MediaUploader({
 									{item.text}
 								</span>
 							</span>
-							{item.retry && (
+							{item.retry && !readOnly && (
 								<Button
 									variant="ghost"
 									className={action}
@@ -504,56 +507,62 @@ export function MediaUploader({
 									<RotateCw aria-hidden="true" size={20} />
 								</Button>
 							)}
-							<Button
-								variant="ghost"
-								className={cn(action, "text-muted")}
-								disabled={disabled}
-								aria-label={removeLabel(item.name)}
-								onClick={() => {
-									onRemove(item.key);
-									choose.current?.focus();
-								}}
-							>
-								<X aria-hidden="true" size={20} />
-							</Button>
+							{!readOnly && (
+								<Button
+									variant="ghost"
+									className={cn(action, "text-muted")}
+									disabled={disabled}
+									aria-label={removeLabel(item.name)}
+									onClick={() => {
+										onRemove(item.key);
+										choose.current?.focus();
+									}}
+								>
+									<X aria-hidden="true" size={20} />
+								</Button>
+							)}
 						</li>
 					))}
 				</ul>
 			)}
-			<input
-				ref={input}
-				hidden
-				type="file"
-				multiple
-				accept={imageTypes.join(",")}
-				aria-label={label}
-				disabled={disabled}
-				onChange={(e) => {
-					onFiles([...(e.target.files ?? [])]);
-					// The same file can be selected again.
-					e.target.value = "";
-				}}
-			/>
-			<button
-				ref={choose}
-				type="button"
-				disabled={disabled}
-				aria-describedby={hintId}
-				className={cn(
-					"flex min-h-(--size-tap) w-full items-center justify-center gap-2 rounded-sm border border-dashed border-border bg-panel px-4 type-body text-ink hover:bg-panel-sunken disabled:cursor-not-allowed disabled:text-on-disabled md:min-h-24",
-					over && "border-accent bg-accent-soft",
-				)}
-				onClick={() => input.current?.click()}
-			>
-				<Camera aria-hidden="true" size={20} className="shrink-0" />
-				<span>
-					<strong>{label}</strong>
-					<span className="max-md:hidden"> {dropText}</span>
-				</span>
-			</button>
-			<span id={hintId} className="type-small text-muted">
-				{hint}
-			</span>
+			{!readOnly && (
+				<>
+					<input
+						ref={input}
+						hidden
+						type="file"
+						multiple
+						accept={imageTypes.join(",")}
+						aria-label={label}
+						disabled={disabled}
+						onChange={(e) => {
+							onFiles([...(e.target.files ?? [])]);
+							// The same file can be selected again.
+							e.target.value = "";
+						}}
+					/>
+					<button
+						ref={choose}
+						type="button"
+						disabled={disabled}
+						aria-describedby={hintId}
+						className={cn(
+							"flex min-h-(--size-tap) w-full items-center justify-center gap-2 rounded-sm border border-dashed border-border bg-panel px-4 type-body text-ink hover:bg-panel-sunken disabled:cursor-not-allowed disabled:text-on-disabled md:min-h-24",
+							over && "border-accent bg-accent-soft",
+						)}
+						onClick={() => input.current?.click()}
+					>
+						<Camera aria-hidden="true" size={20} className="shrink-0" />
+						<span>
+							<strong>{label}</strong>
+							<span className="max-md:hidden"> {dropText}</span>
+						</span>
+					</button>
+					<span id={hintId} className="type-small text-muted">
+						{hint}
+					</span>
+				</>
+			)}
 		</div>
 	);
 }
@@ -578,13 +587,15 @@ export function VariantBuilder({
 	add: string;
 	addLabel: string;
 	removeLabel: (value: string) => string;
-	/** Values can be added but not removed. */
-	locked?: boolean;
+	/** Values that can not be removed. New values can always be added. */
+	locked?: boolean | ((value: string) => boolean);
 	error?: string;
 }) {
 	const [text, setText] = useState<string>();
 	const opener = useRef<HTMLButtonElement>(null);
 	const errorId = useId();
+	const fixed = (value: string) =>
+		typeof locked === "function" ? locked(value) : !!locked;
 	function commit(typed: string) {
 		const next = [
 			...new Set([
@@ -603,9 +614,9 @@ export function VariantBuilder({
 			className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0"
 		>
 			{values.map((value) => (
-				<span key={value} className={cn(chip, locked ? "px-4" : "ps-4")}>
+				<span key={value} className={cn(chip, fixed(value) ? "px-4" : "ps-4")}>
 					<span className="min-w-0 truncate">{value}</span>
-					{!locked && (
+					{!fixed(value) && (
 						<button
 							type="button"
 							aria-label={removeLabel(value)}
@@ -842,6 +853,8 @@ export function ActivityTimeline({
 /** Confirmation for risky actions. Escape, the backdrop's close and Cancel all call onCancel. */
 export function ConfirmDialog({
 	title,
+	text,
+	busy,
 	cancel,
 	confirm,
 	onConfirm,
@@ -849,6 +862,9 @@ export function ConfirmDialog({
 	tone = "primary",
 }: {
 	title: string;
+	text?: string;
+	/** Disables both buttons while the confirmed action runs. */
+	busy?: boolean;
 	cancel: string;
 	confirm: string;
 	onConfirm: () => void;
@@ -859,20 +875,35 @@ export function ConfirmDialog({
 		<AlertDialog.Root
 			open
 			onOpenChange={(open) => {
-				if (!open) onCancel();
+				if (!open && !busy) onCancel();
 			}}
 		>
 			<AlertDialog.Portal>
-				<AlertDialog.Backdrop className="fixed inset-0 bg-scrim" />
-				<AlertDialog.Popup className="fixed top-1/2 left-1/2 flex w-[min(calc(100%-2rem),25rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-md bg-panel-raised p-5 text-ink shadow-pop">
+				<AlertDialog.Backdrop className="fixed inset-0 z-40 bg-scrim" />
+				<AlertDialog.Popup className="fixed top-1/2 left-1/2 z-50 flex w-[min(calc(100%-2rem),25rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-md bg-panel-raised p-5 text-ink shadow-pop">
 					<AlertDialog.Title className="m-0 type-heading text-ink">
 						{title}
 					</AlertDialog.Title>
+					{text && (
+						<AlertDialog.Description className="m-0 text-muted">
+							{text}
+						</AlertDialog.Description>
+					)}
 					<div className="mt-2 flex flex-wrap justify-end gap-2">
-						<AlertDialog.Close render={<Button variant="secondary" />}>
+						<AlertDialog.Close
+							disabled={busy}
+							render={
+								<Button variant="secondary" className="min-h-(--size-tap)" />
+							}
+						>
 							{cancel}
 						</AlertDialog.Close>
-						<Button variant={tone} onClick={onConfirm}>
+						<Button
+							variant={tone}
+							disabled={busy}
+							className="min-h-(--size-tap)"
+							onClick={onConfirm}
+						>
 							{confirm}
 						</Button>
 					</div>

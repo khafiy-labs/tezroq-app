@@ -478,7 +478,11 @@ function Records({
 	const warehouse = page === "inventory" || page === "reservations";
 	const report = page === "reports";
 	const [field, setField] = useState(() =>
-		report ? new Intl.DateTimeFormat("sv-SE").format(new Date()) : "",
+		report
+			? new Intl.DateTimeFormat("sv-SE").format(new Date())
+			: // The product page links to the stock of one warehouse.
+				(warehouse && new URLSearchParams(location.search).get("warehouse")) ||
+				"",
 	);
 	const [history, setHistory] = useState<string[]>([]);
 	const cursor = history.at(-1) ?? "";

@@ -19,34 +19,54 @@ import {
 import { Button, buttonVariants } from "./button";
 import { cn } from "./cn";
 import {
+	ConfirmDialog,
 	controlClass,
 	FormField,
 	MoneyInput,
 	QuantityInput,
 	Select,
 } from "./components";
-import { groupMoney, parseMoney, parseQuantity } from "./format";
+import { groupMoney, moneyText, parseMoney, parseQuantity } from "./format";
 import { ImageQueue } from "./image-queue";
 import { ProductImages, readyImages, uploadNote } from "./product-images";
 import {
 	combinationKey,
+	extrasKey,
+	PriceError,
 	ProductSave,
+	savedOptions,
+	versionConflict,
+	type Detail,
 	type ProductDraft,
 	type SaveStep,
 } from "./product-save";
+import { StockCard, useStock, useWarehouses } from "./product-stock";
+import {
+	differences,
+	empty,
+	mergeValues,
+	rowsOf,
+	toValues,
+	type Extra,
+	type Values,
+} from "./product-values";
 import { ProductVariants, rowError, rowErrors } from "./product-variant-fields";
 import {
 	repeatedSkus,
 	usedAttributes,
-	variantRows,
 	type VariantRow,
-	type VariantValues,
 } from "./product-variants";
-import { ProductBadge } from "./products";
-import { ApiError, request, type Store } from "./session";
-import { LockedNotice } from "./states";
+import { ProductBadge, type ProductStatus } from "./products";
+import {
+	ApiError,
+	request,
+	requestAll,
+	useOnline,
+	type Store,
+} from "./session";
+import { LockedNotice, Notice, OfflineBanner } from "./states";
 
-const uz = {
+export const uz = {
 	back: "Mahsulotlar",
 	title: "Yangi mahsulot",
 	denied:
@@ -67,11 +87,14 @@ const uz = {
 	skuHint: "Do‘konda takrorlanmaydi",
 	skuStart: "SKU boshlanishi",
 	skuStartHint: "Har bir variantga uning qiymatlari qo‘shiladi",
+	skuStartNew: "Faqat yangi variantlarning SKU matni shundan boshlanadi",
 	barcode: "Shtrix-kod",
 	barcodeExample: "Skanerlang yoki yozing",
 	prices: "Narx va qoldiq",
 	pricesOnly: "Narx",
 	price: "Sotuv narxi",
+	cost: "Tannarx",
+	costHint: "Faqat o‘qiladi. Uni ruxsati bor xodimlar ko‘radi",
 	sharedPrice: "Umumiy narx",
 	sharedPriceHint:
 		"Hamma variantga yoziladi, ro‘yxatda alohida o‘zgartirsa bo‘ladi",
@@ -113,6 +136,8 @@ const uz = {
 	unsaved: "Saqlanmagan o‘zgarishlar bor",
 	draftSaved: "Qoralama saqlandi. Xaridorlarga ko‘rinmaydi",
 	noChanges: "O‘zgarish yo‘q",
+	liveNote: "Saqlangach, vitrinada darhol yangilanadi",
+	changesSaved: "O‘zgarishlar saqlandi",
 	published: "Mahsulot e’lon qilindi",
 	openShop: "Vitrinada ochish",
 	required: "Majburiy maydon",
@@ -129,11 +154,40 @@ const uz = {
 	sameAttribute: "Bu nomli xususiyat bor",
 	variantUsed:
 		"Variantda qoldiq yoki buyurtma bor, uni olib tashlab bo‘lmaydi. Qayta yoqing",
-	check: "Belgilangan maydonlarni tekshiring",
+	fix: (count: number) => `${count} ta maydonni tuzating`,
 	partial: "Mahsulot qoralama bo‘lib saqlandi, lekin qolgani yozilmadi.",
-	limit: "Tarifdagi mahsulot limiti tugagan",
+	kept: "Yozganlaringiz shu sahifada turibdi.",
+	priceTitle: (count: number) =>
+		`Mahsulot saqlandi, ${count} ta narx saqlanmadi`,
+	priceText: (names: string) =>
+		names ? `${names} narxi yozilmay qoldi.` : "Narx yozilmay qoldi.",
+	stillDraft: "Mahsulot qoralamada turibdi.",
+	allPrices: "E’lon qilish uchun hamma variantda narx bo‘lsin",
+	stockWaits: "Qoldiq ham narxlardan keyin yoziladi.",
+	retryPrices: "Narxlarni qayta saqlash",
+	limit: "Mahsulot limiti tugagan",
+	limitText:
+		"Bu mahsulot saqlanmadi. Yozganlaringiz shu sahifada turibdi. Tarifni kengaytirib, qayta saqlang.",
+	plans: "Tariflarni ko‘rish",
 	forbidden: "Bu amalga ruxsat yo‘q",
 	conflict: "Ma’lumot shu orada o‘zgargan. Qayta saqlang",
+	changed: "Mahsulot siz ochgandan keyin o‘zgargan",
+	changedText:
+		"Boshqa xodim uni saqlab qo‘ygan. Yangilasangiz, siz yozganlar formada qoladi va farqlarni ko‘rib, qayta saqlaysiz.",
+	backToForm: "Formaga qaytish",
+	refresh: "Yangilash",
+	refreshed: "Yangi versiya olindi",
+	refreshedText:
+		"Siz yozganlar formada qoldi. Farqlarni ko‘rib, qayta saqlang.",
+	noDifferences: "Siz yozganlardan farq topilmadi. Qayta saqlang.",
+	onServer: "Serverda",
+	inForm: "Formada",
+	nothing: "yo‘q",
+	gone: "Mahsulot topilmadi. U o‘chirilgan bo‘lishi mumkin",
+	unusual:
+		"Bu mahsulotning variantlarida xususiyatlar har xil. Uni bu formada o‘zgartirib bo‘lmaydi.",
+	noInternet:
+		"Internet yo‘q. Yozganlaringiz shu sahifada turibdi, ulangach saqlang",
 	offline: "Internet aloqasi uzildi. Qayta saqlang",
 	invalid: "Server ma’lumotni qabul qilmadi. Maydonlarni tekshiring",
 	failed: "Saqlanmadi. Qayta urining",
@@ -145,7 +199,7 @@ const uz = {
 	root: "Asosiy daraja",
 	cancel: "Bekor qilish",
 };
-const ru: typeof uz = {
+export const ru: typeof uz = {
 	back: "Товары",
 	title: "Новый товар",
 	denied: "У вас нет права создавать товары. Обратитесь к владельцу магазина.",
@@ -165,11 +219,14 @@ const ru: typeof uz = {
 	skuHint: "Не повторяется в магазине",
 	skuStart: "Начало SKU",
 	skuStartHint: "К каждому варианту добавляются его значения",
+	skuStartNew: "С этого начинается SKU только новых вариантов",
 	barcode: "Штрихкод",
 	barcodeExample: "Введите или отсканируйте",
 	prices: "Цена и остаток",
 	pricesOnly: "Цена",
 	price: "Цена продажи",
+	cost: "Себестоимость",
+	costHint: "Только для чтения. Её видят сотрудники с доступом",
 	sharedPrice: "Общая цена",
 	sharedPriceHint: "Для всех вариантов. В списке можно изменить каждую цену",
 	priceHint: (unit) => `За 1 ${unit}`,
@@ -210,6 +267,8 @@ const ru: typeof uz = {
 	unsaved: "Есть несохранённые изменения",
 	draftSaved: "Черновик сохранён. Покупатели его не видят",
 	noChanges: "Нет изменений",
+	liveNote: "После сохранения витрина сразу обновится",
+	changesSaved: "Изменения сохранены",
 	published: "Товар опубликован",
 	openShop: "Открыть на витрине",
 	required: "Обязательное поле",
@@ -226,11 +285,39 @@ const ru: typeof uz = {
 	sameAttribute: "Свойство с таким названием уже есть",
 	variantUsed:
 		"У варианта есть остаток или заказ, его нельзя удалить. Включите его снова",
-	check: "Проверьте отмеченные поля",
+	fix: (count) => `Исправьте поля: ${count}`,
 	partial: "Товар сохранён как черновик, но остальное не записано.",
-	limit: "Лимит товаров по тарифу исчерпан",
+	kept: "Введённые данные остались на странице.",
+	priceTitle: (count) => `Товар сохранён, не сохранено цен: ${count}`,
+	priceText: (names) =>
+		names ? `Не записана цена: ${names}.` : "Цена не записана.",
+	stillDraft: "Товар остаётся в черновиках.",
+	allPrices: "Для публикации нужна цена у каждого варианта",
+	stockWaits: "Остаток тоже запишется после цен.",
+	retryPrices: "Сохранить цены ещё раз",
+	limit: "Лимит товаров исчерпан",
+	limitText:
+		"Этот товар не сохранён. Введённые данные остались на странице. Расширьте тариф и сохраните ещё раз.",
+	plans: "Посмотреть тарифы",
 	forbidden: "Нет права на это действие",
 	conflict: "Данные за это время изменились. Сохраните ещё раз",
+	changed: "Товар изменился после того, как вы его открыли",
+	changedText:
+		"Его сохранил другой сотрудник. После обновления введённое вами останется в форме. Проверьте различия и сохраните ещё раз.",
+	backToForm: "Вернуться к форме",
+	refresh: "Обновить",
+	refreshed: "Получена новая версия",
+	refreshedText:
+		"Введённое вами осталось в форме. Проверьте различия и сохраните ещё раз.",
+	noDifferences: "Различий с вашими данными нет. Сохраните ещё раз.",
+	onServer: "На сервере",
+	inForm: "В форме",
+	nothing: "нет",
+	gone: "Товар не найден. Возможно, его удалили",
+	unusual:
+		"У вариантов этого товара разные свойства. В этой форме их нельзя изменить.",
+	noInternet:
+		"Нет интернета. Введённые данные остались на странице, сохраните их после подключения",
 	offline: "Нет связи с интернетом. Сохраните ещё раз",
 	invalid: "Сервер не принял данные. Проверьте поля",
 	failed: "Не удалось сохранить. Повторите",
@@ -257,54 +344,15 @@ function unitCode(text: string) {
 		units.find((names) => names.includes(typed.toLowerCase()))?.[0] ?? typed
 	);
 }
-function unitName(text: string, russian: boolean) {
+export function unitName(text: string, russian: boolean) {
 	const code = unitCode(text);
 	return units.find(([name]) => name === code)?.[russian ? 1 : 0] ?? code;
 }
 
-type Category = { id: string; name: string; parent_id: string | null };
-type Warehouse = { id: string; name: string; branch_name: string };
-type Extra = { key: string; name: string; price: string; perLine: boolean };
-type Values = {
-	name: string;
-	category: string;
-	unit: string;
-	sku: string;
-	barcode: string;
-	price: string;
-	stock: string;
-	warehouse: string;
-	extras: Extra[];
-	variants: VariantValues;
-};
-const empty: Values = {
-	name: "",
-	category: "",
-	unit: "dona",
-	sku: "",
-	barcode: "",
-	price: "",
-	stock: "",
-	warehouse: "",
-	extras: [],
-	variants: { on: false, attributes: [], edits: {} },
-};
+export type Category = { id: string; name: string; parent_id: string | null };
 
-async function all<T>(path: string, signal: AbortSignal) {
-	const items: T[] = [];
-	let cursor = "";
-	do {
-		const page = await request<{ items: T[]; next_cursor?: string }>(
-			`${path}?limit=100${cursor && "&cursor=" + encodeURIComponent(cursor)}`,
-			{ signal },
-		);
-		items.push(...page.items);
-		cursor = page.next_cursor ?? "";
-	} while (cursor);
-	return items;
-}
 /** "Erkaklar › Ko‘ylaklar" for each category, in alphabetical order. */
-function categoryPaths(items: Category[]) {
+export function categoryPaths(items: Category[]) {
 	const byId = new Map(items.map((item) => [item.id, item]));
 	return items
 		.map(({ id }) => {
@@ -330,8 +378,11 @@ function check(
 	t: Copy,
 	save: ProductSave,
 	canStock: boolean,
+	/** Each variant of a saved product has its SKU, so the start can be empty. */
+	startNeeded: boolean,
 ) {
 	const errors: Record<string, string> = {};
+	const { priced } = save;
 	const unit = unitCode(values.unit);
 	const draft: ProductDraft = {
 		name: values.name.trim(),
@@ -343,7 +394,7 @@ function check(
 	};
 	for (const key of ["name", "category", "unit"] as const)
 		if (!draft[key]) errors[key] = t.required;
-	if (!values.sku.trim()) errors.sku = t.required;
+	if (startNeeded && !values.sku.trim()) errors.sku = t.required;
 
 	/** Adds one variant. `at` gives the error keys of its fields. */
 	function add(
@@ -361,7 +412,7 @@ function check(
 		if (row.price.trim()) {
 			variant.price = parseMoney(row.price);
 			if (variant.price === undefined) errors[at.price] = t.wrongMoney;
-		} else if (save.priced.has(combinationKey(options)))
+		} else if (priced.has(combinationKey(options)))
 			errors[at.price] = t.keptPrice;
 		if (!canStock || save.stockOf(options) !== "open" || !row.stock.trim())
 			return;
@@ -416,11 +467,18 @@ function check(
 	return { draft, errors };
 }
 
+/** Media IDs of the saved images. */
+function mediaOf({ product_images }: Detail) {
+	return product_images.map(({ media_id }) => media_id);
+}
+
 function failure(error: unknown, t: Copy) {
 	if (!(error instanceof ApiError)) return t.failed;
 	if (error.status === 0) return t.offline;
 	if (error.code === "SKU_TAKEN") return t.skuTaken;
+	if (error.status === 404) return t.gone;
 	if (error.code === "VARIANT_USED") return t.variantUsed;
+	if (error.code === "UNUSUAL_VARIANTS") return t.unusual;
 	if (error.code === "PRODUCT_LIMIT") return t.limit;
 	if (error.status === 403) return t.forbidden;
 	if (error.status === 409) return t.conflict;
@@ -428,7 +486,7 @@ function failure(error: unknown, t: Copy) {
 	return t.failed;
 }
 
-const card =
+export const card =
 	"grid gap-4 rounded-md border border-divider bg-panel p-4 shadow-card md:p-5";
 const tap = "min-h-(--size-tap)";
 const control = cn(controlClass, tap);
@@ -436,7 +494,7 @@ const control = cn(controlClass, tap);
 const reachable =
 	"[&_:is(input,select,button)]:scroll-mt-24 [&_:is(input,select,button)]:scroll-mb-44";
 
-function Card({
+export function Card({
 	title,
 	hint,
 	children,
@@ -456,7 +514,7 @@ function Card({
 	);
 }
 
-function LoadFailed({ t, retry }: { t: Copy; retry: () => void }) {
+export function LoadFailed({ t, retry }: { t: Copy; retry: () => void }) {
 	return (
 		<div role="alert" className="flex flex-wrap items-center gap-2">
 			<span className="type-small text-danger">{t.loadFailed}</span>
@@ -493,7 +551,7 @@ function FirstCategory({
 		try {
 			// After a lost answer the category can already exist.
 			const found = unsure.current
-				? (await all<Category>(path, new AbortController().signal)).find(
+				? (await requestAll<Category>(path)).find(
 						(item) => item.name === wanted && !item.parent_id,
 					)
 				: undefined;
@@ -595,47 +653,116 @@ function FirstCategory({
 	);
 }
 
-/** Creates a product, with or without variants, as a draft or published. */
+/** The link back to the list, the name and the status. */
+export function ProductHeading({
+	t,
+	title,
+	status,
+	ru: russian,
+}: {
+	t: Copy;
+	title: string;
+	status?: ProductStatus;
+	ru: boolean;
+}) {
+	return (
+		<header className="mb-4 grid justify-items-start gap-1">
+			<Link
+				to="/products"
+				className={cn(
+					tap,
+					"inline-flex items-center gap-1 type-small font-semibold text-link no-underline",
+				)}
+			>
+				<ChevronLeft aria-hidden="true" size={18} />
+				{t.back}
+			</Link>
+			<div className="flex flex-wrap items-center gap-3">
+				<h1 className="m-0 type-title-lg text-ink">{title}</h1>
+				{status && <ProductBadge status={status} ru={russian} />}
+			</div>
+		</header>
+	);
+}
+/** Stays below the header while the page scrolls. */
+export function NoInternet({ t }: { t: Copy }) {
+	if (useOnline()) return null;
+	return (
+		<div className="sticky top-(--bar) z-20 -mx-4 -mt-4 mb-4 md:-mx-6 md:-mt-6 xl:-mx-8 xl:-mt-8">
+			<OfflineBanner>{t.noInternet}</OfflineBanner>
+		</div>
+	);
+}
+export function useCategories(store: Store, enabled = true) {
+	return useQuery({
+		queryKey: ["categories", store.store_id],
+		enabled,
+		queryFn: ({ signal }) =>
+			requestAll<Category>(
+				`stores/${encodeURIComponent(store.store_id)}/categories`,
+				signal,
+			),
+	});
+}
+
+/**
+ * Creates a product, with or without variants, as a draft or published. With
+ * `product` it changes a saved product, and `initial` is that product as a form.
+ */
 export function ProductForm({
 	store,
 	ru: russian,
+	product,
+	initial,
 }: {
 	store: Store;
 	ru: boolean;
+	product?: Detail;
+	initial?: Values;
 }) {
 	const t = russian ? ru : uz;
 	const root = `stores/${encodeURIComponent(store.store_id)}/`;
 	const canWrite = !!store.permissions?.includes("catalog.write");
-	const canStock = !!store.permissions?.includes("inventory.adjust");
+	// The warehouse page changes the stock of a saved product.
+	const canStock =
+		!product && !!store.permissions?.includes("inventory.adjust");
 	const canUpload = !!store.permissions?.includes("media.write");
 	const client = useQueryClient();
 	const categoriesKey = ["categories", store.store_id];
-	const categories = useQuery({
-		queryKey: categoriesKey,
-		enabled: canWrite,
-		queryFn: ({ signal }) => all<Category>(root + "categories", signal),
+	const categories = useCategories(store, canWrite);
+	const warehouses = useWarehouses(store, canWrite && canStock);
+	const onHand = useStock(store, product?.id);
+	const online = useOnline();
+	const [typed, setTyped] = useState<Values>(initial ?? empty);
+	const [save] = useState(() => new ProductSave(store.store_id, product));
+	const [queue] = useState(() => {
+		const images = new ImageQueue(store.store_id);
+		if (product) images.load(mediaOf(product));
+		return images;
 	});
-	const warehouses = useQuery({
-		queryKey: ["warehouses", store.store_id],
-		enabled: canWrite && canStock,
-		queryFn: ({ signal }) =>
-			all<Warehouse>(root + "inventory/warehouses", signal),
-	});
-	const [typed, setTyped] = useState<Values>(empty);
-	const [save] = useState(() => new ProductSave(store.store_id));
-	const [queue] = useState(() => new ImageQueue(store.store_id));
 	const images = useSyncExternalStore(queue.subscribe, queue.snapshot);
-	const [savedImages, setSavedImages] = useState("");
+	const [savedImages, setSavedImages] = useState(() =>
+		product ? mediaOf(product) : [],
+	);
 	const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
 	const [step, setStep] = useState<SaveStep>();
-	const [saved, setSaved] = useState<Values>();
+	const [saved, setSaved] = useState(initial);
+	const [done, setDone] = useState<"saved" | "published">();
 	const [showErrors, setShowErrors] = useState(false);
 	const [takenSku, setTakenSku] = useState("");
-	const [problem, setProblem] = useState("");
+	const [problem, setProblem] = useState<unknown>();
+	const [conflict, setConflict] = useState<"open" | "loading">();
+	/** The three forms of the last refresh, for the list of differences. */
+	const [refreshed, setRefreshed] = useState<{
+		before: Values;
+		typed: Values;
+		fresh: Values;
+	}>();
 	const [failures, setFailures] = useState(0);
 	const busy = useRef(false);
 	const form = useRef<HTMLFormElement>(null);
 	const message = useRef<HTMLDivElement>(null);
+	const notice = useRef<HTMLDivElement>(null);
 	const addButton = useRef<HTMLButtonElement>(null);
 	const newExtra = useRef("");
 
@@ -644,8 +771,19 @@ export function ProductForm({
 	const values = { ...typed, warehouse: only };
 	const saving = step !== undefined;
 	const withVariants = typed.variants.on;
-	const rows = variantRows(typed.variants, typed.sku, typed.price);
-	const { draft, errors } = check(values, rows, t, save, canStock);
+	const rows = rowsOf(typed);
+	const { draft, errors } = check(
+		values,
+		rows,
+		t,
+		save,
+		canStock,
+		!product || !withVariants,
+	);
+	draft.keepExtras =
+		!!saved &&
+		extrasKey(draft.extras) ===
+			extrasKey(check(saved, [], t, save, false, false).draft.extras);
 	draft.images = readyImages(images);
 	const uploading = uploadNote(images, russian);
 	if (withVariants) {
@@ -664,8 +802,10 @@ export function ProductForm({
 			? errors[key]
 			: undefined;
 	const dirty =
-		typed !== (saved ?? empty) || draft.images.join() !== savedImages;
-	const isPublished = save.status === "published";
+		typed !== (saved ?? empty) ||
+		[...draft.images].sort().join() !== [...savedImages].sort().join();
+	/** Not a draft: one button saves the changes, and an archived product stays there. */
+	const isLive = save.status !== "draft";
 	const unit = unitName(typed.unit, russian);
 	// A custom unit stays exactly as typed, so it can contain spaces.
 	const unitText = units.some((names) => names.includes(typed.unit))
@@ -675,7 +815,7 @@ export function ProductForm({
 		[t.name, !!draft.name],
 		[t.category, !!draft.category],
 		[t.unit, !!draft.unit],
-		["SKU", !!typed.sku.trim()],
+		["SKU", !!typed.sku.trim() || (!!product && withVariants)],
 		...(withVariants
 			? [[t.variants, draft.variants.length > 0] as [string, boolean]]
 			: []),
@@ -699,7 +839,10 @@ export function ProductForm({
 		}));
 	}
 
-	useEffect(() => () => queue.clear(), [queue]);
+	useEffect(() => {
+		if (canUpload) queue.loadPreviews();
+		return () => queue.clear();
+	}, [queue, canUpload]);
 	useEffect(() => {
 		if (!saving) return;
 		const stay = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -713,7 +856,7 @@ export function ProductForm({
 		const invalid = form.current?.querySelector<HTMLElement>(
 			"[aria-invalid=true], [data-invalid]",
 		);
-		(invalid ?? message.current)?.focus();
+		(invalid ?? notice.current)?.focus();
 	}, [failures]);
 	/** A closed row hides its fields on a phone, and a hidden field cannot get the focus. */
 	function openRows(test: (row: VariantRow) => boolean) {
@@ -724,61 +867,78 @@ export function ProductForm({
 	}
 	async function submit(publish: boolean) {
 		// The ref also stops the second click of a double click.
-		if (busy.current || uploading || (isPublished && !dirty)) return;
-		setProblem("");
+		if (busy.current || !online || uploading || (isLive && !dirty)) return;
+		setProblem(undefined);
 		if (Object.keys(errors).length) {
 			setShowErrors(true);
 			openRows((row) => rowErrors(row.key).some((key) => errors[key]));
-			setProblem(t.check);
 			setFailures((count) => count + 1);
 			return;
 		}
 		busy.current = true;
 		setShowErrors(false);
 		setTakenSku("");
+		const wasDraft = !isLive;
 		try {
 			await save.run(draft, publish, setStep);
 			setSaved(typed);
-			setSavedImages(draft.images.join());
+			setSavedImages(draft.images);
+			setRefreshed(undefined);
+			setDone(publish && wasDraft ? "published" : "saved");
 			requestAnimationFrame(() => message.current?.focus());
 		} catch (e) {
-			if (e instanceof ApiError && e.code === "SKU_TAKEN") {
-				const taken =
-					e.fields.find(({ path }) => path === "sku")?.value ??
-					draft.variants[0].sku;
+			if (e instanceof ApiError && e.code === versionConflict)
+				return setConflict("open");
+			const taken =
+				e instanceof ApiError && e.code === "SKU_TAKEN"
+					? (e.fields.find(({ path }) => path === "sku")?.value ??
+						draft.variants[0].sku)
+					: "";
+			// The error belongs to the field with this SKU, when the form has one.
+			if (draft.variants.some(({ sku }) => sku === taken)) {
 				setTakenSku(taken);
 				openRows((row) => row.sku.trim() === taken);
-			}
-			const text = failure(e, t);
-			setProblem(
-				save.id && save.status === "draft" ? `${t.partial} ${text}` : text,
-			);
+			} else setProblem(e);
+			if (e instanceof PriceError)
+				openRows(({ options }) => e.keys.has(combinationKey(options)));
 			setFailures((count) => count + 1);
 		} finally {
 			busy.current = false;
 			setStep(undefined);
 		}
 	}
+	/** Takes the version of the other employee and keeps what this one typed. */
+	async function refresh() {
+		setConflict("loading");
+		try {
+			const product = await save.refresh();
+			const fresh = toValues(product);
+			if (!fresh) return setProblem(new ApiError(422, "UNUSUAL_VARIANTS"));
+			const before = saved ?? empty;
+			setRefreshed({ before, typed, fresh });
+			setTyped(mergeValues(before, typed, fresh));
+			setSaved(fresh);
+			queue.merge(savedImages, mediaOf(product));
+			if (canUpload) queue.loadPreviews();
+			setSavedImages(mediaOf(product));
+		} catch (e) {
+			setProblem(e);
+		} finally {
+			setConflict(undefined);
+			setFailures((count) => count + 1);
+		}
+	}
 
 	const heading = (
-		<header className="mb-4 grid justify-items-start gap-1">
-			<Link
-				to="/products"
-				className={cn(
-					tap,
-					"inline-flex items-center gap-1 type-small font-semibold text-link no-underline",
-				)}
-			>
-				<ChevronLeft aria-hidden="true" size={18} />
-				{t.back}
-			</Link>
-			<div className="flex flex-wrap items-center gap-3">
-				<h1 className="m-0 type-title-lg text-ink">
-					{isPublished ? saved?.name : t.title}
-				</h1>
-				{canWrite && <ProductBadge status={save.status} ru={russian} />}
-			</div>
-		</header>
+		<>
+			<NoInternet t={t} />
+			<ProductHeading
+				t={t}
+				ru={russian}
+				title={(product || isLive ? saved?.name : "") || t.title}
+				status={canWrite ? save.status : undefined}
+			/>
+		</>
 	);
 	if (!canWrite)
 		return (
@@ -788,20 +948,193 @@ export function ProductForm({
 			</>
 		);
 
+	/** The wrong fields from top to bottom. */
+	const invalid = [
+		["name", t.name],
+		["category", t.category],
+		["unit", t.unit],
+		["sku", withVariants ? t.skuStart : "SKU"],
+		["price", t.price],
+		["stock", t.stock],
+		...typed.variants.attributes.flatMap(({ key, name }) => [
+			[`attribute:${key}`, name.trim() || t.variants],
+			[`values:${key}`, name.trim() || t.variants],
+		]),
+		["variants", t.variants],
+		["warehouse", t.warehouse],
+		...rows.flatMap(({ key, name }) => [
+			[rowError.sku(key), `${name} SKU`],
+			[rowError.price(key), `${name} ${t.price.toLowerCase()}`],
+			[rowError.stock(key), `${name} ${t.stock.toLowerCase()}`],
+		]),
+		...typed.extras.flatMap(({ key }) => [
+			["name:" + key, t.extraName],
+			["price:" + key, t.extraPrice],
+		]),
+	].filter(([key]) => error(key));
+	const priceError = problem instanceof PriceError ? problem : undefined;
+	const unsavedRows = rows.filter(
+		({ on, options }) => on && priceError?.keys.has(combinationKey(options)),
+	);
+	function noticeOf() {
+		// A repeated SKU alone is still being typed, so it does not move the page.
+		if (
+			invalid.length &&
+			(showErrors || invalid.some(([key]) => errors[key] === t.skuTaken))
+		) {
+			const labels = [...new Set(invalid.map(([, label]) => label))];
+			return (
+				<Notice ref={notice} tone="danger" title={t.fix(invalid.length)}>
+					<span>
+						{labels.slice(0, 5).join(", ")}
+						{labels.length > 5 && ` +${labels.length - 5}`}
+					</span>
+				</Notice>
+			);
+		}
+		if (priceError)
+			return (
+				<Notice
+					ref={notice}
+					tone="warning"
+					title={t.priceTitle(priceError.keys.size)}
+					action={
+						<Button
+							variant="secondary"
+							className={tap}
+							disabled={saving || !online}
+							onClick={() => void submit(false)}
+						>
+							{t.retryPrices}
+						</Button>
+					}
+				>
+					<span>
+						{[
+							t.priceText(unsavedRows.map(({ name }) => name).join(", ")),
+							!isLive && t.stillDraft,
+							draft.variants.some(
+								({ stock, options }) =>
+									stock && save.stockOf(options) !== "done",
+							) && t.stockWaits,
+							failure(priceError.reason, t),
+						]
+							.filter(Boolean)
+							.join(" ")}
+					</span>
+				</Notice>
+			);
+		if (problem instanceof ApiError && problem.code === "PRODUCT_LIMIT")
+			return (
+				<Notice
+					ref={notice}
+					tone="warning"
+					title={t.limit}
+					action={
+						// A new tab keeps the form.
+						<a
+							href={`${import.meta.env.BASE_URL}plan`}
+							target="_blank"
+							rel="noreferrer"
+							className={buttonVariants({
+								variant: "secondary",
+								className: tap,
+							})}
+						>
+							{t.plans}
+						</a>
+					}
+				>
+					<span>{t.limitText}</span>
+				</Notice>
+			);
+		if (problem !== undefined) {
+			const used =
+				problem instanceof ApiError &&
+				problem.fields.find(({ path }) => path === "variant")?.value;
+			const row = rows.find(({ options }) => combinationKey(options) === used);
+			return (
+				<Notice
+					ref={notice}
+					tone="danger"
+					title={(row ? `${row.name}: ` : "") + failure(problem, t)}
+				>
+					<span>{!product && save.id && !isLive ? t.partial : t.kept}</span>
+				</Notice>
+			);
+		}
+		if (!refreshed) return null;
+		const list = differences(
+			refreshed.before,
+			refreshed.typed,
+			refreshed.fresh,
+			typed,
+			{ ...t, price: withVariants ? t.pricesOnly : t.price },
+			{
+				category: (id) => paths.find((item) => item.id === id)?.label ?? id,
+				locale: russian ? "ru" : "uz",
+			},
+		);
+		return (
+			<Notice ref={notice} tone="warning" title={t.refreshed}>
+				<span>{list.length ? t.refreshedText : t.noDifferences}</span>
+				{list.length > 0 && (
+					<ul
+						aria-label={t.refreshed}
+						className="m-0 mt-2 grid w-full list-none gap-2 p-0"
+					>
+						{list.map(({ key, label, server, form: now }) => (
+							<li key={key} className="grid border-t border-divider pt-2">
+								<strong>{label}</strong>
+								<span>
+									{t.onServer}: {server || t.nothing}
+								</span>
+								<span>
+									{t.inForm}: {now || t.nothing}
+								</span>
+							</li>
+						))}
+					</ul>
+				)}
+			</Notice>
+		);
+	}
+	const paths = categoryPaths(categories.data ?? []);
+	const savedKeys = new Map(
+		save.variants.map((variant) => [
+			combinationKey(savedOptions(variant)),
+			variant,
+		]),
+	);
+	const plain = savedKeys.get(combinationKey({}));
+	const hasTable = !!product && savedKeys.size > 0 && !plain;
+	const removed = !product
+		? []
+		: plain
+			? [plain.sku]
+			: rows
+					.filter(
+						({ on, options }) => !on && savedKeys.has(combinationKey(options)),
+					)
+					.map(({ name }) => name);
 	const missing = needed.filter(([, ok]) => !ok).map(([label]) => label);
 	const note = saving
 		? t.steps[step]
 		: uploading
 			? uploading
-			: dirty && (saved || ready)
-				? t.unsaved
-				: saved
-					? isPublished
-						? t.noChanges
-						: t.draftSaved
-					: "";
+			: priceError && !isLive
+				? t.allPrices
+				: dirty && (saved || ready)
+					? isLive && product && save.status === "published"
+						? t.liveNote
+						: t.unsaved
+					: saved
+						? isLive || !done
+							? t.noChanges
+							: t.draftSaved
+						: "";
 	const shopLink =
-		isPublished && store.slug
+		save.status === "published" && store.slug
 			? `/?startapp=${encodeURIComponent(store.slug)}_${save.id}`
 			: "";
 	const stockState = save.stockOf({});
@@ -850,6 +1183,7 @@ export function ProductForm({
 			)}
 		</FormField>
 	);
+	const shown = saving ? null : noticeOf();
 	return (
 		<>
 			{heading}
@@ -863,23 +1197,25 @@ export function ProductForm({
 					void submit(false);
 				}}
 			>
+				{shown && <div className="mb-4">{shown}</div>}
 				<div
 					className={cn(
 						"grid items-start gap-4",
-						!isPublished && "xl:grid-cols-[minmax(0,1fr)_18rem] xl:gap-6",
+						!isLive && "xl:grid-cols-[minmax(0,1fr)_18rem] xl:gap-6",
 					)}
 				>
 					<fieldset
 						disabled={saving}
 						className="m-0 grid min-w-0 gap-4 border-0 p-0"
 					>
-						{canUpload && (
+						{(canUpload || images.length > 0) && (
 							<Card title={t.images} hint={t.optional}>
 								<ProductImages
 									queue={queue}
 									items={images}
 									ru={russian}
 									disabled={saving}
+									readOnly={!canUpload}
 								/>
 							</Card>
 						)}
@@ -922,7 +1258,7 @@ export function ProductForm({
 												<option value="">
 													{categories.isPending ? t.loading : t.pickCategory}
 												</option>
-												{categoryPaths(categories.data ?? []).map((item) => (
+												{paths.map((item) => (
 													<option key={item.id} value={item.id}>
 														{item.label}
 													</option>
@@ -987,14 +1323,20 @@ export function ProductForm({
 								</div>
 								<FormField
 									label={withVariants ? t.skuStart : "SKU"}
-									required
-									hint={withVariants ? t.skuStartHint : t.skuHint}
+									required={!product || !withVariants}
+									hint={
+										!withVariants
+											? t.skuHint
+											: product
+												? t.skuStartNew
+												: t.skuStartHint
+									}
 									error={error("sku")}
 								>
 									{(props) => (
 										<input
 											{...props}
-											required
+											required={!product || !withVariants}
 											autoCapitalize="off"
 											autoComplete="off"
 											spellCheck={false}
@@ -1054,6 +1396,28 @@ export function ProductForm({
 										/>
 									)}
 								</FormField>
+								{product?.cost !== undefined && (
+									<FormField label={t.cost} hint={t.costHint}>
+										{(props) => (
+											<MoneyInput
+												{...props}
+												readOnly
+												affix={t.som}
+												pattern={undefined}
+												placeholder="—"
+												className={cn(
+													tap,
+													"border-dashed bg-panel-sunken text-muted",
+												)}
+												value={
+													product.cost
+														? moneyText(product.cost.amount_minor)
+														: ""
+												}
+											/>
+										)}
+									</FormField>
+								)}
 								{canStock && !withVariants && (
 									<div className="grid gap-4">
 										{stockProblem ?? (
@@ -1082,12 +1446,32 @@ export function ProductForm({
 							</div>
 						</Card>
 
+						{product && <StockCard stock={onHand} unit={unit} ru={russian} />}
+
 						<ProductVariants
 							ru={russian}
 							values={typed.variants}
 							rows={rows}
 							error={error}
 							locked={save.hasStock}
+							fixed={
+								hasTable
+									? (name, value) =>
+											save.variants.some(
+												(variant) => savedOptions(variant)[name] === value,
+											)
+									: undefined
+							}
+							removed={removed}
+							unsaved={new Set(unsavedRows.map(({ key }) => key))}
+							onHand={
+								product && onHand.enabled
+									? ({ options }) => {
+											const variant = savedKeys.get(combinationKey(options));
+											return variant ? (onHand.of(variant.id) ?? "…") : "—";
+										}
+									: undefined
+							}
 							opened={opened}
 							unit={unit}
 							stock={
@@ -1231,7 +1615,7 @@ export function ProductForm({
 						</Card>
 					</fieldset>
 
-					{!isPublished && (
+					{!isLive && (
 						<aside
 							className={cn(card, "hidden gap-3 md:grid xl:sticky xl:top-24")}
 						>
@@ -1266,14 +1650,16 @@ export function ProductForm({
 
 				<div className="sticky bottom-0 z-10 -mx-4 mt-4 -mb-4 md:-mx-6 md:-mb-6 xl:-mx-8 xl:-mb-8">
 					<div ref={message} tabIndex={-1} className="outline-none">
-						{isPublished && !dirty && !saving && !problem && (
+						{isLive && done && !dirty && !shown && !saving && (
 							<output className="mx-4 mb-3 flex flex-wrap items-center gap-3 rounded-md border border-divider bg-panel-raised px-4 py-2 text-ink shadow-pop md:ms-auto md:me-6 md:w-fit xl:me-8">
 								<CircleCheck
 									aria-hidden="true"
 									size={20}
 									className="shrink-0 text-success"
 								/>
-								<strong className="flex-1">{t.published}</strong>
+								<strong className="flex-1">
+									{done === "published" ? t.published : t.changesSaved}
+								</strong>
 								{shopLink && (
 									<a
 										href={shopLink}
@@ -1289,20 +1675,12 @@ export function ProductForm({
 								)}
 							</output>
 						)}
-						{problem && (
-							<p
-								role="alert"
-								className="m-0 border-t border-divider bg-danger-soft px-4 py-3 text-danger md:px-6 xl:px-8"
-							>
-								{problem}
-							</p>
-						)}
 					</div>
 					<div className="flex flex-wrap items-center gap-2 border-t border-divider bg-panel px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] md:justify-end md:gap-3 md:px-6 xl:px-8">
 						<output className="type-small text-muted empty:hidden max-md:w-full md:flex-1">
 							{note}
 						</output>
-						{!isPublished && !ready && !saving && (
+						{!isLive && !ready && !saving && (
 							<span className="w-full type-small text-muted md:hidden">
 								{t.needed}: {missing.join(", ")}
 							</span>
@@ -1311,10 +1689,10 @@ export function ProductForm({
 							<Button disabled className={cn(tap, "max-md:w-full")}>
 								{t.saving}
 							</Button>
-						) : isPublished ? (
+						) : isLive ? (
 							<Button
 								type="submit"
-								disabled={!dirty || !!uploading}
+								disabled={!dirty || !!uploading || !online}
 								className={cn(tap, "max-md:w-full")}
 							>
 								{t.saveChanges}
@@ -1324,13 +1702,13 @@ export function ProductForm({
 								<Button
 									type="submit"
 									variant="secondary"
-									disabled={!!uploading}
+									disabled={!!uploading || !online}
 									className={cn(tap, "max-md:flex-[1_1_8.5rem]")}
 								>
 									{t.saveDraft}
 								</Button>
 								<Button
-									disabled={!ready || !!uploading}
+									disabled={!ready || !!priceError || !!uploading || !online}
 									className={cn(tap, "max-md:flex-[1_1_8.5rem]")}
 									onClick={() => void submit(true)}
 								>
@@ -1341,6 +1719,17 @@ export function ProductForm({
 					</div>
 				</div>
 			</form>
+			{conflict && (
+				<ConfirmDialog
+					title={t.changed}
+					text={t.changedText}
+					cancel={t.backToForm}
+					confirm={t.refresh}
+					busy={conflict === "loading"}
+					onCancel={() => setConflict(undefined)}
+					onConfirm={() => void refresh()}
+				/>
+			)}
 		</>
 	);
 }

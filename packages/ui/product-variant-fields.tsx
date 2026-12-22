@@ -25,6 +25,12 @@ const uz = {
 	hint: "Rangi, o‘lchami yoki boshqa farqi bo‘lsa, yoqing",
 	locked:
 		"Qoldiq omborga yozilgan. Xususiyatlar va qoldiqli variantlar o‘zgarmaydi",
+	fixed:
+		"Yaratilgan variantning rangi va o‘lchami o‘zgarmaydi. Uni o‘chirib, yangisini qo‘shing",
+	removed: (names: string) => `Saqlaganda o‘chiriladi: ${names}`,
+	pricesSaved: (all: number, saved: number) =>
+		`Narxlar: ${all} tadan ${saved} tasi saqlandi`,
+	priceNotSaved: "Narx saqlanmadi",
 	names: ["Rang", "O‘lcham"],
 	attribute: "Xususiyat nomi",
 	attributeExample: "Masalan, Rang",
@@ -51,6 +57,11 @@ const ru: typeof uz = {
 	hint: "Включите, если товар отличается цветом, размером или другим",
 	locked:
 		"Остаток записан на склад. Свойства и варианты с остатком не меняются",
+	fixed:
+		"Цвет и размер созданного варианта не меняются. Удалите его и добавьте новый",
+	removed: (names) => `При сохранении удалятся: ${names}`,
+	pricesSaved: (all, saved) => `Цены: сохранено ${saved} из ${all}`,
+	priceNotSaved: "Цена не сохранена",
 	names: ["Цвет", "Размер"],
 	attribute: "Название свойства",
 	attributeExample: "Например, цвет",
@@ -100,9 +111,13 @@ export function ProductVariants({
 	rows,
 	error,
 	locked,
+	fixed,
+	removed = [],
+	unsaved,
 	opened,
 	unit,
 	stock,
+	onHand,
 	warehouse,
 	onOpen,
 	onChange,
@@ -113,6 +128,12 @@ export function ProductVariants({
 	error: (key: string) => string | undefined;
 	/** A variant has stock, so the attributes must stay. */
 	locked: boolean;
+	/** Values of the saved variants of a product. The attributes stay with them. */
+	fixed?: (attribute: string, value: string) => boolean;
+	/** Names of the saved variants that the next save deletes. */
+	removed?: string[];
+	/** Keys of the rows with a price that the server did not save. */
+	unsaved?: ReadonlySet<string>;
 	/** Keys of the open rows in a narrow card. */
 	opened: ReadonlySet<string>;
 	unit: string;
@@ -122,6 +143,8 @@ export function ProductVariants({
 		/** Text and lock of a stock that is already sent. */
 		sent: (row: VariantRow) => string | undefined;
 	};
+	/** Read-only stock of each row. */
+	onHand?: (row: VariantRow) => string;
 	/** The selection of the warehouse, when there is one to select. */
 	warehouse?: ReactNode;
 	onOpen: (key: string, open: boolean) => void;
@@ -135,6 +158,8 @@ export function ProductVariants({
 	const summary = t.summary(rows.length, live.length);
 	const byValues = new Map(rows.map((row) => [row.values.join("\n"), row]));
 	const cell = (...parts: string[]) => byValues.get(parts.join("\n"));
+	const still = locked || !!fixed;
+	const grid = stock || onHand ? columns : columnsNoStock;
 	const sent = (row?: VariantRow) => !!row && !!stock?.sent(row);
 
 	function setAttribute(key: string, change: Partial<Attribute>) {
@@ -167,7 +192,7 @@ export function ProductVariants({
 				className="justify-between gap-4"
 				aria-label={t.title}
 				checked={values.on}
-				disabled={locked}
+				disabled={still}
 				onChange={(e) => {
 					const on = e.target.checked;
 					onChange((now) => ({
@@ -181,7 +206,7 @@ export function ProductVariants({
 				<span className="grid gap-0.5">
 					<span className="type-heading text-ink">{t.title}</span>
 					<span className="type-small text-muted">
-						{locked ? t.locked : t.hint}
+						{fixed ? t.fixed : locked ? t.locked : t.hint}
 					</span>
 				</span>
 			</Switch>
@@ -203,7 +228,7 @@ export function ProductVariants({
 														{...props}
 														className={cn(controlClass, tap)}
 														placeholder={t.attributeExample}
-														disabled={locked}
+														disabled={still}
 														value={item.name}
 														onChange={(e) =>
 															setAttribute(item.key, { name: e.target.value })
@@ -212,7 +237,7 @@ export function ProductVariants({
 												)}
 											</FormField>
 										</div>
-										{attributes.length > 1 && !locked && (
+										{attributes.length > 1 && !still && (
 											<Button
 												variant="ghost"
 												className="mt-6.5 size-(--size-tap) p-0"
@@ -243,7 +268,9 @@ export function ProductVariants({
 										addLabel={t.addValue(name)}
 										removeLabel={t.removeValue}
 										values={item.values}
-										locked={locked}
+										locked={
+											fixed ? (value) => fixed(item.name.trim(), value) : locked
+										}
 										error={error(`values:${item.key}`)}
 										onChange={(next) =>
 											setAttribute(item.key, { values: next })
@@ -252,7 +279,7 @@ export function ProductVariants({
 								</div>
 							);
 						})}
-						{attributes.length < maxAttributes && !locked && (
+						{attributes.length < maxAttributes && !still && (
 							<Button
 								ref={addButton}
 								variant="secondary"
@@ -295,6 +322,11 @@ export function ProductVariants({
 									summary={summary}
 								/>
 							)}
+							{removed.length > 0 && (
+								<output className="type-small text-warning">
+									{t.removed(removed.join(", "))}
+								</output>
+							)}
 							{error("variants") && (
 								<span className="type-small text-danger">
 									{error("variants")}
@@ -306,21 +338,28 @@ export function ProductVariants({
 					{live.length > 0 && (
 						<div className="grid min-w-0 gap-2">
 							<h3 className={subheading}>
-								{stock ? t.details : t.detailsOnly}
+								{stock || onHand ? t.details : t.detailsOnly}
 							</h3>
+							{!!unsaved?.size && (
+								<span className="type-small text-warning">
+									{t.pricesSaved(live.length, live.length - unsaved.size)}
+								</span>
+							)}
 							{warehouse}
 							<div
 								aria-hidden="true"
 								className={cn(
 									"hidden gap-2 rounded-sm bg-panel-sunken px-2 py-2.5 type-caption text-muted @2xl:grid",
-									stock ? columns : columnsNoStock,
+									grid,
 								)}
 							>
 								<span>{t.variant}</span>
 								<span>SKU *</span>
 								<span>{t.barcode}</span>
 								<span className="text-end">{t.price}</span>
-								{stock && <span className="text-end">{t.stock(unit)}</span>}
+								{(stock || onHand) && (
+									<span className="text-end">{t.stock(unit)}</span>
+								)}
 							</div>
 							<ul className="m-0 grid min-w-0 list-none p-0">
 								{live.map((row) => (
@@ -332,6 +371,9 @@ export function ProductVariants({
 										edit={values.edits[row.key]}
 										open={opened.has(row.key)}
 										unit={unit}
+										grid={grid}
+										unsaved={!!unsaved?.has(row.key)}
+										onHand={onHand?.(row)}
 										stock={
 											stock && {
 												disabled: stock.disabled || sent(row),
@@ -359,7 +401,10 @@ function Row({
 	edit,
 	open,
 	unit,
+	grid,
+	unsaved,
 	stock,
+	onHand,
 	error,
 	onOpen,
 	onEdit,
@@ -370,7 +415,11 @@ function Row({
 	edit?: VariantEdit;
 	open: boolean;
 	unit: string;
+	/** Columns of a wide card. */
+	grid: string;
+	unsaved: boolean;
 	stock?: { disabled: boolean; hint?: string };
+	onHand?: string;
 	error: (key: string) => string | undefined;
 	onOpen: (key: string, open: boolean) => void;
 	onEdit: (key: string, change: VariantEdit) => void;
@@ -381,7 +430,7 @@ function Row({
 		<li
 			className={cn(
 				"min-w-0 border-t border-divider @2xl:grid @2xl:items-start @2xl:gap-2 @2xl:px-2 @2xl:py-2",
-				stock ? columns : columnsNoStock,
+				grid,
 			)}
 		>
 			<span className="hidden min-h-(--size-tap) items-center font-semibold wrap-anywhere text-ink @2xl:flex">
@@ -405,15 +454,21 @@ function Row({
 				<span
 					className={cn(
 						"shrink-0 tabular-nums",
-						minor === undefined ? "type-small text-muted" : "font-semibold",
+						unsaved
+							? "type-small font-semibold text-warning"
+							: minor === undefined
+								? "type-small text-muted"
+								: "font-semibold",
 					)}
 				>
-					{minor === undefined
-						? t.noPrice
-						: formatMoney(
-								{ amount_minor: minor, currency: "UZS" },
-								russian ? "ru" : "uz",
-							)}
+					{unsaved
+						? t.priceNotSaved
+						: minor === undefined
+							? t.noPrice
+							: formatMoney(
+									{ amount_minor: minor, currency: "UZS" },
+									russian ? "ru" : "uz",
+								)}
 				</span>
 				<ChevronDown
 					aria-hidden="true"
@@ -477,6 +532,7 @@ function Row({
 				<FormField
 					label={t.price}
 					labelClassName={cellLabel}
+					hint={unsaved ? t.priceNotSaved : undefined}
 					error={error(rowError.price(row.key))}
 				>
 					{(props) => (
@@ -499,6 +555,14 @@ function Row({
 						/>
 					)}
 				</FormField>
+				{onHand !== undefined && (
+					<span className="flex min-h-(--size-tap) items-center justify-between gap-3 @2xl:justify-end">
+						<span className="type-small font-semibold text-ink @2xl:sr-only">
+							{t.stock(unit)}
+						</span>
+						<span className="text-muted tabular-nums">{onHand}</span>
+					</span>
+				)}
 				{stock && (
 					<FormField
 						label={t.stock(unit)}

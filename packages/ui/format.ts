@@ -50,14 +50,18 @@ export function parseQuantity(text: string) {
 	return fraction ? `${whole}.${fraction}` : whole;
 }
 
-/** Groups the digits of a typed so‘m amount: "189000" → "189 000". Wrong text stays as it is. */
-export function groupMoney(text: string) {
-	const minor = parseMoney(text);
-	if (minor === undefined) return text;
+/** Text of a money input for an API amount: "18900000" → "189 000". */
+export function moneyText(minor: string) {
 	return formatMoney({ amount_minor: minor, currency: "UZS" }).replace(
 		`${NBSP}${unit.uz}`,
 		"",
 	);
+}
+
+/** Groups the digits of a typed so‘m amount: "189000" → "189 000". Wrong text stays as it is. */
+export function groupMoney(text: string) {
+	const minor = parseMoney(text);
+	return minor === undefined ? text : moneyText(minor);
 }
 
 /** File size: 2202010 → "2,1 MB". It rounds up, so a file above a limit never shows the limit. */

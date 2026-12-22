@@ -16,6 +16,8 @@ const uz = {
 	queued: "Navbatda",
 	uploading: (percent: number) => `Yuklanmoqda, ${percent}%`,
 	ready: (size: string) => `Tayyor, ${size}`,
+	saved: "Saqlangan",
+	image: (number: number) => `Rasm ${number}`,
 	problems: {
 		type: () => "Bu rasm emas. JPG, PNG yoki WebP tanlang",
 		size: (size) => `${size}. Rasm 10 MB dan oshmasin`,
@@ -43,6 +45,8 @@ const ru: typeof uz = {
 	queued: "В очереди",
 	uploading: (percent) => `Загрузка, ${percent}%`,
 	ready: (size) => `Готово, ${size}`,
+	saved: "Сохранено",
+	image: (number) => `Фото ${number}`,
 	problems: {
 		type: () => "Это не фото. Выберите JPG, PNG или WebP",
 		size: (size) => `${size}. Фото должно быть не больше 10 МБ`,
@@ -63,7 +67,7 @@ function isPending({ state }: QueuedImage) {
 }
 /** Why the form cannot be saved now, or an empty text. */
 export function uploadNote(items: readonly QueuedImage[], russian: boolean) {
-	const names = items.filter(isPending).map(({ file }) => file.name);
+	const names = items.filter(isPending).flatMap(({ file }) => file?.name ?? []);
 	return names.length ? (russian ? ru : uz).wait(names) : "";
 }
 /** Media IDs of the finished uploads. */
@@ -76,14 +80,17 @@ export function ProductImages({
 	items,
 	ru: russian,
 	disabled,
+	readOnly,
 }: {
 	queue: ImageQueue;
 	items: readonly QueuedImage[];
 	ru: boolean;
 	disabled: boolean;
+	readOnly?: boolean;
 }) {
 	const t = russian ? ru : uz;
 	function text({ state, percent, problem, file }: QueuedImage) {
+		if (!file) return t.saved;
 		const size = formatSize(file.size, russian ? "ru" : "uz");
 		if (state === "error") return t.problems[problem ?? "failed"](size);
 		if (state === "ready") return t.ready(size);
@@ -95,10 +102,11 @@ export function ProductImages({
 			dropText={t.drop}
 			hint={t.hint}
 			disabled={disabled}
+			readOnly={readOnly}
 			items={items.map(
-				(item): MediaItem => ({
+				(item, index): MediaItem => ({
 					key: item.key,
-					name: item.file.name,
+					name: item.file?.name ?? t.image(index + 1),
 					text: text(item),
 					preview: item.preview,
 					percent: item.state === "uploading" ? item.percent : undefined,

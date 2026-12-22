@@ -132,9 +132,14 @@ func list(r *http.Request, tx pgx.Tx, user string, s *login.Seller, path string)
 	}
 	// Each query produces one unique, immutable sort key per visible row.
 	var query string
+	var extra []any
 	switch path {
 	case "":
 		query = `SELECT variant_id::text AS k,variant_id,on_hand::text,reserved::text,(on_hand-reserved)::text AS available FROM tezroq.stock_balances WHERE organization_id=$1 AND store_id=$2 AND warehouse_id=$3`
+		if product := q.Get("product_id"); product != "" {
+			query += ` AND variant_id IN (SELECT id FROM tezroq.variants WHERE organization_id=$1 AND store_id=$2 AND product_id=$6::text::uuid)`
+			extra = append(extra, product)
+		}
 	case "/movements":
 		var at time.Time
 		var id pgtype.UUID
@@ -179,13 +184,15 @@ func list(r *http.Request, tx pgx.Tx, user string, s *login.Seller, path string)
 		warehouse = branch
 		query = `SELECT stock_review_at::text||'/'||id AS k,id AS order_id,stock_review_at FROM tezroq.orders WHERE organization_id=$1 AND store_id=$2 AND branch_id=$3 AND stock_review_at IS NOT NULL`
 	}
-	return page(ctx, tx, query, org, shop, warehouse, q.Get("cursor"), limit)
+	return page(ctx, tx, query, org, shop, warehouse, q.Get("cursor"), limit, extra...)
 }
 
 // page runs a query whose unique column k orders the rows and is the cursor.
-// The query filters by organization $1, store $2 and filter $3.
-func page(ctx context.Context, tx pgx.Tx, query, org, shop string, filter any, cursor string, limit int) (any, error) {
-	rows, err := tx.Query(ctx, "SELECT k,to_jsonb(x)-'k' FROM ("+query+") x WHERE k>$4 ORDER BY k LIMIT $5", org, shop, filter, cursor, limit+1)
+// The query filters by organization $1, store $2 and filter $3. The extra
+// arguments start at $6.
+func page(ctx context.Context, tx pgx.Tx, query, org, shop string, filter any, cursor string, limit int, extra ...any) (any, error) {
+	args := append([]any{org, shop, filter, cursor, limit + 1}, extra...)
+	rows, err := tx.Query(ctx, "SELECT k,to_jsonb(x)-'k' FROM ("+query+") x WHERE k>$4 ORDER BY k LIMIT $5", args...)
 	if err != nil {
 		return nil, err
 	}

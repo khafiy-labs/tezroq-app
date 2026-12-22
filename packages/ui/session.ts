@@ -159,12 +159,47 @@ export function sendFile<T>(
 ) {
 	return answer<T>(() => upload("/api/v1/" + path, file, signal, onProgress));
 }
-export function request<T>(path: string, init: RequestInit = {}) {
-	return answer<T>(() =>
-		fetch("/api/v1/" + path, { cache: "no-store", ...init }),
+export function request<T>(
+	path: string,
+	init: RequestInit = {},
+	/** Reads the answer, for example when JSON.parse would lose digits. */
+	read?: (response: Response) => Promise<T>,
+) {
+	return answer<T>(
+		() => fetch("/api/v1/" + path, { cache: "no-store", ...init }),
+		read,
 	);
 }
-async function answer<T>(start: () => Promise<Response>): Promise<T> {
+/** Every item of a list, page by page. The path can have a query. */
+export async function requestAll<T>(path: string, signal?: AbortSignal) {
+	const items: T[] = [];
+	let cursor = "";
+	do {
+		const page = await request<{ items: T[]; next_cursor?: string }>(
+			`${path}${path.includes("?") ? "&" : "?"}limit=100${cursor && "&cursor=" + encodeURIComponent(cursor)}`,
+			{ signal },
+		);
+		items.push(...page.items);
+		cursor = page.next_cursor ?? "";
+	} while (cursor);
+	return items;
+}
+function onConnection(notify: () => void) {
+	window.addEventListener("online", notify);
+	window.addEventListener("offline", notify);
+	return () => {
+		window.removeEventListener("online", notify);
+		window.removeEventListener("offline", notify);
+	};
+}
+/** False while the device has no network. */
+export function useOnline() {
+	return useSyncExternalStore(onConnection, () => navigator.onLine);
+}
+async function answer<T>(
+	start: () => Promise<Response>,
+	read: (response: Response) => Promise<T> = (response) => response.json(),
+): Promise<T> {
 	const send = () =>
 		start().catch(() => {
 			throw new ApiError(0);
@@ -185,7 +220,7 @@ async function answer<T>(start: () => Promise<Response>): Promise<T> {
 			body?.error?.fields ?? [],
 		);
 	}
-	const data = await response.json();
+	const data = await read(response);
 	void renew();
 	return data;
 }
