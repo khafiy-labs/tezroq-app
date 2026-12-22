@@ -21,6 +21,7 @@ export class ApiError extends Error {
 	constructor(
 		readonly status: number,
 		readonly code?: string,
+		readonly fields: { path: string; value: string }[] = [],
 	) {
 		super();
 	}
@@ -125,12 +126,47 @@ async function renew() {
 	});
 }
 
-export async function request<T>(
+/** fetch does not report the progress of an upload, but XMLHttpRequest does. */
+function upload(
+	url: string,
+	file: Blob,
+	signal: AbortSignal,
+	onProgress: (percent: number) => void,
+) {
+	return new Promise<Response>((resolve, reject) => {
+		const xhr = new XMLHttpRequest();
+		const abort = () => xhr.abort();
+		xhr.open("POST", url);
+		xhr.setRequestHeader("Content-Type", file.type);
+		xhr.upload.onprogress = ({ loaded, total }) =>
+			onProgress(total ? Math.floor((loaded * 100) / total) : 0);
+		xhr.onload = () =>
+			resolve(new Response(xhr.responseText, { status: xhr.status }));
+		xhr.onerror = xhr.onabort = () => reject(new Error("No answer"));
+		xhr.onloadend = () => signal.removeEventListener("abort", abort);
+		signal.addEventListener("abort", abort);
+		if (signal.aborted) return reject(new Error("Aborted"));
+		xhr.send(file);
+	});
+}
+
+/** Sends the bytes of one file. */
+export function sendFile<T>(
 	path: string,
-	init: RequestInit = {},
-): Promise<T> {
+	file: Blob,
+	signal: AbortSignal,
+	onProgress: (percent: number) => void,
+) {
+	return answer<T>(() => upload("/api/v1/" + path, file, signal, onProgress));
+}
+export function request<T>(path: string, init: RequestInit = {}) {
+	return answer<T>(() =>
+		fetch("/api/v1/" + path, { cache: "no-store", ...init }),
+	);
+}
+async function answer<T>(start: () => Promise<Response>): Promise<T> {
 	const send = () =>
-		fetch("/api/v1/" + path, { cache: "no-store", ...init }).catch(() => {
+		start().catch(() => {
 			throw new ApiError(0);
 		});
 	const started = Date.now();
@@ -143,7 +179,11 @@ export async function request<T>(
 	if (response.status === 401) setSignedOut(true);
 	if (!response.ok) {
 		const body = await response.json().catch(() => undefined);
-		throw new ApiError(response.status, body?.error?.code);
+		throw new ApiError(
+			response.status,
+			body?.error?.code,
+			body?.error?.fields ?? [],
+		);
 	}
 	const data = await response.json();
 	void renew();

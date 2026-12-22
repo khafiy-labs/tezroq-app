@@ -9,7 +9,13 @@ import {
 	Plus,
 	Trash2,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+	useEffect,
+	useRef,
+	useState,
+	useSyncExternalStore,
+	type ReactNode,
+} from "react";
 import { Button, buttonVariants } from "./button";
 import { cn } from "./cn";
 import {
@@ -20,7 +26,22 @@ import {
 	Select,
 } from "./components";
 import { groupMoney, parseMoney, parseQuantity } from "./format";
-import { ProductSave, type ProductDraft, type SaveStep } from "./product-save";
+import { ImageQueue } from "./image-queue";
+import { ProductImages, readyImages, uploadNote } from "./product-images";
+import {
+	combinationKey,
+	ProductSave,
+	type ProductDraft,
+	type SaveStep,
+} from "./product-save";
+import { ProductVariants, rowError, rowErrors } from "./product-variant-fields";
+import {
+	repeatedSkus,
+	usedAttributes,
+	variantRows,
+	type VariantRow,
+	type VariantValues,
+} from "./product-variants";
 import { ProductBadge } from "./products";
 import { ApiError, request, type Store } from "./session";
 import { LockedNotice } from "./states";
@@ -30,6 +51,8 @@ const uz = {
 	title: "Yangi mahsulot",
 	denied:
 		"Mahsulot yaratishga ruxsatingiz yo‘q. Do‘kon egasiga murojaat qiling.",
+	images: "Rasmlar",
+	optional: "Ixtiyoriy",
 	main: "Asosiy",
 	name: "Nomi",
 	nameExample: "Masalan, Paxta ko‘ylak",
@@ -42,11 +65,16 @@ const uz = {
 	retry: "Qayta urinish",
 	unit: "Birlik",
 	skuHint: "Do‘konda takrorlanmaydi",
+	skuStart: "SKU boshlanishi",
+	skuStartHint: "Har bir variantga uning qiymatlari qo‘shiladi",
 	barcode: "Shtrix-kod",
 	barcodeExample: "Skanerlang yoki yozing",
 	prices: "Narx va qoldiq",
 	pricesOnly: "Narx",
 	price: "Sotuv narxi",
+	sharedPrice: "Umumiy narx",
+	sharedPriceHint:
+		"Hamma variantga yoziladi, ro‘yxatda alohida o‘zgartirsa bo‘ladi",
 	priceHint: (unit: string) => `1 ${unit} uchun`,
 	som: "so‘m",
 	stock: "Boshlang‘ich qoldiq",
@@ -94,6 +122,13 @@ const uz = {
 	keptPrice: "Saqlangan narxni bo‘sh qoldirib bo‘lmaydi",
 	sameExtra: "Bu nomli qo‘shimcha bor",
 	skuTaken: "Bu SKU do‘konda bor. Boshqasini yozing",
+	skuRepeated: "Bu SKU formada takrorlangan",
+	variants: "Variantlar",
+	needValue: "Kamida bitta qiymat qo‘shing",
+	needVariant: "Kamida bitta variantni yoqing",
+	sameAttribute: "Bu nomli xususiyat bor",
+	variantUsed:
+		"Variantda qoldiq yoki buyurtma bor, uni olib tashlab bo‘lmaydi. Qayta yoqing",
 	check: "Belgilangan maydonlarni tekshiring",
 	partial: "Mahsulot qoralama bo‘lib saqlandi, lekin qolgani yozilmadi.",
 	limit: "Tarifdagi mahsulot limiti tugagan",
@@ -114,6 +149,8 @@ const ru: typeof uz = {
 	back: "Товары",
 	title: "Новый товар",
 	denied: "У вас нет права создавать товары. Обратитесь к владельцу магазина.",
+	images: "Фото",
+	optional: "Необязательно",
 	main: "Основное",
 	name: "Название",
 	nameExample: "Например, хлопковая рубашка",
@@ -126,11 +163,15 @@ const ru: typeof uz = {
 	retry: "Повторить",
 	unit: "Единица измерения",
 	skuHint: "Не повторяется в магазине",
+	skuStart: "Начало SKU",
+	skuStartHint: "К каждому варианту добавляются его значения",
 	barcode: "Штрихкод",
 	barcodeExample: "Введите или отсканируйте",
 	prices: "Цена и остаток",
 	pricesOnly: "Цена",
 	price: "Цена продажи",
+	sharedPrice: "Общая цена",
+	sharedPriceHint: "Для всех вариантов. В списке можно изменить каждую цену",
 	priceHint: (unit) => `За 1 ${unit}`,
 	som: "сум",
 	stock: "Начальный остаток",
@@ -178,6 +219,13 @@ const ru: typeof uz = {
 	keptPrice: "Сохранённую цену нельзя оставить пустой",
 	sameExtra: "Дополнение с таким названием уже есть",
 	skuTaken: "Такой SKU уже есть в магазине. Введите другой",
+	skuRepeated: "Этот SKU повторяется в форме",
+	variants: "Варианты",
+	needValue: "Добавьте хотя бы одно значение",
+	needVariant: "Включите хотя бы один вариант",
+	sameAttribute: "Свойство с таким названием уже есть",
+	variantUsed:
+		"У варианта есть остаток или заказ, его нельзя удалить. Включите его снова",
 	check: "Проверьте отмеченные поля",
 	partial: "Товар сохранён как черновик, но остальное не записано.",
 	limit: "Лимит товаров по тарифу исчерпан",
@@ -227,6 +275,7 @@ type Values = {
 	stock: string;
 	warehouse: string;
 	extras: Extra[];
+	variants: VariantValues;
 };
 const empty: Values = {
 	name: "",
@@ -238,6 +287,7 @@ const empty: Values = {
 	stock: "",
 	warehouse: "",
 	extras: [],
+	variants: { on: false, attributes: [], edits: {} },
 };
 
 async function all<T>(path: string, signal: AbortSignal) {
@@ -270,35 +320,86 @@ function categoryPaths(items: Category[]) {
 		.sort((a, b) => a.label.localeCompare(b.label));
 }
 
-/** Checks the form. Errors use the field name, and extras use "name:" or "price:" with the key. */
-function check(values: Values, t: Copy, hasPrice: boolean, stock: boolean) {
+/**
+ * Checks the form. Errors use the field name. Extras use "name:" or "price:"
+ * and attributes use "attribute:" or "values:", each with the key.
+ */
+function check(
+	values: Values,
+	rows: VariantRow[],
+	t: Copy,
+	save: ProductSave,
+	canStock: boolean,
+) {
 	const errors: Record<string, string> = {};
 	const unit = unitCode(values.unit);
 	const draft: ProductDraft = {
 		name: values.name.trim(),
 		category: values.category,
 		unit,
-		sku: values.sku.trim(),
-		barcode: values.barcode.trim(),
+		images: [],
+		variants: [],
 		extras: [],
 	};
-	for (const key of ["name", "category", "unit", "sku"] as const)
+	for (const key of ["name", "category", "unit"] as const)
 		if (!draft[key]) errors[key] = t.required;
-	if (values.price.trim()) {
-		draft.price = parseMoney(values.price);
-		if (draft.price === undefined) errors.price = t.wrongMoney;
-	} else if (hasPrice) errors.price = t.keptPrice;
-	if (stock && values.stock.trim()) {
-		const quantity = parseQuantity(values.stock);
-		if (quantity === undefined) errors.stock = t.wrongQuantity;
+	if (!values.sku.trim()) errors.sku = t.required;
+
+	/** Adds one variant. `at` gives the error keys of its fields. */
+	function add(
+		row: Pick<VariantRow, "options" | "sku" | "barcode" | "price" | "stock">,
+		at: { sku: string; price: string; stock: string },
+	) {
+		const { options } = row;
+		const variant: ProductDraft["variants"][number] = {
+			options,
+			sku: row.sku.trim(),
+			barcode: row.barcode.trim(),
+		};
+		draft.variants.push(variant);
+		if (!variant.sku) errors[at.sku] = t.required;
+		if (row.price.trim()) {
+			variant.price = parseMoney(row.price);
+			if (variant.price === undefined) errors[at.price] = t.wrongMoney;
+		} else if (save.priced.has(combinationKey(options)))
+			errors[at.price] = t.keptPrice;
+		if (!canStock || save.stockOf(options) !== "open" || !row.stock.trim())
+			return;
+		const quantity = parseQuantity(row.stock);
+		if (quantity === undefined) errors[at.stock] = t.wrongQuantity;
 		else if (unit === "dona" && quantity.includes("."))
-			errors.stock = t.wholeQuantity;
+			errors[at.stock] = t.wholeQuantity;
 		else if (quantity !== "0") {
 			if (values.warehouse)
-				draft.stock = { warehouse: values.warehouse, quantity };
+				variant.stock = { warehouse: values.warehouse, quantity };
 			else errors.warehouse = t.required;
 		}
 	}
+	if (values.variants.on) {
+		const { attributes } = values.variants;
+		const used = usedAttributes(attributes);
+		if (!used.length && attributes.length)
+			errors[`values:${attributes[0].key}`] = t.needValue;
+		const attributeNames = new Set<string>();
+		for (const { key, name } of used) {
+			if (!name.trim()) errors[`attribute:${key}`] = t.required;
+			else if (attributeNames.has(name.trim()))
+				errors[`attribute:${key}`] = t.sameAttribute;
+			attributeNames.add(name.trim());
+		}
+		const live = rows.filter(({ on }) => on);
+		if (used.length && !live.length) errors.variants = t.needVariant;
+		for (const row of live)
+			add(row, {
+				sku: rowError.sku(row.key),
+				price: rowError.price(row.key),
+				stock: rowError.stock(row.key),
+			});
+	} else
+		add(
+			{ ...values, options: {} },
+			{ sku: "sku", price: "price", stock: "stock" },
+		);
 	const names = new Set<string>();
 	for (const extra of values.extras) {
 		const name = extra.name.trim();
@@ -319,6 +420,7 @@ function failure(error: unknown, t: Copy) {
 	if (!(error instanceof ApiError)) return t.failed;
 	if (error.status === 0) return t.offline;
 	if (error.code === "SKU_TAKEN") return t.skuTaken;
+	if (error.code === "VARIANT_USED") return t.variantUsed;
 	if (error.code === "PRODUCT_LIMIT") return t.limit;
 	if (error.status === 403) return t.forbidden;
 	if (error.status === 409) return t.conflict;
@@ -493,7 +595,7 @@ function FirstCategory({
 	);
 }
 
-/** Creates a product without variants, as a draft or published. */
+/** Creates a product, with or without variants, as a draft or published. */
 export function ProductForm({
 	store,
 	ru: russian,
@@ -505,6 +607,7 @@ export function ProductForm({
 	const root = `stores/${encodeURIComponent(store.store_id)}/`;
 	const canWrite = !!store.permissions?.includes("catalog.write");
 	const canStock = !!store.permissions?.includes("inventory.adjust");
+	const canUpload = !!store.permissions?.includes("media.write");
 	const client = useQueryClient();
 	const categoriesKey = ["categories", store.store_id];
 	const categories = useQuery({
@@ -520,11 +623,16 @@ export function ProductForm({
 	});
 	const [typed, setTyped] = useState<Values>(empty);
 	const [save] = useState(() => new ProductSave(store.store_id));
+	const [queue] = useState(() => new ImageQueue(store.store_id));
+	const images = useSyncExternalStore(queue.subscribe, queue.snapshot);
+	const [savedImages, setSavedImages] = useState("");
+	const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
 	const [step, setStep] = useState<SaveStep>();
 	const [saved, setSaved] = useState<Values>();
 	const [showErrors, setShowErrors] = useState(false);
 	const [takenSku, setTakenSku] = useState("");
 	const [problem, setProblem] = useState("");
+	const [failures, setFailures] = useState(0);
 	const busy = useRef(false);
 	const form = useRef<HTMLFormElement>(null);
 	const message = useRef<HTMLDivElement>(null);
@@ -535,17 +643,28 @@ export function ProductForm({
 		warehouses.data?.length === 1 ? warehouses.data[0].id : typed.warehouse;
 	const values = { ...typed, warehouse: only };
 	const saving = step !== undefined;
-	const stockOpen = canStock && save.stock === "open";
-	const { draft, errors } = check(
-		values,
-		t,
-		saved !== undefined && !!saved.price.trim(),
-		stockOpen,
-	);
-	if (takenSku && draft.sku === takenSku) errors.sku = t.skuTaken;
+	const withVariants = typed.variants.on;
+	const rows = variantRows(typed.variants, typed.sku, typed.price);
+	const { draft, errors } = check(values, rows, t, save, canStock);
+	draft.images = readyImages(images);
+	const uploading = uploadNote(images, russian);
+	if (withVariants) {
+		const live = rows.filter(({ on }) => on);
+		const repeated = repeatedSkus(live);
+		for (const row of live) {
+			const sku = row.sku.trim();
+			if (repeated.has(sku)) errors[rowError.sku(row.key)] = t.skuRepeated;
+			else if (takenSku && sku === takenSku)
+				errors[rowError.sku(row.key)] = t.skuTaken;
+		}
+	} else if (takenSku && typed.sku.trim() === takenSku) errors.sku = t.skuTaken;
+	// A repeated or a taken SKU shows at once, the other errors after a save.
 	const error = (key: string) =>
-		showErrors || (key === "sku" && takenSku) ? errors[key] : undefined;
-	const dirty = typed !== (saved ?? empty);
+		showErrors || errors[key] === t.skuRepeated || errors[key] === t.skuTaken
+			? errors[key]
+			: undefined;
+	const dirty =
+		typed !== (saved ?? empty) || draft.images.join() !== savedImages;
 	const isPublished = save.status === "published";
 	const unit = unitName(typed.unit, russian);
 	// A custom unit stays exactly as typed, so it can contain spaces.
@@ -556,8 +675,15 @@ export function ProductForm({
 		[t.name, !!draft.name],
 		[t.category, !!draft.category],
 		[t.unit, !!draft.unit],
-		["SKU", !!draft.sku],
-		[t.price, draft.price !== undefined],
+		["SKU", !!typed.sku.trim()],
+		...(withVariants
+			? [[t.variants, draft.variants.length > 0] as [string, boolean]]
+			: []),
+		[
+			t.price,
+			draft.variants.length > 0 &&
+				draft.variants.every(({ price }) => price !== undefined),
+		],
 	];
 	const ready = needed.every(([, ok]) => ok);
 
@@ -573,6 +699,7 @@ export function ProductForm({
 		}));
 	}
 
+	useEffect(() => () => queue.clear(), [queue]);
 	useEffect(() => {
 		if (!saving) return;
 		const stay = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -580,23 +707,30 @@ export function ProductForm({
 		return () => window.removeEventListener("beforeunload", stay);
 	}, [saving]);
 
-	function focusError() {
-		// React must first render aria-invalid.
-		requestAnimationFrame(() =>
-			(
-				form.current?.querySelector<HTMLElement>("[aria-invalid=true]") ??
-				message.current
-			)?.focus(),
+	// The effect runs after React renders aria-invalid and enables the fields again.
+	useEffect(() => {
+		if (!failures) return;
+		const invalid = form.current?.querySelector<HTMLElement>(
+			"[aria-invalid=true], [data-invalid]",
 		);
+		(invalid ?? message.current)?.focus();
+	}, [failures]);
+	/** A closed row hides its fields on a phone, and a hidden field cannot get the focus. */
+	function openRows(test: (row: VariantRow) => boolean) {
+		const keys = rows
+			.filter((row) => row.on && test(row))
+			.map(({ key }) => key);
+		if (keys.length) setOpened((now) => new Set([...now, ...keys]));
 	}
 	async function submit(publish: boolean) {
 		// The ref also stops the second click of a double click.
-		if (busy.current || (isPublished && !dirty)) return;
+		if (busy.current || uploading || (isPublished && !dirty)) return;
 		setProblem("");
 		if (Object.keys(errors).length) {
 			setShowErrors(true);
+			openRows((row) => rowErrors(row.key).some((key) => errors[key]));
 			setProblem(t.check);
-			focusError();
+			setFailures((count) => count + 1);
 			return;
 		}
 		busy.current = true;
@@ -605,15 +739,21 @@ export function ProductForm({
 		try {
 			await save.run(draft, publish, setStep);
 			setSaved(typed);
+			setSavedImages(draft.images.join());
 			requestAnimationFrame(() => message.current?.focus());
 		} catch (e) {
-			if (e instanceof ApiError && e.code === "SKU_TAKEN")
-				setTakenSku(draft.sku);
+			if (e instanceof ApiError && e.code === "SKU_TAKEN") {
+				const taken =
+					e.fields.find(({ path }) => path === "sku")?.value ??
+					draft.variants[0].sku;
+				setTakenSku(taken);
+				openRows((row) => row.sku.trim() === taken);
+			}
 			const text = failure(e, t);
 			setProblem(
 				save.id && save.status === "draft" ? `${t.partial} ${text}` : text,
 			);
-			focusError();
+			setFailures((count) => count + 1);
 		} finally {
 			busy.current = false;
 			setStep(undefined);
@@ -651,18 +791,65 @@ export function ProductForm({
 	const missing = needed.filter(([, ok]) => !ok).map(([label]) => label);
 	const note = saving
 		? t.steps[step]
-		: dirty && (saved || ready)
-			? t.unsaved
-			: saved
-				? isPublished
-					? t.noChanges
-					: t.draftSaved
-				: "";
+		: uploading
+			? uploading
+			: dirty && (saved || ready)
+				? t.unsaved
+				: saved
+					? isPublished
+						? t.noChanges
+						: t.draftSaved
+					: "";
 	const shopLink =
 		isPublished && store.slug
 			? `/?startapp=${encodeURIComponent(store.slug)}_${save.id}`
 			: "";
-	const sent = save.stock !== "open";
+	const stockState = save.stockOf({});
+	const sent = stockState !== "open";
+	const stockSent = {
+		open: undefined,
+		sent: t.stockUnknown,
+		done: t.stockSent,
+	};
+	const warehouseHint = t.stockHint(
+		warehouses.data?.find((item) => item.id === values.warehouse)?.name ?? "—",
+	);
+	const stockProblem = warehouses.isError ? (
+		<LoadFailed t={t} retry={() => void warehouses.refetch()} />
+	) : warehouses.data?.length === 0 ? (
+		<LockedNotice>{t.noWarehouse}</LockedNotice>
+	) : undefined;
+	const stockTyped = withVariants
+		? rows.some((row) => row.on && row.stock.trim())
+		: !!typed.stock.trim();
+	const warehouseField = (warehouses.data?.length ?? 0) > 1 && (
+		<FormField
+			label={t.warehouse}
+			required={stockTyped}
+			error={error("warehouse")}
+		>
+			{(props) => (
+				<Select
+					{...props}
+					disabled={!withVariants && sent}
+					className={cn(
+						tap,
+						"mt-1.5",
+						props["aria-invalid"] && "border-danger",
+					)}
+					value={typed.warehouse}
+					onChange={(e) => set({ warehouse: e.target.value })}
+				>
+					<option value="">{t.pickWarehouse}</option>
+					{warehouses.data?.map((item) => (
+						<option key={item.id} value={item.id}>
+							{item.branch_name} › {item.name}
+						</option>
+					))}
+				</Select>
+			)}
+		</FormField>
+	);
 	return (
 		<>
 			{heading}
@@ -686,6 +873,16 @@ export function ProductForm({
 						disabled={saving}
 						className="m-0 grid min-w-0 gap-4 border-0 p-0"
 					>
+						{canUpload && (
+							<Card title={t.images} hint={t.optional}>
+								<ProductImages
+									queue={queue}
+									items={images}
+									ru={russian}
+									disabled={saving}
+								/>
+							</Card>
+						)}
 						<Card title={t.main}>
 							<FormField label={t.name} required error={error("name")}>
 								{(props) => (
@@ -789,9 +986,9 @@ export function ProductForm({
 									</div>
 								</div>
 								<FormField
-									label="SKU"
+									label={withVariants ? t.skuStart : "SKU"}
 									required
-									hint={t.skuHint}
+									hint={withVariants ? t.skuStartHint : t.skuHint}
 									error={error("sku")}
 								>
 									{(props) => (
@@ -807,31 +1004,38 @@ export function ProductForm({
 										/>
 									)}
 								</FormField>
-								<FormField label={t.barcode}>
-									{(props) => (
-										<input
-											{...props}
-											inputMode="numeric"
-											autoComplete="off"
-											className={cn(control, "font-mono placeholder:font-sans")}
-											placeholder={t.barcodeExample}
-											value={typed.barcode}
-											onChange={(e) => set({ barcode: e.target.value })}
-											onKeyDown={(e) => {
-												// A barcode scanner types Enter after the code.
-												if (e.key === "Enter") e.preventDefault();
-											}}
-										/>
-									)}
-								</FormField>
+								{!withVariants && (
+									<FormField label={t.barcode}>
+										{(props) => (
+											<input
+												{...props}
+												inputMode="numeric"
+												autoComplete="off"
+												className={cn(
+													control,
+													"font-mono placeholder:font-sans",
+												)}
+												placeholder={t.barcodeExample}
+												value={typed.barcode}
+												onChange={(e) => set({ barcode: e.target.value })}
+												onKeyDown={(e) => {
+													// A barcode scanner types Enter after the code.
+													if (e.key === "Enter") e.preventDefault();
+												}}
+											/>
+										)}
+									</FormField>
+								)}
 							</div>
 						</Card>
 
-						<Card title={canStock ? t.prices : t.pricesOnly}>
+						<Card title={canStock && !withVariants ? t.prices : t.pricesOnly}>
 							<div className="grid items-start gap-4 md:grid-cols-2">
 								<FormField
-									label={t.price}
-									hint={t.priceHint(unit || "…")}
+									label={withVariants ? t.sharedPrice : t.price}
+									hint={
+										withVariants ? t.sharedPriceHint : t.priceHint(unit || "…")
+									}
 									error={error("price")}
 								>
 									{(props) => (
@@ -850,29 +1054,12 @@ export function ProductForm({
 										/>
 									)}
 								</FormField>
-								{canStock && (
+								{canStock && !withVariants && (
 									<div className="grid gap-4">
-										{warehouses.isError ? (
-											<LoadFailed
-												t={t}
-												retry={() => void warehouses.refetch()}
-											/>
-										) : warehouses.data?.length === 0 ? (
-											<LockedNotice>{t.noWarehouse}</LockedNotice>
-										) : (
+										{stockProblem ?? (
 											<FormField
 												label={t.stock}
-												hint={
-													save.stock === "done"
-														? t.stockSent
-														: save.stock === "sent"
-															? t.stockUnknown
-															: t.stockHint(
-																	warehouses.data?.find(
-																		(item) => item.id === values.warehouse,
-																	)?.name ?? "—",
-																)
-												}
+												hint={stockSent[stockState] ?? warehouseHint}
 												error={error("stock")}
 											>
 												{(props) => (
@@ -889,38 +1076,49 @@ export function ProductForm({
 												)}
 											</FormField>
 										)}
-										{(warehouses.data?.length ?? 0) > 1 && (
-											<FormField
-												label={t.warehouse}
-												required={!!typed.stock.trim()}
-												error={error("warehouse")}
-											>
-												{(props) => (
-													<Select
-														{...props}
-														disabled={sent}
-														className={cn(
-															tap,
-															"mt-1.5",
-															props["aria-invalid"] && "border-danger",
-														)}
-														value={typed.warehouse}
-														onChange={(e) => set({ warehouse: e.target.value })}
-													>
-														<option value="">{t.pickWarehouse}</option>
-														{warehouses.data?.map((item) => (
-															<option key={item.id} value={item.id}>
-																{item.branch_name} › {item.name}
-															</option>
-														))}
-													</Select>
-												)}
-											</FormField>
-										)}
+										{warehouseField}
 									</div>
 								)}
 							</div>
 						</Card>
+
+						<ProductVariants
+							ru={russian}
+							values={typed.variants}
+							rows={rows}
+							error={error}
+							locked={save.hasStock}
+							opened={opened}
+							unit={unit}
+							stock={
+								canStock
+									? {
+											disabled: !warehouses.data?.length,
+											sent: ({ options }) => stockSent[save.stockOf(options)],
+										}
+									: undefined
+							}
+							warehouse={
+								canStock &&
+								(stockProblem ??
+									(warehouseField || (
+										<span className="type-small text-muted">
+											{warehouseHint}
+										</span>
+									)))
+							}
+							onOpen={(key, open) =>
+								setOpened((now) => {
+									const next = new Set(now);
+									if (open) next.add(key);
+									else next.delete(key);
+									return next;
+								})
+							}
+							onChange={(update) =>
+								setTyped((now) => ({ ...now, variants: update(now.variants) }))
+							}
+						/>
 
 						<Card title={t.extras} hint={t.extrasHint}>
 							{typed.extras.map((extra) => (
@@ -1116,7 +1314,7 @@ export function ProductForm({
 						) : isPublished ? (
 							<Button
 								type="submit"
-								disabled={!dirty}
+								disabled={!dirty || !!uploading}
 								className={cn(tap, "max-md:w-full")}
 							>
 								{t.saveChanges}
@@ -1126,12 +1324,13 @@ export function ProductForm({
 								<Button
 									type="submit"
 									variant="secondary"
+									disabled={!!uploading}
 									className={cn(tap, "max-md:flex-[1_1_8.5rem]")}
 								>
 									{t.saveDraft}
 								</Button>
 								<Button
-									disabled={!ready}
+									disabled={!ready || !!uploading}
 									className={cn(tap, "max-md:flex-[1_1_8.5rem]")}
 									onClick={() => void submit(true)}
 								>

@@ -59,3 +59,13 @@ export function groupMoney(text: string) {
 		"",
 	);
 }
+
+/** File size: 2202010 → "2,1 MB". It rounds up, so a file above a limit never shows the limit. */
+export function formatSize(bytes: number, locale: Locale = "uz") {
+	const names = locale === "ru" ? ["КБ", "МБ"] : ["KB", "MB"];
+	const megabyte = 1024 * 1024;
+	if (bytes < megabyte / 10)
+		return `${Math.ceil(bytes / 1024)}${NBSP}${names[0]}`;
+	const tenths = Math.ceil((bytes * 10) / megabyte);
+	return `${formatQuantity(`${Math.floor(tenths / 10)}.${tenths % 10}`)}${NBSP}${names[1]}`;
+}
