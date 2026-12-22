@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
 
 type Writer struct {
@@ -28,8 +29,7 @@ func Open(ctx context.Context, tx pgx.Tx, actor, org, shop string) (Writer, erro
 	if !m.Allows(access.CatalogWrite) {
 		return Writer{}, errors.New("catalog.write required")
 	}
-	_, err = tx.Exec(ctx, "SELECT set_config('app.actor_id',$1,true)", actor)
-	return Writer{tx, org, shop}, err
+	return Writer{tx, org, shop}, tenant.Actor(ctx, tx, actor)
 }
 
 type Variant struct {

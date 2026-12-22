@@ -5,14 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 	"io"
 	"net/http"
 	"strconv"
@@ -21,18 +22,6 @@ import (
 )
 
 type result map[string]any
-type problem struct {
-	status        int
-	code, request string
-	current       any
-}
-
-func (p problem) Error() string { return p.code }
-func (p problem) WriteError(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(p.status)
-	json.NewEncoder(w).Encode(result{"error": result{"code": p.code, "message_key": "catalog." + strings.ToLower(p.code), "request_id": p.request, "fields": []any{}}, "current": p.current})
-}
 
 var invalid = errors.New("invalid input")
 var conflict = errors.New("version conflict")
@@ -66,7 +55,9 @@ func failure(r *http.Request, out any, err error) error {
 	if code != "PRICE_CHANGED" {
 		out = nil
 	}
-	return problem{status, code, middleware.GetReqID(r.Context()), out}
+	p := api.NewProblem(r, "catalog", status, code)
+	p.Extra = map[string]any{"current": out}
+	return p
 }
 
 type input struct {
@@ -156,15 +147,7 @@ func Register(router chi.Router, h store.Handler) {
 	if h.DB != nil {
 		capacity = max(1, int(h.DB.Config().MaxConns)/2)
 	}
-	slots := make(chan struct{}, capacity)
-	public := func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case slots <- struct{}{}:
-			defer func() { <-slots }()
-		default:
-			problem{429, "RATE_LIMITED", middleware.GetReqID(r.Context()), nil}.WriteError(w)
-			return
-		}
+	public := api.NewLimiter(capacity).Wrap("catalog", "RATE_LIMITED", func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		var out any
 		var a Writer
@@ -177,7 +160,7 @@ func Register(router chi.Router, h store.Handler) {
 			if err := tx.QueryRow(ctx, "SELECT organization_id,id FROM tezroq.stores WHERE slug=$1", slug).Scan(&a.org, &a.shop); err != nil {
 				return err
 			}
-			_, err := tx.Exec(ctx, "SELECT set_config('app.organization_id',$1,true),set_config('app.store_id',$2,true)", a.org, a.shop)
+			err := tenant.Scope(ctx, tx, a.org, a.shop)
 			if err != nil {
 				return err
 			}
@@ -199,14 +182,14 @@ func Register(router chi.Router, h store.Handler) {
 			if transaction.Retryable(err) {
 				err = conflict
 			}
-			failure(r, nil, err).(problem).WriteError(w)
+			failure(r, nil, err).(api.Problem).WriteError(w)
 			return
 		}
 		a.signImages(ctx, h.Media, out)
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(out)
-	}
+	})
 	router.Get("/api/v1/shop/{slug}/products", public)
 	router.Get("/api/v1/shop/{slug}/products/{id}", public)
 }
@@ -348,20 +331,25 @@ func (a Writer) edit(ctx context.Context, kind, id, match, method string, b inpu
 		return result{"id": copyID}, err
 	}
 	if method == "DELETE" {
-		var cleanup []string
+		var statements []string
 		switch kind {
 		case "products":
-			cleanup = []string{"DELETE FROM tezroq.option_values WHERE variant_id IN (SELECT id FROM tezroq.variants WHERE product_id=$1)", "DELETE FROM tezroq.variants WHERE product_id=$1", "DELETE FROM tezroq.product_media WHERE product_id=$1"}
+			statements = []string{"DELETE FROM tezroq.option_values WHERE variant_id IN (SELECT id FROM tezroq.variants WHERE product_id=$1)", "DELETE FROM tezroq.variants WHERE product_id=$1", "DELETE FROM tezroq.product_media WHERE product_id=$1", "DELETE FROM tezroq.products WHERE id=$1"}
 		case "variants":
-			cleanup = []string{"DELETE FROM tezroq.option_values WHERE variant_id=$1"}
+			statements = []string{"DELETE FROM tezroq.option_values WHERE variant_id=$1", "DELETE FROM tezroq.variants WHERE id=$1"}
+		case "categories":
+			statements = []string{"DELETE FROM tezroq.categories WHERE id=$1"}
+		case "attributes":
+			statements = []string{"DELETE FROM tezroq.attributes WHERE id=$1"}
+		case "images":
+			statements = []string{"DELETE FROM tezroq.product_media WHERE id=$1"}
 		}
-		for _, sql := range cleanup {
+		for _, sql := range statements {
 			if _, err := a.tx.Exec(ctx, sql, id); err != nil {
 				return nil, err
 			}
 		}
-		_, err := a.tx.Exec(ctx, "DELETE FROM "+table+" WHERE id=$1", id)
-		return result{"id": id}, err
+		return result{"id": id}, nil
 	}
 	var err error
 	switch kind {

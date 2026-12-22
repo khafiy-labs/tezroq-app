@@ -327,6 +327,54 @@ paths:
     get:
       summary: Resolve the active snapshot with store.read
       responses: *configResponses
+  /stores/{store_id}/dashboard:
+    parameters: *storeParams
+    get:
+      summary: Rows behind the dashboard totals with store.read (no pagination)
+      description: >
+        One snapshot in the store currency and time zone. A client sums the
+        rows itself, so drill-downs match the totals. Order rows need
+        store-wide order.read, money rows finance.read and stock rows
+        inventory.read. `orders`, `finance` and `stock` tell which groups the
+        member may see; a hidden group has no rows.
+      responses:
+        '200':
+          description: Dashboard rows
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [currency, items, orders, finance, stock, actions]
+                properties:
+                  currency: {type: string, example: UZS}
+                  orders: {type: boolean}
+                  finance: {type: boolean}
+                  stock: {type: boolean}
+                  actions:
+                    type: object
+                    description: Permissions of the member with their scope. The API rechecks on use.
+                    additionalProperties: {type: string, enum: [store, branch, assigned]}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [Kind, ID, Value, Day]
+                      properties:
+                        Kind:
+                          type: string
+                          enum: [handover, receipt, new, tasks, due, low]
+                          description: >
+                            handover and receipt are journal sums of today and
+                            yesterday; new is an order created in those days;
+                            tasks is a pending or ready order; due is an unpaid
+                            balance; low is a stock balance of one unit or less.
+                        ID: {type: string, description: 'Journal source or order ID. For low, warehouse and variant IDs joined with " / "'}
+                        Value: {type: string, description: 'Minor units for handover, receipt and due; 1 for new; the order status for tasks; the available quantity for low'}
+                        Day: {type: integer, minimum: 0, maximum: 1, description: 0 is today and 1 is yesterday in the store time zone}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {description: STORE_NOT_FOUND (not the active store)}
+        '409': {$ref: '#/components/responses/NotSelected'}
   /stores/{store_id}/events:
     parameters: *storeParams
     get:

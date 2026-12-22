@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 	"log/slog"
 	"math/rand/v2"
 	"strconv"
@@ -42,7 +43,7 @@ func (w *receiver) Work(ctx context.Context, job *river.Job[Receipt]) error {
  WHERE id=$1 AND dispatched_at IS NOT NULL`, job.Args.EventID).Scan(&org, &store, &kind); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `SELECT set_config('app.organization_id',$1,true),set_config('app.store_id',$2,true)`, org, store); err != nil {
+		if err := tenant.Scope(ctx, tx, org, store); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO tezroq.inbox(organization_id,store_id,event_id,consumer)
@@ -61,7 +62,7 @@ func (w *receiver) Work(ctx context.Context, job *river.Job[Receipt]) error {
 		}
 	}
 	return transaction.WithinRetryableTx(ctx, w.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT set_config('app.organization_id',$1,true),set_config('app.store_id',$2,true)`, org, store); err != nil {
+		if err := tenant.Scope(ctx, tx, org, store); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `UPDATE tezroq.inbox SET completed_at=now() WHERE consumer='receipt' AND event_id=$1 AND completed_at IS NULL`, job.Args.EventID)
@@ -178,7 +179,7 @@ func Replay(ctx context.Context, pool *pgxpool.Pool, jobID int64, org, store, ac
 		if err != nil {
 			return err
 		}
-		if _, err = tx.Exec(ctx, `SELECT set_config('app.organization_id',$1,true),set_config('app.store_id',$2,true)`, org, store); err != nil {
+		if err = tenant.Scope(ctx, tx, org, store); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `SELECT tezroq.audit_replay($1,$2,$3,$4)`, actor, request, event, jobID)

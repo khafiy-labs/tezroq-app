@@ -282,6 +282,16 @@ func ReserveOrder(ctx context.Context, tx pgx.Tx, actor, org, shop string, lines
 	return id, nil
 }
 
+// HoldOrder opens an empty hold for made-to-order work: it reserves no stock
+// lines and only limits how long the order waits. The caller authorizes the
+// actor and scopes tx.
+func HoldOrder(ctx context.Context, tx pgx.Tx, actor, org, shop string, hash []byte, ttl time.Duration) (string, error) {
+	var id string
+	err := tx.QueryRow(ctx, `INSERT INTO tezroq.reservations(organization_id,store_id,actor_id,batch_hash,expires_at)
+ VALUES($1,$2,$3,$4,clock_timestamp()+$5::bigint*interval '1 microsecond') RETURNING id::text`, org, shop, actor, hash, ttl.Microseconds()).Scan(&id)
+	return id, err
+}
+
 var ErrCapacity = errors.New("calendar slot unavailable")
 
 // SlotRequest uses the configured slot's smallest whole capacity unit.
