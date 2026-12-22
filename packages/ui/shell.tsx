@@ -1,4 +1,5 @@
 import { NavIcon } from "./icons";
+import { ScreenLoader, useAnyLoading, useLoading } from "./loader";
 import { Navigation } from "./navigation";
 import { Workspace } from "./workspace";
 import { Account } from "./account";
@@ -173,6 +174,12 @@ export function mount(
 		// Keep the place of the store name while the stores load.
 		const showStore = admin && !signedOut && (!!known || stores.isPending);
 		const waiting = stores.isPending || switching || !!pick;
+		// Holds the loader until the parts of the page start their own requests.
+		useLoading(admin && !signedOut && waiting);
+		const partLoading = useAnyLoading();
+		const opening = !signedOut && (stores.isPending || !!pick);
+		const loading =
+			admin && (leave || opening || (!signedOut && (switching || partLoading)));
 		const [compact, setCompact] = useState(false);
 		const language = (id: string) => (
 			<label
@@ -254,6 +261,9 @@ export function mount(
 					"max-md:pb-[calc(7rem+var(--tg-safe-bottom,0px))]",
 				)}
 			>
+				{loading && (
+					<ScreenLoader ru={lang === "ru"} delay={!leave && !opening} />
+				)}
 				<a
 					className="fixed -top-40 start-4 z-50 rounded-sm border border-border bg-panel px-3 py-2 text-ink focus:top-4"
 					href="#content"
@@ -373,62 +383,68 @@ export function mount(
 								/>
 							</div>
 						)}
-						{admin && !signedOut && (page === "home" || page === "create") && (
-							<StorePanel
-								lang={lang}
-								create={page === "create"}
-								switching={switching || !!pick}
-							/>
-						)}
-						{admin && !signedOut && page === "menu" && (
-							<>
-								<Menu ru={lang === "ru"} t={t} permissions={permissions} />
-								{showStore && !telegram && (
-									<div className="mb-4 md:hidden">
-										{language("menu-language")}
+						<div className={cn(loading && "opacity-0")}>
+							{admin &&
+								!signedOut &&
+								(page === "home" || page === "create") && (
+									<StorePanel
+										lang={lang}
+										create={page === "create"}
+										switching={switching || !!pick}
+									/>
+								)}
+							{admin && !signedOut && page === "menu" && (
+								<>
+									<Menu ru={lang === "ru"} t={t} permissions={permissions} />
+									{showStore && !telegram && (
+										<div className="mb-4 md:hidden">
+											{language("menu-language")}
+										</div>
+									)}
+									{known && (
+										<Account
+											ru={lang === "ru"}
+											trigger={<Button variant="secondary" size="block" />}
+										>
+											<NavIcon name="account" />
+											{lang === "ru" ? "Аккаунт" : "Hisob"}
+										</Account>
+									)}
+								</>
+							)}
+							{leave ? null : admin && page === "invite" ? (
+								<AcceptInvitation ru={lang === "ru"} />
+							) : !admin && page && catalog ? (
+								catalog(lang === "ru", page)
+							) : page === "design" ? (
+								waiting ? null : (
+									<Design key={store?.store_id} lang={lang} />
+								)
+							) : page === "products" ? (
+								<ProductExample ru={lang === "ru"} />
+							) : admin &&
+								page &&
+								!["home", "create", "menu"].includes(page) ? (
+								<Workspace
+									key={page + (store?.store_id ?? "")}
+									page={page}
+									t={t}
+									ru={lang === "ru"}
+									store={store}
+									waiting={waiting}
+								/>
+							) : (
+								page &&
+								!["home", "create", "menu"].includes(page) && (
+									<div className="flex min-h-60 flex-col items-center justify-center gap-3 rounded-md border border-divider bg-panel p-6 text-center text-muted">
+										<span className="rounded-full bg-accent-soft p-4 text-link">
+											<NavIcon name={page} />
+										</span>
+										<p>{t.empty}</p>
 									</div>
-								)}
-								{known && (
-									<Account
-										ru={lang === "ru"}
-										trigger={<Button variant="secondary" size="block" />}
-									>
-										<NavIcon name="account" />
-										{lang === "ru" ? "Аккаунт" : "Hisob"}
-									</Account>
-								)}
-							</>
-						)}
-						{leave ? null : admin && page === "invite" ? (
-							<AcceptInvitation ru={lang === "ru"} />
-						) : !admin && page && catalog ? (
-							catalog(lang === "ru", page)
-						) : page === "design" ? (
-							waiting ? null : (
-								<Design key={store?.store_id} lang={lang} />
-							)
-						) : page === "products" ? (
-							<ProductExample ru={lang === "ru"} />
-						) : admin && page && !["home", "create", "menu"].includes(page) ? (
-							<Workspace
-								key={page + (store?.store_id ?? "")}
-								page={page}
-								t={t}
-								ru={lang === "ru"}
-								store={store}
-								waiting={waiting}
-							/>
-						) : (
-							page &&
-							!["home", "create", "menu"].includes(page) && (
-								<div className="flex min-h-60 flex-col items-center justify-center gap-3 rounded-md border border-divider bg-panel p-6 text-center text-muted">
-									<span className="rounded-full bg-accent-soft p-4 text-link">
-										<NavIcon name={page} />
-									</span>
-									<p>{t.empty}</p>
-								</div>
-							)
-						)}
+								)
+							)}
+						</div>
 					</main>
 				</div>
 				{telegram && (

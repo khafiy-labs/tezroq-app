@@ -11,7 +11,14 @@
   <title>Tezroq</title>
 </head>
 <body>
-  <div id="root"></div>
+  <div id="root">
+    <div class="fixed inset-0 z-40 grid place-items-center bg-canvas">
+      <div class="relative grid size-20 place-items-center">
+        <span class="absolute inset-0 rounded-full border-3 border-divider border-t-accent motion-safe:animate-spin"></span>
+        <img src="../../packages/ui/assets/tezroq-symbol-primary.svg" alt="" class="size-10">
+      </div>
+    </div>
+  </div>
   <script type="module" src="/main.tsx"></script>
 </body>
 </html>

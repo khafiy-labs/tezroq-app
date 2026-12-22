@@ -67,64 +67,88 @@ async function serve(page: Page, names = ["Atlas", "Baraka"]) {
 		});
 	});
 }
-/** Records every move of the page parts from the first paint. */
-async function watch(page: Page) {
-	// The swap from the system font to the web font also moves text. Without the
-	// web font, each recorded move comes from the loading of data.
-	await page.route("**/*.woff2", (route) => route.abort());
-	await page.addInitScript(() => {
-		const moves: string[] = [];
-		Object.assign(window, { moves });
-		new PerformanceObserver((list) => {
-			for (const entry of list.getEntries() as unknown as {
-				value: number;
-				sources: { node?: Element }[];
-			}[])
-				moves.push(
-					`${entry.value} ${entry.sources
-						.map((s) => s.node?.nodeName + "." + s.node?.className)
-						.join(" | ")}`,
-				);
-		}).observe({ type: "layout-shift", buffered: true });
-	});
-}
-const moves = (page: Page) =>
-	page.evaluate(() => (window as unknown as { moves: string[] }).moves);
+const loader = (page: Page) => page.locator("[data-loader]");
+/** The place of each part of the page. */
+const places = (page: Page) =>
+	page.evaluate(() =>
+		[...document.querySelectorAll("header *, nav *, main, main *")].map(
+			(el) => {
+				const { x, y, width, height } = el.getBoundingClientRect();
+				return [el.tagName, x, y, width, height].join(" ");
+			},
+		),
+	);
 
 for (const width of [390, 1440])
 	for (const path of ["/", "/orders", "/customers", "/reports", "/staff"])
-		test(`loading keeps the layout ${path} ${width}`, async ({ page }) => {
+		test(`the loader covers ${path} ${width} until the page is ready`, async ({
+			page,
+		}) => {
 			await serve(page);
-			await watch(page);
+			// The swap from the system font to the web font also moves text.
+			await page.route("**/*.woff2", (route) => route.abort());
 			await page.setViewportSize({ width, height: 900 });
+			// Counts the loaders: a second one is a flash between two requests.
+			await page.addInitScript(() => {
+				const seen = new Set<Element>();
+				Object.assign(window, { seen });
+				new MutationObserver(() => {
+					const el = document.querySelector("[data-loader]");
+					if (el) seen.add(el);
+				}).observe(document, { childList: true, subtree: true });
+			});
 			await page.goto(origin + path);
-			await expect(page.getByText("Yuklanmoqda…").first()).toBeAttached();
-			if (path === "/orders")
-				await expect
-					.poll(() =>
-						page
-							.locator("tbody td span")
-							.first()
-							.evaluate((el) => el.clientWidth),
-					)
-					.toBeGreaterThan(100);
-			await expect(page.getByText("Yuklanmoqda…")).toHaveCount(0);
+			await expect(loader(page)).toBeVisible();
+			expect(
+				await page.evaluate(
+					([x, y]) =>
+						[
+							[20, 20],
+							[x / 2, y / 2],
+							[x - 20, y - 20],
+						].every(([a, b]) =>
+							document.elementFromPoint(a, b)?.closest("[data-loader]"),
+						),
+					[width, 900],
+				),
+			).toBe(true);
+			await expect(loader(page)).toHaveCount(0);
+			const ready = await places(page);
 			await wait(300);
-			expect(await moves(page)).toEqual([]);
+			expect(await places(page)).toEqual(ready);
+			expect(
+				await page.evaluate(
+					() => (window as unknown as { seen: Set<Element> }).seen.size,
+				),
+			).toBe(1);
 			expect(
 				await page.evaluate(() => document.documentElement.scrollWidth),
 			).toBe(width);
 		});
 
+test("a store switch and a new page show the loader", async ({ page }) => {
+	await serve(page);
+	await page.goto(origin + "/orders");
+	await expect(loader(page)).toHaveCount(0);
+	await page.getByRole("banner").getByLabel("Do‘kon").selectOption("b");
+	await expect(loader(page)).toBeVisible();
+	await expect(page.getByTitle("b-order-0")).toBeVisible();
+	await expect(loader(page)).toHaveCount(0);
+	await page.getByRole("link", { name: "Mijozlar" }).first().click();
+	await expect(loader(page)).toBeVisible();
+	await expect(loader(page)).toHaveCount(0);
+	await expect(page.locator("tbody tr")).toHaveCount(6);
+});
+
 test("a refresh keeps the rows", async ({ page }) => {
 	await serve(page);
 	await page.goto(origin + "/orders");
 	await expect(page.locator("tbody tr")).toHaveCount(6);
-	await expect(page.getByText("Yuklanmoqda…")).toHaveCount(0);
+	await expect(loader(page)).toHaveCount(0);
 	const answer = page.waitForResponse("**/orders");
 	await page.getByRole("button", { name: "Yangilash" }).click();
 	await expect(page.locator("tbody tr")).toHaveCount(6);
-	await expect(page.getByText("Yuklanmoqda…")).toHaveCount(0);
+	await expect(loader(page)).toHaveCount(0);
 	await answer;
 	await expect(page.locator("tbody tr")).toHaveCount(6);
 });
