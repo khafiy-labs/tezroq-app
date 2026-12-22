@@ -178,12 +178,10 @@ export function mount(
 		useLoading(admin && !signedOut && waiting);
 		const partLoading = useAnyLoading();
 		const opening = !signedOut && (stores.isPending || !!pick);
-		const loading =
-			admin && (leave || opening || (!signedOut && (switching || partLoading)));
-		useScreenLoader(loading, {
-			dark,
-			label: lang === "ru" ? "Загрузка…" : "Yuklanmoqda…",
-		});
+		const screen = admin && (leave || opening || (!signedOut && switching));
+		const loading = screen || (admin && !signedOut && partLoading);
+		const label = lang === "ru" ? "Загрузка…" : "Yuklanmoqda…";
+		useScreenLoader({ screen, part: partLoading }, { dark, label });
 		const [compact, setCompact] = useState(false);
 		const language = (id: string) => (
 			<label
@@ -383,6 +381,14 @@ export function mount(
 									retry={() => change.mutate(change.variables)}
 								/>
 							</div>
+						)}
+						{loading && (
+							<output
+								data-page-loader
+								className="absolute inset-x-0 top-48 mx-auto size-8 rounded-full border-3 border-divider border-t-accent transition-opacity delay-300 duration-150 motion-safe:animate-spin starting:opacity-0"
+							>
+								<span className="sr-only">{label}</span>
+							</output>
 						)}
 						<div className={cn(loading && "opacity-0")}>
 							{admin &&

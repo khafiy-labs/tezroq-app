@@ -133,7 +133,9 @@ for (const width of [390, 1440])
 			).toBe(width);
 		});
 
-test("a store switch and a new page show the loader", async ({ page }) => {
+test("a store switch shows the loader, a new page does not", async ({
+	page,
+}) => {
 	await serve(page, undefined, () => 500);
 	await page.goto(origin + "/orders");
 	await expect(loader(page)).toBeHidden();
@@ -142,9 +144,12 @@ test("a store switch and a new page show the loader", async ({ page }) => {
 	await expect(page.getByTitle("b-order-0")).toBeVisible();
 	await expect(loader(page)).toBeHidden();
 	await page.getByRole("link", { name: "Mijozlar" }).first().click();
-	await expect(loader(page)).toBeVisible();
+	await expect(page.locator("[data-page-loader]")).toBeVisible();
+	await wait(400);
 	await expect(loader(page)).toBeHidden();
+	await expect(page.locator("[data-page-loader]")).toHaveCount(0);
 	await expect(page.locator("tbody tr")).toHaveCount(6);
+	await expect(loader(page)).toBeHidden();
 });
 
 test("a refresh keeps the rows", async ({ page }) => {
@@ -217,13 +222,8 @@ test.describe("with motion", () => {
 		expect(await smiles()).toEqual([]);
 		await expect(loader(page)).toBeHidden();
 		expect(await smiles()).toEqual(["inset(0px)"]);
-		// A fast page opens without the loader.
-		await page.getByRole("link", { name: "Mijozlar" }).first().click();
-		await expect(page.locator("tbody tr")).toHaveCount(6);
-		await wait(400);
-		expect(await smiles()).toHaveLength(1);
 		time = 500;
-		await page.getByRole("link", { name: "Buyurtmalar" }).first().click();
+		await page.getByRole("banner").getByLabel("Do‘kon").selectOption("b");
 		await expect(loader(page)).toBeVisible();
 		await expect(loader(page)).toBeHidden();
 		expect(await smiles()).toEqual(["inset(0px)", "inset(0px)"]);

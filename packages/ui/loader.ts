@@ -25,25 +25,28 @@ export function useAnyLoading() {
 	);
 }
 
-/** A page that is ready before this time opens without the loader. */
+/** A store that is ready before this time opens without the loader. */
 const patience = 300;
 const fade = 200;
 /** The part of the animation at which the smile is complete. */
 const smiled = 0.7;
 let timer: ReturnType<typeof setTimeout> | undefined;
+let covered = true;
 /**
  * Controls the loader of apps/admin/index.html. It is open from the first paint,
  * and it closes after the smile, also when the data arrives earlier.
+ * `screen` opens it. `part` only keeps it open, so a new page does not open it.
  */
 export function useScreenLoader(
-	loading: boolean,
+	{ screen, part }: { screen: boolean; part: boolean },
 	{ dark, label }: { dark: boolean; label: string },
 ) {
 	useLayoutEffect(() => {
 		const loader = document.getElementById("loader");
 		if (!loader) return;
 		clearTimeout(timer);
-		if (loading) {
+		covered = screen || (covered && part);
+		if (covered) {
 			delete loader.dataset.closing;
 			if (loader.hidden)
 				timer = setTimeout(() => {
@@ -73,5 +76,5 @@ export function useScreenLoader(
 			},
 			Math.max(0, wait),
 		);
-	}, [loading, dark, label]);
+	}, [screen, part, dark, label]);
 }
