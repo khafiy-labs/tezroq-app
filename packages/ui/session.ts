@@ -13,6 +13,7 @@ export type Store = {
 	store_id: string;
 	active: boolean;
 	name: string;
+	slug?: string;
 	role?: string;
 	permissions?: string[];
 };

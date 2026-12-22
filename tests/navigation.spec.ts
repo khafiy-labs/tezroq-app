@@ -22,7 +22,7 @@ for (const [app, link, title, missing] of [
 			);
 			if (app === "admin") {
 				const links = nav.getByRole("link");
-				await expect(links).toHaveCount(width < 768 ? 5 : 14);
+				await expect(links).toHaveCount(width < 768 ? 5 : 15);
 				if (width < 768) {
 					await expect(nav.getByRole("link", { name: "Menyu" })).toBeVisible();
 					await expect(links.locator("span:last-child")).toHaveCount(5);
@@ -54,7 +54,7 @@ for (const [app, link, title, missing] of [
 				page.locator("header svg.lucide[aria-hidden=true]"),
 			).toHaveCount(3);
 			await expect(nav.locator("a svg.lucide")).toHaveCount(
-				app === "admin" ? 14 : 3,
+				app === "admin" ? 15 : 3,
 			);
 			const press = (key: string) => page.keyboard.press(key);
 			await press("Tab");

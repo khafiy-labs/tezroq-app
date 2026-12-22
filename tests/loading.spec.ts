@@ -84,7 +84,14 @@ const places = (page: Page) =>
 	);
 
 for (const width of [390, 1440])
-	for (const path of ["/", "/orders", "/customers", "/reports", "/staff"])
+	for (const path of [
+		"/",
+		"/orders",
+		"/products",
+		"/customers",
+		"/reports",
+		"/staff",
+	])
 		test(`the loader covers ${path} ${width} until the page is ready`, async ({
 			page,
 		}) => {

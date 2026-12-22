@@ -122,6 +122,24 @@ func checkCatalog(t *testing.T, p *pgxpool.Pool) {
 		t.Fatal(empty)
 	}
 	q.Category = cat
+	q.Status = "published"
+	listed := func() catalog.CostProduct {
+		t.Helper()
+		page, err := catalog.Seller(ctx, tx, seedMulti, seedAtlas, seedChil, q)
+		must(err)
+		if len(page.Items) != 1 {
+			t.Fatal(page)
+		}
+		return page.Items[0].(catalog.CostProduct)
+	}
+	if p := listed(); p.ID != id || p.Price != nil || p.Varies {
+		t.Fatalf("product without prices: %+v", p)
+	}
+	_, err = tx.Exec(ctx, "UPDATE tezroq.variants SET price_minor=CASE sku WHEN 'small-0' THEN 18900000 WHEN 'small-1' THEN 19900000 END WHERE product_id=$1", id)
+	must(err)
+	if p := listed(); p.Price == nil || p.Price.Amount != "18900000" || p.Price.Currency != "UZS" || !p.Varies {
+		t.Fatalf("lowest price: %+v", p)
+	}
 	q.Status = "draft"
 	// Both drafts have the same transaction timestamp. UUID breaks the tie.
 	for _, oldest := range []bool{false, true} {

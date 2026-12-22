@@ -28,6 +28,9 @@ type PublicProduct struct {
 type SellerProduct struct {
 	PublicProduct
 	Status string `json:"status"`
+	// Price is the lowest variant price, or nil when no variant has a price.
+	Price  *Money `json:"price"`
+	Varies bool   `json:"price_varies"`
 }
 type Money struct {
 	Amount   string `json:"amount_minor"`
@@ -94,13 +97,18 @@ func search(ctx context.Context, tx pgx.Tx, org, shop string, q Search, seller, 
 		op, dir = ">", " ASC"
 	}
 	rows, err := tx.Query(ctx, `SELECT id,name,category_id,unit,status,created_at,
- CASE WHEN $9 THEN cost_minor END FROM tezroq.products
+ CASE WHEN $9 THEN cost_minor END,price.low,price.high,
+ (SELECT s.currency FROM tezroq.stores s WHERE s.organization_id=$1 AND s.id=$2)
+ FROM tezroq.products p LEFT JOIN LATERAL (
+ SELECT min(v.price_minor) AS low,max(v.price_minor) AS high FROM tezroq.variants v
+ WHERE $10 AND (v.organization_id,v.store_id,v.product_id)=(p.organization_id,p.store_id,p.id)
+ ) price ON true
  WHERE organization_id=$1 AND store_id=$2
  AND ($3::text='' OR status=$3)
  AND ($4::text='' OR category_id::text=$4)
  AND strpos(lower(name),lower($5))>0
  AND ($6::timestamptz IS NULL OR (created_at,id) `+op+` ($6,$7::uuid))
- ORDER BY created_at`+dir+`,id`+dir+` LIMIT $8`, org, shop, q.Status, q.Category, q.Query, after, id, q.Limit+1, cost)
+ ORDER BY created_at`+dir+`,id`+dir+` LIMIT $8`, org, shop, q.Status, q.Category, q.Query, after, id, q.Limit+1, cost, seller)
 	if err != nil {
 		return Page{}, err
 	}
@@ -117,9 +125,14 @@ func search(ctx context.Context, tx pgx.Tx, org, shop string, q Search, seller, 
 			break
 		}
 		var s SellerProduct
-		var amount *int64
-		if err := rows.Scan(&s.ID, &s.Name, &s.Category, &s.Unit, &s.Status, &last.Created, &amount); err != nil {
+		var amount, low, high *int64
+		var currency string
+		if err := rows.Scan(&s.ID, &s.Name, &s.Category, &s.Unit, &s.Status, &last.Created, &amount, &low, &high, &currency); err != nil {
 			return Page{}, err
+		}
+		if low != nil {
+			s.Price = &Money{strconv.FormatInt(*low, 10), currency}
+			s.Varies = *low != *high
 		}
 		last.ID, last.Oldest = s.ID, q.OldestFirst
 		page.Items = append(page.Items, project(s, amount, seller, cost))
