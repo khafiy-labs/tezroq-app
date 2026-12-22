@@ -1,0 +1,157 @@
+/* Design: "Yuklanish ekrani" L1 and L2. packages/ui/loader.ts opens and closes it. */
+.ld {
+	--g: var(--green-900);
+	--m: var(--green-300);
+	--t: var(--white);
+	--time: 3.2s;
+	position: fixed;
+	inset: 0;
+	z-index: 60;
+	display: grid;
+	place-items: center;
+	background: var(--g);
+}
+.ld[data-look="light"] {
+	--g: var(--green-50);
+	--m: var(--green-500);
+	--t: var(--green-900);
+}
+.ld[data-fast] {
+	--time: 1.6s;
+}
+.ld[hidden] {
+	display: none;
+}
+.ld svg {
+	width: 120px;
+	height: auto;
+	overflow: visible;
+}
+.ld-bag {
+	fill: var(--m);
+}
+.ld-word {
+	fill: var(--t);
+}
+.ld-smile,
+.ld-dot {
+	fill: var(--g);
+}
+.ld-dot {
+	--to: translate(-7px, -8px);
+	opacity: 0;
+}
+.ld-dot-2 {
+	--to: translate(0, 15px);
+	animation-delay: calc(var(--time) * 0.0375);
+}
+.ld-dot-3 {
+	--to: translate(7px, -8px);
+	animation-delay: calc(var(--time) * 0.075);
+}
+@media (width >= 48rem) {
+	.ld svg {
+		width: 144px;
+	}
+}
+@media (prefers-reduced-motion: no-preference) {
+	.ld {
+		transition: opacity 200ms ease-out;
+	}
+	.ld[data-closing] {
+		opacity: 0;
+	}
+	@starting-style {
+		.ld[data-fast] {
+			opacity: 0;
+		}
+	}
+	.ld-handle {
+		animation: ld-handle var(--time) ease-out infinite;
+	}
+	.ld-smile {
+		animation: ld-smile var(--time) ease-out infinite;
+	}
+	.ld-dot {
+		animation-name: ld-dot;
+		animation-duration: var(--time);
+		animation-timing-function: ease-in-out;
+		animation-iteration-count: infinite;
+	}
+}
+@keyframes ld-handle {
+	0%,
+	44% {
+		transform: translateY(66px);
+	}
+	58%,
+	92% {
+		transform: translateY(0);
+	}
+	100% {
+		transform: translateY(66px);
+	}
+}
+@keyframes ld-smile {
+	0%,
+	52% {
+		opacity: 1;
+		clip-path: inset(0 50% 0 50%);
+	}
+	62%,
+	92% {
+		opacity: 1;
+		clip-path: inset(0 0 0 0);
+	}
+	97% {
+		opacity: 0;
+		clip-path: inset(0 0 0 0);
+	}
+	98%,
+	100% {
+		opacity: 0;
+		clip-path: inset(0 50% 0 50%);
+	}
+}
+@keyframes ld-dot {
+	0% {
+		opacity: 1;
+		transform: translate(0, 0);
+	}
+	6% {
+		transform: translate(0, 0);
+	}
+	12% {
+		transform: translate(0, -14px);
+	}
+	18%,
+	24% {
+		transform: translate(0, 0);
+	}
+	30% {
+		transform: translate(0, -14px);
+	}
+	36%,
+	42% {
+		opacity: 1;
+		transform: translate(0, 0);
+	}
+	50%,
+	60% {
+		opacity: 1;
+		transform: var(--to);
+	}
+	62%,
+	95% {
+		opacity: 0;
+		transform: var(--to);
+	}
+	95.1% {
+		opacity: 0;
+		transform: translate(0, 0);
+	}
+	100% {
+		opacity: 1;
+		transform: translate(0, 0);
+	}
+}

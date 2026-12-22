@@ -8,9 +8,24 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/site.webmanifest">
   <meta name="theme-color" content="#003D20">
+  <link rel="stylesheet" href="./loader.css">
   <title>Tezroq</title>
 </head>
 <body>
+  <div id="loader" class="ld" data-loader>
+    <svg viewBox="0 0 661 552" aria-hidden="true">
+      <g transform="translate(191 8) scale(1.25)">
+        <path class="ld-bag ld-handle" fill-rule="evenodd" d="M48 64C48 28.65 76.65 0 112 0S176 28.65 176 64V74H48ZM71 64H153A41 41 0 0 0 71 64Z"/>
+        <path class="ld-bag" d="M38 64H186C207 64 224 81 224 102V190C224 211 207 228 186 228H72L23 260C18 263.3 12.5 259.7 13.6 253.8L20 223.5C7 216.9 0 205 0 190V102C0 81 17 64 38 64Z"/>
+        <path class="ld-smile" d="M50 144C44 137 47 127 55 125.5C60 124.3 64 126 68 130.5C90 156.5 134 156.5 156 130.5C160 126 164 124.3 169 125.5C177 127 180 137 174 144C143 183 81 183 50 144Z"/>
+        <circle class="ld-dot" cx="68" cy="146" r="13"/>
+        <circle class="ld-dot ld-dot-2" cx="112" cy="146" r="13"/>
+        <circle class="ld-dot ld-dot-3" cx="156" cy="146" r="13"/>
+      </g>
+      <g class="ld-word" transform="translate(8 357)" fill-rule="evenodd"><path d="M17 70C6 70 0 64 0 53S6 36 17 36H19V18C19 6 26 0 37 0S55 6 55 18V36H70C81 36 87 42 87 53S81 70 70 70H55V105Q55 119 68 117C79 115 86 122 87 132C88 144 79 150 63 150C35 150 19 134 19 108V70Z"/><path d="M126 97C130 119 155 124 171 113C180 107 186 109 192 116C200 125 196 133 187 139C177 146 164 150 149 150C114 150 90 125 90 90C90 56 115 30 149 30C183 30 205 56 205 82Q205 97 189 97ZM126 77H170C165 53 132 53 126 77Z"/><path d="M226 32H290Q308 32 308 49C308 55 306 59 301 65L257 116H293Q309 116 309 132Q309 148 293 148H225Q207 148 207 131C207 125 210 120 214 115L258 64H226Q210 64 210 48Q210 32 226 32Z"/><path d="M318 49Q318 31 336 31Q351 31 353 46Q363 30 380 30C391 30 397 37 397 49C397 61 390 68 378 68Q354 68 354 94V131Q354 149 336 149Q318 149 318 131Z"/><path d="M458 30C492 30 518 56 518 90S492 150 458 150S398 124 398 90S424 30 458 30ZM458 65C444 65 434 76 434 90S444 115 458 115S482 104 482 90S472 65 458 65Z"/><path d="M609 43Q611 31 627 31Q645 31 645 49V161Q645 167 640 170L617 184Q609 188 609 179V138Q598 150 578 150C548 150 525 124 525 90S548 30 578 30Q597 30 609 43ZM585 65C571 65 561 76 561 90S571 115 585 115S609 104 609 90S599 65 585 65Z"/></g>
+    </svg>
+    <span role="status" class="sr-only">Yuklanmoqda…</span>
+  </div>
   <div id="root"></div>
   <script type="module" src="/main.tsx"></script>
 </body>

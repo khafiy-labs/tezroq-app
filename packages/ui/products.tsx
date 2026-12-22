@@ -6,7 +6,8 @@ import { Button, buttonVariants } from "./button";
 import { DataTable, StatusBadge, toneOf } from "./components";
 import { formatMoney, type Money } from "./format";
 import { ApiError, request, type Store } from "./session";
-import { EmptyState, ErrorState, Skeleton } from "./states";
+import { useLoading } from "./loader";
+import { EmptyState, ErrorState } from "./states";
 
 export type ProductStatus = "draft" | "published" | "archived";
 type Row = {
@@ -37,23 +38,6 @@ export function ProductBadge({
 	);
 }
 
-/** Has the shape of the table that replaces it. */
-function Loading({ ru }: { ru: boolean }) {
-	return (
-		<div className="mt-4 rounded-md border border-divider bg-panel">
-			<output className="sr-only">{ru ? "Загрузка…" : "Yuklanmoqda…"}</output>
-			{["a", "b", "c", "d"].map((row) => (
-				<div
-					key={row}
-					className="flex h-12 items-center border-b border-divider px-3 last:border-b-0"
-				>
-					<Skeleton className="w-1/2" />
-				</div>
-			))}
-		</div>
-	);
-}
-
 /** Shown while the active store is unknown. */
 export function NoStore({
 	ru,
@@ -76,7 +60,7 @@ export function NoStore({
 				onRetry={retry}
 			/>
 		);
-	if (!ready) return <Loading ru={ru} />;
+	if (!ready) return null;
 	return (
 		<Link className="text-link" to="/">
 			{ru ? "Войти и выбрать магазин" : "Kirish va do‘kon tanlash"} →
@@ -98,6 +82,7 @@ export function Products({ store, ru }: { store: Store; ru: boolean }) {
 				{ signal },
 			),
 	});
+	useLoading(products.isPending);
 	const next = products.data?.next_cursor ?? "";
 	const create = store.permissions?.includes("catalog.write") && (
 		<Link
@@ -151,9 +136,7 @@ export function Products({ store, ru }: { store: Store; ru: boolean }) {
 					retry={ru ? "Повторить" : "Qayta urinish"}
 					onRetry={() => void products.refetch()}
 				/>
-			) : products.isPending ? (
-				<Loading ru={ru} />
-			) : !products.data.items.length && !cursor ? (
+			) : products.isPending ? null : !products.data.items.length && !cursor ? (
 				<EmptyState
 					title={ru ? "Товаров пока нет" : "Hali mahsulot yo‘q"}
 					text={

@@ -13,9 +13,9 @@ import { cn } from "./cn";
 import { controlClass, Select, StatusBadge } from "./components";
 import { formatMoney } from "./format";
 import { NavIcon } from "./icons";
+import { useLoading } from "./loader";
 import { type Invitation, Invitations } from "./invitations";
 import { ApiError, request, type Store } from "./session";
-import { Skeleton } from "./states";
 
 type Row = Record<string, unknown>;
 type Result = { data: Row; path: string; permissions: string[] };
@@ -467,8 +467,6 @@ export function Workspace({ page, t, ru, store, waiting }: Props) {
 		</QueryClientProvider>
 	);
 }
-/** Four rows have the height of the empty state. */
-const placeholders = [1, 2, 3, 4];
 function Records({
 	page,
 	ru,
@@ -529,6 +527,7 @@ function Records({
 	});
 	const data = records.error ? undefined : records.data?.data;
 	const loading = waiting || (ready && !data && !records.error);
+	useLoading(loading);
 	const error =
 		records.error instanceof ApiError
 			? records.error.status
@@ -591,9 +590,7 @@ function Records({
 							>
 								<div className="type-small text-muted">{col[index]}</div>
 								<strong className="type-heading tabular-nums">
-									{loading
-										? "…"
-										: display(data?.[col[0]], col[0], data?.currency, ru)}
+									{display(data?.[col[0]], col[0], data?.currency, ru)}
 								</strong>
 							</div>
 						))}
@@ -618,7 +615,7 @@ function Records({
 									? "На странице"
 									: "Sahifada"}
 						{" · "}
-						{loading ? "…" : visible.length}
+						{visible.length}
 					</strong>
 					<Button
 						variant="secondary"
@@ -695,25 +692,6 @@ function Records({
 							</tr>
 						</thead>
 						<tbody>
-							{loading &&
-								placeholders.map((row) => (
-									<tr
-										key={row}
-										className="h-14 border-b border-divider last:border-b-0 max-sm:block max-sm:p-4"
-									>
-										{source.columns.map(([key], i) => (
-											<td
-												key={key}
-												className={cn(
-													"max-sm:py-1.5 sm:px-4",
-													i > 0 ? "max-sm:hidden" : "max-sm:block",
-												)}
-											>
-												<Skeleton className="w-2/3" />
-											</td>
-										))}
-									</tr>
-								))}
 							{visible.map((row) => (
 								<tr
 									key={String(
@@ -786,11 +764,6 @@ function Records({
 						</tbody>
 					</table>
 				</div>
-				{loading && (
-					<output className="sr-only">
-						{ru ? "Загрузка…" : "Yuklanmoqda…"}
-					</output>
-				)}
 				{!loading && !visible.length && (
 					<div
 						className="flex min-h-56 flex-col items-center justify-center gap-3 p-5 text-center text-muted"

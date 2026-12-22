@@ -1,5 +1,5 @@
 import { CircleCheck, CircleMinus } from "lucide-react";
-import { Overview, OverviewSkeleton, type Snapshot } from "./admin";
+import { Overview, type Snapshot } from "./admin";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect } from "react";
 import { Button } from "./button";
@@ -10,7 +10,8 @@ const check = "size-4.5 accent-accent";
 const checkLabel = "flex items-center gap-2 type-small font-semibold text-ink";
 import { storePreviewStyle, storeTheme } from "./store-theme";
 import { NavIcon } from "./icons";
-import { ErrorState, Skeleton } from "./states";
+import { useLoading } from "./loader";
+import { ErrorState } from "./states";
 import {
 	ApiError,
 	type Language,
@@ -72,7 +73,9 @@ function Settings({ store, lang }: { store: Store; lang: Language }) {
 				([, enabled]) => !enabledOnly || enabled,
 			);
 		},
+		placeholderData: (old) => old,
 	});
+	useLoading(config.isPending);
 	return (
 		<div className="mt-5 rounded-md border border-divider bg-panel shadow-card p-4">
 			<strong className="mb-3 block type-heading">
@@ -143,12 +146,7 @@ export function StoreSwitch({
 }) {
 	const label = lang === "ru" ? "Магазин" : "Do‘kon";
 	const box = "flex h-(--size-tap) w-full min-w-0 items-center md:w-60";
-	if (!stores)
-		return (
-			<span className={box}>
-				<Skeleton className="h-4 w-36" />
-			</span>
-		);
+	if (!stores) return <span className={box} />;
 	const [only] = stores;
 	if (!only) return <span className={box} />;
 	const active = stores.find((s) => s.active);
@@ -213,23 +211,11 @@ export function StorePanel({
 		return (
 			<Failure error={list.error} lang={lang} retry={() => list.refetch()} />
 		);
-	if (list.isPending)
-		return (
-			<output className="sr-only">
-				{lang === "ru" ? "Загрузка…" : "Yuklanmoqda…"}
-			</output>
-		);
+	if (list.isPending) return null;
 	const { stores } = list.data;
 	if (!stores.length) return <CreateStore lang={lang} />;
 	const store = stores.find((s) => s.active);
-	if (switching)
-		return (
-			<OverviewSkeleton
-				create={create}
-				ru={lang === "ru"}
-				permissions={store?.permissions}
-			/>
-		);
+	if (switching) return null;
 	if (!store)
 		return (
 			<p className="text-muted">
@@ -316,15 +302,10 @@ function Dashboard({
 				"stores/" + encodeURIComponent(store.store_id) + "/dashboard",
 				{ signal },
 			),
+		placeholderData: (old) => old,
 	});
-	if (query.isPending)
-		return (
-			<OverviewSkeleton
-				create={create}
-				ru={lang === "ru"}
-				permissions={store.permissions}
-			/>
-		);
+	useLoading(query.isPending);
+	if (query.isPending) return null;
 	if (query.error)
 		return (
 			<div>
@@ -383,6 +364,7 @@ export function Design({ lang }: { lang: Language }) {
 		});
 		return () => controller.abort();
 	}, [loading]);
+	useLoading(!source && !error);
 	if (error)
 		return (
 			<Failure
@@ -395,12 +377,7 @@ export function Design({ lang }: { lang: Language }) {
 				}}
 			/>
 		);
-	if (!source)
-		return (
-			<p aria-busy="true" className="mt-4 text-muted">
-				…
-			</p>
-		);
+	if (!source) return null;
 	const { path, name, settings } = source;
 	const fields = [
 		["open", "Do‘kon ochiq", "Магазин открыт"],
@@ -443,7 +420,9 @@ export function Design({ lang }: { lang: Language }) {
 					disabled={busy}
 					className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0"
 				>
-					<legend className="mb-4 p-0 type-heading text-ink">{name}</legend>
+					<legend className="mb-4 p-0 type-heading text-ink">
+						{ru ? "Оформление витрины" : "Vitrina ko‘rinishi"}
+					</legend>
 					<p className="m-0">
 						<label className={checkLabel}>
 							{ru ? "Цвет" : "Rang"}{" "}
