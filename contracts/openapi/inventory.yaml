@@ -89,6 +89,34 @@ paths:
                         order_id: {type: string}
                         stock_review_at: {type: string}
         default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/inventory/warehouses:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      description: inventory.read. Store warehouses by name. A branch-scoped member gets only the warehouses of assigned branches.
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
+        - {name: cursor, in: query, schema: {type: string}}
+      responses:
+        '200':
+          description: Page with empty next_cursor at end
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  next_cursor: {type: string}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, branch_name]
+                      properties:
+                        id: {type: string, format: uuid}
+                        name: {type: string}
+                        branch_name: {type: string}
+        default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/inventory/movements:
     parameters:
       - {name: store_id, in: path, required: true, schema: {type: string, format: uuid}}
