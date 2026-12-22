@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
+	// Without motion the loader closes when the data arrives. loading.spec.ts checks the motion.
+	use: { contextOptions: { reducedMotion: "reduce" } },
 	outputDir: "../node_modules/.test-results",
 	projects: [
 		{ name: "desktop", testIgnore: "purchase.spec.ts" },

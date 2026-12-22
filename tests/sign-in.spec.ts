@@ -520,5 +520,5 @@ test("a refused store switch leaves the selector open", async ({ page }) => {
 	});
 	await page.goto(`${origin}/admin`);
 	await expect(page.getByLabel("Do‘kon")).toHaveValue("");
-	await expect(page.getByText("Yuklanmoqda…")).toHaveCount(0);
+	await expect(page.locator("[data-loader]")).toBeHidden();
 });

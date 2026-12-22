@@ -1,5 +1,5 @@
 import { NavIcon } from "./icons";
-import { ScreenLoader, useAnyLoading, useLoading } from "./loader";
+import { useAnyLoading, useLoading, useScreenLoader } from "./loader";
 import { Navigation } from "./navigation";
 import { Workspace } from "./workspace";
 import { Account } from "./account";
@@ -180,6 +180,10 @@ export function mount(
 		const opening = !signedOut && (stores.isPending || !!pick);
 		const loading =
 			admin && (leave || opening || (!signedOut && (switching || partLoading)));
+		useScreenLoader(loading, {
+			dark,
+			label: lang === "ru" ? "Загрузка…" : "Yuklanmoqda…",
+		});
 		const [compact, setCompact] = useState(false);
 		const language = (id: string) => (
 			<label
@@ -261,9 +265,6 @@ export function mount(
 					"max-md:pb-[calc(7rem+var(--tg-safe-bottom,0px))]",
 				)}
 			>
-				{loading && (
-					<ScreenLoader ru={lang === "ru"} delay={!leave && !opening} />
-				)}
 				<a
 					className="fixed -top-40 start-4 z-50 rounded-sm border border-border bg-panel px-3 py-2 text-ink focus:top-4"
 					href="#content"

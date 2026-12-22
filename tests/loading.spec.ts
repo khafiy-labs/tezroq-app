@@ -11,7 +11,11 @@ const permissions = [
 ];
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-async function serve(page: Page, names = ["Atlas", "Baraka"]) {
+async function serve(
+	page: Page,
+	names = ["Atlas", "Baraka"],
+	time = () => 250,
+) {
 	let active = "a";
 	await page.route(origin + "/**", async (route) => {
 		const { pathname } = new URL(route.request().url());
@@ -22,7 +26,7 @@ async function serve(page: Page, names = ["Atlas", "Baraka"]) {
 					(pathname.startsWith("/assets/") ? pathname : "/index.html"),
 			});
 		const path = pathname.replace("/api/v1/", "");
-		await wait(250);
+		await wait(time());
 		if (path === "session/store") {
 			active = route.request().postDataJSON().store_id;
 			return route.fulfill({ json: {} });
@@ -88,14 +92,17 @@ for (const width of [390, 1440])
 			// The swap from the system font to the web font also moves text.
 			await page.route("**/*.woff2", (route) => route.abort());
 			await page.setViewportSize({ width, height: 900 });
-			// Counts the loaders: a second one is a flash between two requests.
+			// Counts how many times the loader closes. A second time is a flash.
 			await page.addInitScript(() => {
-				const seen = new Set<Element>();
-				Object.assign(window, { seen });
-				new MutationObserver(() => {
-					const el = document.querySelector("[data-loader]");
-					if (el) seen.add(el);
-				}).observe(document, { childList: true, subtree: true });
+				Object.assign(window, { closings: 0 });
+				document.addEventListener("DOMContentLoaded", () => {
+					const loader = document.querySelector<HTMLElement>("[data-loader]");
+					if (loader)
+						new MutationObserver(() => {
+							if (loader.hidden)
+								(window as unknown as { closings: number }).closings++;
+						}).observe(loader, { attributeFilter: ["hidden"] });
+				});
 			});
 			await page.goto(origin + path);
 			await expect(loader(page)).toBeVisible();
@@ -112,13 +119,13 @@ for (const width of [390, 1440])
 					[width, 900],
 				),
 			).toBe(true);
-			await expect(loader(page)).toHaveCount(0);
+			await expect(loader(page)).toBeHidden();
 			const ready = await places(page);
 			await wait(300);
 			expect(await places(page)).toEqual(ready);
 			expect(
 				await page.evaluate(
-					() => (window as unknown as { seen: Set<Element> }).seen.size,
+					() => (window as unknown as { closings: number }).closings,
 				),
 			).toBe(1);
 			expect(
@@ -127,16 +134,16 @@ for (const width of [390, 1440])
 		});
 
 test("a store switch and a new page show the loader", async ({ page }) => {
-	await serve(page);
+	await serve(page, undefined, () => 500);
 	await page.goto(origin + "/orders");
-	await expect(loader(page)).toHaveCount(0);
+	await expect(loader(page)).toBeHidden();
 	await page.getByRole("banner").getByLabel("Do‘kon").selectOption("b");
 	await expect(loader(page)).toBeVisible();
 	await expect(page.getByTitle("b-order-0")).toBeVisible();
-	await expect(loader(page)).toHaveCount(0);
+	await expect(loader(page)).toBeHidden();
 	await page.getByRole("link", { name: "Mijozlar" }).first().click();
 	await expect(loader(page)).toBeVisible();
-	await expect(loader(page)).toHaveCount(0);
+	await expect(loader(page)).toBeHidden();
 	await expect(page.locator("tbody tr")).toHaveCount(6);
 });
 
@@ -144,11 +151,11 @@ test("a refresh keeps the rows", async ({ page }) => {
 	await serve(page);
 	await page.goto(origin + "/orders");
 	await expect(page.locator("tbody tr")).toHaveCount(6);
-	await expect(loader(page)).toHaveCount(0);
+	await expect(loader(page)).toBeHidden();
 	const answer = page.waitForResponse("**/orders");
 	await page.getByRole("button", { name: "Yangilash" }).click();
 	await expect(page.locator("tbody tr")).toHaveCount(6);
-	await expect(loader(page)).toHaveCount(0);
+	await expect(loader(page)).toBeHidden();
 	await answer;
 	await expect(page.locator("tbody tr")).toHaveCount(6);
 });
@@ -183,4 +190,42 @@ test("a failed switch keeps the store", async ({ page }) => {
 	await expect(page.getByRole("alert")).toContainText("Ruxsat yo‘q");
 	await expect(select).toHaveValue("a");
 	await expect(page.getByRole("main").getByTitle("a-order-0")).toBeVisible();
+});
+
+test.describe("with motion", () => {
+	test.use({ contextOptions: { reducedMotion: "no-preference" } });
+	test("the loader closes after the smile", async ({ page }) => {
+		let time = 0;
+		await serve(page, undefined, () => time);
+		// Keeps the shape of the smile at the moment when the loader starts to close.
+		await page.addInitScript(() => {
+			const smiles: string[] = [];
+			Object.assign(window, { smiles });
+			new MutationObserver(() => {
+				const smile = document.querySelector("[data-closing] .ld-smile");
+				if (smile) smiles.push(getComputedStyle(smile).clipPath);
+			}).observe(document, {
+				subtree: true,
+				attributeFilter: ["data-closing"],
+			});
+		});
+		const smiles = () =>
+			page.evaluate(() => (window as unknown as { smiles: string[] }).smiles);
+		await page.goto(origin + "/orders");
+		await expect(page.locator("tbody tr")).toHaveCount(6);
+		await expect(loader(page)).toBeVisible();
+		expect(await smiles()).toEqual([]);
+		await expect(loader(page)).toBeHidden();
+		expect(await smiles()).toEqual(["inset(0px)"]);
+		// A fast page opens without the loader.
+		await page.getByRole("link", { name: "Mijozlar" }).first().click();
+		await expect(page.locator("tbody tr")).toHaveCount(6);
+		await wait(400);
+		expect(await smiles()).toHaveLength(1);
+		time = 500;
+		await page.getByRole("link", { name: "Buyurtmalar" }).first().click();
+		await expect(loader(page)).toBeVisible();
+		await expect(loader(page)).toBeHidden();
+		expect(await smiles()).toEqual(["inset(0px)", "inset(0px)"]);
+	});
 });
