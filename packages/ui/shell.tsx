@@ -1,4 +1,5 @@
 import { NavIcon } from "./icons";
+import { useAnyLoading, useLoading, useScreenLoader } from "./loader";
 import { Navigation } from "./navigation";
 import { Workspace } from "./workspace";
 import { Account } from "./account";
@@ -176,6 +177,14 @@ export function mount(
 		// Keep the place of the store name while the stores load.
 		const showStore = admin && !signedOut && (!!known || stores.isPending);
 		const waiting = stores.isPending || switching || !!pick;
+		// Holds the loader until the parts of the page start their own requests.
+		useLoading(admin && !signedOut && waiting);
+		const partLoading = useAnyLoading();
+		const opening = !signedOut && (stores.isPending || !!pick);
+		const screen = admin && (leave || opening || (!signedOut && switching));
+		const loading = screen || (admin && !signedOut && partLoading);
+		const label = lang === "ru" ? "Загрузка…" : "Yuklanmoqda…";
+		useScreenLoader({ screen, part: partLoading }, { dark, label });
 		const [compact, setCompact] = useState(false);
 		// The form has its own heading and, on a phone, its own bottom panel.
 		const form = page === "product-new";
@@ -382,83 +391,97 @@ export function mount(
 								/>
 							</div>
 						)}
-						{admin && !signedOut && (page === "home" || page === "create") && (
-							<StorePanel
-								lang={lang}
-								create={page === "create"}
-								switching={switching || !!pick}
-							/>
+						{loading && (
+							<output
+								data-page-loader
+								className="absolute inset-x-0 top-48 mx-auto size-8 rounded-full border-3 border-divider border-t-accent transition-opacity delay-300 duration-150 motion-safe:animate-spin starting:opacity-0"
+							>
+								<span className="sr-only">{label}</span>
+							</output>
 						)}
-						{admin && !signedOut && page === "menu" && (
-							<>
-								<Menu ru={lang === "ru"} t={t} permissions={permissions} />
-								{showStore && !telegram && (
-									<div className="mb-4 md:hidden">
-										{language("menu-language")}
-									</div>
-								)}
-								{known && (
-									<Account
-										ru={lang === "ru"}
-										trigger={<Button variant="secondary" size="block" />}
-									>
-										<NavIcon name="account" />
-										{lang === "ru" ? "Аккаунт" : "Hisob"}
-									</Account>
-								)}
-							</>
-						)}
-						{leave ? null : admin && page === "invite" ? (
-							<AcceptInvitation ru={lang === "ru"} />
-						) : !admin && page && catalog ? (
-							catalog(lang === "ru", page)
-						) : page === "design" ? (
-							waiting ? null : (
-								<Design key={store?.store_id} lang={lang} />
-							)
-						) : page === "products" || form ? (
-							store ? (
-								form ? (
-									<ProductForm
-										key={store.store_id}
-										store={store}
-										ru={lang === "ru"}
+						<div className={cn(loading && "opacity-0")}>
+							{admin &&
+								!signedOut &&
+								(page === "home" || page === "create") && (
+									<StorePanel
+										lang={lang}
+										create={page === "create"}
+										switching={switching || !!pick}
 									/>
+								)}
+							{admin && !signedOut && page === "menu" && (
+								<>
+									<Menu ru={lang === "ru"} t={t} permissions={permissions} />
+									{showStore && !telegram && (
+										<div className="mb-4 md:hidden">
+											{language("menu-language")}
+										</div>
+									)}
+									{known && (
+										<Account
+											ru={lang === "ru"}
+											trigger={<Button variant="secondary" size="block" />}
+										>
+											<NavIcon name="account" />
+											{lang === "ru" ? "Аккаунт" : "Hisob"}
+										</Account>
+									)}
+								</>
+							)}
+							{leave ? null : admin && page === "invite" ? (
+								<AcceptInvitation ru={lang === "ru"} />
+							) : !admin && page && catalog ? (
+								catalog(lang === "ru", page)
+							) : page === "design" ? (
+								waiting ? null : (
+									<Design key={store?.store_id} lang={lang} />
+								)
+							) : page === "products" || form ? (
+								store ? (
+									form ? (
+										<ProductForm
+											key={store.store_id}
+											store={store}
+											ru={lang === "ru"}
+										/>
+									) : (
+										<Products
+											key={store.store_id}
+											store={store}
+											ru={lang === "ru"}
+										/>
+									)
 								) : (
-									<Products
-										key={store.store_id}
-										store={store}
+									<NoStore
 										ru={lang === "ru"}
+										failed={stores.isError}
+										ready={!waiting}
+										retry={() => void stores.refetch()}
 									/>
 								)
-							) : (
-								<NoStore
+							) : admin &&
+								page &&
+								!["home", "create", "menu"].includes(page) ? (
+								<Workspace
+									key={page + (store?.store_id ?? "")}
+									page={page}
+									t={t}
 									ru={lang === "ru"}
-									failed={stores.isError}
-									ready={!waiting}
-									retry={() => void stores.refetch()}
+									store={store}
+									waiting={waiting}
 								/>
-							)
-						) : admin && page && !["home", "create", "menu"].includes(page) ? (
-							<Workspace
-								key={page + (store?.store_id ?? "")}
-								page={page}
-								t={t}
-								ru={lang === "ru"}
-								store={store}
-								waiting={waiting}
-							/>
-						) : (
-							page &&
-							!["home", "create", "menu"].includes(page) && (
-								<div className="flex min-h-60 flex-col items-center justify-center gap-3 rounded-md border border-divider bg-panel p-6 text-center text-muted">
-									<span className="rounded-full bg-accent-soft p-4 text-link">
-										<NavIcon name={page} />
-									</span>
-									<p>{t.empty}</p>
-								</div>
-							)
-						)}
+							) : (
+								page &&
+								!["home", "create", "menu"].includes(page) && (
+									<div className="flex min-h-60 flex-col items-center justify-center gap-3 rounded-md border border-divider bg-panel p-6 text-center text-muted">
+										<span className="rounded-full bg-accent-soft p-4 text-link">
+											<NavIcon name={page} />
+										</span>
+										<p>{t.empty}</p>
+									</div>
+								)
+							)}
+						</div>
 					</main>
 				</div>
 				{telegram && (
