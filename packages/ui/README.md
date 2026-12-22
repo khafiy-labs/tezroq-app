@@ -4,11 +4,12 @@ Shared React components for the admin and the storefront. Styling comes only fro
 
 | Import | What |
 |---|---|
-| `@tezroq/ui/button` | `Button` (`primary`, `secondary`, `ghost`, `danger`; `md`, `sm`, `block`) |
-| `@tezroq/ui/components` | `DynamicForm`, `FieldRenderer`, `FormField`, `MoneyInput`, `QuantityInput` (both take an `affix`), `MediaUploader` (image list, file button and drop area; the owner uploads), `VariantBuilder` (values as chips), `FilterBar`, `DataTable`, `StatusBadge` + `toneOf`, `PermissionGate`, `FeatureGate`, `ActivityTimeline`, `ConfirmDialog` (Base UI) |
+| `@tezroq/ui/button` | `Button` (`primary`, `secondary`, `ghost`, `danger`, `danger-soft`; `md`, `sm`, `block`) |
+| `@tezroq/ui/components` | `DynamicForm`, `FieldRenderer`, `FormField`, `MoneyInput`, `QuantityInput` (both take an `affix`), `MediaUploader` (image list, file button and drop area; the owner uploads), `VariantBuilder` (values as chips), `FilterBar`, `DataTable`, `StatusBadge` + `toneOf`, `PermissionGate`, `FeatureGate`, `ActivityTimeline`, `ConfirmDialog` (Base UI; a bottom sheet on a phone, takes fields as `children`, an `error` and an `other` way out) |
 | `@tezroq/ui/form-schema` | Zod schema from field definitions, `uzMessages`, `ruMessages` |
 | `@tezroq/ui/inputs` | `QuantityStepper`, `Switch`, `VariantMatrix` (two attributes), `VariantList` (one or three), `stepQuantity` |
 | `@tezroq/ui/order` | `PriceBreakdown`, `PaymentSummary`, `KpiCard` |
+| `@tezroq/ui/leave` | `useLeaveQuestion` (a form asks before it closes), `mayLeave` (call it before a change of the store or a sign-out) |
 | `@tezroq/ui/states` | `Skeleton`, `EmptyState` (takes an `icon`), `ErrorState`, `OfflineBanner`, `LockedNotice`, `Notice` (result at the top of a form, with one action) |
 | `@tezroq/ui/storefront` | Mini App: `ProductCard`, `VariantPicker`, `ReservationTimer`, `QuoteCard`, `useDocumentScheme` |
 | `@tezroq/ui/store-theme` | `storeTheme`, `applyStoreTheme`, `storePreviewStyle` |

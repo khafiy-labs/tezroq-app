@@ -10,6 +10,7 @@ const check = "size-4.5 accent-accent";
 const checkLabel = "flex items-center gap-2 type-small font-semibold text-ink";
 import { storePreviewStyle, storeTheme } from "./store-theme";
 import { NavIcon } from "./icons";
+import { mayLeave } from "./leave";
 import { useLoading } from "./loader";
 import { ErrorState } from "./states";
 import {
@@ -180,7 +181,10 @@ export function StoreSwitch({
 					value={selected ?? ""}
 					onChange={(e) => {
 						const next = stores.find((s) => s.store_id === e.target.value);
-						if (next) change.mutate(next);
+						if (!next) return;
+						void mayLeave().then((leave) => {
+							if (leave) change.mutate(next);
+						});
 					}}
 				>
 					<option disabled value="">

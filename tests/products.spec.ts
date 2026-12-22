@@ -356,7 +356,6 @@ test("the keyboard fills and publishes the whole form", async ({ page }) => {
 	await keys.type("12000");
 	await next(page.getByLabel("Hisoblash"));
 	await next(page.getByRole("button", { name: /olib tashlash/ }));
-	await next(button(page, "Qo‘shimcha qo‘shish"));
 	await next(button(page, "Qoralama saqlash"));
 	await next(button(page, "E’lon qilish"));
 	await keys.press("Enter");
@@ -386,7 +385,7 @@ test("a language change keeps the form and the unit code", async ({ page }) => {
 	await page.getByRole("combobox", { name: "Til" }).selectOption("ru");
 	await expect(field(page, "Название*")).toHaveValue("Paxta ko‘ylak");
 	await expect(field(page, "Единица измерения*")).toHaveValue("штука");
-	await expect(page.getByText("За 1 штука")).toBeVisible();
+	await expect(page.getByText("За 1 штуку")).toBeVisible();
 	await page.getByLabel("Единица измерения").fill("кг");
 	await button(page, "Сохранить черновик").click();
 	await expect(page.getByText("Черновик сохранён")).toBeVisible();

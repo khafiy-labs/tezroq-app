@@ -1,6 +1,6 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useBlocker } from "@tanstack/react-router";
 import {
 	Check,
 	ChevronLeft,
@@ -10,6 +10,7 @@ import {
 	Trash2,
 } from "lucide-react";
 import {
+	useCallback,
 	useEffect,
 	useRef,
 	useState,
@@ -25,9 +26,13 @@ import {
 	MoneyInput,
 	QuantityInput,
 	Select,
+	SheetGrip,
+	sheetClass,
 } from "./components";
 import { groupMoney, moneyText, parseMoney, parseQuantity } from "./format";
 import { ImageQueue } from "./image-queue";
+import { useLeaveQuestion } from "./leave";
+import { ProductActions, useReopen } from "./product-actions";
 import { ProductImages, readyImages, uploadNote } from "./product-images";
 import {
 	combinationKey,
@@ -46,6 +51,7 @@ import {
 	empty,
 	mergeValues,
 	rowsOf,
+	sameValues,
 	toValues,
 	type Extra,
 	type Values,
@@ -65,6 +71,7 @@ import {
 	type Store,
 } from "./session";
 import { LockedNotice, Notice, OfflineBanner } from "./states";
+import { useClosingConfirmation } from "./telegram";
 
 export const uz = {
 	back: "Mahsulotlar",
@@ -110,6 +117,7 @@ export const uz = {
 	extras: "Qo‘shimchalar",
 	extrasHint: "Xaridor pul to‘lab qo‘shadigan narsa, masalan, sovg‘a qutisi",
 	addExtra: "Qo‘shimcha qo‘shish",
+	add: "Qo‘shish",
 	extraName: "Qo‘shimcha nomi",
 	extraPrice: "Qo‘shimcha narxi",
 	extraKind: "Hisoblash",
@@ -175,6 +183,11 @@ export const uz = {
 	changedText:
 		"Boshqa xodim uni saqlab qo‘ygan. Yangilasangiz, siz yozganlar formada qoladi va farqlarni ko‘rib, qayta saqlaysiz.",
 	backToForm: "Formaga qaytish",
+	leaveDraft: "Qoralamani saqlab chiqasizmi?",
+	leaveLive: "O‘zgarishlarni saqlab chiqasizmi?",
+	leaveText: (name: string) =>
+		`Saqlamasangiz, ${name && `«${name}» uchun `}yozganlaringiz yo‘qoladi.`,
+	leave: "Saqlamay chiqish",
 	refresh: "Yangilash",
 	refreshed: "Yangi versiya olindi",
 	refreshedText:
@@ -229,7 +242,7 @@ export const ru: typeof uz = {
 	costHint: "Только для чтения. Её видят сотрудники с доступом",
 	sharedPrice: "Общая цена",
 	sharedPriceHint: "Для всех вариантов. В списке можно изменить каждую цену",
-	priceHint: (unit) => `За 1 ${unit}`,
+	priceHint: (unit) => `За 1 ${unit === "штука" ? "штуку" : unit}`,
 	som: "сум",
 	stock: "Начальный остаток",
 	stockHint: (warehouse) => `Необязательно. Склад: ${warehouse}`,
@@ -241,6 +254,7 @@ export const ru: typeof uz = {
 	extras: "Дополнения",
 	extrasHint: "Платное дополнение, например подарочная коробка",
 	addExtra: "Добавить дополнение",
+	add: "Добавить",
 	extraName: "Название дополнения",
 	extraPrice: "Цена дополнения",
 	extraKind: "Расчёт",
@@ -305,6 +319,11 @@ export const ru: typeof uz = {
 	changedText:
 		"Его сохранил другой сотрудник. После обновления введённое вами останется в форме. Проверьте различия и сохраните ещё раз.",
 	backToForm: "Вернуться к форме",
+	leaveDraft: "Сохранить черновик и выйти?",
+	leaveLive: "Сохранить изменения и выйти?",
+	leaveText: (name) =>
+		`Если не сохранить, введённые данные${name && ` для «${name}»`} пропадут.`,
+	leave: "Не сохранять",
 	refresh: "Обновить",
 	refreshed: "Получена новая версия",
 	refreshedText:
@@ -347,6 +366,11 @@ function unitCode(text: string) {
 export function unitName(text: string, russian: boolean) {
 	const code = unitCode(text);
 	return units.find(([name]) => name === code)?.[russian ? 1 : 0] ?? code;
+}
+
+/** The unit after a quantity. "шт." fits every number. */
+export function unitAfter(text: string, russian: boolean) {
+	return russian && unitCode(text) === "dona" ? "шт." : unitName(text, russian);
 }
 
 export type Category = { id: string; name: string; parent_id: string | null };
@@ -472,7 +496,7 @@ function mediaOf({ product_images }: Detail) {
 	return product_images.map(({ media_id }) => media_id);
 }
 
-function failure(error: unknown, t: Copy) {
+export function failure(error: unknown, t: Copy) {
 	if (!(error instanceof ApiError)) return t.failed;
 	if (error.status === 0) return t.offline;
 	if (error.code === "SKU_TAKEN") return t.skuTaken;
@@ -497,17 +521,23 @@ const reachable =
 export function Card({
 	title,
 	hint,
+	aside,
 	children,
 }: {
 	title: string;
 	hint?: string;
+	/** A short note or a button at the end of the heading. */
+	aside?: ReactNode;
 	children?: ReactNode;
 }) {
 	return (
 		<section className={card}>
-			<div className="grid gap-0.5">
-				<h2 className="m-0 type-heading text-ink">{title}</h2>
-				{hint && <span className="type-small text-muted">{hint}</span>}
+			<div className="flex items-center justify-between gap-3">
+				<div className="grid min-w-0 gap-0.5">
+					<h2 className="m-0 type-heading text-ink">{title}</h2>
+					{hint && <span className="type-small text-muted">{hint}</span>}
+				</div>
+				{aside}
 			</div>
 			{children}
 		</section>
@@ -587,7 +617,7 @@ function FirstCategory({
 			</Dialog.Trigger>
 			<Dialog.Portal>
 				<Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim" />
-				<Dialog.Popup className="fixed inset-x-0 bottom-0 z-50 rounded-t-lg bg-panel-raised px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] text-ink shadow-pop md:inset-x-auto md:top-1/2 md:bottom-auto md:left-1/2 md:w-[26rem] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-md md:p-5">
+				<Dialog.Popup className={sheetClass}>
 					<form
 						noValidate
 						className="grid gap-3"
@@ -598,10 +628,7 @@ function FirstCategory({
 							void create();
 						}}
 					>
-						<span
-							aria-hidden="true"
-							className="mx-auto h-1 w-9 rounded-full bg-divider md:hidden"
-						/>
+						<SheetGrip />
 						<Dialog.Title className="m-0 type-heading text-ink">
 							{t.firstCategory}
 						</Dialog.Title>
@@ -653,33 +680,43 @@ function FirstCategory({
 	);
 }
 
-/** The link back to the list, the name and the status. */
+export function BackLink({ t }: { t: Copy }) {
+	return (
+		<Link
+			to="/products"
+			className={cn(
+				tap,
+				"inline-flex items-center gap-1 justify-self-start type-small font-semibold text-link no-underline",
+			)}
+		>
+			<ChevronLeft aria-hidden="true" size={18} />
+			{t.back}
+		</Link>
+	);
+}
+/** The link back to the list, the name, the status and the actions. */
 export function ProductHeading({
 	t,
 	title,
 	status,
 	ru: russian,
+	children,
 }: {
 	t: Copy;
 	title: string;
 	status?: ProductStatus;
 	ru: boolean;
+	children?: ReactNode;
 }) {
 	return (
 		<header className="mb-4 grid justify-items-start gap-1">
-			<Link
-				to="/products"
-				className={cn(
-					tap,
-					"inline-flex items-center gap-1 type-small font-semibold text-link no-underline",
-				)}
-			>
-				<ChevronLeft aria-hidden="true" size={18} />
-				{t.back}
-			</Link>
-			<div className="flex flex-wrap items-center gap-3">
-				<h1 className="m-0 type-title-lg text-ink">{title}</h1>
-				{status && <ProductBadge status={status} ru={russian} />}
+			<BackLink t={t} />
+			<div className="flex w-full items-start gap-3 md:flex-wrap">
+				<div className="flex min-h-(--size-tap) min-w-0 flex-1 flex-wrap items-center gap-3">
+					<h1 className="m-0 min-w-0 type-title-lg text-ink">{title}</h1>
+					{status && <ProductBadge status={status} ru={russian} />}
+				</div>
+				{children}
 			</div>
 		</header>
 	);
@@ -759,6 +796,14 @@ export function ProductForm({
 		fresh: Values;
 	}>();
 	const [failures, setFailures] = useState(0);
+	/** The open question about leaving, when the page does not navigate. */
+	const [asked, setAsked] = useState<{
+		proceed: () => void;
+		reset: () => void;
+	}>();
+	const focusError = useRef(false);
+	/** The save of the leave dialog failed, so the focus goes to the error. */
+	const saveFailed = useRef(false);
 	const busy = useRef(false);
 	const form = useRef<HTMLFormElement>(null);
 	const message = useRef<HTMLDivElement>(null);
@@ -802,11 +847,36 @@ export function ProductForm({
 			? errors[key]
 			: undefined;
 	const dirty =
-		typed !== (saved ?? empty) ||
+		!sameValues(typed, saved ?? empty) ||
 		[...draft.images].sort().join() !== [...savedImages].sort().join();
-	/** Not a draft: one button saves the changes, and an archived product stays there. */
+	/** Leaving loses something. An upload is not a part of the product yet. */
+	const unsaved = dirty || !!uploading;
+	const guarded = unsaved || saving;
+	const blocker = useBlocker({
+		shouldBlockFn: ({ current, next }) =>
+			guarded && current.pathname !== next.pathname,
+		enableBeforeUnload: guarded,
+		withResolver: true,
+	});
+	useClosingConfirmation(guarded);
+	const ask = useCallback(
+		() =>
+			new Promise<boolean>((resolve) => {
+				const answer = (leave: boolean) => () => {
+					setAsked(undefined);
+					resolve(leave);
+				};
+				setAsked({ proceed: answer(true), reset: answer(false) });
+			}),
+		[],
+	);
+	useLeaveQuestion(guarded ? ask : undefined);
+	const leaving = blocker.status === "blocked" ? blocker : asked;
+	const reopen = useReopen(store.store_id);
+	/** Not a draft: one button saves the changes. */
 	const isLive = save.status !== "draft";
 	const unit = unitName(typed.unit, russian);
+	const unitShort = unitAfter(typed.unit, russian);
 	// A custom unit stays exactly as typed, so it can contain spaces.
 	const unitText = units.some((names) => names.includes(typed.unit))
 		? unit
@@ -843,21 +913,21 @@ export function ProductForm({
 		if (canUpload) queue.loadPreviews();
 		return () => queue.clear();
 	}, [queue, canUpload]);
+	// Nothing is unsaved after the save, so the employee can go.
 	useEffect(() => {
-		if (!saving) return;
-		const stay = (e: BeforeUnloadEvent) => e.preventDefault();
-		window.addEventListener("beforeunload", stay);
-		return () => window.removeEventListener("beforeunload", stay);
-	}, [saving]);
+		if (leaving && !guarded) leaving.proceed();
+	}, [leaving, guarded]);
 
 	// The effect runs after React renders aria-invalid and enables the fields again.
 	useEffect(() => {
-		if (!failures) return;
+		// A dialog keeps the focus until it closes.
+		if (!failures || !focusError.current || leaving) return;
+		focusError.current = false;
 		const invalid = form.current?.querySelector<HTMLElement>(
 			"[aria-invalid=true], [data-invalid]",
 		);
 		(invalid ?? notice.current)?.focus();
-	}, [failures]);
+	}, [failures, leaving]);
 	/** A closed row hides its fields on a phone, and a hidden field cannot get the focus. */
 	function openRows(test: (row: VariantRow) => boolean) {
 		const keys = rows
@@ -865,15 +935,21 @@ export function ProductForm({
 			.map(({ key }) => key);
 		if (keys.length) setOpened((now) => new Set([...now, ...keys]));
 	}
+	function showFailure() {
+		focusError.current = true;
+		setFailures((count) => count + 1);
+	}
+	/** True when everything is saved. */
 	async function submit(publish: boolean) {
 		// The ref also stops the second click of a double click.
-		if (busy.current || !online || uploading || (isLive && !dirty)) return;
+		if (busy.current || !online || uploading || (isLive && !dirty))
+			return false;
 		setProblem(undefined);
 		if (Object.keys(errors).length) {
 			setShowErrors(true);
 			openRows((row) => rowErrors(row.key).some((key) => errors[key]));
-			setFailures((count) => count + 1);
-			return;
+			showFailure();
+			return false;
 		}
 		busy.current = true;
 		setShowErrors(false);
@@ -886,9 +962,12 @@ export function ProductForm({
 			setRefreshed(undefined);
 			setDone(publish && wasDraft ? "published" : "saved");
 			requestAnimationFrame(() => message.current?.focus());
+			return true;
 		} catch (e) {
-			if (e instanceof ApiError && e.code === versionConflict)
-				return setConflict("open");
+			if (e instanceof ApiError && e.code === versionConflict) {
+				setConflict("open");
+				return false;
+			}
 			const taken =
 				e instanceof ApiError && e.code === "SKU_TAKEN"
 					? (e.fields.find(({ path }) => path === "sku")?.value ??
@@ -901,7 +980,8 @@ export function ProductForm({
 			} else setProblem(e);
 			if (e instanceof PriceError)
 				openRows(({ options }) => e.keys.has(combinationKey(options)));
-			setFailures((count) => count + 1);
+			showFailure();
+			return false;
 		} finally {
 			busy.current = false;
 			setStep(undefined);
@@ -912,6 +992,8 @@ export function ProductForm({
 		setConflict("loading");
 		try {
 			const product = await save.refresh();
+			// The page of an archived product has no form.
+			if (product.status === "archived") return await reopen(product.id);
 			const fresh = toValues(product);
 			if (!fresh) return setProblem(new ApiError(422, "UNUSUAL_VARIANTS"));
 			const before = saved ?? empty;
@@ -925,7 +1007,7 @@ export function ProductForm({
 			setProblem(e);
 		} finally {
 			setConflict(undefined);
-			setFailures((count) => count + 1);
+			showFailure();
 		}
 	}
 
@@ -937,7 +1019,19 @@ export function ProductForm({
 				ru={russian}
 				title={(product || isLive ? saved?.name : "") || t.title}
 				status={canWrite ? save.status : undefined}
-			/>
+			>
+				{canWrite && save.base && (
+					<ProductActions
+						store={store}
+						product={save.base}
+						ru={russian}
+						disabled={saving}
+						unsaved={unsaved}
+						explain={(error) => failure(error, t)}
+						onConflict={() => setConflict("open")}
+					/>
+				)}
+			</ProductHeading>
 		</>
 	);
 	if (!canWrite)
@@ -1209,7 +1303,12 @@ export function ProductForm({
 						className="m-0 grid min-w-0 gap-4 border-0 p-0"
 					>
 						{(canUpload || images.length > 0) && (
-							<Card title={t.images} hint={t.optional}>
+							<Card
+								title={t.images}
+								aside={
+									<span className="type-small text-muted">{t.optional}</span>
+								}
+							>
 								<ProductImages
 									queue={queue}
 									items={images}
@@ -1429,7 +1528,7 @@ export function ProductForm({
 												{(props) => (
 													<QuantityInput
 														{...props}
-														affix={unit}
+														affix={unitShort}
 														pattern={undefined}
 														placeholder="0"
 														className={tap}
@@ -1446,7 +1545,9 @@ export function ProductForm({
 							</div>
 						</Card>
 
-						{product && <StockCard stock={onHand} unit={unit} ru={russian} />}
+						{product && (
+							<StockCard stock={onHand} unit={unitShort} ru={russian} />
+						)}
 
 						<ProductVariants
 							ru={russian}
@@ -1473,7 +1574,7 @@ export function ProductForm({
 									: undefined
 							}
 							opened={opened}
-							unit={unit}
+							unit={unitShort}
 							stock={
 								canStock
 									? {
@@ -1504,7 +1605,35 @@ export function ProductForm({
 							}
 						/>
 
-						<Card title={t.extras} hint={t.extrasHint}>
+						<Card
+							title={t.extras}
+							hint={t.extrasHint}
+							aside={
+								<button
+									ref={addButton}
+									type="button"
+									aria-label={t.addExtra}
+									className={buttonVariants({
+										variant: "secondary",
+										className: cn(tap, "shrink-0"),
+									})}
+									onClick={() => {
+										const key = crypto.randomUUID();
+										newExtra.current = key;
+										set({
+											extras: [
+												...typed.extras,
+												{ key, name: "", price: "", perLine: false },
+											],
+										});
+									}}
+								>
+									<Plus aria-hidden="true" size={18} />
+									<span className="md:hidden">{t.add}</span>
+									<span className="max-md:hidden">{t.addExtra}</span>
+								</button>
+							}
+						>
 							{typed.extras.map((extra) => (
 								<div
 									key={extra.key}
@@ -1591,27 +1720,6 @@ export function ProductForm({
 									</Button>
 								</div>
 							))}
-							<button
-								ref={addButton}
-								type="button"
-								className={buttonVariants({
-									variant: "secondary",
-									className: cn(tap, "justify-self-start"),
-								})}
-								onClick={() => {
-									const key = crypto.randomUUID();
-									newExtra.current = key;
-									set({
-										extras: [
-											...typed.extras,
-											{ key, name: "", price: "", perLine: false },
-										],
-									});
-								}}
-							>
-								<Plus aria-hidden="true" size={18} />
-								{t.addExtra}
-							</button>
 						</Card>
 					</fieldset>
 
@@ -1719,6 +1827,28 @@ export function ProductForm({
 					</div>
 				</div>
 			</form>
+			{leaving && (
+				<ConfirmDialog
+					title={isLive ? t.leaveLive : t.leaveDraft}
+					text={t.leaveText(typed.name.trim())}
+					error={online ? uploading : t.noInternet}
+					cancel={t.backToForm}
+					confirm={saving ? t.saving : isLive ? t.saveChanges : t.saveDraft}
+					confirmDisabled={saving || !online || !!uploading}
+					other={{ label: t.leave, onClick: leaving.proceed }}
+					finalFocus={() => !saveFailed.current}
+					onCancel={() => {
+						saveFailed.current = false;
+						leaving.reset();
+					}}
+					onConfirm={() =>
+						void submit(false).then((done) => {
+							saveFailed.current = !done;
+							if (!done) leaving.reset();
+						})
+					}
+				/>
+			)}
 			{conflict && (
 				<ConfirmDialog
 					title={t.changed}

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
 	all,
+	black,
 	button,
 	field,
 	main,
@@ -9,43 +10,12 @@ import {
 	overflow,
 	second,
 	serve,
+	shirt,
 	shirts,
 	shot,
-	type Product,
+	variant,
 } from "./product-api";
 
-type Variant = Product["variants"][number];
-const variant = (id: string, change: Partial<Variant> = {}): Variant => ({
-	id,
-	version: 1,
-	sku: "KOY-014",
-	barcode: "4780012345678",
-	price_minor: "18900000",
-	combination: [],
-	extras: {},
-	...change,
-});
-const shirt = (change: Partial<Product> = {}): Product => ({
-	id: "shirt",
-	version: 1,
-	name: "Paxta ko‘ylak",
-	category_id: "cat-1",
-	unit: "dona",
-	status: "published",
-	images: [],
-	variants: [variant("plain")],
-	...change,
-});
-/** Qora S, M, L and XL. The server sorts the attribute names. */
-const black = (change: Partial<Variant> = {}) =>
-	["S", "M", "L", "XL"].map((size) =>
-		variant(size, {
-			sku: `KOY-014-QOR-${size}`,
-			barcode: null,
-			combination: ["O‘lcham", size, "Rang", "Qora"],
-			...change,
-		}),
-	);
 type Options = Parameters<typeof serve>[1];
 async function edit(page: Page, options: Options = {}, width = 390) {
 	const server = await serve(page, { products: [shirt()], ...options });

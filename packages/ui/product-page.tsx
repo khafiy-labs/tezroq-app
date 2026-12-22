@@ -11,18 +11,22 @@ import { buttonVariants } from "./button";
 import { formatMoney, type Money } from "./format";
 import { ImageQueue } from "./image-queue";
 import {
+	BackLink,
 	Card,
 	card,
 	categoryPaths,
+	failure,
 	LoadFailed,
 	NoInternet,
 	ProductForm,
 	ProductHeading,
 	ru,
+	unitAfter,
 	unitName,
 	useCategories,
 	uz,
 } from "./product-form";
+import { ProductActions } from "./product-actions";
 import { ProductImages } from "./product-images";
 import {
 	combinationKey,
@@ -49,6 +53,8 @@ const texts = {
 		home: "Bosh sahifaga o‘tish",
 		viewOnly:
 			"Siz faqat ko‘ra olasiz. O‘zgartirish uchun do‘kon egasidan ruxsat so‘rang.",
+		archived:
+			"Mahsulot arxivda. Uni faqat ko‘rish mumkin, qayta sotish uchun nusxa yarating.",
 		failed: "Mahsulotni yuklab bo‘lmadi",
 		noAnswer: "Internet aloqasini tekshiring.",
 		stock: "Qoldiq",
@@ -66,6 +72,8 @@ const texts = {
 		home: "На главную",
 		viewOnly:
 			"Вы можете только смотреть. Чтобы изменять, попросите доступ у владельца магазина.",
+		archived:
+			"Товар в архиве. Его можно только смотреть. Чтобы продавать снова, создайте копию.",
 		failed: "Не удалось загрузить товар",
 		noAnswer: "Проверьте подключение к интернету.",
 		stock: "Остаток",
@@ -74,7 +82,7 @@ const texts = {
 };
 
 /** Bars in the shape of the form. */
-function Loading({ label }: { label: string }) {
+function Loading({ label, t }: { label: string; t: typeof uz }) {
 	const field = (
 		<div className="grid gap-1.5">
 			<Skeleton className="w-20" />
@@ -84,8 +92,9 @@ function Loading({ label }: { label: string }) {
 	return (
 		<>
 			<output className="sr-only">{label}</output>
+			<BackLink t={t} />
 			<div aria-hidden="true" className="grid gap-4">
-				<Skeleton className="mb-2 h-7 w-48" />
+				<Skeleton className="my-2 h-7 w-48" />
 				<div className={card}>
 					<Skeleton className="h-4 w-24" />
 					<div className="flex gap-2">
@@ -127,7 +136,7 @@ function Fields({ items }: { items: [string, ReactNode][] }) {
 	);
 }
 
-/** The product without any control, for an employee who cannot change it. */
+/** The product without a form, for an archived one or an employee who cannot change it. */
 function ProductView({
 	store,
 	product,
@@ -192,7 +201,7 @@ function ProductView({
 						stock.failed ? (
 							<LoadFailed key="stock" t={t} retry={stock.retry} />
 						) : (
-							`${stock.of(id) ?? "…"} ${unit}`
+							`${stock.of(id) ?? "…"} ${unitAfter(product.unit, russian)}`
 						),
 					],
 				]
@@ -208,7 +217,16 @@ function ProductView({
 				ru={russian}
 				title={product.name}
 				status={product.status}
-			/>
+			>
+				{store.permissions?.includes("catalog.write") && (
+					<ProductActions
+						store={store}
+						product={product}
+						ru={russian}
+						explain={(error) => failure(error, t)}
+					/>
+				)}
+			</ProductHeading>
 			<div className="grid min-w-0 gap-4">
 				<LockedNotice>{notice}</LockedNotice>
 				{images.length > 0 && (
@@ -325,7 +343,13 @@ export function ProductPage({
 				title={own.denied}
 				text={own.deniedText}
 				action={
-					<Link to="/" className={action}>
+					<Link
+						to="/"
+						className={buttonVariants({
+							variant: "secondary",
+							className: "mt-2 min-h-(--size-tap)",
+						})}
+					>
 						{own.home}
 					</Link>
 				}
@@ -358,20 +382,27 @@ export function ProductPage({
 		return (
 			<>
 				<NoInternet t={t} />
-				<Loading label={own.loading} />
+				<Loading label={own.loading} t={t} />
 			</>
 		);
 	const { cost, ...rest } = query.data;
 	const product: Detail = can("product.cost_read") ? query.data : rest;
 	const values = toValues(product);
-	if (!can("catalog.write") || !values)
+	const archived = product.status === "archived";
+	if (!can("catalog.write") || !values || archived)
 		return (
 			<ProductView
 				store={store}
 				product={product}
 				values={values}
 				ru={russian}
-				notice={can("catalog.write") ? t.unusual : own.viewOnly}
+				notice={
+					!can("catalog.write")
+						? own.viewOnly
+						: archived
+							? own.archived
+							: t.unusual
+				}
 			/>
 		);
 	return (
