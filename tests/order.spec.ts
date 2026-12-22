@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 
 // The API here follows contracts/openapi/buyer.yaml. database/buyer_test.go runs
 // the same flow against the real API, and real phones are a separate manual check.
@@ -13,34 +13,41 @@ const initData = (user: number) =>
 	}).toString();
 
 type Reply = { status: number; json?: object } | "lost";
-async function shop(page: Page, { delivery = true, user = 7001 } = {}) {
-	await page.addInitScript((data) => {
-		const button = {
-			show() {},
-			hide() {},
-			onClick() {},
-			offClick() {},
-			setParams() {},
-			showProgress() {},
-			hideProgress() {},
-		};
-		Object.assign(window, {
-			Telegram: {
-				WebApp: {
-					platform: "android",
-					initData: data,
-					colorScheme: "light",
-					ready() {},
-					expand() {},
-					onEvent() {},
-					offEvent() {},
-					BackButton: button,
-					MainButton: button,
-					SettingsButton: button,
+async function shop(
+	page: Page | BrowserContext,
+	{ delivery = true, user = 7001 } = {},
+) {
+	await page.addInitScript(
+		({ data, user }) => {
+			const button = {
+				show() {},
+				hide() {},
+				onClick() {},
+				offClick() {},
+				setParams() {},
+				showProgress() {},
+				hideProgress() {},
+			};
+			Object.assign(window, {
+				Telegram: {
+					WebApp: {
+						platform: "android",
+						initData: data,
+						initDataUnsafe: { user: { id: user } },
+						colorScheme: "light",
+						ready() {},
+						expand() {},
+						onEvent() {},
+						offEvent() {},
+						BackButton: button,
+						MainButton: button,
+						SettingsButton: button,
+					},
 				},
-			},
-		});
-	}, initData(user));
+			});
+		},
+		{ data: initData(user), user },
+	);
 	const state = {
 		auth: [] as string[],
 		orders: [] as { key: string; body: Record<string, unknown> }[],
@@ -157,6 +164,10 @@ async function review(page: Page, delivery = true) {
 	await page.getByText("XL").click();
 	await page.getByLabel("Ko‘paytirish").click();
 	await page.getByText("Savatchaga qo‘shish").click();
+	await contact(page, delivery);
+}
+/** Fills the checkout form from the cart. */
+async function contact(page: Page, delivery = true) {
 	await page.getByText("Rasmiylashtirish").click();
 	await page.getByLabel("Ismingiz").fill("Ali");
 	await page.getByLabel("Telefon").fill("+998 90 123 45 67");
@@ -196,7 +207,9 @@ test("product link to a confirmed order in the history", async ({ page }) => {
 		pricing_revision: "rev",
 	});
 	expect(
-		await page.evaluate(() => JSON.stringify({ ...sessionStorage })),
+		await page.evaluate(() =>
+			JSON.stringify([{ ...sessionStorage }, { ...localStorage }]),
+		),
 	).not.toContain("Chilonzor 9");
 	state.status = "confirmed";
 	await page.getByRole("link", { name: "Buyurtmalarim" }).click();
@@ -230,6 +243,26 @@ test("a retry after a lost answer repeats the key", async ({ page }) => {
 	await send(page).click();
 	await expect(page).toHaveURL(`${origin}/status`);
 	expect(state.orders[2].key).not.toBe(state.orders[0].key);
+});
+
+test("a retry after the Mini App was closed repeats the key", async ({
+	page,
+	context,
+}) => {
+	const state = await shop(context);
+	state.replies = ["lost"];
+	await review(page);
+	await send(page).click();
+	await expect(page.getByRole("alert")).toContainText("Javob kelmadi");
+	await page.close();
+	const reopened = await context.newPage();
+	await reopened.goto(`${origin}/?tgWebAppStartParam=atlas_${id}`);
+	await reopened.getByRole("link", { name: "Savatcha" }).click();
+	await contact(reopened);
+	await send(reopened).click();
+	await expect(reopened).toHaveURL(`${origin}/status`);
+	expect(state.orders).toHaveLength(2);
+	expect(state.orders[1]).toEqual(state.orders[0]);
 });
 
 test("refusals are explained and keep the basket", async ({ page }) => {

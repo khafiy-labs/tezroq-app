@@ -138,30 +138,32 @@ export function useShop(slug: string) {
 }
 
 // One key per basket and content. The same tap or a retry after a lost answer
-// repeats the key, so the server returns the first order.
-const basketKey = "tezroq:attempt";
-let attempt = "";
-function basketID() {
+// repeats the key, so the server returns the first order. The basket stays on
+// the device when the Mini App closes, so its ID stays there too.
+const attempts: Record<string, string> = {};
+const basketKey = (slug: string) => `tezroq:attempt:${slug}:${account}`;
+function basketID(slug: string) {
 	try {
-		attempt ||= sessionStorage.getItem(basketKey) ?? "";
+		attempts[slug] ||= localStorage.getItem(basketKey(slug)) ?? "";
 	} catch {
 		/* Keep it in memory. */
 	}
-	if (!attempt) newBasket();
-	return attempt;
+	return attempts[slug] || newBasket(slug);
 }
-function newBasket() {
-	attempt = crypto.randomUUID();
+function newBasket(slug: string) {
+	const id = crypto.randomUUID();
+	attempts[slug] = id;
 	try {
-		sessionStorage.setItem(basketKey, attempt);
+		localStorage.setItem(basketKey(slug), id);
 	} catch {
 		/* Keep it in memory. */
 	}
+	return id;
 }
 export async function placeOrder(slug: string, body: string) {
 	const digest = await crypto.subtle.digest(
 		"SHA-256",
-		new TextEncoder().encode(basketID() + slug + body),
+		new TextEncoder().encode(basketID(slug) + slug + body),
 	);
 	const key = [...new Uint8Array(digest)]
 		.map((b) => b.toString(16).padStart(2, "0"))
@@ -170,7 +172,7 @@ export async function placeOrder(slug: string, body: string) {
 		"shop/" + slug + "/checkout",
 		{ body, key },
 	);
-	newBasket();
+	newBasket(slug);
 	openOrder(order_id);
 }
 
