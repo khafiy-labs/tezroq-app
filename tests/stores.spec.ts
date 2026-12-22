@@ -57,8 +57,12 @@ for (const width of [360, 390, 768, 1440]) {
 		await page.getByRole("checkbox").check();
 		await expect(page.getByText(/alpha/)).toBeVisible();
 		await expect(page.getByText(/hidden/)).toHaveCount(0);
+		// A phone has the language in the menu page.
+		const phone = width < 768;
+		if (phone) await page.getByRole("link", { name: "Menyu" }).click();
 		const pending = page.waitForRequest("**/effective-config");
-		await page.getByRole("combobox").first().selectOption("ru");
+		await page.getByRole("combobox", { name: "Til" }).selectOption("ru");
+		if (phone) await page.getByRole("link", { name: "Главная" }).last().click();
 		const old = await pending;
 		expect(old.headers()["accept-language"]).toBe("ru");
 		const aborted = page.waitForEvent("requestfailed", (r) => r === old);

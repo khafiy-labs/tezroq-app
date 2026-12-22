@@ -48,6 +48,7 @@ for (const [app, link, title, missing] of [
 				"/site.webmanifest",
 			);
 			const language = page.getByRole("combobox", { name: "Til" });
+			await expect(language).toBeVisible();
 			await expect(language).toHaveCSS("padding-right", "36px");
 			await expect(
 				page.locator("header svg.lucide[aria-hidden=true]"),

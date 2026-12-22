@@ -65,7 +65,7 @@ test("email login opens the admin panel under a base path", async ({
 	await expect(page.getByRole("alert")).toContainText("Hali kirilmagan");
 	signedIn = true;
 	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-	await expect(page.getByLabel("Do‘kon")).toHaveValue("a");
+	await expect(page.getByRole("banner")).toContainText("Atlas");
 
 	await page.getByRole("link", { name: "Buyurtmalar" }).first().click();
 	await expect(page).toHaveURL(`${origin}/admin/orders`);
@@ -140,7 +140,7 @@ test("a request that lost the renewal race runs again", async ({ page }) => {
 		return { status: 401 };
 	});
 	await page.goto(`${origin}/admin`);
-	await expect(page.getByLabel("Do‘kon")).toHaveValue("a");
+	await expect(page.getByRole("banner")).toContainText("Atlas");
 });
 
 test("an expired session opens login on every page", async ({ page }) => {
@@ -251,7 +251,7 @@ test("a failed provider login shows its reason", async ({ page }) => {
 	await page.goto(`${origin}/admin/sign-in?error=taken`);
 	await expect(page.getByRole("alert")).toContainText("boshqa foydalanuvchiga");
 	await page.getByRole("button", { name: "Adminkaga qaytish" }).click();
-	await expect(page.getByLabel("Do‘kon")).toHaveValue("a");
+	await expect(page.getByRole("banner")).toContainText("Atlas");
 });
 
 test("a seller links Telegram and returns to the same page", async ({
@@ -314,7 +314,7 @@ test("a new seller creates a store", async ({ page }) => {
 	await page.goto(`${origin}/admin`);
 	await page.getByLabel("Nomi").fill(" Atlas ");
 	await page.getByRole("button", { name: "Do‘kon yaratish" }).click();
-	await expect(page.getByLabel("Do‘kon")).toHaveValue("a");
+	await expect(page.getByRole("banner")).toContainText("Atlas");
 	expect(body).toEqual({ name: "Atlas" });
 });
 
@@ -346,7 +346,7 @@ test("an invited member signs in and accepts", async ({ page }) => {
 	await expect(page.getByRole("alert")).toContainText("Taklif yaroqsiz");
 	status = 200;
 	await accept.click();
-	await expect(page.getByLabel("Do‘kon")).toHaveValue("a");
+	await expect(page.getByRole("banner")).toContainText("Atlas");
 	expect(new URL(page.url()).hash).toBe("");
 	expect(body).toEqual({ token });
 });
