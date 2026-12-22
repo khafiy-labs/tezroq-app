@@ -22,6 +22,12 @@ The Mini App posts the raw `WebApp.initData` string in the `initData` field to
 `/api/v1/auth/telegram` within five minutes. The cookie ends after one idle hour.
 A Mini App identity gives no seller access. The seller login with Telegram is a separate flow.
 
+Telegram accounts on one phone share the cookies of the Mini App. Each buyer request therefore sends the
+Telegram user ID in the `X-Telegram-User` header. The API refuses a session of a different account with 401.
+The header never identifies the buyer. The session does that.
+The table `tezroq.buyers` gives each buyer a separate user and customer profile in each organization.
+See [the buyer API](../contracts/openapi/buyer.yaml).
+
 ## Google and Telegram
 
 The API uses OpenID Connect with the authorization code flow and PKCE. The libraries are `go-oidc` and `golang.org/x/oauth2`.
@@ -106,4 +112,6 @@ Do not include a network that clients can use directly. Such a client can forge 
 Apply migrations 004 and 050 before you update the API.
 Roll back the API first and keep the tables. The previous API refuses the sessions of users without an email.
 Down of 050 removes the provider links and gives each user without an email the address `<user ID>@telegram.invalid`.
+Apply migration 051 before you update the API to a version with buyer orders.
+Down of 051 removes the links between buyers and Telegram and the recipient names. The orders stay.
 Down of 004 removes pending links and sessions.

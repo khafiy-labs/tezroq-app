@@ -9,6 +9,7 @@ import {
 	Store,
 } from "@tezroq/ui/buyer-controls";
 import { Flow, type Line, money, total, useBasket, bar } from "./purchase";
+import { canOrder, enter } from "./buyer";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { formatMoney, type Money } from "@tezroq/ui/format";
@@ -456,6 +457,10 @@ function Buyer({ ru, page }: { ru: boolean; page: string }) {
 	const navigate = useNavigate();
 	const go = (to: string) => void navigate({ to });
 	const basket = useBasket(slug ?? "");
+	// Telegram's signed data expires in five minutes, long before checkout.
+	useEffect(() => {
+		if (canOrder && slug) enter().catch(() => {});
+	}, []);
 	if (page === "catalog")
 		return (
 			<Catalog

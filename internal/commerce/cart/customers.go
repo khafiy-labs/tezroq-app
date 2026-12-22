@@ -32,7 +32,7 @@ func (s Service) customerHTTP(r *http.Request, t pgx.Tx, m access.Member, path, 
 		}
 		if id != "" {
 			contact, err := s.AssignedContact(ctx, t, m.UserID, id)
-			return result{"phone": contact.Phone, "address": contact.Address}, err
+			return result{"phone": contact.Phone, "address": contact.Address, "name": contact.Name}, err
 		}
 		return page(r, t, `SELECT o.id::text AS id,o.status FROM tezroq.orders o
  WHERE o.organization_id=$1 AND o.store_id=$2 AND o.recipient_phone IS NOT NULL AND o.status NOT IN ('completed','cancelled')

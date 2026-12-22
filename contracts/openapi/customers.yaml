@@ -121,7 +121,7 @@ paths:
           description: Success
           content:
             application/json:
-              schema: {type: object, properties: {phone: {type: string}, address: {type: string}}}
+              schema: {type: object, properties: {phone: {type: string}, address: {type: string}, name: {type: string, description: Recipient when it is not the purchaser. Otherwise empty}}}
         default: {$ref: '#/components/responses/Error'}
 components:
   securitySchemes:

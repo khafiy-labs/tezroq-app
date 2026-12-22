@@ -1,0 +1,193 @@
+// Buyer session and order requests. Only a Mini App opened by Telegram has them.
+import { webApp } from "@tezroq/ui/telegram";
+import { useEffect, useState } from "react";
+
+const launch = new URLSearchParams(webApp()?.initData ?? "");
+const proof = launch.get("hash");
+function telegramID() {
+	try {
+		const id = JSON.parse(launch.get("user") ?? "null")?.id;
+		return Number.isSafeInteger(id) && id > 0 && proof ? String(id) : "";
+	} catch {
+		return "";
+	}
+}
+const account = telegramID();
+/** True when Telegram says who the buyer is, so an order can be sent. */
+export const canOrder = !!account;
+
+export class BuyerError extends Error {
+	constructor(
+		/** Zero means that no answer came. */
+		readonly status: number,
+		readonly code = "",
+		readonly fields: { variant_id?: string; available?: string }[] = [],
+	) {
+		super(code);
+	}
+}
+
+/** A stalled connection fails after 20 seconds, so the buyer can retry. */
+async function send(path: string, init: RequestInit) {
+	const limit = new AbortController();
+	const timer = setTimeout(() => limit.abort(), 20_000);
+	try {
+		const response = await fetch("/api/v1/" + path, {
+			cache: "no-store",
+			redirect: "error",
+			...init,
+			signal: limit.signal,
+		});
+		const text = await response.text();
+		return { status: response.status, body: text ? JSON.parse(text) : null };
+	} catch {
+		throw new BuyerError(0);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+function post(action: string, body: object) {
+	return send("auth/" + action, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify(body),
+	});
+}
+
+// The session lasts one hour. Renew it earlier, when the buyer does something.
+const renewAfter = 30 * 60_000;
+const enteredKey = "tezroq:entered";
+let entered: { proof: string | null; at: number } | undefined;
+function lastEntry() {
+	if (entered) return entered;
+	try {
+		return (
+			JSON.parse(sessionStorage.getItem(enteredKey) ?? "null") ?? undefined
+		);
+	} catch {
+		return undefined;
+	}
+}
+async function open() {
+	const last = lastEntry();
+	const same = last?.proof === proof;
+	if (same && Date.now() - last.at < renewAfter) return;
+	// The signed data works once within five minutes. Later only the cookie can continue.
+	let status = same
+		? 401
+		: (await post("telegram", { initData: webApp()?.initData })).status;
+	if (status === 401) status = (await post("refresh", {})).status;
+	if (status !== 204) throw new BuyerError(status);
+	entered = { proof, at: Date.now() };
+	try {
+		sessionStorage.setItem(enteredKey, JSON.stringify(entered));
+	} catch {
+		/* This page still knows the time. */
+	}
+}
+let opening: Promise<void> | undefined;
+/** Opens the session once for all callers. Call it when the Mini App starts. */
+export function enter() {
+	opening ??= open().finally(() => {
+		opening = undefined;
+	});
+	return opening;
+}
+
+export async function buyerRequest<T>(
+	path: string,
+	order?: { body: string; key?: string },
+): Promise<T> {
+	await enter();
+	const headers: Record<string, string> = { "X-Telegram-User": account };
+	if (order) headers["Content-Type"] = "application/json";
+	if (order?.key) headers["Idempotency-Key"] = order.key;
+	const { status, body } = await send(path, {
+		method: order ? "POST" : "GET",
+		headers,
+		body: order?.body,
+	});
+	if (status >= 400)
+		throw new BuyerError(status, body?.error?.code, body?.error?.fields);
+	return body;
+}
+
+export type Shop = {
+	open: boolean;
+	require_name: boolean;
+	require_phone: boolean;
+	delivery: { zones: { zone: string; fee_minor: string }[] } | null;
+};
+/** Store settings for the checkout form, or undefined until they load. */
+export function useShop(slug: string) {
+	const [shop, setShop] = useState<Shop>();
+	useEffect(() => {
+		if (!canOrder || !slug) return;
+		let live = true;
+		// The server checks every rule again, so the form works without them.
+		send("shop/" + slug, { credentials: "omit" })
+			.then(({ status, body }) => {
+				if (live && status === 200) setShop(body);
+			})
+			.catch(() => {});
+		return () => {
+			live = false;
+		};
+	}, [slug]);
+	return shop;
+}
+
+// One key per basket and content. The same tap or a retry after a lost answer
+// repeats the key, so the server returns the first order.
+const basketKey = "tezroq:attempt";
+let attempt = "";
+function basketID() {
+	try {
+		attempt ||= sessionStorage.getItem(basketKey) ?? "";
+	} catch {
+		/* Keep it in memory. */
+	}
+	if (!attempt) newBasket();
+	return attempt;
+}
+function newBasket() {
+	attempt = crypto.randomUUID();
+	try {
+		sessionStorage.setItem(basketKey, attempt);
+	} catch {
+		/* Keep it in memory. */
+	}
+}
+export async function placeOrder(slug: string, body: string) {
+	const digest = await crypto.subtle.digest(
+		"SHA-256",
+		new TextEncoder().encode(basketID() + slug + body),
+	);
+	const key = [...new Uint8Array(digest)]
+		.map((b) => b.toString(16).padStart(2, "0"))
+		.join("");
+	const { order_id } = await buyerRequest<{ order_id: string }>(
+		"shop/" + slug + "/checkout",
+		{ body, key },
+	);
+	newBasket();
+	openOrder(order_id);
+}
+
+const orderKey = "tezroq:order";
+let shown = "";
+export function openOrder(id: string) {
+	shown = id;
+	try {
+		sessionStorage.setItem(orderKey, id);
+	} catch {
+		/* The page shows it until a reload. */
+	}
+}
+export function openedOrder() {
+	try {
+		return shown || (sessionStorage.getItem(orderKey) ?? "");
+	} catch {
+		return shown;
+	}
+}

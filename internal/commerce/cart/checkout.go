@@ -38,6 +38,10 @@ type CheckoutRequest struct {
 	Warehouse, Contact, PricingRevision string
 	SettingsVersion                     int64
 	Media                               []string
+	// Recipient is set only when another person receives the order.
+	Recipient string `json:",omitempty"`
+	// buyer skips the membership check for a verified buyer session.
+	buyer bool
 }
 
 // Checkout runs inside the caller's transaction. A savepoint protects callers
@@ -58,7 +62,11 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 	}
 	var id string
 	err = pgx.BeginFunc(ctx, tx, func(t pgx.Tx) error {
-		stock, err := inventory.AuthorizeOrder(ctx, t, actor, org, shop, r.Warehouse)
+		authorize := inventory.AuthorizeOrder
+		if r.buyer {
+			authorize = inventory.AuthorizeBuyer
+		}
+		stock, err := authorize(ctx, t, actor, org, shop, r.Warehouse)
 		if errors.Is(err, inventory.ErrDenied) {
 			return ErrForbidden
 		}
@@ -143,8 +151,8 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		if err != nil {
 			return err
 		}
-		_, err = t.Exec(ctx, `INSERT INTO tezroq.orders(organization_id,store_id,id,actor_id,request_key,request_hash,contact,currency,total,reservation_id,media_ids,source,policy_version,pricing_revision,branch_id,recipient_phone,delivery_zone,delivery_minor,required_advance)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::text[]::uuid[],'{}'),$12,$13,$14,$15,nullif($16,''),nullif($17,''),$18,$19)`, org, shop, id, actor, key, hash[:], r.Contact, currency, estimate.Total, reservation, r.Media, r.Draft.Source, version, estimate.Version, branch, phone, zone, estimate.Delivery, estimate.Advance)
+		_, err = t.Exec(ctx, `INSERT INTO tezroq.orders(organization_id,store_id,id,actor_id,request_key,request_hash,contact,currency,total,reservation_id,media_ids,source,policy_version,pricing_revision,branch_id,recipient_phone,delivery_zone,delivery_minor,required_advance,recipient_name)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::text[]::uuid[],'{}'),$12,$13,$14,$15,nullif($16,''),nullif($17,''),$18,$19,nullif($20,''))`, org, shop, id, actor, key, hash[:], r.Contact, currency, estimate.Total, reservation, r.Media, r.Draft.Source, version, estimate.Version, branch, phone, zone, estimate.Delivery, estimate.Advance, r.Recipient)
 		if err != nil {
 			return err
 		}

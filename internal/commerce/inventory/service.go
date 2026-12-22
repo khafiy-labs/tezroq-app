@@ -330,6 +330,33 @@ func AuthorizeOrder(ctx context.Context, tx pgx.Tx, actor, org, shop, warehouse 
 	return o, nil
 }
 
+// AuthorizeBuyer binds a buyer checkout to one warehouse without a membership.
+// The caller has verified the buyer session and set the tenant context, and it
+// takes the warehouse from the store settings, never from the request.
+func AuthorizeBuyer(ctx context.Context, tx pgx.Tx, buyer, org, shop, warehouse string) (*OrderStock, error) {
+	o := &OrderStock{tx: tx, actor: buyer, org: org, shop: shop}
+	err := tx.QueryRow(ctx, `SELECT id,branch_id FROM tezroq.warehouses WHERE organization_id=$1 AND store_id=$2 AND id=$3`, org, shop, warehouse).Scan(&o.warehouse, &o.branch)
+	return o, err
+}
+
+// Shortage is a line that asks for more than the warehouse can sell now.
+type Shortage struct {
+	Line      int
+	Available string
+}
+
+// Shortages compares each line with the unreserved stock. Reserve still decides.
+func Shortages(ctx context.Context, tx pgx.Tx, org, shop, warehouse string, variants, quantities []string) ([]Shortage, error) {
+	rows, err := tx.Query(ctx, `SELECT (x.n-1)::int,trim_scale(coalesce(b.on_hand-b.reserved,0))::text
+ FROM unnest($4::uuid[],$5::text[]) WITH ORDINALITY x(vid,q,n)
+ LEFT JOIN tezroq.stock_balances b ON b.organization_id=$1 AND b.store_id=$2 AND b.warehouse_id=$3 AND b.variant_id=x.vid
+ WHERE coalesce(b.on_hand-b.reserved,0)<x.q::numeric ORDER BY x.n`, org, shop, warehouse, variants, quantities)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Shortage])
+}
+
 func (o *OrderStock) Branch() string { return o.branch }
 
 func (o *OrderStock) Reserve(ctx context.Context, lines []ReservationLine, slot *SlotRequest) (string, error) {
