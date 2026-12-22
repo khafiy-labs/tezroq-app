@@ -18,6 +18,7 @@ import {
 	UserRound,
 	ChevronRight,
 } from "@tezroq/ui/buyer-controls";
+import { webApp } from "@tezroq/ui/telegram";
 import { canOrder, useShop } from "./buyer";
 import type { Product } from "./main";
 import { OrderHistory, OrderStatus, Submit } from "./order";
@@ -32,7 +33,7 @@ export type Line = {
 };
 type Draft = { time: number; lines: Line[]; delivery: boolean };
 export const bar =
-	"fixed inset-x-4 md:sticky md:inset-x-auto bottom-[calc(4.5rem+max(env(safe-area-inset-bottom),var(--tg-safe-bottom,0px)))] z-10 flex items-center gap-2 rounded-lg border border-divider bg-panel-raised p-2 shadow-pop md:bottom-4";
+	"fixed left-[calc(var(--tg-safe-left,0px)+1rem)] right-[calc(var(--tg-safe-right,0px)+1rem)] md:sticky md:inset-x-auto bottom-[calc(4.5rem+max(env(safe-area-inset-bottom),var(--tg-safe-bottom,0px)))] z-10 flex items-center gap-2 rounded-lg border border-divider bg-panel-raised p-2 shadow-pop md:bottom-[calc(1rem+var(--tg-safe-bottom,0px))]";
 export const panel =
 	"grid min-w-0 gap-4 rounded-lg border border-divider bg-panel shadow-card p-4";
 export const row = "flex items-center justify-between gap-3";
@@ -40,6 +41,38 @@ export const total = (lines: Line[]) =>
 	lines.reduce((sum, line) => sum + BigInt(line.price) * BigInt(line.qty), 0n);
 export const money = (v: bigint, ru: boolean) =>
 	formatMoney({ amount_minor: String(v), currency: "UZS" }, ru ? "ru" : "uz");
+/**
+ * Reads public JSON, or null when it does not exist (404). A stalled
+ * connection fails after 20 seconds, so the buyer can retry.
+ */
+export async function load(path: string, init: RequestInit = {}) {
+	const limit = new AbortController();
+	const stop = () => limit.abort();
+	const timer = setTimeout(stop, 20_000);
+	if (init.signal?.aborted) stop();
+	init.signal?.addEventListener("abort", stop);
+	try {
+		const response = await fetch(path, {
+			credentials: "omit",
+			redirect: "error",
+			...init,
+			signal: limit.signal,
+		});
+		if (response.status === 404) return null;
+		if (!response.ok) throw new Error();
+		return await response.json();
+	} finally {
+		clearTimeout(timer);
+		init.signal?.removeEventListener("abort", stop);
+	}
+}
+// Telegram drops sessionStorage when the Mini App closes. Keep the basket on the
+// device there, apart for each Telegram account. A browser keeps it for the tab.
+const account = webApp()?.initDataUnsafe?.user?.id;
+const kept = account ? "localStorage" : "sessionStorage";
+const place = account
+	? { uz: "shu qurilmada", ru: "на этом устройстве" }
+	: { uz: "shu oynada", ru: "в этой вкладке" };
 function valid(line: Line) {
 	return (
 		line &&
@@ -55,7 +88,7 @@ function valid(line: Line) {
 }
 function restore(shop: string): { lines: Line[]; drafts: Draft[] } {
 	try {
-		const data = JSON.parse(sessionStorage.getItem(shop) ?? "null");
+		const data = JSON.parse(window[kept].getItem(shop) ?? "null");
 		if (
 			data &&
 			Array.isArray(data.lines) &&
@@ -82,7 +115,7 @@ const emptyForm = {
 	recipientPhone: "",
 };
 export function useBasket(slug: string) {
-	const key = "tezroq:basket:" + slug;
+	const key = "tezroq:basket:" + slug + (account ? ":" + account : "");
 	const [initial] = useState(() => restore(key));
 	const [lines, setLines] = useState(initial.lines);
 	const [drafts, setDrafts] = useState(initial.drafts);
@@ -93,7 +126,7 @@ export function useBasket(slug: string) {
 	useEffect(() => {
 		if (!slug) return;
 		try {
-			sessionStorage.setItem(
+			window[kept].setItem(
 				key,
 				JSON.stringify({ lines, drafts }, (k, v) =>
 					k === "image" ? undefined : v,
@@ -245,22 +278,17 @@ function Review({ basket, slug, ru, go }: Props) {
 	const { lines, form } = basket;
 	const [result, setResult] = useState<{ line: Line; price?: string }[]>();
 	const [failed, setFailed] = useState(false);
+	const [attempt, setAttempt] = useState(0);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new attempt repeats the check
 	useEffect(() => {
 		const controller = new AbortController();
 		async function verify() {
 			const changes = [];
 			for (const line of lines) {
-				const res = await fetch(
+				const item: Product | null = await load(
 					"/api/v1/shop/" + slug + "/products/" + encodeURIComponent(line.id),
-					{
-						credentials: "omit",
-						redirect: "error",
-						signal: controller.signal,
-						cache: "no-store",
-					},
+					{ signal: controller.signal, cache: "no-store" },
 				);
-				if (!res.ok && res.status !== 404) throw new Error();
-				const item: Product | null = res.ok ? await res.json() : null;
 				const price =
 					item?.variants?.find((v) => v.id === line.variant)?.price_minor ??
 					undefined;
@@ -272,15 +300,27 @@ function Review({ basket, slug, ru, go }: Props) {
 			if (!controller.signal.aborted) setFailed(true);
 		});
 		return () => controller.abort();
-	}, [lines, slug]);
+	}, [lines, slug, attempt]);
 	return (
 		<>
 			{failed ? (
-				<p role="alert" className="rounded-md bg-danger-soft p-4 text-danger">
+				<div
+					role="alert"
+					className="grid gap-3 rounded-md bg-danger-soft p-4 text-danger"
+				>
 					{ru
-						? "Не удалось проверить цены. Вернитесь в корзину."
-						: "Narxlar tekshirilmadi. Savatchaga qaytib, yana urinib ko‘ring."}
-				</p>
+						? "Не удалось проверить цены. Проверьте интернет."
+						: "Narxlar tekshirilmadi. Internetni tekshiring."}
+					<Button
+						variant="secondary"
+						onClick={() => {
+							setFailed(false);
+							setAttempt((n) => n + 1);
+						}}
+					>
+						{ru ? "Повторить" : "Qayta urinish"}
+					</Button>
+				</div>
 			) : !result ? (
 				<output>{ru ? "Проверка цен…" : "Narxlar tekshirilmoqda…"}</output>
 			) : (
@@ -356,8 +396,8 @@ function Review({ basket, slug, ru, go }: Props) {
 					<Summary lines={lines} delivery={form.delivery} ru={ru} />
 					<p className="rounded-md bg-accent-soft p-4 type-small text-link">
 						{ru
-							? "Заказ можно отправить только в Telegram. Черновик останется в этой вкладке без контактных данных."
-							: "Buyurtma faqat Telegram ichida yuboriladi. Qoralama shu oynada, kontakt va manzilsiz saqlanadi."}
+							? `Заказ можно отправить только в Telegram. Черновик останется ${place.ru} без контактных данных.`
+							: `Buyurtma faqat Telegram ichida yuboriladi. Qoralama ${place.uz}, kontakt va manzilsiz saqlanadi.`}
 					</p>
 					<div className={bar}>
 						<Button
@@ -449,9 +489,7 @@ export function Flow(props: Props) {
 					</p>
 				) : !drafts.length ? (
 					<p className={panel}>
-						{ru
-							? "В этой вкладке нет черновиков."
-							: "Bu oynada hali qoralama yo‘q."}
+						{ru ? "Черновиков пока нет." : "Hali qoralama yo‘q."}
 					</p>
 				) : (
 					drafts.map((d) => (

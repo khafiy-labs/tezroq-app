@@ -95,7 +95,7 @@ export function Navigation({
 				"fixed inset-x-0 bottom-0 z-20 border-t border-divider bg-panel pb-[max(env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))]",
 				admin
 					? "grid auto-cols-fr grid-flow-col max-md:px-2 md:sticky md:inset-auto md:top-(--bar) md:flex md:h-[calc(100dvh-var(--bar))] md:flex-col md:gap-3 md:border-t-0 md:border-e md:py-3"
-					: "flex gap-2 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] md:static md:mb-4 md:rounded-md md:border md:p-1",
+					: "flex gap-2 pl-[calc(var(--tg-safe-left,0px)+0.5rem)] pr-[calc(var(--tg-safe-right,0px)+0.5rem)] pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] md:static md:mb-4 md:rounded-md md:border md:p-1",
 			)}
 		>
 			{admin ? (

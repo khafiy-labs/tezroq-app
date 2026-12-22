@@ -29,6 +29,8 @@ type Event =
 	| "viewportChanged";
 export type WebApp = {
 	initData?: string;
+	/** Not verified by the server. Never use it as proof of identity. */
+	initDataUnsafe?: { user?: { id?: number } };
 	platform?: string;
 	colorScheme?: Scheme;
 	safeAreaInset?: Inset;
