@@ -15,7 +15,15 @@ paths:
         - {name: order, in: query, schema: {type: string}}
         - {name: status, in: query, schema: {type: string}}
       responses:
-        '200': {description: Page with items and next_cursor}
+        '200':
+          description: Page with items and next_cursor
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/SellerProduct'}}
+                  next_cursor: {type: string}
         default: {$ref: '#/components/responses/Error'}
     post:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Product'}}}}
@@ -282,6 +290,31 @@ components:
                 currency: {type: string}
         price_varies: {type: boolean, description: True when variants have different prices}
         image_url: {type: string, description: 'Preview URL that is valid for 5 minutes, or an empty string'}
+    SellerProduct:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        category_id: {type: string, format: uuid}
+        unit: {type: string}
+        status: {type: string, enum: [draft, published, archived]}
+        price:
+          description: Lowest variant price, or null when no variant has a price
+          oneOf:
+            - type: 'null'
+            - type: object
+              properties:
+                amount_minor: {type: string, pattern: '^[0-9]+$'}
+                currency: {type: string}
+        price_varies: {type: boolean, description: True when variants have different prices}
+        cost:
+          description: Only for members with product.cost_read
+          oneOf:
+            - type: 'null'
+            - type: object
+              properties:
+                amount_minor: {type: string}
+                currency: {type: string}
     ProductDetail:
       type: object
       properties:

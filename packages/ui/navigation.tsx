@@ -77,7 +77,7 @@ export function Navigation({
 				key={key}
 				title={t[key]}
 				to={to}
-				activeOptions={{ exact: true, includeSearch: false }}
+				activeOptions={{ exact: to === "/", includeSearch: false }}
 				className={classes}
 			>
 				{content}

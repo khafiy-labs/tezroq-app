@@ -54,13 +54,7 @@ const needs: Record<string, string> = {
 	plan: "plan.manage",
 };
 /** Screens without a working API connection stay out of the menus. Their routes still open. */
-const unfinished = new Set([
-	"products",
-	"addresses",
-	"refunds",
-	"integrations",
-	"plan",
-]);
+const unfinished = new Set(["addresses", "refunds", "integrations", "plan"]);
 /** Hides screens only. The API checks every request. Unknown permissions show all screens. */
 export function canOpen(key: string, permissions?: string[]) {
 	if (unfinished.has(key)) return false;
@@ -206,9 +200,9 @@ export function Overview({
 								key={uz}
 								href={
 									import.meta.env.BASE_URL +
-									path +
-									"?create=" +
-									encodeURIComponent(uz)
+									(path === "products"
+										? "products/new"
+										: path + "?create=" + encodeURIComponent(uz))
 								}
 								className={
 									buttonVariants({ variant: "secondary" }) +

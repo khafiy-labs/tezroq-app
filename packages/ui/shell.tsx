@@ -16,7 +16,8 @@ import {
 } from "./session";
 import { SignInPage } from "./sign-in";
 import { StorePanel, StoreSwitch, Design, Failure } from "./stores";
-import { ProductExample } from "./example";
+import { ProductForm } from "./product-form";
+import { NoStore, Products } from "./products";
 import {
 	QueryClient,
 	QueryClientProvider,
@@ -53,6 +54,7 @@ type Page =
 	| "home"
 	| "orders"
 	| "products"
+	| "product-new"
 	| "catalog"
 	| "cart"
 	| "history"
@@ -107,6 +109,7 @@ export function mount(
 					"/checkout": "/cart",
 					"/confirm": "/checkout",
 					"/status": "/history",
+					"/products/new": "/products",
 				};
 				if (!admin && options.backTo && !parent[path])
 					location.assign(options.backTo);
@@ -174,6 +177,8 @@ export function mount(
 		const showStore = admin && !signedOut && (!!known || stores.isPending);
 		const waiting = stores.isPending || switching || !!pick;
 		const [compact, setCompact] = useState(false);
+		// The form has its own heading and, on a phone, its own bottom panel.
+		const form = page === "product-new";
 		const language = (id: string) => (
 			<label
 				htmlFor={id}
@@ -251,7 +256,7 @@ export function mount(
 						? "isolate min-h-dvh bg-canvas [--bar:4.5rem] [--rail:15.5rem] md:grid md:grid-rows-[var(--bar)_1fr] md:grid-cols-[var(--rail)_minmax(0,1fr)]"
 						: "isolate mx-auto max-w-4xl pl-[calc(var(--tg-safe-left,0px)+1rem)] pr-[calc(var(--tg-safe-right,0px)+1rem)] md:pl-[calc(var(--tg-safe-left,0px)+1.5rem)] md:pr-[calc(var(--tg-safe-right,0px)+1.5rem)] pt-[calc(var(--tg-safe-top,0px)+1rem)] pb-[calc(var(--tg-safe-bottom,0px)+2rem)]",
 					admin && compact && "md:[--rail:5rem]",
-					"max-md:pb-[calc(7rem+var(--tg-safe-bottom,0px))]",
+					!form && "max-md:pb-[calc(7rem+var(--tg-safe-bottom,0px))]",
 				)}
 			>
 				<a
@@ -337,16 +342,18 @@ export function mount(
 					)}
 				</header>
 				<div className={admin ? "contents" : "mt-3"}>
-					<Navigation
-						compact={compact}
-						onToggle={() => setCompact(!compact)}
-						admin={admin}
-						t={t}
-						ru={lang === "ru"}
-						backTo={options.backTo}
-						permissions={permissions}
-						waiting={showStore && (stores.isPending || !!pick)}
-					/>
+					<div className={form ? "contents max-md:hidden" : "contents"}>
+						<Navigation
+							compact={compact}
+							onToggle={() => setCompact(!compact)}
+							admin={admin}
+							t={t}
+							ru={lang === "ru"}
+							backTo={options.backTo}
+							permissions={permissions}
+							waiting={showStore && (stores.isPending || !!pick)}
+						/>
+					</div>
 					<main
 						id="content"
 						ref={main}
@@ -356,14 +363,16 @@ export function mount(
 							admin && "relative scroll-mt-(--bar) p-4 md:p-6 xl:p-8",
 						)}
 					>
-						<h1
-							className={cn(
-								"m-0 mb-4 type-title-lg text-ink",
-								!admin && page === "catalog" && "sr-only",
-							)}
-						>
-							{title}
-						</h1>
+						{!form && (
+							<h1
+								className={cn(
+									"m-0 mb-4 type-title-lg text-ink",
+									!admin && page === "catalog" && "sr-only",
+								)}
+							>
+								{title}
+							</h1>
+						)}
 						{admin && change.variables && change.error && (
 							<div className="mb-4">
 								<Failure
@@ -407,8 +416,29 @@ export function mount(
 							waiting ? null : (
 								<Design key={store?.store_id} lang={lang} />
 							)
-						) : page === "products" ? (
-							<ProductExample ru={lang === "ru"} />
+						) : page === "products" || form ? (
+							store ? (
+								form ? (
+									<ProductForm
+										key={store.store_id}
+										store={store}
+										ru={lang === "ru"}
+									/>
+								) : (
+									<Products
+										key={store.store_id}
+										store={store}
+										ru={lang === "ru"}
+									/>
+								)
+							) : (
+								<NoStore
+									ru={lang === "ru"}
+									failed={stores.isError}
+									ready={!waiting}
+									retry={() => void stores.refetch()}
+								/>
+							)
 						) : admin && page && !["home", "create", "menu"].includes(page) ? (
 							<Workspace
 								key={page + (store?.store_id ?? "")}
