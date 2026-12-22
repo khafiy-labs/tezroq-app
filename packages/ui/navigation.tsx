@@ -12,6 +12,7 @@ export function Navigation({
 	t,
 	backTo,
 	permissions,
+	waiting,
 }: {
 	admin: boolean;
 	compact: boolean;
@@ -20,6 +21,8 @@ export function Navigation({
 	t: Record<string, string>;
 	backTo?: string;
 	permissions?: string[];
+	/** Hides the links until the permissions are known, so they do not move. */
+	waiting: boolean;
 }) {
 	const path = useLocation().pathname;
 	function item(key: string) {
@@ -34,6 +37,7 @@ export function Navigation({
 					(key === "history" && path === "/status")) &&
 				"bg-accent-soft text-link",
 			compact && "md:justify-center",
+			waiting && "invisible",
 			admin && !primary.includes(key) && "hidden md:flex",
 			key === "create" &&
 				"md:order-first md:mb-3 md:justify-center md:bg-accent md:text-on-accent md:hover:bg-accent-hover",
@@ -107,6 +111,7 @@ export function Navigation({
 									className={cn(
 										"hidden px-3 pt-3 pb-1 type-caption text-muted md:block",
 										compact && "md:hidden",
+										waiting && "invisible",
 									)}
 								>
 									{ru ? rus : uz}

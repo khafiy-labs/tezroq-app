@@ -2,20 +2,20 @@ import { NavIcon } from "./icons";
 import { Navigation } from "./navigation";
 import { Workspace } from "./workspace";
 import { Account } from "./account";
-import { Menu, extra, groups } from "./admin";
+import { Menu, extra } from "./admin";
 import { AcceptInvitation } from "./invitations";
 import {
 	lastStore,
+	openStore,
 	rememberPage,
-	rememberStore,
-	request,
-	type Store,
 	signedIn,
 	useSignedOut,
 	useStores,
+	useSwitching,
+	useSwitchStore,
 } from "./session";
 import { SignInPage } from "./sign-in";
-import { StorePanel, Design } from "./stores";
+import { StorePanel, StoreSwitch, Design, Failure } from "./stores";
 import { ProductForm } from "./product-form";
 import { NoStore, Products } from "./products";
 import {
@@ -140,7 +140,7 @@ export function mount(
 		const admin = app === "admin";
 		const client = useQueryClient();
 		const signedOut = useSignedOut();
-		const stores = useStores(lang, admin && !signedOut);
+		const stores = useStores(admin && !signedOut);
 		const known = admin && !signedOut ? stores.data?.stores : undefined;
 		// A new session has no store. Open the last store of this browser or the first one.
 		const [missed, setMissed] = useState("");
@@ -155,28 +155,12 @@ export function mount(
 		useEffect(() => {
 			if (!pickOrg || !pickStore || picking.current === pickStore) return;
 			picking.current = pickStore;
-			const organization_id = pickOrg;
-			const store_id = pickStore;
-			request("session/store", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ organization_id, store_id }),
-			}).then(
-				() => {
-					rememberStore(store_id);
-					client.setQueriesData<{ stores: Store[] }>(
-						{ queryKey: ["my-stores"] },
-						(data) =>
-							data && {
-								stores: data.stores.map((s) => ({
-									...s,
-									active: s.store_id === store_id,
-								})),
-							},
-					);
-				},
+			openStore(client, {
+				organization_id: pickOrg,
+				store_id: pickStore,
+			}).catch(
 				// The store selector stays empty, and the seller selects a store.
-				() => setMissed(store_id),
+				() => setMissed(pickStore),
 			);
 		}, [pickOrg, pickStore, client]);
 		const leave = admin && signedOut && !!page && page !== "sign-in";
@@ -185,22 +169,19 @@ export function mount(
 			rememberPage();
 			void navigate({ to: "/sign-in", replace: true });
 		}, [leave, navigate]);
-		const active = known?.find((s) => s.active);
-		// A language change loads the stores again. The product form must stay open meanwhile.
-		const opened = useRef(active);
-		if (active || signedOut || stores.data) opened.current = active;
-		const store = opened.current;
-		const permissions = active?.permissions;
+		const store = known?.find((s) => s.active);
+		const permissions = store?.permissions;
+		const change = useSwitchStore();
+		const switching = useSwitching();
+		// Keep the place of the store name while the stores load.
+		const showStore = admin && !signedOut && (!!known || stores.isPending);
+		const waiting = stores.isPending || switching || !!pick;
 		const [compact, setCompact] = useState(false);
 		// The form has its own heading and, on a phone, its own bottom panel.
 		const form = page === "product-new";
-		const section =
-			groups.find(([, , keys]) =>
-				keys.some((k) => k === (form ? "products" : page)),
-			)?.[lang === "ru" ? 1 : 0] ?? t.admin;
-		const language = (
+		const language = (id: string) => (
 			<label
-				htmlFor="app-language"
+				htmlFor={id}
 				className="relative flex items-center gap-2 type-small font-semibold text-muted"
 			>
 				<span className="sr-only">{t.language}</span>
@@ -211,7 +192,7 @@ export function mount(
 					<NavIcon name="globe" />
 				</span>
 				<Select
-					id="app-language"
+					id={id}
 					className="mt-0 h-(--size-tap) w-auto rounded-full ps-10 pe-9 py-0 items-center type-small font-semibold hover:bg-accent-soft"
 					value={lang}
 					onKeyDown={(e) => {
@@ -264,7 +245,7 @@ export function mount(
 						void client.resetQueries({ queryKey: ["my-stores"] });
 					}}
 				>
-					{!telegram && language}
+					{!telegram && language("app-language")}
 					{!telegram && theme}
 				</SignInPage>
 			);
@@ -294,15 +275,24 @@ export function mount(
 				>
 					<span
 						className={cn(
-							"me-auto flex min-w-0 items-center gap-2",
+							"flex min-w-0 items-center gap-2",
+							showStore ? "shrink-0" : "me-auto",
 							admin &&
-								"md:me-0 md:h-full md:w-(--rail) md:justify-center md:border-e md:border-divider",
+								"md:h-full md:w-(--rail) md:justify-center md:border-e md:border-divider",
 						)}
 					>
 						{admin && compact && (
 							<img src={mark} className="hidden size-9 md:block" alt="Tezroq" />
 						)}
-						<span className={cn(admin && compact && "md:hidden")}>
+						{showStore && (
+							<img src={mark} className="size-8 md:hidden" alt="Tezroq" />
+						)}
+						<span
+							className={cn(
+								showStore && "max-md:hidden",
+								admin && compact && "md:hidden",
+							)}
+						>
 							<img
 								src={logo}
 								alt="Tezroq"
@@ -320,17 +310,20 @@ export function mount(
 							</span>
 						)}
 					</span>
-					{admin && (
-						<div className="me-auto hidden min-w-0 items-center gap-3 ps-3 type-small text-muted md:flex">
-							<span className="hidden lg:inline">{t.admin} /</span>
-							{section !== t.admin && (
-								<span className="hidden lg:inline">{section} /</span>
-							)}
-							<strong className="truncate text-ink">{title}</strong>
+					{showStore && (
+						<div className="me-auto min-w-0 max-md:flex-1 md:ps-3">
+							<StoreSwitch stores={known} change={change} lang={lang} />
 						</div>
 					)}
-					{!telegram && language}
+					{!telegram && (
+						<div className={cn(showStore && "max-md:hidden")}>
+							{language("app-language")}
+						</div>
+					)}
 					{!telegram && theme}
+					{showStore && !known && (
+						<span className="hidden size-(--size-tap) md:block" />
+					)}
 					{known && (
 						<Account
 							ru={lang === "ru"}
@@ -358,6 +351,7 @@ export function mount(
 							ru={lang === "ru"}
 							backTo={options.backTo}
 							permissions={permissions}
+							waiting={showStore && (stores.isPending || !!pick)}
 						/>
 					</div>
 					<main
@@ -374,20 +368,35 @@ export function mount(
 								className={cn(
 									"m-0 mb-4 type-title-lg text-ink",
 									!admin && page === "catalog" && "sr-only",
-									admin &&
-										(page === "home" || page === "create") &&
-										"lg:flex lg:min-h-15 lg:items-center lg:pe-84",
 								)}
 							>
 								{title}
 							</h1>
 						)}
+						{admin && change.variables && change.error && (
+							<div className="mb-4">
+								<Failure
+									error={change.error}
+									lang={lang}
+									retry={() => change.mutate(change.variables)}
+								/>
+							</div>
+						)}
 						{admin && !signedOut && (page === "home" || page === "create") && (
-							<StorePanel lang={lang} create={page === "create"} />
+							<StorePanel
+								lang={lang}
+								create={page === "create"}
+								switching={switching || !!pick}
+							/>
 						)}
 						{admin && !signedOut && page === "menu" && (
 							<>
 								<Menu ru={lang === "ru"} t={t} permissions={permissions} />
+								{showStore && !telegram && (
+									<div className="mb-4 md:hidden">
+										{language("menu-language")}
+									</div>
+								)}
 								{known && (
 									<Account
 										ru={lang === "ru"}
@@ -399,16 +408,14 @@ export function mount(
 								)}
 							</>
 						)}
-						{leave ? null : pick && page !== "invite" ? (
-							<output className="text-muted">
-								{lang === "ru" ? "Загрузка…" : "Yuklanmoqda…"}
-							</output>
-						) : admin && page === "invite" ? (
+						{leave ? null : admin && page === "invite" ? (
 							<AcceptInvitation ru={lang === "ru"} />
 						) : !admin && page && catalog ? (
 							catalog(lang === "ru", page)
 						) : page === "design" ? (
-							<Design lang={lang} />
+							waiting ? null : (
+								<Design key={store?.store_id} lang={lang} />
+							)
 						) : page === "products" || form ? (
 							store ? (
 								form ? (
@@ -428,12 +435,19 @@ export function mount(
 								<NoStore
 									ru={lang === "ru"}
 									failed={stores.isError}
-									ready={!!known}
+									ready={!waiting}
 									retry={() => void stores.refetch()}
 								/>
 							)
 						) : admin && page && !["home", "create", "menu"].includes(page) ? (
-							<Workspace key={page} page={page} t={t} ru={lang === "ru"} />
+							<Workspace
+								key={page + (store?.store_id ?? "")}
+								page={page}
+								t={t}
+								ru={lang === "ru"}
+								store={store}
+								waiting={waiting}
+							/>
 						) : (
 							page &&
 							!["home", "create", "menu"].includes(page) && (
@@ -459,7 +473,7 @@ export function mount(
 								<Dialog.Title className="m-0 type-heading text-ink">
 									{t.settings}
 								</Dialog.Title>
-								{language}
+								{language("telegram-language")}
 								<Dialog.Close
 									render={<Button variant="secondary" size="block" />}
 								>

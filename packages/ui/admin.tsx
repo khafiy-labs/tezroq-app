@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { buttonVariants } from "./button";
 import { KpiCard } from "./order";
+import { Skeleton } from "./states";
 
 const grid = "my-6 grid gap-4 sm:grid-cols-2 2xl:grid-cols-4";
 export const groups = [
@@ -130,14 +131,58 @@ const actions = [
 	["finance.record", "transactions", "Kirim", "Приход"],
 	["finance.record", "finance", "Xarajat", "Расход"],
 ] as const;
+/** Uses the layout of the overview, so the page does not move when the data arrives. */
+export function OverviewSkeleton({
+	create,
+	ru,
+	permissions,
+}: {
+	create: boolean;
+	ru: boolean;
+	permissions?: string[];
+}) {
+	const can = (action: string) => !permissions || permissions.includes(action);
+	return (
+		<>
+			<output className="sr-only">{ru ? "Загрузка…" : "Yuklanmoqda…"}</output>
+			{create ? (
+				<div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+					{actions
+						.filter(([permission, path]) => can(permission) && canOpen(path))
+						.map(([, , label]) => (
+							<Skeleton key={label} className="h-24 rounded-sm" />
+						))}
+				</div>
+			) : (
+				<div inert aria-hidden="true">
+					<Overview
+						loading
+						create={false}
+						ru={ru}
+						data={{
+							items: [],
+							orders: can("order.read"),
+							finance: can("finance.read"),
+							stock: can("inventory.read"),
+							currency: "",
+							actions: {},
+						}}
+					/>
+				</div>
+			)}
+		</>
+	);
+}
 export function Overview({
 	data,
 	ru,
 	create,
+	loading,
 }: {
 	data: Snapshot;
 	ru: boolean;
 	create: boolean;
+	loading?: boolean;
 }) {
 	const [filter, setFilter] = useState<Key>(
 		data.orders ? "tasks" : data.finance ? "handover" : "low",
@@ -190,6 +235,7 @@ export function Overview({
 	}
 	const isCount = (key: Key) => ["tasks", "new", "low"].includes(key);
 	function metric(key: Key, day = 0) {
+		if (loading) return "…";
 		return isCount(key)
 			? rows(key, day).length
 			: amount(key, day)
@@ -297,6 +343,8 @@ export function Overview({
 									</li>
 								))}
 							</ul>
+						) : loading ? (
+							"…"
 						) : ru ? (
 							"Нет данных"
 						) : (

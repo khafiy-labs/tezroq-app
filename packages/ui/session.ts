@@ -1,4 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import {
+	type QueryClient,
+	useIsMutating,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
 export type Language = "uz-Latn" | "ru";
@@ -153,14 +159,44 @@ export function signOut(everywhere: boolean) {
 	});
 }
 
-export function useStores(lang: Language, enabled = true) {
+export function useStores(enabled = true) {
 	return useQuery({
-		queryKey: ["my-stores", lang],
+		queryKey: ["my-stores"],
 		enabled,
-		queryFn: ({ signal }) =>
-			request<{ stores: Store[] }>("stores", {
-				signal,
-				headers: { "Accept-Language": lang },
-			}),
+		queryFn: ({ signal }) => request<{ stores: Store[] }>("stores", { signal }),
 	});
+}
+
+type StoreKey = Pick<Store, "organization_id" | "store_id">;
+export async function openStore(
+	client: QueryClient,
+	{ organization_id, store_id }: StoreKey,
+) {
+	await request("session/store", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ organization_id, store_id }),
+	});
+	rememberStore(store_id);
+	client.setQueriesData<{ stores: Store[] }>(
+		{ queryKey: ["my-stores"] },
+		(data) =>
+			data && {
+				stores: data.stores.map((s) => ({
+					...s,
+					active: s.store_id === store_id,
+				})),
+			},
+	);
+}
+const switchKey = ["switch-store"];
+export function useSwitchStore() {
+	const client = useQueryClient();
+	return useMutation({
+		mutationKey: switchKey,
+		mutationFn: (store: StoreKey) => openStore(client, store),
+	});
+}
+export function useSwitching() {
+	return useIsMutating({ mutationKey: switchKey }) > 0;
 }

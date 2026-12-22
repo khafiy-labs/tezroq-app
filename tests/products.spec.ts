@@ -235,6 +235,7 @@ for (const width of [1440, 768, 390])
 		await page.goto(`${origin}/products`);
 		const rows = page.locator("tbody tr");
 		await expect(rows).toHaveCount(2);
+		await expect(page.getByRole("main")).not.toContainText("Atlas");
 		await expect(rows.nth(0)).toContainText("Qoralama");
 		await expect(rows.nth(0)).toContainText("—");
 		await expect(rows.nth(1)).toContainText("E’lon qilingan");

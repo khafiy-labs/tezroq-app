@@ -1,13 +1,12 @@
 import { ChevronLeft, ChevronRight, Plus, RefreshCw } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button, buttonVariants } from "./button";
 import { DataTable, StatusBadge, toneOf } from "./components";
 import { formatMoney, type Money } from "./format";
-import { NavIcon } from "./icons";
 import { ApiError, request, type Store } from "./session";
-import { EmptyState, ErrorState } from "./states";
+import { EmptyState, ErrorState, Skeleton } from "./states";
 
 export type ProductStatus = "draft" | "published" | "archived";
 type Row = {
@@ -38,6 +37,23 @@ export function ProductBadge({
 	);
 }
 
+/** Has the shape of the table that replaces it. */
+function Loading({ ru }: { ru: boolean }) {
+	return (
+		<div className="mt-4 rounded-md border border-divider bg-panel">
+			<output className="sr-only">{ru ? "Загрузка…" : "Yuklanmoqda…"}</output>
+			{["a", "b", "c", "d"].map((row) => (
+				<div
+					key={row}
+					className="flex h-12 items-center border-b border-divider px-3 last:border-b-0"
+				>
+					<Skeleton className="w-1/2" />
+				</div>
+			))}
+		</div>
+	);
+}
+
 /** Shown while the active store is unknown. */
 export function NoStore({
 	ru,
@@ -60,12 +76,7 @@ export function NoStore({
 				onRetry={retry}
 			/>
 		);
-	if (!ready)
-		return (
-			<output className="text-muted">
-				{ru ? "Загрузка…" : "Yuklanmoqda…"}
-			</output>
-		);
+	if (!ready) return <Loading ru={ru} />;
 	return (
 		<Link className="text-link" to="/">
 			{ru ? "Войти и выбрать магазин" : "Kirish va do‘kon tanlash"} →
@@ -78,6 +89,8 @@ export function Products({ store, ru }: { store: Store; ru: boolean }) {
 	const cursor = history.at(-1) ?? "";
 	const products = useQuery({
 		queryKey: ["products", store.store_id, cursor],
+		// The rows stay during a page change.
+		placeholderData: keepPreviousData,
 		queryFn: ({ signal }) =>
 			request<Page>(
 				`stores/${encodeURIComponent(store.store_id)}/products` +
@@ -105,11 +118,7 @@ export function Products({ store, ru }: { store: Store; ru: boolean }) {
 		products.error instanceof ApiError && products.error.status === 403;
 	return (
 		<div className="grid min-w-0 gap-4">
-			<div className="flex flex-wrap items-center gap-3">
-				<span className="me-auto flex items-center gap-2 type-small font-semibold text-muted max-md:w-full">
-					<NavIcon name="store" />
-					{store.name}
-				</span>
+			<div className="flex flex-wrap items-center justify-end gap-3">
 				<Button
 					variant="secondary"
 					className="min-h-(--size-tap)"
@@ -143,9 +152,7 @@ export function Products({ store, ru }: { store: Store; ru: boolean }) {
 					onRetry={() => void products.refetch()}
 				/>
 			) : products.isPending ? (
-				<output className="text-muted">
-					{ru ? "Загрузка…" : "Yuklanmoqda…"}
-				</output>
+				<Loading ru={ru} />
 			) : !products.data.items.length && !cursor ? (
 				<EmptyState
 					title={ru ? "Товаров пока нет" : "Hali mahsulot yo‘q"}
@@ -186,7 +193,7 @@ export function Products({ store, ru }: { store: Store; ru: boolean }) {
 					<Button
 						variant="secondary"
 						className="min-h-(--size-tap)"
-						disabled={!cursor}
+						disabled={!cursor || products.isPlaceholderData}
 						onClick={() => setHistory(history.slice(0, -1))}
 					>
 						<ChevronLeft aria-hidden="true" size={16} />
@@ -196,7 +203,7 @@ export function Products({ store, ru }: { store: Store; ru: boolean }) {
 					<Button
 						className="min-h-(--size-tap)"
 						variant="secondary"
-						disabled={!next}
+						disabled={!next || products.isPlaceholderData}
 						onClick={() => setHistory([...history, next])}
 					>
 						{ru ? "Далее" : "Keyingi"}
