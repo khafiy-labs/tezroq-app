@@ -453,7 +453,7 @@ export function OrderStatus({ slug, ru }: Omit<Common, "go">) {
 								<span className="min-w-0">
 									<strong className="block">{l.name}</strong>
 									<span className="type-small text-muted">
-										{[...l.options, "× " + l.quantity].join(" · ")}
+										{(l.options.join(" · ") + " × " + l.quantity).trim()}
 									</span>
 								</span>
 								<strong className="shrink-0 tabular-nums">
