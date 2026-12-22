@@ -12,7 +12,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart/orders"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/events/outbox"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
 
@@ -129,20 +131,10 @@ func (r Recorder) save(ctx context.Context, t pgx.Tx, key, method, source string
 	if err != nil {
 		return "", err
 	}
-	_, err = t.Exec(ctx, `INSERT INTO tezroq.outbox(organization_id,store_id,kind,order_id) VALUES($1,$2,'payment.recorded.v1',$3)`, org, shop, a.Order)
-	if err != nil {
+	if err = outbox.Publish(ctx, t, org, shop, "payment.recorded.v1", a.Order); err != nil {
 		return "", err
 	}
 	// Under the order lock, cover both sides of the expiry sweep. A second
 	// installment must not enqueue another task while review is pending.
-	_, err = t.Exec(ctx, `WITH task AS (
- UPDATE tezroq.orders o SET stock_review_at=clock_timestamp()
- FROM tezroq.reservations r
- WHERE o.organization_id=$1 AND o.store_id=$2 AND o.id=$3 AND o.stock_review_at IS NULL
- AND (r.organization_id,r.store_id,r.id)=(o.organization_id,o.store_id,o.reservation_id)
- AND (r.status='released' OR (r.status='active' AND r.expires_at<=clock_timestamp()))
- RETURNING o.organization_id,o.store_id,o.id)
- INSERT INTO tezroq.outbox(organization_id,store_id,kind,order_id)
- SELECT organization_id,store_id,'order.stock_review_required.v1',id FROM task`, org, shop, a.Order)
-	return id, err
+	return id, orders.RequireStockReview(ctx, t, org, shop, a.Order)
 }

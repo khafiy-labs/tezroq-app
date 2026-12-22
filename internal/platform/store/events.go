@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 )
 
@@ -114,7 +115,7 @@ func (h Handler) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !streams.acquire(st.user) {
-		fail(w, &apiError{429, "STREAM_LIMIT", ""})
+		fail(w, &api.Error{Status: 429, Code: "STREAM_LIMIT"})
 		return
 	}
 	defer streams.release(st.user)
@@ -148,9 +149,9 @@ func (h Handler) events(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil {
 			reason := "STORE_FAILED"
-			var e *apiError
+			var e *api.Error
 			if errors.As(err, &e) {
-				reason = e.code
+				reason = e.Code
 			}
 			fmt.Fprintf(w, "event: closed\ndata: {\"code\":%q}\n\n", reason)
 			_ = rc.Flush()

@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart/orders"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
@@ -183,28 +185,25 @@ func (s Service) Accept(ctx context.Context, tx pgx.Tx, id string, version int) 
 	}
 	key := fmt.Sprintf("quote/%s/%d", id, version)
 	hash := sha256.Sum256([]byte(key))
+	var branch string
+	var policy int64
+	err = tx.QueryRow(ctx, `SELECT branch_id::text,
+ coalesce((SELECT max(version) FROM tezroq.settings_versions WHERE organization_id=$1 AND store_id=$2),0)
+ FROM tezroq.warehouses WHERE organization_id=$1 AND store_id=$2 AND id=$3`, s.Organization, s.Store, warehouse).Scan(&branch, &policy)
+	if err != nil {
+		return "", err
+	}
 	// The order waits for its advance on an empty hold: made-to-order work
 	// reserves no stock lines.
-	var hold string
-	err = tx.QueryRow(ctx, `INSERT INTO tezroq.reservations(organization_id,store_id,actor_id,batch_hash,expires_at)
- VALUES($1,$2,$3,$4,clock_timestamp()+make_interval(days=>$5)) RETURNING id::text`, s.Organization, s.Store, s.Actor, hash[:], HoldDays).Scan(&hold)
+	hold, err := inventory.HoldOrder(ctx, tx, s.Actor, s.Organization, s.Store, hash[:], HoldDays*24*time.Hour)
 	if err != nil {
 		return "", err
 	}
-	var order string
-	err = tx.QueryRow(ctx, `INSERT INTO tezroq.orders(organization_id,store_id,actor_id,request_key,request_hash,contact,currency,total,reservation_id,source,policy_version,pricing_revision,branch_id,required_advance)
- SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,'quote',
-  coalesce((SELECT max(version) FROM tezroq.settings_versions WHERE organization_id=$1 AND store_id=$2),0),
-  $4,w.branch_id,$10
- FROM tezroq.warehouses w WHERE w.organization_id=$1 AND w.store_id=$2 AND w.id=$11
- RETURNING id::text`, s.Organization, s.Store, s.Actor, key, hash[:], q.Contact, currency, o.Total, hold, Advance(o.Total, o.AdvancePercent), warehouse).Scan(&order)
+	order, err := orders.Place(ctx, tx, s.Organization, s.Store, orders.Order{
+		Actor: s.Actor, Key: key, Hash: hash[:], Contact: q.Contact, Currency: currency, Total: o.Total, Advance: Advance(o.Total, o.AdvancePercent),
+		Reservation: hold, Source: "quote", PolicyVersion: policy, PricingRevision: key, Branch: branch, Reason: "quote",
+	})
 	if err != nil {
-		return "", err
-	}
-	if _, err = tx.Exec(ctx, `INSERT INTO tezroq.order_history(organization_id,store_id,order_id,version,actor_id,status,reason) VALUES($1,$2,$3,1,$4,'pending','quote')`, s.Organization, s.Store, order, s.Actor); err != nil {
-		return "", err
-	}
-	if _, err = tx.Exec(ctx, `INSERT INTO tezroq.outbox(organization_id,store_id,kind,order_id) VALUES($1,$2,'order.created.v1',$3)`, s.Organization, s.Store, order); err != nil {
 		return "", err
 	}
 	_, err = tx.Exec(ctx, `UPDATE tezroq.quotes SET status='accepted',order_id=$4 WHERE organization_id=$1 AND store_id=$2 AND id=$3`, s.Organization, s.Store, id, order)

@@ -20,6 +20,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
@@ -168,20 +169,13 @@ func registerBuyer(router chi.Router, h store.Handler) {
 	if h.DB != nil {
 		capacity = max(1, int(h.DB.Config().MaxConns)/2)
 	}
-	limited := func(slots chan struct{}, next func(*http.Request) (any, error)) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			select {
-			case slots <- struct{}{}:
-				defer func() { <-slots }()
-			default:
-				buyerReply(w, r, nil, buyerError{status: 429, code: "RATE_LIMITED"})
-				return
-			}
+	limited := func(slots api.Limiter, next func(*http.Request) (any, error)) http.HandlerFunc {
+		return slots.Wrap("checkout", "RATE_LIMITED", func(w http.ResponseWriter, r *http.Request) {
 			out, err := next(r)
 			buyerReply(w, r, out, err)
-		}
+		})
 	}
-	router.Get("/api/v1/shop/{slug}", limited(make(chan struct{}, capacity), func(r *http.Request) (any, error) {
+	router.Get("/api/v1/shop/{slug}", limited(api.NewLimiter(capacity), func(r *http.Request) (any, error) {
 		var out any
 		err := transaction.WithinRetryableTx(r.Context(), h.DB, func(tx pgx.Tx) (err error) {
 			out, err = shopInfo(r.Context(), tx, chi.URLParam(r, "slug"))
@@ -189,7 +183,7 @@ func registerBuyer(router chi.Router, h store.Handler) {
 		})
 		return out, err
 	}))
-	slots := make(chan struct{}, 64)
+	slots := api.NewLimiter(64)
 	for _, route := range []string{"POST checkout/preview", "POST checkout", "GET me/orders", "GET me/orders/{id}"} {
 		method, path, _ := strings.Cut(route, " ")
 		router.MethodFunc(method, "/api/v1/shop/{slug}/"+path, limited(slots, func(r *http.Request) (any, error) {

@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 )
 
@@ -61,7 +62,9 @@ func overlay[T any](dst **T, src *T) {
 	}
 }
 
-func invalidConfig(field string) error { return &apiError{422, "INVALID_CONFIG", field} }
+func invalidConfig(field string) error {
+	return &api.Error{Status: 422, Code: "INVALID_CONFIG", Field: field}
+}
 
 func (l layers) resolve() (layer, error) {
 	if v := l.Storefront; v != nil {
@@ -139,7 +142,7 @@ func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 			Restore  *int64  `json:"restore_version"`
 			Preview  bool    `json:"preview"`
 		}
-		conflict := &apiError{409, "STALE_CONFIG", "expected_version"}
+		conflict := &api.Error{Status: 409, Code: "STALE_CONFIG", Field: "expected_version"}
 		if write {
 			if err := decode(w, r, &edit); err != nil {
 				return nil, err

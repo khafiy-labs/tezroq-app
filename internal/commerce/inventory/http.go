@@ -12,29 +12,16 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
 
-type problem struct {
-	status  int
-	request string
-	code    string
-}
-
-func (p problem) Error() string { return http.StatusText(p.status) }
-func (p problem) WriteError(w http.ResponseWriter) {
-	code := strings.ReplaceAll(strings.ToUpper(p.Error()), " ", "_")
-	if p.code != "" {
-		code = p.code
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(p.status)
-	json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message_key": "inventory." + strings.ToLower(code), "request_id": p.request, "fields": []any{}}})
+func problem(r *http.Request, status int, code string) api.Problem {
+	return api.NewProblem(r, "inventory", status, code)
 }
 func failure(r *http.Request, err error) error {
 	if transaction.Retryable(err) {
@@ -47,9 +34,9 @@ func failure(r *http.Request, err error) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, ErrPending):
-		return problem{409, middleware.GetReqID(r.Context()), "REQUEST_IN_PROGRESS"}
+		return problem(r, 409, "REQUEST_IN_PROGRESS")
 	case errors.Is(err, ErrStock):
-		return problem{409, middleware.GetReqID(r.Context()), "INSUFFICIENT_STOCK"}
+		return problem(r, 409, "INSUFFICIENT_STOCK")
 	case errors.Is(err, ErrConflict):
 		status = 409
 	case errors.Is(err, ErrDenied):
@@ -59,16 +46,16 @@ func failure(r *http.Request, err error) error {
 	case errors.Is(err, ErrInvalid), errors.As(err, &db) && strings.HasPrefix(db.Code, "22"):
 		status = 422
 	}
-	return problem{status, middleware.GetReqID(r.Context()), ""}
+	return problem(r, status, "")
 }
 
 const root = "/api/v1/stores/{store_id}/inventory"
 
 func Register(router chi.Router, h store.Handler) {
-	register(router, h, make(chan struct{}, 64))
+	register(router, h, api.NewLimiter(64))
 }
 
-func register(router chi.Router, h store.Handler, slots chan struct{}) {
+func register(router chi.Router, h store.Handler, slots api.Limiter) {
 	for _, route := range []struct{ method, path string }{
 		{"GET", ""}, {"GET", "/movements"}, {"GET", "/reservations"}, {"GET", "/stock-reviews"}, {"POST", "/movements"},
 	} {
@@ -78,14 +65,7 @@ func register(router chi.Router, h store.Handler, slots chan struct{}) {
 		if write {
 			status = http.StatusCreated
 		}
-		router.MethodFunc(route.method, root+path, func(w http.ResponseWriter, r *http.Request) {
-			select {
-			case slots <- struct{}{}:
-				defer func() { <-slots }()
-			default:
-				problem{429, middleware.GetReqID(r.Context()), ""}.WriteError(w)
-				return
-			}
+		router.MethodFunc(route.method, root+path, slots.Wrap("inventory", "", func(w http.ResponseWriter, r *http.Request) {
 			h.SellerStatus(w, r, write, status, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
 				if chi.URLParam(r, "store_id") != s.StoreID {
 					return nil, failure(r, pgx.ErrNoRows)
@@ -108,7 +88,7 @@ func register(router chi.Router, h store.Handler, slots chan struct{}) {
 				err := Apply(r.Context(), tx, user, s.OrganizationID, s.StoreID, r.Header.Get("Idempotency-Key"), Movement{Kind: b.Kind, Warehouse: b.Warehouse, Variant: b.Variant, Quantity: b.Quantity})
 				return b, failure(r, err)
 			})
-		})
+		}))
 	}
 }
 

@@ -16,12 +16,12 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
@@ -31,17 +31,8 @@ type created result
 
 func (created) HTTPStatus() int { return 201 }
 
-type problem struct {
-	status  int
-	request string
-}
-
-func (p problem) Error() string { return http.StatusText(p.status) }
-func (p problem) WriteError(w http.ResponseWriter) {
-	code := strings.ReplaceAll(strings.ToUpper(p.Error()), " ", "_")
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(p.status)
-	json.NewEncoder(w).Encode(result{"error": result{"code": code, "message_key": "cart." + strings.ToLower(code), "request_id": p.request, "fields": []any{}}})
+func problem(r *http.Request, status int, code string) api.Problem {
+	return api.NewProblem(r, "cart", status, code)
 }
 func failure(r *http.Request, status int, err error) error {
 	if transaction.Retryable(err) {
@@ -64,22 +55,15 @@ func failure(r *http.Request, status int, err error) error {
 	default:
 		status = 500
 	}
-	return problem{status, middleware.GetReqID(r.Context())}
+	return problem(r, status, "")
 }
 
 func Register(router chi.Router, h store.Handler) {
 	registerBuyer(router, h)
-	slots := make(chan struct{}, 64)
+	slots := api.NewLimiter(64)
 	for _, route := range append(customerRoutes, "POST carts", "GET carts/{id}", "PUT carts/{id}/items/{line_id}", "POST checkout/preview", "POST checkout", "POST orders", "GET orders", "GET orders/{id}", "POST orders/{id}/transitions", "PATCH orders/{id}/address") {
 		method, path, _ := strings.Cut(route, " ")
-		router.MethodFunc(method, "/api/v1/stores/{store_id}/"+path, func(w http.ResponseWriter, r *http.Request) {
-			select {
-			case slots <- struct{}{}:
-				defer func() { <-slots }()
-			default:
-				problem{429, middleware.GetReqID(r.Context())}.WriteError(w)
-				return
-			}
+		router.MethodFunc(method, "/api/v1/stores/{store_id}/"+path, slots.Wrap("cart", "", func(w http.ResponseWriter, r *http.Request) {
 			h.SellerStatus(w, r, method != "GET", 200, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
 				ctx := r.Context()
 				if s.StoreID != chi.URLParam(r, "store_id") {
@@ -142,7 +126,7 @@ func Register(router chi.Router, h store.Handler) {
 				out, err := svc.basket(r, tx, user, route, b)
 				return out, failure(r, 0, err)
 			})
-		})
+		}))
 	}
 }
 

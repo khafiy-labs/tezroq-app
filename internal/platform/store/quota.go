@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/events/outbox"
 )
 
 var ErrProductLimit = errors.New("product limit reached")
@@ -38,6 +39,5 @@ func ConsumeProduct(ctx context.Context, tx pgx.Tx, org, storeID string) error {
 	if tag.RowsAffected() == 0 {
 		return ErrProductLimit
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO tezroq.outbox (organization_id,store_id,kind) VALUES ($1,$2,'product.quota_consumed.v1')`, org, storeID)
-	return err
+	return outbox.Publish(ctx, tx, org, storeID, "product.quota_consumed.v1", "")
 }

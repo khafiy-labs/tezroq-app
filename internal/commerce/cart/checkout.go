@@ -15,6 +15,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
 
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart/orders"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
 
@@ -126,19 +127,12 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		if estimate.Merchandise.Currency != currency {
 			return ErrScope
 		}
-		if len(r.Media) > 0 {
-			if _, err = t.Exec(ctx, "SELECT set_config('app.actor_id',$1,true)", actor); err != nil {
-				return err
-			}
-			for _, media := range r.Media {
-				tag, err := t.Exec(ctx, `UPDATE tezroq.media SET expires_at=NULL WHERE organization_id=$1 AND store_id=$2 AND id=$3 AND owner_id=$4 AND mime IS NOT NULL AND (expires_at IS NULL OR expires_at>clock_timestamp())`, org, shop, media, actor)
-				if err != nil {
-					return err
-				}
-				if tag.RowsAffected() != 1 {
-					return ErrForbidden
-				}
-			}
+		err = store.AttachMedia(ctx, t, org, shop, actor, r.Media)
+		if errors.Is(err, store.ErrMediaUnavailable) {
+			return ErrForbidden
+		}
+		if err != nil {
+			return err
 		}
 		if err = t.QueryRow(ctx, "SELECT gen_random_uuid()").Scan(&id); err != nil {
 			return err
@@ -151,23 +145,18 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		if err != nil {
 			return err
 		}
-		_, err = t.Exec(ctx, `INSERT INTO tezroq.orders(organization_id,store_id,id,actor_id,request_key,request_hash,contact,currency,total,reservation_id,media_ids,source,policy_version,pricing_revision,branch_id,recipient_phone,delivery_zone,delivery_minor,required_advance,recipient_name)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::text[]::uuid[],'{}'),$12,$13,$14,$15,nullif($16,''),nullif($17,''),$18,$19,nullif($20,''))`, org, shop, id, actor, key, hash[:], r.Contact, currency, estimate.Total, reservation, r.Media, r.Draft.Source, version, estimate.Version, branch, phone, zone, estimate.Delivery, estimate.Advance, r.Recipient)
+		_, err = orders.Place(ctx, t, org, shop, orders.Order{
+			ID: id, Actor: actor, Key: key, Hash: hash[:], Contact: r.Contact, Currency: currency, Total: estimate.Total, Advance: estimate.Advance,
+			Reservation: reservation, Media: r.Media, Source: r.Draft.Source, PolicyVersion: version, PricingRevision: estimate.Version, Branch: branch,
+			Phone: phone, Zone: zone, Delivery: estimate.Delivery, Recipient: r.Recipient, Reason: "checkout", Address: &r.Address,
+		})
 		if err != nil {
 			return err
 		}
 		if err = customer.Record(ctx, t, org, shop, id, r.CustomerID, r.Draft.Source, r.Contact, buyerAddress, r.Profile); err != nil {
 			return err
 		}
-		if err = saveItems(ctx, t, id, r.Draft, estimate.Merchandise, s.Book); err != nil {
-			return err
-		}
-		_, err = t.Exec(ctx, `INSERT INTO tezroq.order_history(organization_id,store_id,order_id,version,actor_id,status,reason,address) VALUES($1,$2,$3,1,$4,'pending','checkout',$5)`, org, shop, id, actor, r.Address)
-		if err != nil {
-			return err
-		}
-		_, err = t.Exec(ctx, `INSERT INTO tezroq.outbox(organization_id,store_id,kind,order_id) VALUES($1,$2,'order.created.v1',$3)`, org, shop, id)
-		return err
+		return saveItems(ctx, t, id, r.Draft, estimate.Merchandise, s.Book)
 	})
 	if err != nil {
 		return "", err

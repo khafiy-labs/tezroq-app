@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
 
 // Identity is an account that a provider verified.
@@ -246,7 +247,7 @@ func connect(ctx context.Context, tx pgx.Tx, provider string, id Identity, sessi
 // takeIdentity moves the identity from a user without an email and stores.
 // Such a user appears when a seller tries Telegram before linking it.
 func takeIdentity(ctx context.Context, tx pgx.Tx, provider string, id Identity, owner, user string) error {
-	if _, err := tx.Exec(ctx, "SELECT set_config('app.user_id',$1,true)", owner); err != nil {
+	if err := tenant.User(ctx, tx, owner); err != nil {
 		return err
 	}
 	tag, err := tx.Exec(ctx, `UPDATE tezroq.identities i SET user_id=$4 FROM tezroq.users u

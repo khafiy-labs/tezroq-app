@@ -5,6 +5,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
 
 // Shop is a store found by its public slug, with the settings a buyer needs.
@@ -29,7 +30,7 @@ func OpenShop(ctx context.Context, tx pgx.Tx, slug string) (Shop, error) {
 		Scan(&s.OrganizationID, &s.StoreID, &s.Name, &s.Currency); err != nil {
 		return s, err
 	}
-	if _, err := tx.Exec(ctx, "SELECT set_config('app.organization_id',$1,true),set_config('app.store_id',$2,true)", s.OrganizationID, s.StoreID); err != nil {
+	if err := tenant.Scope(ctx, tx, s.OrganizationID, s.StoreID); err != nil {
 		return s, err
 	}
 	version, data, _, err := snapshot(ctx, tx, &login.Seller{OrganizationID: s.OrganizationID, StoreID: s.StoreID})
