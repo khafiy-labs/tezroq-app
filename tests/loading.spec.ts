@@ -69,21 +69,22 @@ async function serve(page: Page, names = ["Atlas", "Baraka"]) {
 }
 /** Records every move of the page parts from the first paint. */
 async function watch(page: Page) {
+	// The swap from the system font to the web font also moves text. Without the
+	// web font, each recorded move comes from the loading of data.
+	await page.route("**/*.woff2", (route) => route.abort());
 	await page.addInitScript(() => {
 		const moves: string[] = [];
 		Object.assign(window, { moves });
 		new PerformanceObserver((list) => {
-			// The web font replaces the system font with a shift below this value.
 			for (const entry of list.getEntries() as unknown as {
 				value: number;
 				sources: { node?: Element }[];
 			}[])
-				if (entry.value >= 0.0005)
-					moves.push(
-						`${entry.value.toFixed(4)} ${entry.sources
-							.map((s) => s.node?.nodeName + "." + s.node?.className)
-							.join(" | ")}`,
-					);
+				moves.push(
+					`${entry.value} ${entry.sources
+						.map((s) => s.node?.nodeName + "." + s.node?.className)
+						.join(" | ")}`,
+				);
 		}).observe({ type: "layout-shift", buffered: true });
 	});
 }
