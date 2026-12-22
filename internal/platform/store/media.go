@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	_ "image/jpeg"
 	"image/png"
@@ -14,7 +15,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 )
@@ -27,8 +30,8 @@ type Objects interface {
 
 const maxUpload = 10 << 20
 
-var invalidImage = &apiError{422, "INVALID_IMAGE", "image"}
-var unavailable = &apiError{503, "MEDIA_UNAVAILABLE", ""}
+var invalidImage = &api.Error{Status: 422, Code: "INVALID_IMAGE", Field: "image"}
+var unavailable = &api.Error{Status: 503, Code: "MEDIA_UNAVAILABLE"}
 
 func preview(data []byte, content string) ([]byte, image.Config, error) {
 	typ, _, err := mime.ParseMediaType(content)
@@ -79,7 +82,7 @@ func (h Handler) media(w http.ResponseWriter, r *http.Request) {
 		if h.Media == nil {
 			return nil, unavailable
 		}
-		if _, err := tx.Exec(ctx, "SELECT set_config('app.actor_id',$1,true)", user); err != nil {
+		if err := tenant.Actor(ctx, tx, user); err != nil {
 			return nil, err
 		}
 		if upload {
@@ -89,7 +92,7 @@ func (h Handler) media(w http.ResponseWriter, r *http.Request) {
 				return nil, err
 			}
 			if !ok {
-				return nil, &apiError{429, "SESSION_QUOTA", ""}
+				return nil, &api.Error{Status: 429, Code: "SESSION_QUOTA"}
 			}
 			err = tx.QueryRow(ctx, "INSERT INTO tezroq.media(organization_id,store_id,owner_id) VALUES ($1,$2,$3) RETURNING id::text", s.OrganizationID, s.StoreID, user).Scan(&id)
 			return map[string]string{"id": id}, err
@@ -119,6 +122,30 @@ func (h Handler) media(w http.ResponseWriter, r *http.Request) {
 		}
 		return map[string]string{"id": id, "url": original, "preview_url": small}, nil
 	})
+}
+
+// ErrMediaUnavailable means an upload is unfinished, expired or not the owner's.
+var ErrMediaUnavailable = errors.New("media not available to its owner")
+
+// AttachMedia keeps the owner's finished uploads permanently. It runs in the
+// caller's authorized tenant transaction. Roll back on error.
+func AttachMedia(ctx context.Context, tx pgx.Tx, org, storeID, owner string, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if err := tenant.Actor(ctx, tx, owner); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		tag, err := tx.Exec(ctx, `UPDATE tezroq.media SET expires_at=NULL WHERE organization_id=$1 AND store_id=$2 AND id=$3 AND owner_id=$4 AND mime IS NOT NULL AND (expires_at IS NULL OR expires_at>clock_timestamp())`, org, storeID, id, owner)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return ErrMediaUnavailable
+		}
+	}
+	return nil
 }
 
 // Keep the reservation until both idempotent deletes succeed. Row locks
@@ -159,7 +186,7 @@ func (h Handler) complete(w http.ResponseWriter, r *http.Request, id string) {
 		if h.Media == nil {
 			return nil, unavailable
 		}
-		if _, err := tx.Exec(ctx, "SELECT set_config('app.actor_id',$1,true)", user); err != nil {
+		if err := tenant.Actor(ctx, tx, user); err != nil {
 			return nil, err
 		}
 
@@ -190,7 +217,7 @@ func (h Handler) complete(w http.ResponseWriter, r *http.Request, id string) {
 			return nil, err
 		}
 		if ready || busy {
-			return nil, &apiError{409, "ALREADY_COMPLETE", ""}
+			return nil, &api.Error{Status: 409, Code: "ALREADY_COMPLETE"}
 		}
 		return nil, tx.QueryRow(ctx, "UPDATE tezroq.media SET uploading_until=clock_timestamp()+interval '2 minutes' WHERE id=$1 RETURNING uploading_until", id).Scan(&lease)
 	}
@@ -216,7 +243,7 @@ func (h Handler) complete(w http.ResponseWriter, r *http.Request, id string) {
 		})
 	}()
 	if !uploads.acquire(owner) {
-		fail(w, &apiError{429, "UPLOAD_LIMIT", ""})
+		fail(w, &api.Error{Status: 429, Code: "UPLOAD_LIMIT"})
 		return
 	}
 	defer uploads.release(owner)
@@ -252,7 +279,7 @@ func (h Handler) complete(w http.ResponseWriter, r *http.Request, id string) {
 		fail(w, unavailable)
 		return
 	}
-	reply(w, 200, map[string]string{"id": id, "url": original, "preview_url": small})
+	api.JSON(w, 200, map[string]string{"id": id, "url": original, "preview_url": small})
 }
 func uploadDeadline(end time.Time) time.Time {
 	limit := time.Now().Add(30 * time.Second)

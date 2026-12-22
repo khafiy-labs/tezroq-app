@@ -20,7 +20,9 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
 
 // ErrNotMember means the user has no active (unblocked) membership in the
@@ -28,12 +30,9 @@ import (
 var ErrNotMember = errors.New("store membership not found")
 
 // Scope sets the RLS tenant context for the rest of tx after checking that
-// userID is a member of the store. set_config(..., true) behaves like
-// SET LOCAL, so the context ends with the transaction and never leaks to the
-// next user of the pooled connection. app.user_id is cleared again so that
-// tenant queries only see the active store.
+// userID is a member of the store.
 func Scope(ctx context.Context, tx pgx.Tx, userID, organizationID, storeID string) error {
-	if _, err := tx.Exec(ctx, "SELECT set_config('app.user_id', $1, true)", userID); err != nil {
+	if err := tenant.User(ctx, tx, userID); err != nil {
 		return err
 	}
 	var member bool
@@ -46,9 +45,7 @@ func Scope(ctx context.Context, tx pgx.Tx, userID, organizationID, storeID strin
 	if !member {
 		return ErrNotMember
 	}
-	_, err = tx.Exec(ctx, `SELECT set_config('app.user_id', '', true),
- set_config('app.organization_id', $1, true), set_config('app.store_id', $2, true)`, organizationID, storeID)
-	return err
+	return tenant.Scope(ctx, tx, organizationID, storeID)
 }
 
 // Settings is the active store as returned by the API.
@@ -82,47 +79,27 @@ var (
 	locales         = map[string]bool{"uz-Latn": true, "ru": true}
 )
 
-type apiError struct {
-	status int
-	code   string
-	field  string
-}
-
-func (e *apiError) Error() string { return e.code }
-
-func reply(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if body != nil {
-		json.NewEncoder(w).Encode(body)
-	}
-}
-
 func fail(w http.ResponseWriter, err error) {
 	if transaction.Retryable(err) {
-		err = &apiError{409, "CONFLICT", ""}
+		err = &api.Error{Status: 409, Code: "CONFLICT"}
 	}
 	if custom, ok := err.(interface{ WriteError(http.ResponseWriter) }); ok {
 		custom.WriteError(w)
 		return
 	}
-	var e *apiError
+	var e *api.Error
 	if !errors.As(err, &e) {
-		e = &apiError{status: 500, code: "STORE_FAILED"}
+		e = &api.Error{Status: 500, Code: "STORE_FAILED"}
 	}
-	body := map[string]string{"code": e.code}
-	if e.field != "" {
-		body["field"] = e.field
-	}
-	reply(w, e.status, map[string]any{"error": body})
+	e.WriteError(w)
 }
 
 var (
-	errUnauthorized = &apiError{status: 401, code: "UNAUTHORIZED"}
-	errOrigin       = &apiError{status: 403, code: "INVALID_ORIGIN"}
-	errNotFound     = &apiError{status: 404, code: "STORE_NOT_FOUND"}
-	errNoStore      = &apiError{status: 409, code: "STORE_NOT_SELECTED"}
-	errForbidden    = &apiError{status: 403, code: "FORBIDDEN"}
+	errUnauthorized = &api.Error{Status: 401, Code: "UNAUTHORIZED"}
+	errOrigin       = &api.Error{Status: 403, Code: "INVALID_ORIGIN"}
+	errNotFound     = &api.Error{Status: 404, Code: "STORE_NOT_FOUND"}
+	errNoStore      = &api.Error{Status: 409, Code: "STORE_NOT_SELECTED"}
+	errForbidden    = &api.Error{Status: 403, Code: "FORBIDDEN"}
 )
 
 // Handler serves the store endpoints for sellers.
@@ -183,7 +160,7 @@ func (h Handler) sellerStatus(w http.ResponseWriter, r *http.Request, write bool
 	if response, ok := out.(interface{ HTTPStatus() int }); ok {
 		status = response.HTTPStatus()
 	}
-	reply(w, status, out)
+	api.JSON(w, status, out)
 }
 
 func (h Handler) list(w http.ResponseWriter, r *http.Request) {
@@ -193,7 +170,7 @@ func (h Handler) list(w http.ResponseWriter, r *http.Request) {
 			return map[string]any{"stores": stores}, nil
 		}
 		ctx := r.Context()
-		if _, err := tx.Exec(ctx, "SELECT set_config('app.user_id', $1, true)", userID); err != nil {
+		if err := tenant.User(ctx, tx, userID); err != nil {
 			return nil, err
 		}
 		rows, err := tx.Query(ctx, `SELECT s.organization_id::text, s.id::text, s.name, s.slug, m.role,
@@ -220,7 +197,7 @@ func decode(w http.ResponseWriter, r *http.Request, v any) error {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	dec.DisallowUnknownFields()
 	if dec.Decode(v) != nil || dec.Decode(new(any)) != io.EOF {
-		return &apiError{status: 400, code: "INVALID_JSON"}
+		return &api.Error{Status: 400, Code: "INVALID_JSON"}
 	}
 	return nil
 }
@@ -320,7 +297,7 @@ func (h Handler) update(w http.ResponseWriter, r *http.Request) {
 		{input.Currency, currencyPattern.MatchString, "currency"},
 	} {
 		if c.value != nil && !c.ok(*c.value) {
-			fail(w, &apiError{status: 422, code: "INVALID_SETTING", field: c.field})
+			fail(w, &api.Error{Status: 422, Code: "INVALID_SETTING", Field: c.field})
 			return
 		}
 	}
@@ -337,9 +314,9 @@ func (h Handler) update(w http.ResponseWriter, r *http.Request) {
 		if errors.As(err, &pg) {
 			switch {
 			case pg.Code == "23505" && pg.ConstraintName == "stores_slug":
-				return nil, &apiError{status: 409, code: "SLUG_TAKEN", field: "slug"}
+				return nil, &api.Error{Status: 409, Code: "SLUG_TAKEN", Field: "slug"}
 			case pg.Code == "23514" && pg.ColumnName == "time_zone":
-				return nil, &apiError{status: 422, code: "INVALID_SETTING", field: "time_zone"}
+				return nil, &api.Error{Status: 422, Code: "INVALID_SETTING", Field: "time_zone"}
 			}
 		}
 		if err != nil {
@@ -355,7 +332,7 @@ type Branch struct {
 	Name string `json:"name"`
 }
 
-var errBranchNotFound = &apiError{status: 404, code: "BRANCH_NOT_FOUND"}
+var errBranchNotFound = &api.Error{Status: 404, Code: "BRANCH_NOT_FOUND"}
 
 func (h Handler) branches(w http.ResponseWriter, r *http.Request) {
 	h.seller(w, r, false, func(tx pgx.Tx, userID string, s *login.Seller) (any, error) {
@@ -478,7 +455,7 @@ func (h Handler) salesReport(w http.ResponseWriter, r *http.Request) {
 		day, err := time.Parse(time.DateOnly, q.Get("day"))
 		cursor := q.Get("cursor")
 		if err != nil || day.Year() == 0 || (cursor != "" && !reportCursor.MatchString(cursor)) {
-			return nil, &apiError{status: 400, code: "INVALID_REPORT_FILTER"}
+			return nil, &api.Error{Status: 400, Code: "INVALID_REPORT_FILTER"}
 		}
 		var result json.RawMessage
 		err = tx.QueryRow(ctx, "SELECT tezroq.daily_report($1,$2,$3,$4)", s.OrganizationID, s.StoreID, day, cursor).Scan(&result)
@@ -514,17 +491,17 @@ func (h Handler) export(w http.ResponseWriter, r *http.Request) {
 		if create {
 			day, err := time.Parse(time.DateOnly, r.URL.Query().Get("day"))
 			if err != nil || day.Year() == 0 {
-				return nil, &apiError{status: 400, code: "INVALID_REPORT_FILTER"}
+				return nil, &api.Error{Status: 400, Code: "INVALID_REPORT_FILTER"}
 			}
 			err = tx.QueryRow(ctx, `INSERT INTO tezroq.sales_exports(organization_id,store_id,requester,business_day)
  VALUES($1,$2,$3,$4) RETURNING id::text`, s.OrganizationID, s.StoreID, user, day).Scan(&id)
 			return map[string]string{"id": id, "status": "pending"}, err
 		}
-		missing := &apiError{status: 404, code: "EXPORT_NOT_FOUND"}
+		missing := &api.Error{Status: 404, Code: "EXPORT_NOT_FOUND"}
 		if !reportCursor.MatchString(id) {
 			return nil, missing
 		}
-		if _, err = tx.Exec(ctx, "SELECT set_config('app.actor_id',$1,true)", user); err != nil {
+		if err = tenant.Actor(ctx, tx, user); err != nil {
 			return nil, err
 		}
 		var data *string
@@ -537,7 +514,7 @@ func (h Handler) export(w http.ResponseWriter, r *http.Request) {
 		}
 		if strings.HasSuffix(r.URL.Path, "/download") {
 			if data == nil {
-				return nil, &apiError{status: 409, code: "EXPORT_PENDING"}
+				return nil, &api.Error{Status: 409, Code: "EXPORT_PENDING"}
 			}
 			return exportCSV(*data), nil
 		}
@@ -575,7 +552,7 @@ func (h Handler) sellerTx(r *http.Request, write, reserve bool, fn func(pgx.Tx, 
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(r.Context(), `SELECT set_config('app.actor_id',$1,true), set_config('app.request_id',$2,true)`, userID, middleware.GetReqID(r.Context())); err != nil {
+		if err := tenant.Audit(r.Context(), tx, userID, middleware.GetReqID(r.Context())); err != nil {
 			return err
 		}
 		selected := s

@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
@@ -27,17 +27,8 @@ type Sandbox struct {
 	Expected Amount
 }
 
-type problem struct {
-	status  int
-	request string
-}
-
-func (p problem) Error() string { return http.StatusText(p.status) }
-func (p problem) WriteError(w http.ResponseWriter) {
-	code := strings.ReplaceAll(strings.ToUpper(p.Error()), " ", "_")
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(p.status)
-	json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message_key": "payment." + strings.ToLower(code), "request_id": p.request, "fields": []any{}}})
+func problem(r *http.Request, status int, code string) api.Problem {
+	return api.NewProblem(r, "payment", status, code)
 }
 func failure(r *http.Request, err error) error {
 	if transaction.Retryable(err) {
@@ -58,7 +49,7 @@ func failure(r *http.Request, err error) error {
 	case errors.Is(err, ErrInvalid), errors.As(err, &db) && strings.HasPrefix(db.Code, "22"):
 		status = 422
 	}
-	return problem{status, middleware.GetReqID(r.Context())}
+	return problem(r, status, "")
 }
 
 type money struct {
@@ -82,18 +73,9 @@ const (
 )
 
 func Register(router chi.Router, h store.Handler, s Sandbox) {
-	slots := make(chan struct{}, 64)
+	slots := api.NewLimiter(64)
 	limited := func(next http.HandlerFunc) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			select {
-			case slots <- struct{}{}:
-				defer func() { <-slots }()
-			default:
-				problem{429, middleware.GetReqID(r.Context())}.WriteError(w)
-				return
-			}
-			next(w, r)
-		}
+		return slots.Wrap("payment", "", next)
 	}
 	if len(s.Secret) >= 32 {
 		router.Post("/api/v1/webhooks/payments/sandbox/{merchant_ref}", limited(func(w http.ResponseWriter, r *http.Request) {
@@ -104,12 +86,12 @@ func Register(router chi.Router, h store.Handler, s Sandbox) {
 				Transaction, Status string
 			}
 			if err != nil || len(sig) != 32 || !decode(w, r, &b) {
-				problem{422, middleware.GetReqID(r.Context())}.WriteError(w)
+				problem(r, 422, "").WriteError(w)
 				return
 			}
 			e := Event{Amount{b.Order, b.Currency, b.Minor}, chi.URLParam(r, "merchant_ref"), b.Transaction, b.Status}
 			if !s.valid(s.Expected, e, sig) {
-				problem{401, middleware.GetReqID(r.Context())}.WriteError(w)
+				problem(r, 401, "").WriteError(w)
 				return
 			}
 			var id string
@@ -120,9 +102,9 @@ func Register(router chi.Router, h store.Handler, s Sandbox) {
 			})
 			if err != nil {
 				if transaction.Retryable(err) {
-					problem{409, middleware.GetReqID(r.Context())}.WriteError(w)
+					problem(r, 409, "").WriteError(w)
 				} else {
-					failure(r, err).(problem).WriteError(w)
+					failure(r, err).(api.Problem).WriteError(w)
 				}
 				return
 			}

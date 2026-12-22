@@ -17,7 +17,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
 
 // Staff rules:
@@ -52,17 +54,17 @@ type Invitation struct {
 }
 
 var (
-	errMemberNotFound     = &apiError{status: 404, code: "MEMBER_NOT_FOUND"}
-	errInvitationNotFound = &apiError{status: 404, code: "INVITATION_NOT_FOUND"}
-	errLastOwner          = &apiError{status: 409, code: "LAST_OWNER"}
-	errAlreadyMember      = &apiError{status: 409, code: "ALREADY_MEMBER"}
-	errInvitationLimit    = &apiError{status: 429, code: "INVITATION_LIMIT"}
-	errInvitationPending  = &apiError{status: 409, code: "INVITATION_PENDING", field: "email"}
+	errMemberNotFound     = &api.Error{Status: 404, Code: "MEMBER_NOT_FOUND"}
+	errInvitationNotFound = &api.Error{Status: 404, Code: "INVITATION_NOT_FOUND"}
+	errLastOwner          = &api.Error{Status: 409, Code: "LAST_OWNER"}
+	errAlreadyMember      = &api.Error{Status: 409, Code: "ALREADY_MEMBER"}
+	errInvitationLimit    = &api.Error{Status: 429, Code: "INVITATION_LIMIT"}
+	errInvitationPending  = &api.Error{Status: 409, Code: "INVITATION_PENDING", Field: "email"}
 )
 
 const dailyInvitations = 50
 
-func invalid(field string) error { return &apiError{status: 422, code: "INVALID_STAFF", field: field} }
+func invalid(field string) error { return &api.Error{Status: 422, Code: "INVALID_STAFF", Field: field} }
 
 func (h Handler) registerStaff(r chi.Router) {
 	r.Get("/api/v1/staff", h.staff)
@@ -271,7 +273,7 @@ func (h Handler) invite(w http.ResponseWriter, r *http.Request) {
 	inv := out.(Invitation)
 	sent := h.Invite != nil && h.Invite(inv.Email, inv.Token) == nil
 	inv.EmailSent = &sent
-	reply(w, http.StatusOK, inv)
+	api.JSON(w, http.StatusOK, inv)
 }
 
 func (h Handler) revoke(w http.ResponseWriter, r *http.Request) {
@@ -452,15 +454,14 @@ func (h Handler) accept(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := tx.Exec(ctx, `SELECT set_config('app.user_id', '', true),
- set_config('app.organization_id', $1, true), set_config('app.store_id', $2, true)`, org, store); err != nil {
+		if err := tenant.Scope(ctx, tx, org, store); err != nil {
 			return nil, err
 		}
 		userID, err := login.EnsureUser(ctx, tx, *s)
 		if err != nil {
 			return nil, err
 		}
-		if _, err := tx.Exec(ctx, "SELECT set_config('app.actor_id',$1,true)", userID); err != nil {
+		if err := tenant.Actor(ctx, tx, userID); err != nil {
 			return nil, err
 		}
 		var role string

@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
@@ -18,33 +19,20 @@ type created reply
 
 func (created) HTTPStatus() int { return http.StatusCreated }
 
-// apiError writes the module's error body.
-type apiError struct {
-	status int
-	code   string
-}
-
-func (e apiError) Error() string { return e.code }
-func (e apiError) WriteError(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(e.status)
-	_ = json.NewEncoder(w).Encode(reply{"error": reply{"code": e.code}})
-}
-
 func httpError(err error) error {
 	switch {
 	case err == nil:
 		return nil
 	case errors.Is(err, ErrNotFound):
-		return apiError{404, "QUOTE_NOT_FOUND"}
+		return &api.Error{Status: 404, Code: "QUOTE_NOT_FOUND"}
 	case errors.Is(err, ErrDenied), errors.Is(err, store.ErrNotMember):
-		return apiError{403, "FORBIDDEN"}
+		return &api.Error{Status: 403, Code: "FORBIDDEN"}
 	case errors.Is(err, ErrInvalid):
-		return apiError{422, "INVALID_QUOTE"}
+		return &api.Error{Status: 422, Code: "INVALID_QUOTE"}
 	case errors.Is(err, ErrStale):
-		return apiError{409, "QUOTE_VERSION_STALE"}
+		return &api.Error{Status: 409, Code: "QUOTE_VERSION_STALE"}
 	case errors.Is(err, ErrExpired):
-		return apiError{409, "QUOTE_EXPIRED"}
+		return &api.Error{Status: 409, Code: "QUOTE_EXPIRED"}
 	}
 	return err
 }
@@ -56,7 +44,7 @@ func Register(router chi.Router, h store.Handler) {
 		router.MethodFunc(method, "/api/v1/stores/{store_id}/"+path, func(w http.ResponseWriter, r *http.Request) {
 			h.SellerStatus(w, r, method != "GET", http.StatusOK, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
 				if s.StoreID == "" || s.StoreID != chi.URLParam(r, "store_id") {
-					return nil, apiError{404, "STORE_NOT_FOUND"}
+					return nil, &api.Error{Status: 404, Code: "STORE_NOT_FOUND"}
 				}
 				svc := Service{Organization: s.OrganizationID, Store: s.StoreID, Actor: user}
 				ctx, id := r.Context(), chi.URLParam(r, "id")
@@ -74,7 +62,7 @@ func Register(router chi.Router, h store.Handler) {
 					d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16))
 					d.DisallowUnknownFields()
 					if d.Decode(&b) != nil || d.Decode(new(any)) != io.EOF {
-						return nil, apiError{422, "INVALID_QUOTE"}
+						return nil, &api.Error{Status: 422, Code: "INVALID_QUOTE"}
 					}
 				}
 				switch route {
