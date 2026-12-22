@@ -5,7 +5,7 @@ Shared React components for the admin and the storefront. Styling comes only fro
 | Import | What |
 |---|---|
 | `@tezroq/ui/button` | `Button` (`primary`, `secondary`, `ghost`, `danger`; `md`, `sm`, `block`) |
-| `@tezroq/ui/components` | `DynamicForm`, `FieldRenderer`, `MoneyInput`, `QuantityInput`, `MediaUploader`, `VariantBuilder`, `FilterBar`, `DataTable`, `StatusBadge` + `toneOf`, `PermissionGate`, `FeatureGate`, `ActivityTimeline`, `ConfirmDialog` (Base UI) |
+| `@tezroq/ui/components` | `DynamicForm`, `FieldRenderer`, `FormField`, `MoneyInput`, `QuantityInput` (both take an `affix`), `MediaUploader`, `VariantBuilder`, `FilterBar`, `DataTable`, `StatusBadge` + `toneOf`, `PermissionGate`, `FeatureGate`, `ActivityTimeline`, `ConfirmDialog` (Base UI) |
 | `@tezroq/ui/form-schema` | Zod schema from field definitions, `uzMessages`, `ruMessages` |
 | `@tezroq/ui/inputs` | `QuantityStepper`, `VariantMatrix`, `stepQuantity` |
 | `@tezroq/ui/order` | `PriceBreakdown`, `PaymentSummary`, `KpiCard` |
@@ -13,7 +13,7 @@ Shared React components for the admin and the storefront. Styling comes only fro
 | `@tezroq/ui/storefront` | Mini App: `ProductCard`, `VariantPicker`, `ReservationTimer`, `QuoteCard`, `useDocumentScheme` |
 | `@tezroq/ui/store-theme` | `storeTheme`, `applyStoreTheme`, `storePreviewStyle` |
 | `@tezroq/ui/telegram` | Mini App layer: `startTelegram` (ready, expand, theme, safe area → `--tg-safe-*`), `useBackButton`, `useMainButton`, `useSettingsButton`, `useClosingConfirmation`, `haptic`, `isTelegram`. No-ops outside Telegram. |
-| `@tezroq/ui/format` | `formatMoney` (tiyin strings), `formatQuantity` |
+| `@tezroq/ui/format` | `formatMoney` (tiyin strings), `formatQuantity`, `parseMoney`, `parseQuantity`, `groupMoney` (typed text) |
 
 Rules: components take translated text as props; money is always `{ amount_minor: string, currency: "UZS" }` and is never converted to a JavaScript number; a status is always shown with its word, not colour alone.
 

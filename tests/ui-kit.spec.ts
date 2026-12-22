@@ -1,5 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { formatMoney, formatQuantity } from "../packages/ui/format";
+import {
+	formatMoney,
+	formatQuantity,
+	groupMoney,
+	parseMoney,
+	parseQuantity,
+} from "../packages/ui/format";
 import { stepQuantity } from "../packages/ui/inputs";
 import { contrast, storeTheme } from "../packages/ui/store-theme";
 
@@ -25,6 +31,24 @@ test("money and quantity formats avoid floating point", () => {
 	expect(stepQuantity("0.1", "0.2", 1)).toBe("0.3");
 	expect(stepQuantity("0.25", "0.25", -1, "0.25")).toBe("0.25");
 	expect(stepQuantity("1.9", "0.25", 1, "0", "2")).toBe("2");
+});
+
+test("typed money and quantities become API text", () => {
+	expect(parseMoney("189 000")).toBe("18900000");
+	expect(parseMoney(`189${NBSP}000`)).toBe("18900000");
+	expect(parseMoney(" 125,5 ")).toBe("12550");
+	expect(parseMoney("0")).toBe("0");
+	// More digits than a JavaScript number keeps.
+	expect(parseMoney("9007199254740993")).toBe("900719925474099300");
+	for (const wrong of ["", "-1", "1.234", "12a", "1e3", "1,2,3"])
+		expect(parseMoney(wrong), wrong).toBeUndefined();
+	expect(groupMoney("189000")).toBe(`189${NBSP}000`);
+	expect(groupMoney("12a")).toBe("12a");
+	expect(parseQuantity("3,5")).toBe("3.5");
+	expect(parseQuantity("1 200")).toBe("1200");
+	expect(parseQuantity("0,000")).toBe("0");
+	for (const wrong of ["", "-1", "1,1234567", "kg"])
+		expect(parseQuantity(wrong), wrong).toBeUndefined();
 });
 
 test("store colours stay readable in both schemes", () => {
@@ -69,6 +93,8 @@ test("ui kit components behave", async ({ page }) => {
 	const { createServer } = await import("vite");
 	const server = await createServer({
 		configFile: false,
+		// Specs run at the same time and must not share the dependency cache.
+		cacheDir: "node_modules/.vite-ui-kit",
 		server: { host: "127.0.0.1", port: 0 },
 	});
 	try {
@@ -218,6 +244,8 @@ test("dynamic form shows errors next to fields", async ({ page }) => {
 	const { createServer } = await import("vite");
 	const server = await createServer({
 		configFile: false,
+		// Specs run at the same time and must not share the dependency cache.
+		cacheDir: "node_modules/.vite-ui-kit",
 		server: { host: "127.0.0.1", port: 0 },
 	});
 	try {

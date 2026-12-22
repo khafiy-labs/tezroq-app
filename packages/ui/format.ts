@@ -28,3 +28,34 @@ export function formatQuantity(value: string) {
 	const trimmed = fraction?.replace(/0+$/, "");
 	return trimmed ? `${groups(whole)},${trimmed}` : groups(whole);
 }
+
+/** Text of a money or quantity input without the spaces between digit groups. */
+function digitsOf(text: string) {
+	return text.trim().replace(/(\d)\s+(?=\d)/g, "$1");
+}
+
+/** Reads so‘m as typed ("189 000" or "125,50") into tiyin. Wrong text gives undefined. */
+export function parseMoney(text: string) {
+	const match = /^(\d{1,16})(?:[.,](\d{1,2}))?$/.exec(digitsOf(text));
+	if (!match) return undefined;
+	return (match[1] + (match[2] ?? "").padEnd(2, "0")).replace(/^0+(?=\d)/, "");
+}
+
+/** Reads a typed quantity ("3,5") into an API decimal ("3.5"). Wrong text gives undefined. */
+export function parseQuantity(text: string) {
+	const match = /^(\d{1,14})(?:[.,](\d{1,6}))?$/.exec(digitsOf(text));
+	if (!match) return undefined;
+	const whole = match[1].replace(/^0+(?=\d)/, "");
+	const fraction = match[2]?.replace(/0+$/, "");
+	return fraction ? `${whole}.${fraction}` : whole;
+}
+
+/** Groups the digits of a typed so‘m amount: "189000" → "189 000". Wrong text stays as it is. */
+export function groupMoney(text: string) {
+	const minor = parseMoney(text);
+	if (minor === undefined) return text;
+	return formatMoney({ amount_minor: minor, currency: "UZS" }).replace(
+		`${NBSP}${unit.uz}`,
+		"",
+	);
+}

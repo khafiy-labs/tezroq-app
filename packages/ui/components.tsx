@@ -66,27 +66,114 @@ export type Field = {
 	| { kind: "money" | "quantity" | "checkbox" | "image" }
 );
 
-type Input = Omit<ComponentProps<"input">, "type">;
-export function MoneyInput({ className, ...props }: Input) {
-	return (
+type Input = Omit<ComponentProps<"input">, "type"> & {
+	/** Unit at the end of the control, for example "so‘m" or "kg". */
+	affix?: string;
+};
+function NumberInput({ className, affix, ...props }: Input) {
+	const input = (
 		<input
 			{...props}
-			className={cn(controlClass, "text-end tabular-nums", className)}
+			className={cn(
+				controlClass,
+				"text-end tabular-nums",
+				affix && "mt-0 pe-20",
+				className,
+			)}
 			inputMode="decimal"
+		/>
+	);
+	if (!affix) return input;
+	return (
+		<span className="relative mt-1.5 block min-w-0">
+			{input}
+			<span
+				aria-hidden="true"
+				className="pointer-events-none absolute end-3.5 top-1/2 max-w-14 -translate-y-1/2 truncate font-normal text-muted"
+			>
+				{affix}
+			</span>
+		</span>
+	);
+}
+export function MoneyInput(props: Input) {
+	return (
+		<NumberInput
 			pattern="[0-9]{1,16}([.,][0-9]{1,2})?"
 			placeholder="125000.00"
+			{...props}
 		/>
 	);
 }
-export function QuantityInput({ className, ...props }: Input) {
+export function QuantityInput(props: Input) {
 	return (
-		<input
-			{...props}
-			className={cn(controlClass, "text-end tabular-nums", className)}
-			inputMode="decimal"
+		<NumberInput
 			pattern="[0-9]{1,14}([.,][0-9]{1,6})?"
 			placeholder="1.000000"
+			{...props}
 		/>
+	);
+}
+/** Label, control, hint and error of one field. `children` puts the given props on the control. */
+export function FormField({
+	label,
+	required,
+	hint,
+	error,
+	inline,
+	children,
+}: {
+	label: string;
+	required?: boolean;
+	hint?: string;
+	error?: string;
+	/** Puts the control before the label, for a checkbox. */
+	inline?: boolean;
+	children: (props: {
+		id: string;
+		"aria-invalid"?: true;
+		"aria-describedby"?: string;
+	}) => ReactNode;
+}) {
+	const id = useId();
+	const described = [hint && `${id}-hint`, error && `${id}-error`]
+		.filter(Boolean)
+		.join(" ");
+	return (
+		<div className="flex min-w-0 flex-col gap-1.5">
+			<label
+				htmlFor={id}
+				className={
+					inline
+						? "flex min-w-0 flex-row-reverse items-center justify-end gap-2 type-small font-semibold"
+						: fieldLabel
+				}
+			>
+				<span className="text-ink">
+					{label}
+					{required && (
+						<span aria-hidden="true" className="ms-0.5 text-danger">
+							*
+						</span>
+					)}
+				</span>
+				{children({
+					id,
+					"aria-invalid": error ? true : undefined,
+					"aria-describedby": described || undefined,
+				})}
+			</label>
+			{hint && (
+				<span id={`${id}-hint`} className="type-small text-muted">
+					{hint}
+				</span>
+			)}
+			{error && (
+				<span id={`${id}-error`} className="type-small text-danger">
+					{error}
+				</span>
+			)}
+		</div>
 	);
 }
 /**
@@ -104,17 +191,8 @@ export function FieldRenderer({
 	error?: string;
 }) {
 	const { label, kind, name, required } = field;
-	const id = useId();
-	const errorId = `${id}-error`;
-	const props = {
-		name,
-		...registration,
-		required,
-		id,
-		"aria-invalid": error ? true : undefined,
-		"aria-describedby": error ? errorId : undefined,
-	};
-	function control() {
+	function control(aria: { id: string }) {
+		const props = { name, ...registration, required, ...aria };
 		switch (kind) {
 			case "money":
 				return <MoneyInput {...props} />;
@@ -176,38 +254,15 @@ export function FieldRenderer({
 				throw new Error("Unknown field kind");
 		}
 	}
-	const text = (
-		<span className="text-ink">
-			{label}
-			{required && (
-				<span aria-hidden="true" className="ms-0.5 text-danger">
-					*
-				</span>
-			)}
-		</span>
-	);
 	return (
-		<div className="flex min-w-0 flex-col gap-1.5">
-			{kind === "checkbox" ? (
-				<label
-					htmlFor={id}
-					className="flex min-w-0 flex-row-reverse items-center justify-end gap-2 type-small font-semibold"
-				>
-					{text}
-					{control()}
-				</label>
-			) : (
-				<label htmlFor={id} className={fieldLabel}>
-					{text}
-					{control()}
-				</label>
-			)}
-			{error && (
-				<span id={errorId} className="type-small text-danger">
-					{error}
-				</span>
-			)}
-		</div>
+		<FormField
+			label={label}
+			required={required}
+			error={error}
+			inline={kind === "checkbox"}
+		>
+			{control}
+		</FormField>
 	);
 }
 

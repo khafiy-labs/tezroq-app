@@ -460,7 +460,6 @@ test("the menus hide screens without a working API", async ({ page }) => {
 		page.getByRole("navigation").getByRole("link", { name: "Xodimlar" }),
 	).toBeVisible();
 	for (const name of [
-		"Mahsulotlar",
 		"Manzillar",
 		"Refundlar",
 		"Integratsiyalar",

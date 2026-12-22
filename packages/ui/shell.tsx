@@ -16,7 +16,8 @@ import {
 } from "./session";
 import { SignInPage } from "./sign-in";
 import { StorePanel, Design } from "./stores";
-import { ProductExample } from "./example";
+import { ProductForm } from "./product-form";
+import { NoStore, Products } from "./products";
 import {
 	QueryClient,
 	QueryClientProvider,
@@ -53,6 +54,7 @@ type Page =
 	| "home"
 	| "orders"
 	| "products"
+	| "product-new"
 	| "catalog"
 	| "cart"
 	| "history"
@@ -107,6 +109,7 @@ export function mount(
 					"/checkout": "/cart",
 					"/confirm": "/checkout",
 					"/status": "/history",
+					"/products/new": "/products",
 				};
 				if (!admin && options.backTo && !parent[path])
 					location.assign(options.backTo);
@@ -182,12 +185,19 @@ export function mount(
 			rememberPage();
 			void navigate({ to: "/sign-in", replace: true });
 		}, [leave, navigate]);
-		const permissions = known?.find((s) => s.active)?.permissions;
+		const active = known?.find((s) => s.active);
+		// A language change loads the stores again. The product form must stay open meanwhile.
+		const opened = useRef(active);
+		if (active || signedOut || stores.data) opened.current = active;
+		const store = opened.current;
+		const permissions = active?.permissions;
 		const [compact, setCompact] = useState(false);
+		// The form has its own heading and, on a phone, its own bottom panel.
+		const form = page === "product-new";
 		const section =
-			groups.find(([, , keys]) => keys.some((k) => k === page))?.[
-				lang === "ru" ? 1 : 0
-			] ?? t.admin;
+			groups.find(([, , keys]) =>
+				keys.some((k) => k === (form ? "products" : page)),
+			)?.[lang === "ru" ? 1 : 0] ?? t.admin;
 		const language = (
 			<label
 				htmlFor="app-language"
@@ -265,7 +275,7 @@ export function mount(
 						? "isolate min-h-dvh bg-canvas [--bar:4.5rem] [--rail:15.5rem] md:grid md:grid-rows-[var(--bar)_1fr] md:grid-cols-[var(--rail)_minmax(0,1fr)]"
 						: "isolate mx-auto max-w-4xl pl-[calc(var(--tg-safe-left,0px)+1rem)] pr-[calc(var(--tg-safe-right,0px)+1rem)] md:pl-[calc(var(--tg-safe-left,0px)+1.5rem)] md:pr-[calc(var(--tg-safe-right,0px)+1.5rem)] pt-[calc(var(--tg-safe-top,0px)+1rem)] pb-[calc(var(--tg-safe-bottom,0px)+2rem)]",
 					admin && compact && "md:[--rail:5rem]",
-					"max-md:pb-[calc(7rem+var(--tg-safe-bottom,0px))]",
+					!form && "max-md:pb-[calc(7rem+var(--tg-safe-bottom,0px))]",
 				)}
 			>
 				<a
@@ -339,15 +349,17 @@ export function mount(
 					)}
 				</header>
 				<div className={admin ? "contents" : "mt-3"}>
-					<Navigation
-						compact={compact}
-						onToggle={() => setCompact(!compact)}
-						admin={admin}
-						t={t}
-						ru={lang === "ru"}
-						backTo={options.backTo}
-						permissions={permissions}
-					/>
+					<div className={form ? "contents max-md:hidden" : "contents"}>
+						<Navigation
+							compact={compact}
+							onToggle={() => setCompact(!compact)}
+							admin={admin}
+							t={t}
+							ru={lang === "ru"}
+							backTo={options.backTo}
+							permissions={permissions}
+						/>
+					</div>
 					<main
 						id="content"
 						ref={main}
@@ -357,17 +369,19 @@ export function mount(
 							admin && "relative scroll-mt-(--bar) p-4 md:p-6 xl:p-8",
 						)}
 					>
-						<h1
-							className={cn(
-								"m-0 mb-4 type-title-lg text-ink",
-								!admin && page === "catalog" && "sr-only",
-								admin &&
-									(page === "home" || page === "create") &&
-									"lg:flex lg:min-h-15 lg:items-center lg:pe-84",
-							)}
-						>
-							{title}
-						</h1>
+						{!form && (
+							<h1
+								className={cn(
+									"m-0 mb-4 type-title-lg text-ink",
+									!admin && page === "catalog" && "sr-only",
+									admin &&
+										(page === "home" || page === "create") &&
+										"lg:flex lg:min-h-15 lg:items-center lg:pe-84",
+								)}
+							>
+								{title}
+							</h1>
+						)}
 						{admin && !signedOut && (page === "home" || page === "create") && (
 							<StorePanel lang={lang} create={page === "create"} />
 						)}
@@ -395,8 +409,29 @@ export function mount(
 							catalog(lang === "ru", page)
 						) : page === "design" ? (
 							<Design lang={lang} />
-						) : page === "products" ? (
-							<ProductExample ru={lang === "ru"} />
+						) : page === "products" || form ? (
+							store ? (
+								form ? (
+									<ProductForm
+										key={store.store_id}
+										store={store}
+										ru={lang === "ru"}
+									/>
+								) : (
+									<Products
+										key={store.store_id}
+										store={store}
+										ru={lang === "ru"}
+									/>
+								)
+							) : (
+								<NoStore
+									ru={lang === "ru"}
+									failed={stores.isError}
+									ready={!!known}
+									retry={() => void stores.refetch()}
+								/>
+							)
 						) : admin && page && !["home", "create", "menu"].includes(page) ? (
 							<Workspace key={page} page={page} t={t} ru={lang === "ru"} />
 						) : (
