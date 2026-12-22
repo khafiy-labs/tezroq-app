@@ -193,6 +193,8 @@ export function mount(
 		const label = lang === "ru" ? "Загрузка…" : "Yuklanmoqda…";
 		useScreenLoader({ screen, part: partLoading }, { dark, label });
 		const [compact, setCompact] = useState(false);
+		// The product list puts its buttons in the heading row.
+		const [actions, setActions] = useState<HTMLElement | null>(null);
 		// The form has its own heading and, on a phone, its own bottom panel.
 		const form = page === "product-new" || page === "product";
 		const language = (id: string) => (
@@ -380,14 +382,32 @@ export function mount(
 						)}
 					>
 						{!form && (
-							<h1
-								className={cn(
-									"m-0 mb-4 type-title-lg text-ink",
-									!admin && page === "catalog" && "sr-only",
-								)}
+							<div
+								className={
+									page === "products"
+										? "mb-4 flex flex-wrap items-center justify-between gap-2"
+										: "contents"
+								}
 							>
-								{title}
-							</h1>
+								<h1
+									className={cn(
+										"m-0 type-title-lg text-ink",
+										page !== "products" && "mb-4",
+										!admin && page === "catalog" && "sr-only",
+									)}
+								>
+									{title}
+								</h1>
+								{page === "products" && (
+									<div
+										ref={setActions}
+										className={cn(
+											"ms-auto flex items-center gap-2 md:gap-3",
+											loading && "opacity-0",
+										)}
+									/>
+								)}
+							</div>
 						)}
 						{admin && change.variables && change.error && (
 							<div className="mb-4">
@@ -460,6 +480,7 @@ export function mount(
 										/>
 									) : (
 										<Products
+											actions={actions}
 											key={store.store_id}
 											store={store}
 											ru={lang === "ru"}
