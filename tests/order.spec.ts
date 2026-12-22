@@ -1,0 +1,397 @@
+import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+
+// The API here follows contracts/openapi/buyer.yaml. database/buyer_test.go runs
+// the same flow against the real API, and real phones are a separate manual check.
+const origin = "https://order.test";
+const id = "11111111-2222-3333-4444-555555555555";
+const orderID = "99999999-2222-3333-4444-555555555555";
+const initData = (user: number) =>
+	new URLSearchParams({
+		auth_date: "1",
+		user: JSON.stringify({ id: user }),
+		hash: "proof" + user,
+	}).toString();
+
+type Reply = { status: number; json?: object } | "lost";
+async function shop(
+	page: Page | BrowserContext,
+	{ delivery = true, user = 7001 } = {},
+) {
+	await page.addInitScript(
+		({ data, user }) => {
+			const button = {
+				show() {},
+				hide() {},
+				onClick() {},
+				offClick() {},
+				setParams() {},
+				showProgress() {},
+				hideProgress() {},
+			};
+			Object.assign(window, {
+				Telegram: {
+					WebApp: {
+						platform: "android",
+						initData: data,
+						initDataUnsafe: { user: { id: user } },
+						colorScheme: "light",
+						ready() {},
+						expand() {},
+						onEvent() {},
+						offEvent() {},
+						BackButton: button,
+						MainButton: button,
+						SettingsButton: button,
+					},
+				},
+			});
+		},
+		{ data: initData(user), user },
+	);
+	const state = {
+		auth: [] as string[],
+		orders: [] as { key: string; body: Record<string, unknown> }[],
+		status: "pending",
+		open: true,
+		// Answers for the next checkouts. An empty list accepts the order.
+		replies: [] as Reply[],
+		preview: undefined as Reply | undefined,
+		session: true,
+	};
+	const line = {
+		variant_id: "v1",
+		name: "Atlas",
+		options: ["XL"],
+		quantity: "2",
+		total_minor: "25000000",
+	};
+	await page.route("**/*", async (route) => {
+		const request = route.request();
+		const url = new URL(request.url());
+		if (url.origin !== origin) return route.abort();
+		const path = url.pathname;
+		if (!path.startsWith("/api/"))
+			return route.fulfill({
+				path:
+					"apps/storefront/dist" +
+					(path.startsWith("/assets/") ? path : "/index.html"),
+			});
+		const answer = (reply: Reply) =>
+			reply === "lost" ? route.abort() : route.fulfill(reply);
+		if (path.startsWith("/api/v1/auth/")) {
+			state.auth.push(path.slice(13));
+			return route.fulfill({ status: 204 });
+		}
+		if (path.endsWith("/products/" + id))
+			return route.fulfill({
+				json: {
+					id,
+					name: "Atlas",
+					variants: [
+						{ id: "v1", combination: ["size", "XL"], price_minor: "12500000" },
+					],
+				},
+			});
+		if (path.endsWith("/shop/atlas"))
+			return route.fulfill({
+				json: {
+					name: "Atlas",
+					open: state.open,
+					require_name: true,
+					require_phone: true,
+					delivery: delivery
+						? { zones: [{ zone: "Chilonzor", fee_minor: "1500000" }] }
+						: null,
+				},
+			});
+		expect(request.headers()["x-telegram-user"]).toBe(String(user));
+		if (!state.session)
+			return route.fulfill({
+				status: 401,
+				json: { error: { code: "UNAUTHORIZED", fields: [] } },
+			});
+		if (path.endsWith("/checkout/preview"))
+			return answer(
+				state.preview ?? {
+					status: 200,
+					json: {
+						pricing_revision: "rev",
+						merchandise_minor: "25000000",
+						delivery_minor: delivery ? "1500000" : "0",
+						total_minor: delivery ? "26500000" : "25000000",
+						advance_minor: "0",
+					},
+				},
+			);
+		if (path.endsWith("/checkout")) {
+			state.orders.push({
+				key: request.headers()["idempotency-key"] ?? "",
+				body: request.postDataJSON(),
+			});
+			return answer(
+				state.replies.shift() ?? { status: 201, json: { order_id: orderID } },
+			);
+		}
+		const order = {
+			order_id: orderID,
+			status: state.status,
+			total_minor: "26500000",
+			lines: [line],
+		};
+		if (path.endsWith("/me/orders"))
+			return route.fulfill({
+				json: {
+					items: [{ ...order, created_at: "2026-12-22T10:00:00Z" }],
+					next_cursor: null,
+				},
+			});
+		return route.fulfill({
+			json: {
+				...order,
+				delivery: true,
+				delivery_minor: "1500000",
+				advance_minor: "0",
+				address: "Chilonzor 9",
+				history: [{ status: state.status, at: "2026-12-22T10:00:00Z" }],
+			},
+		});
+	});
+	return state;
+}
+/** Opens the product link and stops at the last checkout step. */
+async function review(page: Page, delivery = true) {
+	await page.goto(`${origin}/?tgWebAppStartParam=atlas_${id}`);
+	await page.getByText("XL").click();
+	await page.getByLabel("Ko‘paytirish").click();
+	await page.getByText("Savatchaga qo‘shish").click();
+	await contact(page, delivery);
+}
+/** Fills the checkout form from the cart. */
+async function contact(page: Page, delivery = true) {
+	await page.getByText("Rasmiylashtirish").click();
+	await page.getByLabel("Ismingiz").fill("Ali");
+	await page.getByLabel("Telefon").fill("+998 90 123 45 67");
+	if (delivery) {
+		await page.getByRole("button", { name: "Yetkazish" }).click();
+		await page.getByLabel("Yetkazish hududi").selectOption("Chilonzor");
+		await page.getByLabel("Yetkazish manzili").fill("Chilonzor 9");
+	}
+	await page.getByText(/Davom etish/).click();
+}
+const send = (page: Page) =>
+	page.getByRole("button", { name: "Buyurtma berish" });
+
+test("product link to a confirmed order in the history", async ({ page }) => {
+	const errors: string[] = [];
+	page.on("pageerror", (e) => errors.push(e.message));
+	await page.setViewportSize({ width: 390, height: 800 });
+	const state = await shop(page);
+	await review(page);
+	await expect(page.getByText(/265\s000/)).toBeVisible();
+	// Two taps in one frame.
+	await send(page).evaluate((b: HTMLButtonElement) => {
+		b.click();
+		b.click();
+	});
+	await expect(page).toHaveURL(`${origin}/status`);
+	await expect(
+		page.getByText("Do‘kon tasdig‘i kutilmoqda").first(),
+	).toBeVisible();
+	expect(state.orders).toHaveLength(1);
+	expect(state.orders[0].key).toMatch(/^[0-9a-f]{64}$/);
+	expect(state.orders[0].body).toEqual({
+		lines: [{ variant_id: "v1", quantity: "2" }],
+		name: "Ali",
+		phone: "+998 90 123 45 67",
+		delivery: { address: "Chilonzor 9", zone: "Chilonzor" },
+		pricing_revision: "rev",
+	});
+	expect(
+		await page.evaluate(() =>
+			JSON.stringify([{ ...sessionStorage }, { ...localStorage }]),
+		),
+	).not.toContain("Chilonzor 9");
+	state.status = "confirmed";
+	await page.getByRole("link", { name: "Buyurtmalarim" }).click();
+	await expect(page.getByText("Tasdiqlandi")).toBeVisible();
+	await page.getByRole("button", { name: /Atlas × 2/ }).click();
+	await expect(page.getByText("Chilonzor 9")).toBeVisible();
+	await page.reload();
+	await expect(page.getByText("Tasdiqlandi").first()).toBeVisible();
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+		390,
+	);
+	// The signed data is used once, even after a reload.
+	expect(state.auth).toEqual(["telegram"]);
+	await page.getByRole("link", { name: "Savatcha" }).click();
+	await expect(page.getByText("Savatcha bo‘sh")).toBeVisible();
+	expect(errors).toEqual([]);
+});
+
+test("a retry after a lost answer repeats the key", async ({ page }) => {
+	const state = await shop(page);
+	state.replies = ["lost"];
+	await review(page);
+	await send(page).click();
+	await expect(page.getByRole("alert")).toContainText("Javob kelmadi");
+	await send(page).click();
+	await expect(page).toHaveURL(`${origin}/status`);
+	expect(state.orders).toHaveLength(2);
+	expect(state.orders[1]).toEqual(state.orders[0]);
+	// The same basket ordered again later is a new order.
+	await review(page);
+	await send(page).click();
+	await expect(page).toHaveURL(`${origin}/status`);
+	expect(state.orders[2].key).not.toBe(state.orders[0].key);
+});
+
+test("a retry after the Mini App was closed repeats the key", async ({
+	page,
+	context,
+}) => {
+	const state = await shop(context);
+	state.replies = ["lost"];
+	await review(page);
+	await send(page).click();
+	await expect(page.getByRole("alert")).toContainText("Javob kelmadi");
+	await page.close();
+	const reopened = await context.newPage();
+	await reopened.goto(`${origin}/?tgWebAppStartParam=atlas_${id}`);
+	await reopened.getByRole("link", { name: "Savatcha" }).click();
+	await contact(reopened);
+	await send(reopened).click();
+	await expect(reopened).toHaveURL(`${origin}/status`);
+	expect(state.orders).toHaveLength(2);
+	expect(state.orders[1]).toEqual(state.orders[0]);
+});
+
+test("refusals are explained and keep the basket", async ({ page }) => {
+	const state = await shop(page);
+	const refuse = (code: string, fields: object[] = []): Reply => ({
+		status: 409,
+		json: { error: { code, fields } },
+	});
+	state.replies = [
+		refuse("PRICE_CHANGED"),
+		refuse("INSUFFICIENT_STOCK", [{ variant_id: "v1", available: "1" }]),
+	];
+	await review(page);
+	await send(page).click();
+	await expect(page.getByRole("alert")).toContainText("o‘zgardi");
+	await expect(send(page)).toBeDisabled();
+	await page.getByRole("button", { name: "Qayta urinish" }).click();
+	await send(page).click();
+	await expect(page.getByRole("alert")).toContainText("1 dona bor");
+	state.session = false;
+	await page.getByRole("button", { name: "Qayta urinish" }).click();
+	await expect(page.getByRole("alert")).toContainText("qayta oching");
+	await page.getByRole("link", { name: "Savatcha" }).click();
+	await expect(page.getByText("Atlas")).toBeVisible();
+});
+
+test("a closed store without delivery says so in the form", async ({
+	page,
+}) => {
+	const state = await shop(page, { delivery: false });
+	state.open = false;
+	state.preview = {
+		status: 409,
+		json: { error: { code: "STORE_CLOSED", fields: [] } },
+	};
+	await review(page, false);
+	await expect(page.getByRole("alert")).toContainText("qabul qilmayapti");
+	await expect(send(page)).toBeDisabled();
+	await page.getByRole("button", { name: "O‘zgartirish" }).click();
+	await expect(page.getByRole("button", { name: "Yetkazish" })).toBeDisabled();
+	await expect(page.getByRole("alert")).toContainText("qabul qilmayapti");
+});
+
+test("the seller confirms and cancels an order", async ({ page }) => {
+	const moves: { key: string; body: Record<string, unknown> }[] = [];
+	const order = { status: "pending", version: 1 };
+	let refuse = true;
+	await page.route("**/*", (route) => {
+		const request = route.request();
+		const { pathname } = new URL(request.url());
+		if (!pathname.startsWith("/api/"))
+			return route.fulfill({
+				path:
+					"apps/admin/dist" +
+					(pathname.startsWith("/assets/") ? pathname : "/index.html"),
+			});
+		if (pathname.endsWith("/transitions")) {
+			const body = request.postDataJSON();
+			moves.push({ key: request.headers()["idempotency-key"] ?? "", body });
+			if (refuse) {
+				refuse = false;
+				return route.fulfill({ status: 409, json: { error: {} } });
+			}
+			order.status = body.status;
+			order.version++;
+			return route.fulfill({ json: { order_id: orderID } });
+		}
+		if (pathname === "/api/v1/stores")
+			return route.fulfill({
+				json: {
+					stores: [
+						{
+							store_id: "shop",
+							name: "Test",
+							active: true,
+							permissions: ["order.read", "order.update"],
+						},
+					],
+				},
+			});
+		const row = {
+			order_id: orderID,
+			currency: "UZS",
+			total_minor: "26500000",
+			...order,
+		};
+		if (pathname.endsWith("/orders"))
+			return route.fulfill({ json: { orders: [row] } });
+		if (pathname.endsWith("/orders/" + orderID))
+			return route.fulfill({
+				json: {
+					...row,
+					lines: [{ sku: "a", name: "Atlas", quantity: "2", unit: "dona" }],
+					contact: "Ali, +998901234567",
+					recipient_name: "Vali",
+					address: "Chilonzor 9",
+				},
+			});
+		return route.fulfill({ json: { items: [] } });
+	});
+	await page.goto("https://admin.test/orders");
+	await page.getByText("#55555555").click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toContainText("Ali, +998901234567");
+	await expect(dialog).toContainText("Vali");
+	await dialog.getByRole("button", { name: "Tasdiqlash" }).click();
+	await expect(dialog.getByRole("alert")).toContainText("Bajarilmadi");
+	await dialog.getByRole("button", { name: "Tasdiqlash" }).click();
+	await expect(
+		dialog.getByRole("button", { name: "Tayyorlashni boshlash" }),
+	).toBeVisible();
+	expect(moves[0].body).toEqual({
+		expected_version: 1,
+		status: "confirmed",
+		reason: "Admin panel",
+	});
+	expect(moves[1]).toEqual(moves[0]);
+	await dialog.getByRole("button", { name: "Bekor qilish" }).click();
+	await dialog.getByLabel("Bekor qilish sababi").fill("Xaridor so‘radi");
+	await dialog.getByRole("button", { name: "Buyurtmani bekor qilish" }).click();
+	await expect(dialog.getByRole("button", { name: "Yopish" })).toBeVisible();
+	await expect(
+		dialog.getByRole("button", { name: "Bekor qilish" }),
+	).toHaveCount(0);
+	expect(moves[2].body).toMatchObject({
+		expected_version: 2,
+		status: "cancelled",
+		reason: "Xaridor so‘radi",
+	});
+	await dialog.getByRole("button", { name: "Yopish" }).click();
+	await expect(page.locator("tbody")).toContainText("Bekor qilingan");
+});

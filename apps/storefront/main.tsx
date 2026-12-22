@@ -18,6 +18,7 @@ import {
 	bar,
 } from "./purchase";
 import { isTelegram } from "@tezroq/ui/telegram";
+import { canOrder, enter } from "./buyer";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { formatMoney, type Money } from "@tezroq/ui/format";
@@ -482,6 +483,10 @@ function Buyer({ ru, page }: { ru: boolean; page: string }) {
 		void navigate({ to });
 	};
 	const basket = useBasket(slug ?? "");
+	// Telegram's signed data expires in five minutes, long before checkout.
+	useEffect(() => {
+		if (canOrder && slug) enter().catch(() => {});
+	}, []);
 	const step =
 		page === "catalog" ? (
 			<Catalog

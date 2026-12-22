@@ -39,6 +39,10 @@ type CheckoutRequest struct {
 	Warehouse, Contact, PricingRevision string
 	SettingsVersion                     int64
 	Media                               []string
+	// Recipient is set only when another person receives the order.
+	Recipient string `json:",omitempty"`
+	// buyer skips the membership check for a verified buyer session.
+	buyer bool
 }
 
 // Checkout runs inside the caller's transaction. A savepoint protects callers
@@ -59,7 +63,11 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 	}
 	var id string
 	err = pgx.BeginFunc(ctx, tx, func(t pgx.Tx) error {
-		stock, err := inventory.AuthorizeOrder(ctx, t, actor, org, shop, r.Warehouse)
+		authorize := inventory.AuthorizeOrder
+		if r.buyer {
+			authorize = inventory.AuthorizeBuyer
+		}
+		stock, err := authorize(ctx, t, actor, org, shop, r.Warehouse)
 		if errors.Is(err, inventory.ErrDenied) {
 			return ErrForbidden
 		}
@@ -140,7 +148,7 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		_, err = orders.Place(ctx, t, org, shop, orders.Order{
 			ID: id, Actor: actor, Key: key, Hash: hash[:], Contact: r.Contact, Currency: currency, Total: estimate.Total, Advance: estimate.Advance,
 			Reservation: reservation, Media: r.Media, Source: r.Draft.Source, PolicyVersion: version, PricingRevision: estimate.Version, Branch: branch,
-			Phone: phone, Zone: zone, Delivery: estimate.Delivery, Reason: "checkout", Address: &r.Address,
+			Phone: phone, Zone: zone, Delivery: estimate.Delivery, Recipient: r.Recipient, Reason: "checkout", Address: &r.Address,
 		})
 		if err != nil {
 			return err

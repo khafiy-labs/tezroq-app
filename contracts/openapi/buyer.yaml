@@ -1,0 +1,211 @@
+openapi: 3.1.0
+info: {title: Tezroq Mini App checkout and buyer orders, version: 1.0.0}
+servers: [{url: /api/v1}]
+security: [{session: []}]
+paths:
+  /shop/{slug}:
+    parameters:
+      - {$ref: '#/components/parameters/Slug'}
+    get:
+      summary: Public store settings for the checkout form (no pagination)
+      security: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [name, open, require_name, require_phone, currency, delivery]
+                properties:
+                  name: {type: string, example: Atlas Chilonzor}
+                  open: {type: boolean, description: A closed store refuses new orders with STORE_CLOSED}
+                  require_name: {type: boolean}
+                  require_phone: {type: boolean}
+                  currency: {type: string, example: UZS}
+                  delivery:
+                    description: Null while the store has no delivery rates. Then only pickup is possible
+                    type: [object, 'null']
+                    properties:
+                      flat_minor: {type: string, description: Fee when zones is empty, example: '1500000'}
+                      free_from_minor: {type: string, description: Goods total with free delivery. Zero disables it, example: '0'}
+                      zones:
+                        type: array
+                        items: {type: object, properties: {zone: {type: string}, fee_minor: {type: string}}}
+        default: {$ref: '#/components/responses/Error'}
+  /shop/{slug}/checkout/preview:
+    parameters:
+      - {$ref: '#/components/parameters/Slug'}
+      - {$ref: '#/components/parameters/TelegramUser'}
+      - {$ref: '#/components/parameters/Origin'}
+    post:
+      summary: Price the selection on the server and check the stock. Nothing is reserved
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Order'}}}}
+      responses:
+        '200':
+          description: Amounts in minor units. Send pricing_revision back to accept them
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pricing_revision: {type: string}
+                  currency: {type: string, example: UZS}
+                  merchandise_minor: {type: string, example: '24900000'}
+                  delivery_minor: {type: string, example: '1500000'}
+                  total_minor: {type: string, example: '26400000'}
+                  advance_minor: {type: string, description: Payment that the seller needs before confirming, example: '0'}
+        default: {$ref: '#/components/responses/Error'}
+  /shop/{slug}/checkout:
+    parameters:
+      - {$ref: '#/components/parameters/Slug'}
+      - {$ref: '#/components/parameters/TelegramUser'}
+      - {$ref: '#/components/parameters/Origin'}
+    post:
+      summary: Create a pending order and hold its stock for 15 minutes
+      parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 128}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Order'}}}}
+      responses:
+        '200': {description: Same order_id for a repeated key and body, content: {application/json: {schema: {$ref: '#/components/schemas/OrderID'}}}}
+        '201': {description: Order created, content: {application/json: {schema: {$ref: '#/components/schemas/OrderID'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /shop/{slug}/me/orders:
+    parameters:
+      - {$ref: '#/components/parameters/Slug'}
+      - {$ref: '#/components/parameters/TelegramUser'}
+    get:
+      summary: Own orders in this store, newest first
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
+        - {name: cursor, in: query, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        order_id: {type: string, format: uuid}
+                        status: {$ref: '#/components/schemas/Status'}
+                        currency: {type: string}
+                        total_minor: {type: string}
+                        created_at: {type: string, format: date-time}
+                        lines: {$ref: '#/components/schemas/Lines'}
+                  next_cursor: {type: [string, 'null']}
+        default: {$ref: '#/components/responses/Error'}
+  /shop/{slug}/me/orders/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Slug'}
+      - {$ref: '#/components/parameters/TelegramUser'}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Own order with status changes. Staff reasons and notes are not included
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  order_id: {type: string, format: uuid}
+                  status: {$ref: '#/components/schemas/Status'}
+                  currency: {type: string}
+                  total_minor: {type: string}
+                  delivery_minor: {type: string}
+                  advance_minor: {type: string}
+                  delivery: {type: boolean}
+                  address: {type: [string, 'null']}
+                  history:
+                    type: array
+                    items: {type: object, properties: {status: {$ref: '#/components/schemas/Status'}, at: {type: string, format: date-time}}}
+                  lines: {$ref: '#/components/schemas/Lines'}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    session: {type: apiKey, in: cookie, name: __Host-session, description: Cookie from /auth/telegram. A seller session is refused}
+  parameters:
+    Slug: {name: slug, in: path, required: true, description: Public store address. It gives no access, schema: {type: string}, example: atlas-chilonzor}
+    TelegramUser:
+      name: X-Telegram-User
+      in: header
+      required: true
+      description: Telegram ID of the open account. A session of another account gets 401. The header never identifies the buyer
+      schema: {type: string}
+    Origin: {name: Origin, in: header, required: true, description: Must equal LOGIN_ORIGIN, schema: {type: string}}
+  responses:
+    Error:
+      description: >
+        INVALID_JSON (400), UNAUTHORIZED (401), INVALID_ORIGIN (403), NOT_FOUND (404), PRICE_CHANGED, INSUFFICIENT_STOCK,
+        PRODUCT_UNAVAILABLE, STORE_CLOSED, IDEMPOTENCY_KEY_REUSED or REQUEST_IN_PROGRESS (409), INVALID_FIELD or
+        INVALID_REQUEST (422), TOO_MANY_ORDERS or RATE_LIMITED (429)
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code: {type: string, example: INSUFFICIENT_STOCK}
+                  message_key: {type: string, example: checkout.insufficient_stock}
+                  request_id: {type: string}
+                  fields:
+                    type: array
+                    items: {type: object, properties: {path: {type: string, example: 'lines[0].quantity'}, variant_id: {type: string}, available: {type: string, example: '1'}}}
+  schemas:
+    Status: {type: string, enum: [pending, confirmed, processing, ready, completed, cancelled]}
+    OrderID: {type: object, required: [order_id], properties: {order_id: {type: string, format: uuid}}}
+    Lines:
+      type: array
+      items:
+        type: object
+        properties:
+          variant_id: {type: string, format: uuid}
+          name: {type: string}
+          options: {type: array, items: {type: string}, example: [M]}
+          quantity: {type: string, example: '1'}
+          unit: {type: string}
+          total_minor: {type: string}
+    Order:
+      type: object
+      additionalProperties: false
+      required: [lines]
+      properties:
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: Each variant at most once. Prices come from the server
+          items:
+            type: object
+            additionalProperties: false
+            required: [variant_id, quantity]
+            properties:
+              variant_id: {type: string, format: uuid}
+              quantity: {type: string, example: '1'}
+        name: {type: string, maxLength: 1000}
+        phone: {type: string, description: Required for delivery even if the store does not ask for it, example: '+998901234567'}
+        delivery:
+          type: [object, 'null']
+          description: Omit for pickup
+          additionalProperties: false
+          required: [address]
+          properties:
+            address: {type: string, maxLength: 1000}
+            zone: {type: string, description: Required when the store has zones}
+        recipient:
+          type: [object, 'null']
+          description: Another person who receives the order
+          additionalProperties: false
+          required: [name, phone]
+          properties:
+            name: {type: string}
+            phone: {type: string}
+        pricing_revision: {type: string, description: From the preview. Required at checkout}

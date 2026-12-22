@@ -4,9 +4,10 @@ import {
 	QueryClient,
 	QueryClientProvider,
 	useQuery,
+	useQueryClient,
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "./button";
 import { controlClass, Select, StatusBadge } from "./components";
 import { formatMoney } from "./format";
@@ -148,30 +149,183 @@ const labels = new Map<string, [string, string]>([
 function localized(value: string, ru: boolean) {
 	return labels.get(value)?.[ru ? 1 : 0] ?? value;
 }
+// Completion also needs a full payment and a handover, which this screen does not record.
+const steps: Record<string, [string, string, string]> = {
+	pending: ["confirmed", "Tasdiqlash", "Подтвердить"],
+	confirmed: ["processing", "Tayyorlashni boshlash", "Начать подготовку"],
+	processing: ["ready", "Tayyor", "Готов"],
+};
+type OrderDetail = {
+	lines: { sku: string; name: string; quantity: string; unit: string }[];
+	currency: string;
+	total_minor: string;
+	status: string;
+	version: number;
+	required_advance_minor?: string;
+	contact?: string;
+	recipient_name?: string;
+	recipient_phone?: string;
+	address?: string;
+};
+/** Moves an order to its next status or cancels it. */
+function OrderActions({
+	order,
+	path,
+	ru,
+	done,
+}: {
+	order: OrderDetail;
+	path: string;
+	ru: boolean;
+	done: () => Promise<unknown>;
+}) {
+	const [busy, setBusy] = useState(false);
+	const [cancelling, setCancelling] = useState(false);
+	const [reason, setReason] = useState("");
+	const [error, setError] = useState<number>();
+	// A retry after a lost answer repeats the key, so the change applies once.
+	const sent = useRef({ body: "", key: "" });
+	const step = steps[order.status];
+	async function move(status: string, why: string) {
+		const body = JSON.stringify({
+			expected_version: order.version,
+			status,
+			reason: why,
+		});
+		if (sent.current.body !== body)
+			sent.current = { body, key: crypto.randomUUID() };
+		setBusy(true);
+		setError(undefined);
+		try {
+			await request(path + "/transitions", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": sent.current.key,
+				},
+				body,
+			});
+			setCancelling(false);
+			await done();
+		} catch (e) {
+			setError(e instanceof ApiError ? e.status : 500);
+		} finally {
+			setBusy(false);
+		}
+	}
+	if (!step && order.status !== "ready") return null;
+	const advance = order.required_advance_minor ?? "0";
+	return (
+		<div className="grid gap-3">
+			{order.status === "pending" && advance !== "0" && (
+				<p className="m-0 type-small text-muted">
+					{ru ? "Нужна предоплата: " : "Kerakli avans: "}
+					{display(advance, "required_advance_minor", order.currency, ru)}
+				</p>
+			)}
+			{error !== undefined && (
+				<p role="alert" className="m-0 text-danger">
+					{error === 409
+						? ru
+							? "Не выполнено. Заказ уже изменён, бронь истекла или не внесена предоплата."
+							: "Bajarilmadi. Buyurtma o‘zgargan, bron muddati tugagan yoki avans kiritilmagan."
+						: error === 403
+							? ru
+								? "Нет доступа"
+								: "Ruxsat yo‘q"
+							: ru
+								? "Не удалось сохранить. Повторите."
+								: "Saqlanmadi. Qayta urining."}
+				</p>
+			)}
+			{cancelling ? (
+				<form
+					className="grid gap-3"
+					onSubmit={(e) => {
+						e.preventDefault();
+						void move("cancelled", reason.trim());
+					}}
+				>
+					<label className="type-small font-semibold">
+						{ru ? "Причина отмены" : "Bekor qilish sababi"}
+						<input
+							required
+							pattern=".*\S.*"
+							maxLength={200}
+							className={controlClass}
+							value={reason}
+							onChange={(e) => setReason(e.target.value)}
+						/>
+					</label>
+					<div className="flex flex-wrap gap-2">
+						<Button type="submit" variant="danger" disabled={busy}>
+							{ru ? "Отменить заказ" : "Buyurtmani bekor qilish"}
+						</Button>
+						<Button
+							variant="secondary"
+							disabled={busy}
+							onClick={() => setCancelling(false)}
+						>
+							{ru ? "Назад" : "Orqaga"}
+						</Button>
+					</div>
+				</form>
+			) : (
+				<div className="flex flex-wrap gap-2">
+					{step && (
+						<Button
+							disabled={busy}
+							onClick={() => void move(step[0], "Admin panel")}
+						>
+							{step[ru ? 2 : 1]}
+						</Button>
+					)}
+					<Button
+						variant="secondary"
+						disabled={busy}
+						onClick={() => setCancelling(true)}
+					>
+						{ru ? "Отменить" : "Bekor qilish"}
+					</Button>
+				</div>
+			)}
+		</div>
+	);
+}
 function OrderLink({
 	id,
 	path,
 	ru,
+	status,
+	editable,
 }: {
 	id: string;
 	path: string;
 	ru: boolean;
+	/** The status that the list shows. */
+	status: string;
+	editable: boolean;
 }) {
 	const [open, setOpen] = useState(false);
+	const client = useQueryClient();
 	const detail = useQuery({
 		queryKey: [path, id],
 		enabled: open,
 		retry: false,
 		gcTime: 0,
 		queryFn: ({ signal }) =>
-			request<{
-				lines: { sku: string; name: string; quantity: string; unit: string }[];
-				currency: string;
-				total_minor: string;
-			}>(path + "/" + encodeURIComponent(id), { signal }),
+			request<OrderDetail>(path + "/" + encodeURIComponent(id), { signal }),
 	});
 	return (
-		<Dialog.Root open={open} onOpenChange={setOpen}>
+		<Dialog.Root
+			open={open}
+			onOpenChange={(next) => {
+				setOpen(next);
+				// Show a changed status in the list. Refreshing it earlier would close this window.
+				if (!next && detail.data && detail.data.status !== status)
+					void client.invalidateQueries({ queryKey: ["orders"] });
+			}}
+		>
 			<Dialog.Trigger
 				className="cursor-pointer font-semibold text-link underline-offset-4 hover:underline"
 				title={id}
@@ -194,7 +348,7 @@ function OrderLink({
 					</Dialog.Description>
 					{detail.isError ? (
 						<p role="alert">{ru ? "Ошибка загрузки" : "Yuklashda xato"}</p>
-					) : detail.isFetching || !detail.data ? (
+					) : detail.isPending ? (
 						<p>{ru ? "Загрузка…" : "Yuklanmoqda…"}</p>
 					) : (
 						<>
@@ -218,6 +372,33 @@ function OrderLink({
 									ru,
 								)}
 							</strong>
+							{[
+								[ru ? "Контакт" : "Kontakt", detail.data.contact],
+								[
+									ru ? "Получатель" : "Qabul qiluvchi",
+									[detail.data.recipient_name, detail.data.recipient_phone]
+										.filter(Boolean)
+										.join(", "),
+								],
+								[ru ? "Адрес" : "Manzil", detail.data.address],
+							].map(
+								([label, value]) =>
+									value && (
+										<div key={label}>
+											<span className="type-small text-muted">{label}</span>
+											<div className="break-words">{value}</div>
+										</div>
+									),
+							)}
+							{editable && (
+								<OrderActions
+									key={detail.data.version}
+									order={detail.data}
+									path={path + "/" + encodeURIComponent(id)}
+									ru={ru}
+									done={() => detail.refetch()}
+								/>
+							)}
 						</>
 					)}
 				</Dialog.Popup>
@@ -518,6 +699,10 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 														path={records.data.path}
 														id={value}
 														ru={ru}
+														status={String(row.status)}
+														editable={records.data.permissions.includes(
+															"order.update",
+														)}
 													/>
 												) : k === "status" || k === "role" ? (
 													<StatusBadge

@@ -57,7 +57,7 @@ var tableOwners = map[string]string{
 	"platform/events":      "outbox inbox deliveries_log",
 	"commerce/catalog":     "categories products variants attributes option_values product_media",
 	"commerce/inventory":   "stock_balances stock_movements reservations reservation_items calendar_slots",
-	"commerce/customer":    "customers customer_channels customer_orders addresses consents",
+	"commerce/customer":    "customers customer_channels customer_orders addresses consents buyers",
 	"commerce/cart":        "carts orders order_items order_history",
 	"commerce/payment":     "payments refund_holds disbursements",
 	"modules/quote":        "quotes quote_versions production_tasks",
