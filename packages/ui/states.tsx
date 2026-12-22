@@ -1,5 +1,5 @@
-import { CircleAlert, Inbox } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { CircleAlert, Inbox, Lock, TriangleAlert, WifiOff } from "lucide-react";
+import { useState, type ReactNode, type Ref } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
 
@@ -16,7 +16,13 @@ export function Skeleton({ className }: { className?: string }) {
 	);
 }
 
-function StateIcon({ tone }: { tone: "neutral" | "danger" }) {
+function StateIcon({
+	tone,
+	icon,
+}: {
+	tone: "neutral" | "danger";
+	icon?: ReactNode;
+}) {
 	return (
 		<span
 			aria-hidden="true"
@@ -27,11 +33,12 @@ function StateIcon({ tone }: { tone: "neutral" | "danger" }) {
 					: "bg-neutral-soft text-muted",
 			)}
 		>
-			{tone === "danger" ? (
-				<CircleAlert size={24} strokeWidth={1.8} />
-			) : (
-				<Inbox size={24} strokeWidth={1.8} />
-			)}
+			{icon ??
+				(tone === "danger" ? (
+					<CircleAlert size={24} strokeWidth={1.8} />
+				) : (
+					<Inbox size={24} strokeWidth={1.8} />
+				))}
 		</span>
 	);
 }
@@ -41,14 +48,17 @@ export function EmptyState({
 	title,
 	text,
 	action,
+	icon,
 }: {
 	title: string;
 	text?: string;
 	action?: ReactNode;
+	/** Replaces the icon of an empty list. */
+	icon?: ReactNode;
 }) {
 	return (
 		<div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
-			<StateIcon tone="neutral" />
+			<StateIcon tone="neutral" icon={icon} />
 			<h3 className="m-0 type-heading text-ink">{title}</h3>
 			{text && <p className="m-0 max-w-80 text-muted">{text}</p>}
 			{action}
@@ -106,7 +116,8 @@ export function ErrorState({
 export function OfflineBanner({ children }: { children: ReactNode }) {
 	return (
 		<output className="flex items-center gap-2 bg-ink px-4 py-2 type-small text-canvas">
-			{children}
+			<WifiOff aria-hidden="true" size={18} className="shrink-0" />
+			<span>{children}</span>
 		</output>
 	);
 }
@@ -115,7 +126,54 @@ export function OfflineBanner({ children }: { children: ReactNode }) {
 export function LockedNotice({ children }: { children: ReactNode }) {
 	return (
 		<div className="flex items-start gap-2 rounded-sm border border-dashed border-border p-3 type-small text-muted">
-			{children}
+			<Lock
+				aria-hidden="true"
+				size={16}
+				strokeWidth={1.8}
+				className="mt-0.5 shrink-0"
+			/>
+			<span className="min-w-0">{children}</span>
+		</div>
+	);
+}
+
+/** Result of an action at the top of a form: what happened, why, and one next step. */
+export function Notice({
+	tone,
+	title,
+	children,
+	action,
+	ref,
+}: {
+	tone: "danger" | "warning";
+	title: string;
+	children?: ReactNode;
+	action?: ReactNode;
+	/** Moves the focus here when no field can take it. */
+	ref?: Ref<HTMLDivElement>;
+}) {
+	const color = tone === "danger" ? "text-danger" : "text-warning";
+	return (
+		<div
+			ref={ref}
+			role="alert"
+			tabIndex={-1}
+			className={cn(
+				"flex scroll-mt-24 items-start gap-3 rounded-md p-4 text-ink outline-none focus-visible:ring-2 focus-visible:ring-focus",
+				tone === "danger" ? "bg-danger-soft" : "bg-warning-soft",
+			)}
+		>
+			<TriangleAlert
+				aria-hidden="true"
+				size={20}
+				strokeWidth={1.8}
+				className={cn("mt-0.5 shrink-0", color)}
+			/>
+			<div className="grid min-w-0 flex-1 justify-items-start gap-1">
+				<strong className={cn("type-body-strong", color)}>{title}</strong>
+				{children}
+				{action && <div className="mt-2">{action}</div>}
+			</div>
 		</div>
 	);
 }

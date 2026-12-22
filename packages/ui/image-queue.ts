@@ -12,8 +12,9 @@ export type ImageProblem =
 	| "failed";
 export type QueuedImage = {
 	key: string;
-	file: File;
-	/** Object URL of a file that the server can take. */
+	/** Missing for an image that the product already has. */
+	file?: File;
+	/** URL of a file that the server can take. */
 	preview?: string;
 	state: "queued" | "uploading" | "ready" | "error";
 	percent: number;
@@ -81,6 +82,44 @@ export class ImageQueue {
 		);
 	}
 
+	/** Adds images that the product already has. */
+	load(media: string[]) {
+		this.change([
+			...this.items,
+			...media.map(
+				(id): QueuedImage => ({
+					key: id,
+					state: "ready",
+					percent: 100,
+					media: id,
+				}),
+			),
+		]);
+	}
+	/** The server gives a preview only to the employee who uploaded the image. */
+	loadPreviews() {
+		for (const { key, file, media, preview } of this.items)
+			if (!file && media && !preview)
+				request<{ preview_url?: string }>(
+					this.root + encodeURIComponent(media),
+				).then(
+					({ preview_url }) => this.update(key, { preview: preview_url }),
+					() => {},
+				);
+	}
+	/** Applies the changes of another employee and keeps the changes of this form. */
+	merge(before: string[], now: string[]) {
+		for (const { key, media } of this.items)
+			if (media && before.includes(media) && !now.includes(media))
+				this.remove(key);
+		this.load(
+			now.filter(
+				(id) =>
+					!before.includes(id) && this.items.every(({ media }) => media !== id),
+			),
+		);
+	}
+
 	add(files: File[]) {
 		this.change([
 			...this.items,
@@ -108,7 +147,7 @@ export class ImageQueue {
 	}
 	remove(key: string) {
 		const item = this.items.find((other) => other.key === key);
-		if (item?.preview) URL.revokeObjectURL(item.preview);
+		if (item?.file && item.preview) URL.revokeObjectURL(item.preview);
 		this.change(this.items.filter((other) => other.key !== key));
 		this.active.get(key)?.abort();
 		this.reserved.delete(key);
@@ -121,11 +160,11 @@ export class ImageQueue {
 	private pump() {
 		for (const item of this.items) {
 			if (this.active.size >= parallel) return;
-			if (item.state === "queued" && !this.active.has(item.key))
-				void this.run(item);
+			if (item.file && item.state === "queued" && !this.active.has(item.key))
+				void this.run(item.key, item.file);
 		}
 	}
-	private async run({ key, file }: QueuedImage) {
+	private async run(key: string, file: File) {
 		const stop = new AbortController();
 		this.active.set(key, stop);
 		this.update(key, { state: "uploading" });

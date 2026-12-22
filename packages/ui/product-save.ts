@@ -1,3 +1,4 @@
+import type { Money } from "./format";
 import type { ProductStatus } from "./products";
 import { ApiError, request } from "./session";
 
@@ -18,30 +19,65 @@ export type ProductDraft = {
 	images: string[];
 	variants: VariantDraft[];
 	extras: { name: string; minor: string; oncePerLine: boolean }[];
+	/** The extras are not changed, so each saved variant keeps its own. */
+	keepExtras?: boolean;
 };
 export type SaveStep = "product" | "price" | "stock" | "publish";
 /** "sent" means that the answer was lost: the retry repeats the same receipt. */
 export type StockState = "open" | "sent" | "done";
 
-type SavedVariant = {
+export type SavedExtras = Record<
+	string,
+	{ Minor: string; OncePerLine: boolean }
+>;
+export type SavedVariant = {
 	id: string;
 	version: string;
 	sku: string;
 	barcode: string | null;
 	price_minor: string | null;
 	combination: string[];
-	extras: object;
+	extras: SavedExtras;
 };
-type Detail = {
+export type Detail = {
+	id: string;
 	version: string;
 	name: string;
 	category_id: string;
 	unit: string;
 	status: ProductStatus;
+	/** Missing without product.cost_read. */
+	cost?: Money | null;
 	product_images: { id: string; media_id: string; version: string }[];
 	/** Null when the product has no variants. */
 	variants: SavedVariant[] | null;
 };
+
+/** Some prices are not saved. The rest of the product is. */
+export class PriceError extends Error {
+	constructor(
+		/** Combination keys of the variants without the new price. */
+		readonly keys: ReadonlySet<string>,
+		readonly reason: unknown,
+	) {
+		super();
+	}
+}
+/** Another employee saved the same part of the product after this form read it. */
+export const versionConflict = "VERSION_CONFLICT";
+
+/** Minor comes as a JSON integer. The text keeps it out of a JavaScript number. */
+export function loadProduct(store: string, id: string, signal?: AbortSignal) {
+	return request<Detail>(
+		`stores/${encodeURIComponent(store)}/products/${encodeURIComponent(id)}`,
+		{ signal },
+		async (response) =>
+			// A quote inside a JSON text has a backslash, so a name cannot match.
+			JSON.parse(
+				(await response.text()).replace(/"Minor":\s*(\d+)/g, '"Minor":"$1"'),
+			),
+	);
+}
 
 /** The server refused the request, so it changed nothing. Otherwise the result is unknown. */
 function refused(error: unknown) {
@@ -62,43 +98,105 @@ function extrasJson(extras: ProductDraft["extras"]) {
 	return `{${entries.join(",")}}`;
 }
 
+/** One text for a list of extras. The order has no meaning. */
+export function extrasKey(extras: ProductDraft["extras"]) {
+	return JSON.stringify(
+		extras
+			.map(({ name, minor, oncePerLine }) => [name, minor, oncePerLine])
+			.sort(([a], [b]) => (a < b ? -1 : 1)),
+	);
+}
+export function savedExtras(extras: SavedExtras): ProductDraft["extras"] {
+	return Object.entries(extras).map(([name, { Minor, OncePerLine }]) => ({
+		name,
+		minor: Minor,
+		oncePerLine: OncePerLine,
+	}));
+}
+
 /** One text for a set of options. The order of the attributes has no meaning. */
 export function combinationKey(options: Record<string, string>) {
 	return JSON.stringify(
 		Object.entries(options).sort(([a], [b]) => (a < b ? -1 : 1)),
 	);
 }
-function savedKey({ combination }: SavedVariant) {
+export function savedOptions({
+	combination,
+}: Pick<SavedVariant, "combination">): Record<string, string> {
 	const options: [string, string][] = [];
 	for (let i = 0; i < combination.length; i += 2)
 		options.push([combination[i], combination[i + 1]]);
-	return combinationKey(Object.fromEntries(options));
+	return Object.fromEntries(options);
+}
+function savedKey(variant: SavedVariant) {
+	return combinationKey(savedOptions(variant));
+}
+type ProductPart = Pick<Detail, "name" | "category_id" | "unit" | "status">;
+type VariantPart = Pick<
+	SavedVariant,
+	"sku" | "barcode" | "price_minor" | "extras"
+>;
+function productText({ name, category_id, unit, status }: ProductPart) {
+	return JSON.stringify([name, category_id, unit, status]);
+}
+function variantText({ sku, barcode, price_minor, extras }: VariantPart) {
+	return JSON.stringify([
+		sku,
+		barcode ?? "",
+		price_minor,
+		extrasKey(savedExtras(extras)),
+	]);
 }
 
 /**
- * Saves one product in several requests and remembers what is done, so a
- * repeated save continues from the failed step. Every save compares the form
- * with the product on the server. Create one for each open form.
+ * Saves one product in several requests. `base` is the product that the
+ * employee saw, with the versions of its parts. A save sends only the parts
+ * that differ from it, so a repeated save continues from the failed step, and
+ * the server refuses a part that somebody else changed. Create one for each
+ * open form.
  */
 export class ProductSave {
 	/** Empty until the server has the product. */
 	id = "";
-	status: ProductStatus = "draft";
-	/** Combinations that have a price on the server. */
-	priced: ReadonlySet<string> = new Set();
+	base?: Detail;
 	private readonly root: string;
 	private attempt?: ProductDraft;
-	/** The extras of each variant that the server confirmed. */
-	private readonly extras = new Map<string, string>();
+	/**
+	 * Parts whose new version is not known yet: "product", variant IDs and "+"
+	 * with a combination for a new variant. The text is the sent content, and it
+	 * is empty for a deleted variant.
+	 */
+	private readonly touched = new Map<string, string>();
 	private readonly receipts = new Map<
 		string,
 		{ state: StockState; key: string; body: string }
 	>();
 
-	constructor(store: string) {
+	constructor(
+		private readonly store: string,
+		product?: Detail,
+	) {
 		this.root = `stores/${encodeURIComponent(store)}/`;
+		if (product) {
+			this.id = product.id;
+			this.base = structuredClone(product);
+		}
 	}
 
+	get status(): ProductStatus {
+		return this.base?.status ?? "draft";
+	}
+	/** Combinations that have a price on the server. */
+	get priced(): ReadonlySet<string> {
+		return new Set(
+			this.variants
+				.filter(({ price_minor }) => price_minor !== null)
+				.map(savedKey),
+		);
+	}
+	get variants(): SavedVariant[] {
+		return this.base?.variants ?? [];
+	}
 	stockOf(options: Record<string, string>): StockState {
 		return this.receipts.get(combinationKey(options))?.state ?? "open";
 	}
@@ -114,8 +212,71 @@ export class ProductSave {
 			body,
 		});
 	}
+	/** Changes one part, if it still has the version that the employee saw. */
+	private async change(
+		method: string,
+		path: string,
+		version: string,
+		body?: string,
+	) {
+		try {
+			await this.send(method, path, body, { "If-Match": version });
+		} catch (error) {
+			if (
+				error instanceof ApiError &&
+				error.status === 409 &&
+				error.code !== "SKU_TAKEN"
+			)
+				throw new ApiError(409, versionConflict);
+			throw error;
+		}
+	}
 	private detail(id = this.id) {
-		return request<Detail>(`${this.root}products/${encodeURIComponent(id)}`);
+		return loadProduct(this.store, id);
+	}
+
+	/** Takes the product of the server, with the changes of other employees. */
+	async refresh() {
+		const fresh = await this.detail();
+		this.base = structuredClone(fresh);
+		this.touched.clear();
+		return fresh;
+	}
+	/**
+	 * Takes the new versions of the parts that this form sent. A part with other
+	 * content was changed by somebody else. It keeps its old version, so its next
+	 * save is a conflict.
+	 */
+	private async settle() {
+		const { base } = this;
+		if (!base || !this.touched.size) return;
+		const fresh = await this.detail();
+		const product = this.touched.get("product");
+		if (product === productText(fresh)) {
+			const { variants, product_images, ...part } = fresh;
+			Object.assign(base, part);
+		}
+		const now = fresh.variants ?? [];
+		base.variants = this.variants.flatMap((variant) => {
+			const sent = this.touched.get(variant.id);
+			const found = now.find(({ id }) => id === variant.id);
+			if (sent === undefined) return variant;
+			if (!found) return sent ? variant : [];
+			return variantText(found) === sent ? found : variant;
+		});
+		for (const variant of now)
+			if (
+				this.touched.get("+" + savedKey(variant)) === variantText(variant) &&
+				!base.variants.some(({ id }) => id === variant.id)
+			)
+				base.variants.push(variant);
+		if (this.touched.has("images"))
+			base.product_images = fresh.product_images.filter(
+				({ id, media_id }) =>
+					base.product_images.some((image) => image.id === id) ||
+					this.touched.get("images")?.includes(media_id),
+			);
+		this.touched.clear();
 	}
 
 	/** Finds the product of an earlier attempt whose answer was lost. */
@@ -178,87 +339,157 @@ export class ProductSave {
 		}
 	}
 
-	private async saveImages(saved: Detail, images: string[]) {
-		for (const image of saved.product_images)
-			if (!images.includes(image.media_id))
-				await this.send("DELETE", `images/${image.id}`, undefined, {
-					"If-Match": image.version,
-				});
-		for (const media_id of images)
-			if (!saved.product_images.some((image) => image.media_id === media_id))
-				await this.send(
-					"POST",
-					"images",
-					JSON.stringify({ product_id: this.id, media_id }),
-				);
+	private async saveProduct(base: Detail, draft: ProductDraft) {
+		const changes = {
+			...(base.name !== draft.name && { name: draft.name }),
+			...(base.category_id !== draft.category && { category: draft.category }),
+			...(base.unit !== draft.unit && { unit: draft.unit }),
+		};
+		if (!Object.keys(changes).length) return;
+		const wanted = {
+			name: draft.name,
+			category_id: draft.category,
+			unit: draft.unit,
+		};
+		this.touched.set("product", productText({ ...base, ...wanted }));
+		await this.change(
+			"PATCH",
+			`products/${this.id}`,
+			base.version,
+			JSON.stringify(changes),
+		);
+		Object.assign(base, wanted);
+		await this.settle();
 	}
 
-	/** Gives the variant ID of each combination. */
+	private async saveImages(base: Detail, images: string[]) {
+		const removed = base.product_images.filter(
+			({ media_id }) => !images.includes(media_id),
+		);
+		const added = images.filter((media) =>
+			base.product_images.every(({ media_id }) => media_id !== media),
+		);
+		if (!removed.length && !added.length) return;
+		this.touched.set("images", images.join());
+		for (const { id, version } of removed) {
+			try {
+				await this.change("DELETE", `images/${id}`, version);
+			} catch (error) {
+				// Somebody else removed it, or an earlier answer was lost.
+				if (!(error instanceof ApiError && error.status === 404)) throw error;
+			}
+			base.product_images = base.product_images.filter(
+				(image) => image.id !== id,
+			);
+		}
+		for (const media_id of added)
+			await this.send(
+				"POST",
+				"images",
+				JSON.stringify({ product_id: this.id, media_id }),
+			);
+	}
+
+	private async deleteVariant(variant: SavedVariant) {
+		this.touched.set(variant.id, "");
+		try {
+			await this.change("DELETE", `variants/${variant.id}`, variant.version);
+		} catch (error) {
+			if (error instanceof ApiError && error.status === 422)
+				throw new ApiError(422, "VARIANT_USED", [
+					{ path: "variant", value: savedKey(variant) },
+				]);
+			// An answer that was lost earlier leaves nothing to delete.
+			if (!(error instanceof ApiError && error.status === 404)) throw error;
+		}
+		if (this.base)
+			this.base.variants = this.variants.filter(({ id }) => id !== variant.id);
+	}
+
+	/** Deletes, changes and adds variants. A failed price does not stop the other prices. */
 	private async saveVariants(
-		saved: SavedVariant[],
 		draft: ProductDraft,
 		onStep: (step: SaveStep) => void,
 	) {
-		const ids = new Map<string, string>();
-		const priced = new Set<string>();
-		this.priced = priced;
-		const byKey = new Map(saved.map((variant) => [savedKey(variant), variant]));
-		for (const [key, { price_minor }] of byKey)
-			if (price_minor !== null) priced.add(key);
 		const wanted = new Set(
 			draft.variants.map(({ options }) => combinationKey(options)),
 		);
 		// Deletes go first, because another variant can take the SKU.
-		for (const [key, variant] of byKey) {
-			if (wanted.has(key)) continue;
-			try {
-				await this.send("DELETE", `variants/${variant.id}`, undefined, {
-					"If-Match": variant.version,
-				});
-			} catch (error) {
-				if (error instanceof ApiError && error.status === 422)
-					throw new ApiError(422, "VARIANT_USED");
-				// An answer that was lost earlier leaves nothing to delete.
-				if (!(error instanceof ApiError && error.status === 404)) throw error;
-			}
-			priced.delete(key);
-		}
+		for (const variant of this.variants)
+			if (!wanted.has(savedKey(variant))) await this.deleteVariant(variant);
+		const byKey = new Map(
+			this.variants.map((variant) => [savedKey(variant), variant]),
+		);
 		const extras = extrasJson(draft.extras);
-		const added: [string, ProductDraft["variants"][number]][] = [];
+		const extrasPart: SavedExtras = Object.fromEntries(
+			draft.extras.map(({ name, minor, oncePerLine }) => [
+				name,
+				{ Minor: minor, OncePerLine: oncePerLine },
+			]),
+		);
+		const failed = new Set<string>();
+		let reason: unknown;
 		for (const wish of draft.variants) {
 			const key = combinationKey(wish.options);
 			const variant = byKey.get(key);
-			if (!variant) {
-				added.push([key, wish]);
-				continue;
-			}
-			ids.set(key, variant.id);
-			const known =
-				this.extras.get(variant.id) ??
-				(Object.keys(variant.extras).length === 0 ? "{}" : undefined);
+			if (!variant) continue;
+			const { sku, barcode, price } = wish;
+			const newPrice = price !== undefined && variant.price_minor !== price;
+			const newExtras =
+				!draft.keepExtras &&
+				extrasKey(savedExtras(variant.extras)) !== extrasKey(draft.extras);
 			const changes = [
-				variant.sku !== wish.sku && `"sku":${JSON.stringify(wish.sku)}`,
-				(variant.barcode ?? "") !== wish.barcode &&
-					`"barcode":${JSON.stringify(wish.barcode)}`,
-				wish.price !== undefined &&
-					variant.price_minor !== wish.price &&
-					`"price_minor":"${wish.price}"`,
-				extras !== known && `"extras":${extras}`,
+				variant.sku !== sku && `"sku":${JSON.stringify(sku)}`,
+				(variant.barcode ?? "") !== barcode &&
+					`"barcode":${JSON.stringify(barcode)}`,
+				newPrice && `"price_minor":"${price}"`,
+				newExtras && `"extras":${extras}`,
 			].filter(Boolean);
 			if (!changes.length) continue;
+			// Without a connection the next requests fail too.
+			if (reason instanceof ApiError && [0, 401].includes(reason.status)) {
+				if (newPrice) failed.add(key);
+				continue;
+			}
 			onStep("price");
-			this.extras.delete(variant.id);
-			await this.send(
-				"PATCH",
-				`variants/${variant.id}`,
-				`{${changes.join(",")}}`,
-				{ "If-Match": variant.version },
-			);
-			this.extras.set(variant.id, extras);
-			if (wish.price !== undefined) priced.add(key);
+			const part: VariantPart = {
+				sku,
+				barcode: barcode || null,
+				price_minor: price ?? variant.price_minor,
+				extras: newExtras ? extrasPart : variant.extras,
+			};
+			this.touched.set(variant.id, variantText(part));
+			try {
+				await this.change(
+					"PATCH",
+					`variants/${variant.id}`,
+					variant.version,
+					`{${changes.join(",")}}`,
+				);
+				Object.assign(variant, part);
+			} catch (error) {
+				if (error instanceof ApiError) {
+					// Somebody else deleted the variant.
+					if (error.status === 404) throw new ApiError(409, versionConflict);
+					if (error.status === 409) throw error;
+				}
+				if (!newPrice) throw error;
+				failed.add(key);
+				reason = error;
+			}
 		}
-		for (const [key, { sku, barcode, options, price }] of added) {
+		if (failed.size) throw new PriceError(failed, reason);
+		for (const { sku, barcode, options, price } of draft.variants) {
+			const key = combinationKey(options);
+			if (byKey.has(key)) continue;
 			onStep("price");
+			const part: VariantPart = {
+				sku,
+				barcode: barcode || null,
+				price_minor: price ?? null,
+				extras: extrasPart,
+			};
+			this.touched.set("+" + key, variantText(part));
 			const fields = JSON.stringify({
 				product_id: this.id,
 				sku,
@@ -266,16 +497,23 @@ export class ProductSave {
 				options,
 				...(price !== undefined && { price_minor: price }),
 			});
-			const { id } = await this.send(
-				"POST",
-				"variants",
-				`${fields.slice(0, -1)},"extras":${extras}}`,
-			);
-			ids.set(key, id);
-			this.extras.set(id, extras);
-			if (price !== undefined) priced.add(key);
+			try {
+				await this.send(
+					"POST",
+					"variants",
+					`${fields.slice(0, -1)},"extras":${extras}}`,
+				);
+			} catch (error) {
+				// Somebody else added the same combination.
+				if (
+					error instanceof ApiError &&
+					error.status === 409 &&
+					error.code !== "SKU_TAKEN"
+				)
+					throw new ApiError(409, versionConflict);
+				throw error;
+			}
 		}
-		return ids;
 	}
 
 	private async addStock(variant: string, wish: VariantDraft) {
@@ -317,48 +555,78 @@ export class ProductSave {
 		draft: ProductDraft,
 		publish: boolean,
 		onStep: (step: SaveStep) => void,
-	) {
+	): Promise<void> {
 		onStep("product");
 		if (!this.id) await this.create(draft);
-		let saved = await this.detail();
-		this.status = saved.status;
-		if (
-			saved.name !== draft.name ||
-			saved.category_id !== draft.category ||
-			saved.unit !== draft.unit
-		) {
-			await this.send(
-				"PATCH",
-				`products/${this.id}`,
-				JSON.stringify({
-					name: draft.name,
-					category: draft.category,
-					unit: draft.unit,
-				}),
-				{ "If-Match": saved.version },
-			);
-			saved = await this.detail();
+		if (this.base) await this.settle();
+		else this.base = await this.detail();
+		const wasDraft = this.status === "draft";
+		try {
+			await this.write(this.base, draft, publish, onStep);
+		} catch (error) {
+			// The next save settles the parts again when this request fails too.
+			await this.settle().catch(() => {});
+			// The last step succeeded, and only its answer was lost.
+			if (publish && wasDraft && this.base?.status === "published") return;
+			if (error instanceof PriceError) {
+				const prices = new Map(
+					this.variants.map((v) => [savedKey(v), v.price_minor]),
+				);
+				const missing = draft.variants
+					.filter(({ price }) => price !== undefined)
+					.map(({ options, price }) => ({
+						key: combinationKey(options),
+						price,
+					}))
+					.filter(({ key, price }) => prices.get(key) !== price)
+					.map(({ key }) => key)
+					.filter((key) => error.keys.has(key));
+				if (missing.length)
+					throw new PriceError(new Set(missing), error.reason);
+				// Every price is saved, and only the answers were lost.
+				return this.run(draft, publish, onStep);
+			}
+			throw error;
 		}
-		await this.saveImages(saved, draft.images);
-		const ids = await this.saveVariants(saved.variants ?? [], draft, onStep);
-		for (const wish of draft.variants) {
+		await this.settle().catch(() => {});
+	}
+	private async write(
+		base: Detail,
+		draft: ProductDraft,
+		publish: boolean,
+		onStep: (step: SaveStep) => void,
+	) {
+		await this.saveProduct(base, draft);
+		await this.saveImages(base, draft.images);
+		await this.saveVariants(draft, onStep);
+		const waiting = draft.variants.filter((wish) => {
 			const state = this.stockOf(wish.options);
-			if (state === "done" || (state === "open" && !wish.stock)) continue;
+			return state === "sent" || (state === "open" && wish.stock);
+		});
+		if (waiting.length) {
 			onStep("stock");
-			await this.addStock(
-				ids.get(combinationKey(wish.options)) as string,
-				wish,
-			);
+			// A new variant gets its ID here.
+			await this.settle();
+			const ids = new Map(this.variants.map((v) => [savedKey(v), v.id]));
+			for (const wish of waiting) {
+				const id = ids.get(combinationKey(wish.options));
+				if (!id) throw new ApiError(409, versionConflict);
+				await this.addStock(id, wish);
+			}
 		}
-		if (publish && saved.status !== "published") {
+		if (publish && base.status === "draft") {
 			onStep("publish");
-			await this.send(
+			this.touched.set(
+				"product",
+				productText({ ...base, status: "published" }),
+			);
+			await this.change(
 				"PATCH",
 				`products/${this.id}`,
+				base.version,
 				JSON.stringify({ status: "published" }),
-				{ "If-Match": saved.version },
 			);
-			this.status = "published";
+			base.status = "published";
 		}
 	}
 }

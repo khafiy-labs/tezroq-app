@@ -9,7 +9,7 @@ Shared React components for the admin and the storefront. Styling comes only fro
 | `@tezroq/ui/form-schema` | Zod schema from field definitions, `uzMessages`, `ruMessages` |
 | `@tezroq/ui/inputs` | `QuantityStepper`, `Switch`, `VariantMatrix` (two attributes), `VariantList` (one or three), `stepQuantity` |
 | `@tezroq/ui/order` | `PriceBreakdown`, `PaymentSummary`, `KpiCard` |
-| `@tezroq/ui/states` | `Skeleton`, `EmptyState`, `ErrorState`, `OfflineBanner`, `LockedNotice` |
+| `@tezroq/ui/states` | `Skeleton`, `EmptyState` (takes an `icon`), `ErrorState`, `OfflineBanner`, `LockedNotice`, `Notice` (result at the top of a form, with one action) |
 | `@tezroq/ui/storefront` | Mini App: `ProductCard`, `VariantPicker`, `ReservationTimer`, `QuoteCard`, `useDocumentScheme` |
 | `@tezroq/ui/store-theme` | `storeTheme`, `applyStoreTheme`, `storePreviewStyle` |
 | `@tezroq/ui/telegram` | Mini App layer: `startTelegram` (ready, expand, theme, safe area → `--tg-safe-*`), `useBackButton`, `useMainButton`, `useSettingsButton`, `useClosingConfirmation`, `haptic`, `isTelegram`. No-ops outside Telegram. |

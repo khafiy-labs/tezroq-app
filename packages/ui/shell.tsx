@@ -18,6 +18,7 @@ import {
 import { SignInPage } from "./sign-in";
 import { StorePanel, StoreSwitch, Design, Failure } from "./stores";
 import { ProductForm } from "./product-form";
+import { ProductPage } from "./product-page";
 import { NoStore, Products } from "./products";
 import {
 	QueryClient,
@@ -56,6 +57,7 @@ type Page =
 	| "orders"
 	| "products"
 	| "product-new"
+	| "product"
 	| "catalog"
 	| "cart"
 	| "history"
@@ -75,7 +77,12 @@ export function mount(
 		for (const key of Object.keys(extra)) pages["/" + key] = key as Page;
 	function Shell() {
 		const path = useLocation().pathname.replace(/\/+$/, "") || "/";
-		const page = pages[path];
+		// "/products/new" is a page of its own.
+		const product =
+			app === "admin" && !pages[path]
+				? /^\/products\/([^/]+)$/.exec(path)?.[1]
+				: undefined;
+		const page: Page | undefined = product ? "product" : pages[path];
 		// The admin keeps the choice in this browser. The storefront keeps it for the visit.
 		const remember = app === "admin" || !!page;
 		const kept = app === "admin" ? "localStorage" : "sessionStorage";
@@ -114,7 +121,7 @@ export function mount(
 				};
 				if (!admin && options.backTo && !parent[path])
 					location.assign(options.backTo);
-				else navigate({ to: parent[path] ?? "/" });
+				else navigate({ to: parent[path] ?? (product ? "/products" : "/") });
 			} else if (options.backTo) location.assign(options.backTo);
 		});
 		useSettingsButton(() => setSettings(true));
@@ -187,7 +194,7 @@ export function mount(
 		useScreenLoader({ screen, part: partLoading }, { dark, label });
 		const [compact, setCompact] = useState(false);
 		// The form has its own heading and, on a phone, its own bottom panel.
-		const form = page === "product-new";
+		const form = page === "product-new" || page === "product";
 		const language = (id: string) => (
 			<label
 				htmlFor={id}
@@ -438,7 +445,14 @@ export function mount(
 								)
 							) : page === "products" || form ? (
 								store ? (
-									form ? (
+									product ? (
+										<ProductPage
+											key={store.store_id + product}
+											store={store}
+											ru={lang === "ru"}
+											id={product}
+										/>
+									) : form ? (
 										<ProductForm
 											key={store.store_id}
 											store={store}

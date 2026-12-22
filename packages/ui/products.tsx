@@ -154,7 +154,14 @@ export function Products({ store, ru }: { store: Store; ru: boolean }) {
 					columns={[
 						{
 							label: ru ? "Название" : "Nomi",
-							cell: (row) => <span className="font-semibold">{row.name}</span>,
+							cell: (row) => (
+								<Link
+									to={"/products/" + encodeURIComponent(row.id)}
+									className="flex min-h-(--size-tap) items-center font-semibold text-link no-underline hover:underline"
+								>
+									{row.name}
+								</Link>
+							),
 						},
 						{
 							label: ru ? "Статус" : "Holat",
