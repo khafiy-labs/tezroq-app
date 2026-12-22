@@ -22,7 +22,7 @@ import {
 } from "./form-schema";
 
 export const controlClass =
-	"mt-1.5 block w-full min-w-0 rounded-sm border border-border bg-panel px-3.5 py-2.5 type-input text-ink placeholder:text-muted focus-visible:border-focus focus-visible:ring-4 focus-visible:ring-accent-soft focus-visible:outline-1 focus-visible:outline-offset-0 user-invalid:border-danger";
+	"mt-1.5 block w-full min-w-0 rounded-sm border border-border bg-panel px-3.5 py-2.5 type-input text-ink placeholder:text-muted focus-visible:border-focus focus-visible:ring-4 focus-visible:ring-accent-soft focus-visible:outline-1 focus-visible:outline-offset-0 user-invalid:border-danger aria-invalid:border-danger";
 const fileControl = cn(
 	controlClass,
 	"type-small file:me-3 file:rounded-xs file:border-0 file:bg-accent-soft file:px-3 file:py-1.5 file:font-semibold file:text-link",
@@ -47,7 +47,7 @@ export function Select({
 				{...props}
 				className={cn(
 					controlClass,
-					"tz-select peer mt-0 cursor-pointer appearance-none truncate border-divider pe-10 hover:border-accent disabled:cursor-wait disabled:opacity-60",
+					"tz-select peer mt-0 cursor-pointer appearance-none truncate border-divider pe-10 hover:border-accent disabled:cursor-wait disabled:text-muted",
 					className,
 				)}
 			>
@@ -179,8 +179,16 @@ export function FormField({
 				</span>
 			)}
 			{error && (
-				<span id={`${id}-error`} className="type-small text-danger">
-					{error}
+				<span
+					id={`${id}-error`}
+					className="flex items-start gap-1.5 type-small text-danger"
+				>
+					<TriangleAlert
+						aria-hidden="true"
+						size={14}
+						className="mt-0.5 shrink-0"
+					/>
+					<span className="min-w-0">{error}</span>
 				</span>
 			)}
 		</div>
@@ -850,27 +858,66 @@ export function ActivityTimeline({
 		</ol>
 	);
 }
-/** Confirmation for risky actions. Escape, the backdrop's close and Cancel all call onCancel. */
+/** A bottom sheet on a phone and a window in the middle of a wider screen. */
+export const sheetClass =
+	"fixed inset-x-0 bottom-0 z-50 max-h-dvh overflow-y-auto rounded-t-lg bg-panel-raised px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] text-ink shadow-pop [overflow-wrap:anywhere] md:inset-x-auto md:top-1/2 md:bottom-auto md:left-1/2 md:w-[26rem] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-md md:p-5";
+export function SheetGrip() {
+	return (
+		<span
+			aria-hidden="true"
+			className="mx-auto h-1 w-9 shrink-0 rounded-full bg-divider md:hidden"
+		/>
+	);
+}
+/**
+ * Confirmation for risky actions. Escape and Cancel call onCancel. Then the
+ * focus returns to the element that had it before.
+ */
 export function ConfirmDialog({
 	title,
 	text,
+	error,
 	busy,
 	cancel,
 	confirm,
+	confirmDisabled,
+	other,
 	onConfirm,
 	onCancel,
+	finalFocus,
 	tone = "primary",
+	children,
 }: {
 	title: string;
 	text?: string;
-	/** Disables both buttons while the confirmed action runs. */
+	/** Why the action failed. The dialog stays open. */
+	error?: string;
+	/** Disables the buttons while the confirmed action runs. */
 	busy?: boolean;
 	cancel: string;
 	confirm: string;
+	/** The confirmed action is not possible now, but the others are. */
+	confirmDisabled?: boolean;
+	/** A second way out, for example to leave without a save. */
+	other?: { label: string; onClick: () => void };
 	onConfirm: () => void;
 	onCancel: () => void;
+	finalFocus?: ComponentProps<typeof AlertDialog.Popup>["finalFocus"];
 	tone?: "primary" | "danger";
+	/** Fields of the action, between the text and the buttons. */
+	children?: ReactNode;
 }) {
+	const button = "min-h-(--size-tap) flex-[1_1_9rem]";
+	const confirmButton = (
+		<Button
+			type="submit"
+			variant={tone}
+			disabled={busy || confirmDisabled}
+			className={cn(button, other && "flex-[1_0_100%]")}
+		>
+			{confirm}
+		</Button>
+	);
 	return (
 		<AlertDialog.Root
 			open
@@ -880,33 +927,53 @@ export function ConfirmDialog({
 		>
 			<AlertDialog.Portal>
 				<AlertDialog.Backdrop className="fixed inset-0 z-40 bg-scrim" />
-				<AlertDialog.Popup className="fixed top-1/2 left-1/2 z-50 flex w-[min(calc(100%-2rem),25rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-md bg-panel-raised p-5 text-ink shadow-pop">
-					<AlertDialog.Title className="m-0 type-heading text-ink">
-						{title}
-					</AlertDialog.Title>
-					{text && (
-						<AlertDialog.Description className="m-0 text-muted">
-							{text}
-						</AlertDialog.Description>
-					)}
-					<div className="mt-2 flex flex-wrap justify-end gap-2">
-						<AlertDialog.Close
-							disabled={busy}
-							render={
-								<Button variant="secondary" className="min-h-(--size-tap)" />
-							}
-						>
-							{cancel}
-						</AlertDialog.Close>
-						<Button
-							variant={tone}
-							disabled={busy}
-							className="min-h-(--size-tap)"
-							onClick={onConfirm}
-						>
-							{confirm}
-						</Button>
-					</div>
+				<AlertDialog.Popup finalFocus={finalFocus} className={sheetClass}>
+					<form
+						noValidate
+						className="flex flex-col gap-3"
+						onSubmit={(e) => {
+							e.preventDefault();
+							// React sends the event of a portal to the form around it too.
+							e.stopPropagation();
+							onConfirm();
+						}}
+					>
+						<SheetGrip />
+						<AlertDialog.Title className="m-0 type-heading text-ink">
+							{title}
+						</AlertDialog.Title>
+						{text && (
+							<AlertDialog.Description className="m-0 text-muted">
+								{text}
+							</AlertDialog.Description>
+						)}
+						{children}
+						{error && (
+							<p role="alert" className="m-0 type-small text-danger">
+								{error}
+							</p>
+						)}
+						<div className="mt-1 flex flex-wrap gap-2">
+							{other && confirmButton}
+							{other && (
+								<Button
+									variant="secondary"
+									disabled={busy}
+									className={cn(button, "text-danger")}
+									onClick={other.onClick}
+								>
+									{other.label}
+								</Button>
+							)}
+							<AlertDialog.Close
+								disabled={busy}
+								render={<Button variant="secondary" className={button} />}
+							>
+								{cancel}
+							</AlertDialog.Close>
+							{!other && confirmButton}
+						</div>
+					</form>
 				</AlertDialog.Popup>
 			</AlertDialog.Portal>
 		</AlertDialog.Root>

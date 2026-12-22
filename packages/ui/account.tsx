@@ -1,6 +1,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { useState, type ReactElement, type ReactNode } from "react";
 import { Button } from "./button";
+import { mayLeave } from "./leave";
 import { LinkedProviders } from "./providers";
 import { signOut } from "./session";
 
@@ -16,6 +17,7 @@ export function Account({
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState(false);
 	async function leave(everywhere: boolean) {
+		if (!(await mayLeave())) return;
 		setBusy(true);
 		setFailed(false);
 		const done = await signOut(everywhere);

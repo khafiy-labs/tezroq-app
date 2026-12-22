@@ -193,6 +193,23 @@ function extrasText({ extras }: Values) {
 			.sort(([a], [b]) => (a < b ? -1 : 1)),
 	);
 }
+/** True when the employee sees the same content, also after an undone change. */
+export function sameValues(a: Values, b: Values) {
+	const text = (values: Values) =>
+		JSON.stringify([
+			...[values.name, values.category, values.unit, values.sku],
+			...[values.barcode, values.stock, values.warehouse].map((s) => s.trim()),
+			parseMoney(values.price) ?? values.price,
+			extrasText(values),
+			// The attributes of a switch that is off are not visible.
+			values.variants.on && [
+				variantsText(values),
+				values.variants.attributes.map((item) => item.values),
+				rowsOf(values).map(({ on, stock }) => on && stock.trim()),
+			],
+		]);
+	return a === b || text(a) === text(b);
+}
 const cells = ["sku", "barcode", "price"] as const;
 
 /** Merges the table cell by cell. A cell that the employee changed stays. */

@@ -36,6 +36,41 @@ export type Product = {
 		extras: object;
 	}[];
 };
+type Variant = Product["variants"][number];
+export const variant = (
+	id: string,
+	change: Partial<Variant> = {},
+): Variant => ({
+	id,
+	version: 1,
+	sku: "KOY-014",
+	barcode: "4780012345678",
+	price_minor: "18900000",
+	combination: [],
+	extras: {},
+	...change,
+});
+export const shirt = (change: Partial<Product> = {}): Product => ({
+	id: "shirt",
+	version: 1,
+	name: "Paxta ko‘ylak",
+	category_id: "cat-1",
+	unit: "dona",
+	status: "published",
+	images: [],
+	variants: [variant("plain")],
+	...change,
+});
+/** Qora S, M, L and XL. The server sorts the attribute names. */
+export const black = (change: Partial<Variant> = {}) =>
+	["S", "M", "L", "XL"].map((size) =>
+		variant(size, {
+			sku: `KOY-014-QOR-${size}`,
+			barcode: null,
+			combination: ["O‘lcham", size, "Rang", "Qora"],
+			...change,
+		}),
+	);
 export type Call = {
 	method: string;
 	path: string;
@@ -76,7 +111,7 @@ export async function serve(
 	/** Reserved media, and true after the upload. */
 	const media = new Map<string, boolean>();
 	let next = 0;
-	const variant = (
+	const created = (
 		body: { sku: string; barcode?: string; options?: Record<string, string> },
 		more = {},
 	) => ({
@@ -146,10 +181,10 @@ export async function serve(
 		const [kind, id] = path.split("/");
 		if (kind === "media") {
 			if (path === "media/uploads") {
-				const created = `media-${media.size + 1}`;
-				media.set(created, false);
+				const reserved = `media-${media.size + 1}`;
+				media.set(reserved, false);
 				if ((await options.after?.(call)) === "lost") return route.abort();
-				return route.fulfill({ status: 201, json: { id: created } });
+				return route.fulfill({ status: 201, json: { id: reserved } });
 			}
 			if (!media.has(id)) return fail(route, 404, "NOT_FOUND");
 			if (method === "GET")
@@ -206,9 +241,8 @@ export async function serve(
 			return route.fulfill({ json });
 		}
 		if (path === "categories") {
-			const created = { id: "cat-new", name: body.name, parent_id: null };
-			categories.push(created);
-			json = { id: created.id };
+			categories.push({ id: "cat-new", name: body.name, parent_id: null });
+			json = { id: "cat-new" };
 		} else if (path === "products") {
 			const wanted: { sku: string }[] = body.variants ?? [body];
 			for (const { sku } of wanted)
@@ -226,7 +260,7 @@ export async function serve(
 					media_id,
 					version: "1",
 				})),
-				variants: wanted.map((item) => variant(item)),
+				variants: wanted.map((item) => created(item)),
 			});
 			json = { id: `product-${number}` };
 		} else if (path === "inventory/movements") {
@@ -244,7 +278,7 @@ export async function serve(
 			} else {
 				if (taken(body.sku)) return fail(route, 409, "SKU_TAKEN", body.sku);
 				const { price_minor = null, extras } = body;
-				product.variants.push(variant(body, { price_minor, extras }));
+				product.variants.push(created(body, { price_minor, extras }));
 				json = { id: product.variants.at(-1)?.id };
 			}
 		} else if (kind === "images") {
@@ -258,8 +292,30 @@ export async function serve(
 			const target = found ?? product;
 			if (!product || !target) return fail(route, 404, "NOT_FOUND");
 			if (match !== target.version) return fail(route, 409, "CONFLICT");
+			if (method === "POST") {
+				// The server copies the variants without prices, barcodes and extras.
+				const skus = product.variants.map(({ sku }) => body.prefix + sku);
+				const used = skus.find(taken);
+				if (used) return fail(route, 409, "SKU_TAKEN", used);
+				const copy = `product-${++next}`;
+				products.push({
+					...product,
+					id: copy,
+					version: 1,
+					status: "draft",
+					variants: product.variants.map(({ combination }, i) => ({
+						...created({ sku: skus[i] }),
+						combination,
+					})),
+				});
+				if ((await options.after?.(call)) === "lost") return route.abort();
+				return route.fulfill({ status: 201, json: { id: copy } });
+			}
 			if (method === "DELETE") {
-				product.variants = product.variants.filter((v) => v !== found);
+				if (found)
+					product.variants = product.variants.filter((v) => v !== found);
+				else products.splice(products.indexOf(product), 1);
+				if ((await options.after?.(call)) === "lost") return route.abort();
 				return route.fulfill({ json: { id } });
 			}
 			if (body.sku && body.sku !== found?.sku && taken(body.sku))

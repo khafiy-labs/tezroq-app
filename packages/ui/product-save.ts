@@ -79,6 +79,108 @@ export function loadProduct(store: string, id: string, signal?: AbortSignal) {
 	);
 }
 
+/** Finds a draft by its content. A SKU is unique in the store. */
+async function findDraft(
+	store: string,
+	{ name, category_id, unit }: Pick<Detail, "name" | "category_id" | "unit">,
+	skus: string[],
+) {
+	const query = new URLSearchParams({
+		status: "draft",
+		q: name,
+		category_id,
+		limit: "100",
+	});
+	const page = await request<{
+		items: { id: string; name: string; unit: string }[];
+	}>(`stores/${encodeURIComponent(store)}/products?${query}`);
+	for (const item of page.items) {
+		if (item.name !== name || item.unit !== unit) continue;
+		const saved = (await loadProduct(store, item.id)).variants ?? [];
+		if (
+			saved.length === skus.length &&
+			saved.every(({ sku }) => skus.includes(sku))
+		)
+			return item.id;
+	}
+	return "";
+}
+
+/** Changes one part, if it still has the version that the employee saw. */
+async function changePart<T>(
+	method: string,
+	store: string,
+	path: string,
+	version: string,
+	body?: string,
+) {
+	try {
+		return await request<T>(`stores/${encodeURIComponent(store)}/${path}`, {
+			method,
+			headers: { "Content-Type": "application/json", "If-Match": version },
+			body,
+		});
+	} catch (error) {
+		if (
+			error instanceof ApiError &&
+			error.status === 409 &&
+			error.code !== "SKU_TAKEN"
+		)
+			throw new ApiError(409, versionConflict);
+		throw error;
+	}
+}
+/** Creates a draft with `prefix` before each SKU and gives its ID. */
+export async function copyProduct(
+	store: string,
+	product: Detail,
+	prefix: string,
+	/** An earlier answer was lost, so the copy can already exist. */
+	repeated: boolean,
+) {
+	const copy = await changePart<{ id: string }>(
+		"POST",
+		store,
+		`products/${product.id}/copy`,
+		product.version,
+		JSON.stringify({ prefix }),
+	).catch(async (error) => {
+		const found =
+			repeated && error instanceof ApiError && error.code === "SKU_TAKEN"
+				? await findDraft(
+						store,
+						product,
+						(product.variants ?? []).map(({ sku }) => prefix + sku),
+					)
+				: "";
+		if (!found) throw error;
+		return { id: found };
+	});
+	return copy.id;
+}
+/** The server has no way back from the archive. */
+export function archiveProduct(store: string, { id, version }: Detail) {
+	return changePart(
+		"PATCH",
+		store,
+		`products/${id}`,
+		version,
+		JSON.stringify({ status: "archived" }),
+	);
+}
+export async function deleteProduct(store: string, { id, version }: Detail) {
+	try {
+		await changePart("DELETE", store, `products/${id}`, version);
+	} catch (error) {
+		if (!(error instanceof ApiError)) throw error;
+		// An answer that was lost earlier leaves nothing to delete.
+		if (error.status === 404) return;
+		// The stock and the orders keep their variants.
+		if (error.status === 422) throw new ApiError(422, "VARIANT_USED");
+		throw error;
+	}
+}
+
 /** The server refused the request, so it changed nothing. Otherwise the result is unknown. */
 function refused(error: unknown) {
 	return (
@@ -212,24 +314,8 @@ export class ProductSave {
 			body,
 		});
 	}
-	/** Changes one part, if it still has the version that the employee saw. */
-	private async change(
-		method: string,
-		path: string,
-		version: string,
-		body?: string,
-	) {
-		try {
-			await this.send(method, path, body, { "If-Match": version });
-		} catch (error) {
-			if (
-				error instanceof ApiError &&
-				error.status === 409 &&
-				error.code !== "SKU_TAKEN"
-			)
-				throw new ApiError(409, versionConflict);
-			throw error;
-		}
+	private change(method: string, path: string, version: string, body?: string) {
+		return changePart(method, this.store, path, version, body);
 	}
 	private detail(id = this.id) {
 		return loadProduct(this.store, id);
@@ -280,27 +366,12 @@ export class ProductSave {
 	}
 
 	/** Finds the product of an earlier attempt whose answer was lost. */
-	private async find(draft: ProductDraft) {
-		const query = new URLSearchParams({
-			status: "draft",
-			q: draft.name,
-			category_id: draft.category,
-			limit: "100",
-		});
-		const page = await request<{
-			items: { id: string; name: string; unit: string }[];
-		}>(`${this.root}products?${query}`);
-		for (const item of page.items) {
-			if (item.name !== draft.name || item.unit !== draft.unit) continue;
-			const saved = (await this.detail(item.id)).variants ?? [];
-			// A SKU is unique in the store.
-			if (
-				saved.length === draft.variants.length &&
-				saved.every(({ sku }) => draft.variants.some((v) => v.sku === sku))
-			)
-				return item.id;
-		}
-		return "";
+	private find({ name, category, unit, variants }: ProductDraft) {
+		return findDraft(
+			this.store,
+			{ name, category_id: category, unit },
+			variants.map(({ sku }) => sku),
+		);
 	}
 
 	private async create(draft: ProductDraft) {

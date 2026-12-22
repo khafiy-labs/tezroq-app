@@ -13,6 +13,8 @@ export const buttonVariants = cva(
 					"border-divider bg-panel text-ink shadow-card hover:bg-panel-sunken disabled:border-transparent",
 				ghost: "bg-transparent text-link hover:bg-accent-soft",
 				danger: "bg-danger text-on-danger",
+				"danger-soft":
+					"border-danger bg-danger-soft text-danger disabled:border-transparent",
 			},
 			size: {
 				md: "min-h-(--size-control) type-body-strong",
