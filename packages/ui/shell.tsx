@@ -263,7 +263,7 @@ export function mount(
 				className={cn(
 					admin
 						? "isolate min-h-dvh bg-canvas [--bar:4.5rem] [--rail:15.5rem] md:grid md:grid-rows-[var(--bar)_1fr] md:grid-cols-[var(--rail)_minmax(0,1fr)]"
-						: "isolate mx-auto max-w-4xl px-4 md:px-6 pt-[calc(var(--tg-safe-top,0px)+1rem)] pb-[calc(var(--tg-safe-bottom,0px)+2rem)]",
+						: "isolate mx-auto max-w-4xl pl-[calc(var(--tg-safe-left,0px)+1rem)] pr-[calc(var(--tg-safe-right,0px)+1rem)] md:pl-[calc(var(--tg-safe-left,0px)+1.5rem)] md:pr-[calc(var(--tg-safe-right,0px)+1.5rem)] pt-[calc(var(--tg-safe-top,0px)+1rem)] pb-[calc(var(--tg-safe-bottom,0px)+2rem)]",
 					admin && compact && "md:[--rail:5rem]",
 					"max-md:pb-[calc(7rem+var(--tg-safe-bottom,0px))]",
 				)}

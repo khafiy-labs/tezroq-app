@@ -8,7 +8,16 @@ import {
 	Package,
 	Store,
 } from "@tezroq/ui/buyer-controls";
-import { Flow, type Line, money, total, useBasket, bar } from "./purchase";
+import {
+	Flow,
+	type Line,
+	load,
+	money,
+	total,
+	useBasket,
+	bar,
+} from "./purchase";
+import { isTelegram } from "@tezroq/ui/telegram";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { formatMoney, type Money } from "@tezroq/ui/format";
@@ -26,7 +35,10 @@ const target = code?.match(
 	/^([a-z0-9][a-z0-9-]{1,61}[a-z0-9])(?:_([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}))?$/,
 );
 function restoredShop() {
-	if (code !== null || location.pathname === "/") return;
+	if (code !== null) return;
+	// Going back to the catalogue drops the start parameter. Telegram can reload that
+	// page, while a browser that opens "/" has not chosen a store.
+	if (location.pathname === "/" && !isTelegram()) return;
 	try {
 		return sessionStorage
 			.getItem("tezroq:shop")
@@ -260,28 +272,27 @@ function Catalog({
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState(false);
 	const [retry, setRetry] = useState(0);
+	const [offline, setOffline] = useState(false);
 	const [query, setQuery] = useState("");
 	const [items, setItems] = useState<Product[] | null>();
 	useEffect(() => {
 		if (!slug || slug.includes("--")) return;
 		setItems(undefined);
+		setOffline(false);
 		const controller = new AbortController();
-		fetch(`/api/v1/shop/${slug}/products${id ? "/" + id : ""}`, {
-			credentials: "omit",
-			redirect: "error",
+		load(`/api/v1/shop/${slug}/products${id ? "/" + id : ""}`, {
 			signal: controller.signal,
 			cache: retry ? "reload" : "default",
 		})
-			.then(async (response) => {
-				if (!response.ok) throw new Error();
-				const data = await response.json();
-				if (!controller.signal.aborted) {
-					setItems(id ? [data] : (data.items ?? []));
-					setCursor(data.next_cursor ?? "");
-				}
+			.then((data) => {
+				if (controller.signal.aborted) return;
+				setItems(data && (id ? [data] : (data.items ?? [])));
+				setCursor(data?.next_cursor ?? "");
 			})
 			.catch(() => {
-				if (!controller.signal.aborted) setItems(null);
+				if (controller.signal.aborted) return;
+				setOffline(true);
+				setItems(null);
 			});
 		return () => controller.abort();
 	}, [retry]);
@@ -304,7 +315,13 @@ function Catalog({
 				role="alert"
 				className="mt-4 rounded-sm bg-danger-soft px-4 py-3 type-small text-danger"
 			>
-				{ru ? "Ссылка недоступна" : "Havola mavjud emas"}
+				{offline
+					? ru
+						? "Не удалось загрузить. Проверьте интернет. "
+						: "Yuklab bo‘lmadi. Internetni tekshiring. "
+					: ru
+						? "Ссылка недоступна "
+						: "Havola mavjud emas "}
 				{slug && !slug.includes("--") && (
 					<Button
 						size="sm"
@@ -412,15 +429,13 @@ function Catalog({
 						setBusy(true);
 						setFailed(false);
 						try {
-							const r = await fetch(
+							const result = await load(
 								"/api/v1/shop/" +
 									slug +
 									"/products?cursor=" +
 									encodeURIComponent(cursor),
-								{ credentials: "omit", redirect: "error" },
 							);
-							if (!r.ok) throw new Error();
-							const result = await r.json();
+							if (!result) throw new Error();
 							setItems([...items, ...(result.items ?? [])]);
 							setCursor(result.next_cursor ?? "");
 						} catch {
@@ -454,10 +469,21 @@ function Catalog({
 }
 function Buyer({ ru, page }: { ru: boolean; page: string }) {
 	const navigate = useNavigate();
-	const go = (to: string) => void navigate({ to });
+	// The main button of the next step appears under the finger. Cover the page for
+	// a moment, so the second tap of a double tap does not press it.
+	const [covered, setCovered] = useState(0);
+	useEffect(() => {
+		if (!covered) return;
+		const timer = setTimeout(() => setCovered(0), 400);
+		return () => clearTimeout(timer);
+	}, [covered]);
+	const go = (to: string) => {
+		setCovered((n) => n + 1);
+		void navigate({ to });
+	};
 	const basket = useBasket(slug ?? "");
-	if (page === "catalog")
-		return (
+	const step =
+		page === "catalog" ? (
 			<Catalog
 				ru={ru}
 				lines={basket.lines}
@@ -467,8 +493,15 @@ function Buyer({ ru, page }: { ru: boolean; page: string }) {
 					go("/cart");
 				}}
 			/>
+		) : (
+			<Flow page={page} ru={ru} go={go} basket={basket} slug={slug ?? ""} />
 		);
-	return <Flow page={page} ru={ru} go={go} basket={basket} slug={slug ?? ""} />;
+	return (
+		<>
+			{step}
+			{covered > 0 && <div aria-hidden="true" className="fixed inset-0 z-50" />}
+		</>
+	);
 }
 mount(
 	"storefront",
