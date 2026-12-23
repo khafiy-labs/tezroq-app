@@ -8,7 +8,7 @@ export const buttonVariants = cva(
 		variants: {
 			variant: {
 				primary:
-					"bg-accent text-on-accent shadow-card hover:bg-accent-hover active:bg-accent-active",
+					"bg-(--button-primary,var(--accent)) text-on-accent shadow-card hover:bg-(--button-primary-hover,var(--accent-hover)) active:bg-(--button-primary-active,var(--accent-active))",
 				secondary:
 					"border-divider bg-panel text-ink shadow-card hover:bg-panel-sunken disabled:border-transparent",
 				ghost: "bg-transparent text-link hover:bg-accent-soft",
@@ -17,7 +17,7 @@ export const buttonVariants = cva(
 					"border-danger bg-danger-soft text-danger disabled:border-transparent",
 			},
 			size: {
-				md: "min-h-(--size-control) type-body-strong",
+				md: "min-h-(--size-control) type-body-strong text-(length:--button-text,15px)",
 				sm: "min-h-(--size-control-sm) px-3 type-small font-semibold",
 				block: "min-h-(--size-tap) w-full type-body-strong",
 			},

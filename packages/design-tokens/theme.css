@@ -5,6 +5,21 @@
 @source "../ui";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
+/* The admin panel is dense on a desktop. Phones and tablets keep the 44px targets. */
+@media (min-width: 48rem) and (pointer: fine) {
+	:root[data-app="admin"] {
+		--size-tap: 36px;
+		--size-control: 36px;
+		--button-text: 14px;
+	}
+}
+/* The full accent is too bright for a button on the dark canvas. The contrast stays above 4.5:1. */
+:root[data-app="admin"][data-theme="dark"] {
+	--button-primary: #d65f3a;
+	--button-primary-hover: #e06a45;
+	--button-primary-active: #d25d38;
+}
+
 /* Page defaults only. Every screen styles itself with token utilities. */
 @layer base {
 	/* Every area still scrolls. Only the bar is hidden. */
