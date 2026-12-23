@@ -52,7 +52,7 @@ for (const [app, link, title, missing] of [
 			await expect(language).toHaveCSS("padding-right", "36px");
 			await expect(
 				page.locator("header svg.lucide[aria-hidden=true]"),
-			).toHaveCount(3);
+			).toHaveCount(app === "admin" ? 4 : 3);
 			await expect(nav.locator("a svg.lucide")).toHaveCount(
 				app === "admin" ? 15 : 3,
 			);
@@ -60,6 +60,13 @@ for (const [app, link, title, missing] of [
 			await press("Tab");
 			await expect(page.getByText("Asosiy mazmunga o‘tish")).toBeFocused();
 			await press("Tab");
+			// On wide screens the menu button is next to the logo, before the language.
+			if (app === "admin" && width >= 768) {
+				await expect(
+					page.getByRole("button", { name: "Menyuni ixchamlash" }),
+				).toBeFocused();
+				await press("Tab");
+			}
 			await press("ArrowDown");
 			await expect(page.locator("html")).toHaveAttribute("lang", "ru");
 			await press("Tab");

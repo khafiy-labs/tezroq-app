@@ -42,6 +42,48 @@
 	}
 }
 
+/* A thin rounded thumb without a track, shown on hover, on every desktop system.
+   Touch screens keep their own overlay scrollbar. */
+@media (hover: hover) {
+	.tz-scrollbar {
+		--thumb: transparent;
+	}
+	.tz-scrollbar:hover,
+	.tz-scrollbar:has(:focus-visible) {
+		--thumb: color-mix(in srgb, var(--muted) 50%, transparent);
+	}
+	/* Firefox. In other engines these properties turn off the rules below. */
+	@supports not selector(::-webkit-scrollbar) {
+		.tz-scrollbar {
+			scrollbar-width: thin;
+			scrollbar-color: var(--thumb) transparent;
+		}
+	}
+	@supports selector(::-webkit-scrollbar) {
+		/* The gutter is part of the end padding, so the links stay centered. */
+		.tz-scrollbar {
+			scrollbar-gutter: stable;
+			padding-inline-end: calc(var(--spacing) * 3 - 10px);
+		}
+		.tz-scrollbar::-webkit-scrollbar {
+			width: 10px;
+		}
+		.tz-scrollbar::-webkit-scrollbar-track {
+			background: transparent;
+		}
+		.tz-scrollbar::-webkit-scrollbar-thumb {
+			min-height: 40px;
+			border: 2px solid transparent;
+			border-radius: 999px;
+			background: var(--thumb) content-box;
+		}
+		.tz-scrollbar::-webkit-scrollbar-thumb:hover,
+		.tz-scrollbar::-webkit-scrollbar-thumb:active {
+			background-color: var(--muted);
+		}
+	}
+}
+
 /* Keep the platform picker on engines without customizable selects. */
 @supports (appearance: base-select) {
 	/* biome-ignore lint/correctness/noUnknownPseudoElement: CSS customizable select, guarded by @supports. */

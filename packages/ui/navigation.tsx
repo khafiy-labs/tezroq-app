@@ -7,7 +7,6 @@ const primary = ["home", "orders", "create", "customers", "menu"];
 export function Navigation({
 	admin,
 	compact,
-	onToggle,
 	ru,
 	t,
 	backTo,
@@ -16,7 +15,6 @@ export function Navigation({
 }: {
 	admin: boolean;
 	compact: boolean;
-	onToggle: () => void;
 	ru: boolean;
 	t: Record<string, string>;
 	backTo?: string;
@@ -103,35 +101,23 @@ export function Navigation({
 			)}
 		>
 			{admin ? (
-				<>
-					<div className="contents md:flex md:flex-1 md:flex-col md:gap-1 md:overflow-y-auto md:overscroll-contain md:px-3 md:[scrollbar-width:thin] md:[&_a]:shrink-0">
-						{sections.map(([uz, rus, keys]) => (
-							<div key={uz} className="contents">
-								<strong
-									className={cn(
-										"hidden px-3 pt-3 pb-1 type-caption text-muted md:block",
-										compact && "md:hidden",
-										waiting && "invisible",
-									)}
-								>
-									{ru ? rus : uz}
-								</strong>
-								{keys.map(item)}
-							</div>
-						))}
-						{item("menu")}
-					</div>
-					<button
-						type="button"
-						aria-pressed={compact}
-						aria-label={ru ? "Свернуть меню" : "Menyuni ixchamlash"}
-						onClick={onToggle}
-						className="mx-3 hidden shrink-0 items-center justify-center gap-2 rounded-sm border border-divider bg-panel py-2 type-small text-muted hover:bg-panel-sunken md:flex"
-					>
-						<NavIcon name={compact ? "expand" : "panel"} />
-						{!compact && (ru ? "Свернуть" : "Ixchamlash")}
-					</button>
-				</>
+				<div className="tz-scrollbar contents md:flex md:flex-1 md:flex-col md:gap-1 md:overflow-y-auto md:overscroll-contain md:px-3 md:[&_a]:shrink-0">
+					{sections.map(([uz, rus, keys]) => (
+						<div key={uz} className="contents">
+							<strong
+								className={cn(
+									"hidden px-3 pt-3 pb-1 type-caption text-muted md:block",
+									compact && "md:hidden",
+									waiting && "invisible",
+								)}
+							>
+								{ru ? rus : uz}
+							</strong>
+							{keys.map(item)}
+						</div>
+					))}
+					{item("menu")}
+				</div>
 			) : (
 				["catalog", "cart", "history"].map(item)
 			)}
