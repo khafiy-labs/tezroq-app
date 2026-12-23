@@ -64,6 +64,7 @@ async function shop(
 		replies: [] as Reply[],
 		preview: undefined as Reply | undefined,
 		session: true,
+		refreshSession: false,
 	};
 	const line = {
 		variant_id: "v1",
@@ -87,6 +88,8 @@ async function shop(
 			reply === "lost" ? route.abort() : route.fulfill(reply);
 		if (path.startsWith("/api/v1/auth/")) {
 			state.auth.push(path.slice(13));
+			if (path.endsWith("/refresh") && state.refreshSession)
+				state.session = true;
 			return route.fulfill({ status: 204 });
 		}
 		if (path.endsWith("/products/" + id))
@@ -627,4 +630,57 @@ test("the orders open at once on the next visit", async ({ page }) => {
 	);
 	expect(stored).not.toContain("Atlas ×");
 	expect(stored).not.toContain("Chilonzor 9");
+});
+
+test("changed contact after a lost checkout response recovers the existing order", async ({
+	page,
+	context,
+}) => {
+	const state = await shop(context);
+	state.replies = [
+		"lost",
+		{
+			status: 409,
+			json: {
+				error: {
+					code: "IDEMPOTENCY_KEY_REUSED",
+					fields: [{ path: "order_id", order_id: orderID }],
+				},
+			},
+		},
+	];
+	await review(page);
+	await send(page).click();
+	await expect(page.getByRole("alert")).toContainText("Javob kelmadi");
+	await page.close();
+	const reopened = await context.newPage();
+	await reopened.goto(`${origin}/?tgWebAppStartParam=atlas`);
+	await reopened.getByRole("link", { name: "Savatcha" }).click();
+	await reopened.getByRole("button", { name: "Rasmiylashtirish" }).click();
+	await reopened.getByLabel("Ismingiz").fill("Boshqa ism");
+	await reopened.getByLabel("Telefon").fill("+998 90 123 45 67");
+	await reopened.getByText(/Davom etish/).click();
+	// The mock store offers delivery; default pickup is allowed.
+	await send(reopened).click();
+	await expect(reopened.getByRole("alert")).toContainText(
+		"Avvalgi buyurtma topildi",
+	);
+	expect(state.orders).toHaveLength(2);
+	expect(state.orders[1].key).toBe(state.orders[0].key);
+	expect(state.orders[1].body.name).not.toBe(state.orders[0].body.name);
+	await reopened.getByRole("button", { name: "Buyurtmani ko‘rish" }).click();
+	await expect(reopened).toHaveURL(`${origin}/status`);
+});
+
+test("a rejected buyer session refreshes once before retrying checkout", async ({
+	page,
+}) => {
+	const state = await shop(page);
+	await review(page);
+	state.session = false;
+	state.refreshSession = true;
+	await send(page).click();
+	await expect(page).toHaveURL(`${origin}/status`);
+	expect(state.auth.filter((x) => x === "refresh")).toHaveLength(1);
+	expect(state.orders).toHaveLength(1);
 });

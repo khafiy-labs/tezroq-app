@@ -38,3 +38,29 @@ func TestImageURLStaysTheSame(t *testing.T) {
 		t.Fatal("an old URL must get a new signature")
 	}
 }
+
+func TestSensitiveReceiptURLIsShortNoStore(t *testing.T) {
+	c, err := minio.New("media.test", &minio.Options{Creds: credentials.NewStaticV4("key", "fixture", ""), Secure: true, Region: "us-east-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &Bucket{client: c, name: "media"}
+	public, err := b.URL(context.Background(), "receipt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	private, err := b.SensitiveURL(context.Background(), "receipt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if private == public || u.Query().Get("X-Amz-Expires") != "120" || u.Query().Get("response-cache-control") != "private, no-store, max-age=0" {
+		t.Fatalf("wrong signed policy %s", private)
+	}
+	if b.urls["receipt"].url != public {
+		t.Fatal("sensitive URL contaminated photo cache")
+	}
+}

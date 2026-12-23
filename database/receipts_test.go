@@ -49,6 +49,9 @@ func (b *receiptBucket) Put(_ context.Context, key, _ string, data []byte) error
 func (b *receiptBucket) URL(_ context.Context, key string) (string, error) {
 	return "https://media.test/" + key + "?signature=x", nil
 }
+func (b *receiptBucket) SensitiveURL(_ context.Context, key string) (string, error) {
+	return "https://media.test/" + key + "?signature=x&private=1", nil
+}
 func (b *receiptBucket) Delete(_ context.Context, key string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -304,7 +307,7 @@ func checkReceipts(t *testing.T, dsn string) {
 	}
 
 	// Private links only for the buyer.
-	call(first, "GET", path, "", "", 200, "https://media.test/"+org+"/"+shop+"/", "signature=")
+	call(first, "GET", path, "", "", 200, "https://media.test/"+org+"/"+shop+"/", "signature=", "private=1")
 	call(second, "GET", path, "", "", 404)
 	call(seller, "GET", path, "", "", 401)
 

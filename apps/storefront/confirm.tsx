@@ -7,6 +7,7 @@ import {
 	type BuyerError,
 	buyerRequest,
 	canOrder,
+	finishCheckout,
 	type PaymentChoice,
 	placeOrder,
 } from "./buyer";
@@ -138,7 +139,7 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 				}),
 			);
 			haptic.success();
-			basket.clear();
+			finishCheckout(slug, basket.clear(true));
 			go("/status");
 		} catch (e) {
 			haptic.error();
@@ -192,6 +193,18 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 						act: again,
 					}
 				: undefined;
+		if (error.code === "PREVIOUS_ORDER_FOUND")
+			return {
+				title: ru ? "Предыдущий заказ найден" : "Avvalgi buyurtma topildi",
+				text: ru
+					? "Изменённые данные не отправлены. Откройте ранее созданный заказ."
+					: "O‘zgartirilgan ma’lumotlar yuborilmadi. Avvalgi buyurtmani ko‘ring.",
+				button: ru ? "Открыть заказ" : "Buyurtmani ko‘rish",
+				act: () => {
+					finishCheckout(slug, basket.clear(true));
+					go("/status");
+				},
+			};
 		if (error.code === "INSUFFICIENT_STOCK") {
 			const short = error.fields.flatMap((f) => {
 				const line = lines.find((l) => l.variant === f.variant_id);

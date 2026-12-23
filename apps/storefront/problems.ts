@@ -1,6 +1,11 @@
 import type { BuyerError } from "./buyer";
 
 const problems: Record<string, [string, string]> = {
+	CHECKOUT_STORAGE: [
+		"Buyurtmani xavfsiz yuborish uchun qurilma xotirasi kerak. Mini App’ni qayta oching.",
+		"Для безопасной отправки заказа нужна память устройства. Откройте Mini App снова.",
+	],
+
 	STORE_CLOSED: [
 		"Do‘kon hozir buyurtma qabul qilmayapti.",
 		"Магазин сейчас не принимает заказы.",
