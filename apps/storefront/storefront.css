@@ -53,3 +53,37 @@
 	--on-accent: var(--ink);
 	--link: var(--ink);
 }
+/* Telegram shows its own loading screen first. The delay keeps this one hidden on a fast start. */
+.starting {
+	position: fixed;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	background: var(--canvas);
+}
+.starting::after {
+	content: "";
+	width: 32px;
+	height: 32px;
+	border: 3px solid var(--placeholder);
+	border-top-color: var(--muted);
+	border-radius: 50%;
+	animation:
+		starting-show 200ms 400ms backwards,
+		starting-turn 800ms linear infinite;
+}
+@keyframes starting-show {
+	from {
+		opacity: 0;
+	}
+}
+@keyframes starting-turn {
+	to {
+		transform: rotate(360deg);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.starting::after {
+		animation: starting-show 1ms 400ms backwards;
+	}
+}

@@ -144,7 +144,8 @@ export function SmoothImage({
 			onLoad={() => setState("ready")}
 			onError={() => setState("failed")}
 			className={cn(
-				"size-full transition-opacity duration-300 motion-reduce:transition-none",
+				// In the flow of a grid, a tall image makes its row taller than the frame.
+				"absolute inset-0 size-full transition-opacity duration-300 motion-reduce:transition-none",
 				whole ? "object-contain" : "object-cover",
 				state === "loading" && "opacity-0",
 			)}
@@ -175,7 +176,7 @@ export function ProductImage({
 					: undefined
 			}
 			className={cn(
-				"grid shrink-0 place-items-center overflow-hidden bg-center text-muted",
+				"relative grid shrink-0 place-items-center overflow-hidden bg-center text-muted",
 				whole
 					? "bg-panel bg-contain bg-no-repeat"
 					: "bg-(--placeholder,var(--panel-sunken)) bg-cover",

@@ -104,7 +104,7 @@ test("the bot opens its store and signs the buyer in", async ({ page }) => {
 	expect(errors).toEqual([]);
 });
 
-test("the splash stays until the bot names its store", async ({ page }) => {
+test("a plain loader stays until the bot names its store", async ({ page }) => {
 	await app(page);
 	let answer = () => {};
 	const held = new Promise<void>((resolve) => {
@@ -115,10 +115,11 @@ test("the splash stays until the bot names its store", async ({ page }) => {
 		await route.fallback();
 	});
 	await launch(page, "/?bot=" + bot);
-	await expect(page.locator(".splash")).toBeVisible();
+	await expect(page.locator(".starting")).toBeVisible();
+	await expect(page.locator(".splash")).toHaveCount(0);
 	answer();
 	await expect(store(page, "atlas")).toBeVisible();
-	await expect(page.locator(".splash")).toHaveCount(0);
+	await expect(page.locator(".starting")).toHaveCount(0);
 });
 
 for (const start of ["startapp", "tgWebAppStartParam"])

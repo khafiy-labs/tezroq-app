@@ -73,7 +73,7 @@ function restoredShop() {
 		return;
 	}
 }
-// The page keeps its splash until the bot names its store.
+// Telegram keeps its own loading screen until the bot names its store.
 const botShop =
 	bot !== undefined && isTelegram() ? await shopOfBot(bot) : undefined;
 const slug =
@@ -567,7 +567,7 @@ function Categories({
 					>
 						<span
 							aria-hidden="true"
-							className="grid size-17 place-items-center overflow-hidden rounded-lg bg-panel font-display text-2xl text-muted group-aria-pressed:bg-accent group-aria-pressed:text-on-accent group-aria-pressed:ring-2 group-aria-pressed:ring-accent"
+							className="relative grid size-17 place-items-center overflow-hidden rounded-lg bg-panel font-display text-2xl text-muted group-aria-pressed:bg-accent group-aria-pressed:text-on-accent group-aria-pressed:ring-2 group-aria-pressed:ring-accent"
 						>
 							{c.image_url ? (
 								<SmoothImage src={c.image_url} />

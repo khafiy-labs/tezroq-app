@@ -143,7 +143,7 @@ for (const theme of ["light", "dark"] as const)
 		).toBeVisible();
 		await expect(page.getByText(/249\s000/)).toBeVisible();
 		await expect(page.getByText("Yuklanmoqda…")).toBeAttached();
-		await expect(page.locator(".splash")).toHaveCount(0);
+		await expect(page.locator(".starting")).toHaveCount(0);
 		expect(await page.evaluate(() => window.scrollY)).toBe(0);
 		await page.waitForTimeout(400);
 		await page.screenshot({

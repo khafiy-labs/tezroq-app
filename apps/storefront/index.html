@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script>document.documentElement.dataset.theme = window.Telegram?.WebApp?.colorScheme === "dark" ? "dark" : "light"</script>
   <link rel="icon" href="/favicon.ico?v=2" sizes="any">
   <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
@@ -13,12 +14,7 @@
 </head>
 <body>
   <div id="root">
-    <div class="splash">
-      <div class="splash-pattern"></div>
-      <div class="splash-mark"></div>
-      <p role="status">Yuklanmoqda…</p>
-      <img class="splash-wordmark" src="/splash-wordmark.svg" alt="Tijoratchi">
-    </div>
+    <div class="starting" role="status" aria-label="Yuklanmoqda…"></div>
   </div>
   <script type="module" src="/main.tsx"></script>
 </body>
