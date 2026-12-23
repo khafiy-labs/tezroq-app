@@ -84,7 +84,11 @@ test("a product opened by link goes back to the store catalogue", async ({
 }) => {
 	await page.addInitScript(mockTelegram);
 	const id = "11111111-2222-3333-4444-555555555555";
+	await page.route(`${origin}/api/v1/shop/atlas/products/${id}`, (route) =>
+		route.fulfill({ json: { id, name: "Futbolka", variants: [] } }),
+	);
 	await page.goto(`${origin}/?tgWebAppStartParam=atlas_${id}`);
+	await expect(page.getByText("Futbolka").first()).toBeVisible();
 	await expect.poll(() => last(page, "back.")).toBe("back.show");
 	await page.evaluate(() =>
 		(window as unknown as { __tg: Probe }).__tg.click("BackButton"),
