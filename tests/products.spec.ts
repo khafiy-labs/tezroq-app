@@ -168,7 +168,7 @@ test("a cake in kg is saved with price, extras and stock and then published", as
 	await expect(page.getByText("1 kg uchun")).toBeVisible();
 	await page.getByLabel("Sotuv narxi").fill("189 000");
 	await page.getByLabel("Boshlang‘ich qoldiq").fill("3,5");
-	await expect(page.getByText("Ixtiyoriy. Ombor: Asosiy ombor")).toBeVisible();
+	await expect(page.getByText("Asosiy ombor")).toHaveCount(0);
 	await button(page, "Qo‘shimcha qo‘shish").click();
 	await expect(page.getByLabel("Qo‘shimcha nomi")).toBeFocused();
 	await page.getByLabel("Qo‘shimcha nomi").fill("Yozuvli bezak");

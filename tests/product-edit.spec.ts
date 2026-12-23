@@ -412,14 +412,14 @@ test("the cost needs its permission and the stock link opens the warehouse", asy
 	const id = "e0000000-0000-4000-8000-000000000001";
 	const { calls } = await edit(page, {
 		cost: { amount_minor: "11200000", currency: "UZS" },
-		warehouses: [{ ...main, id }],
+		warehouses: [{ ...main, id }, second],
 	});
 	await expect(page.getByLabel("Tannarx")).toHaveCount(0);
 	await page.getByRole("link", { name: "Omborda ochish" }).click();
 	await expect(page.getByRole("combobox", { name: "Ombor" })).toHaveValue(id);
 	await expect
 		.poll(() => calls.filter(({ path }) => path === "inventory").length)
-		.toBe(2);
+		.toBe(3);
 });
 
 test("the extras of variants change only when the employee changes them", async ({

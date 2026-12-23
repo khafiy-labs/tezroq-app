@@ -1,5 +1,12 @@
 import { test, expect } from "@playwright/test";
 const origin = "https://admin.test";
+const tasks = (id: string) => ({
+	items: [{ Kind: "tasks", ID: id, Value: "1", Day: 0 }],
+	orders: true,
+	finance: false,
+	stock: false,
+	actions: {},
+});
 test.beforeEach(async ({ page }) => {
 	await page.route(origin + "/**", (route) => {
 		const path = new URL(route.request().url()).pathname;
@@ -40,31 +47,23 @@ for (const width of [360, 390, 768, 1440]) {
 	test("store isolation " + width, async ({ page }) => {
 		await page.setViewportSize({ width, height: 800 });
 		let calls = 0;
-		await page.route("**/effective-config", (route) => {
+		await page.route("**/dashboard", (route) => {
 			calls++;
-			if (calls === 3) return;
+			if (calls === 2) return;
 			return route.fulfill({
-				json: {
-					capabilities: {
-						[route.request().url().includes("/a/") ? "alpha" : "beta"]: true,
-						hidden: false,
-					},
-				},
+				json: tasks(route.request().url().includes("/a/") ? "alpha" : "beta"),
 			});
 		});
 		await page.goto(origin);
 		await expect(page.getByText(/alpha/)).toBeVisible();
-		await page.getByRole("checkbox").check();
-		await expect(page.getByText(/alpha/)).toBeVisible();
-		await expect(page.getByText(/hidden/)).toHaveCount(0);
 		// A phone has the language in the menu page.
 		const phone = width < 768;
 		if (phone) await page.getByRole("link", { name: "Menyu" }).click();
-		const pending = page.waitForRequest("**/effective-config");
+		const pending = page.waitForRequest("**/dashboard");
 		await page.getByRole("combobox", { name: "Til" }).selectOption("ru");
 		if (phone) await page.getByRole("link", { name: "Главная" }).last().click();
 		const old = await pending;
-		expect(old.headers()["accept-language"]).toBe("ru");
+		expect(old.url()).toContain("/stores/a/");
 		const aborted = page.waitForEvent("requestfailed", (r) => r === old);
 		await page.getByLabel("Магазин").selectOption("b");
 		await aborted;
@@ -83,7 +82,7 @@ for (const [status, message] of [
 	[0, "Tarmoq"],
 ] as const) {
 	test("store error " + status, async ({ page }) => {
-		await page.route("**/effective-config", (route) =>
+		await page.route("**/dashboard", (route) =>
 			status ? route.fulfill({ status }) : route.abort(),
 		);
 		await page.goto(origin);
@@ -93,8 +92,8 @@ for (const [status, message] of [
 test("clear visible store data before the switch responds", async ({
 	page,
 }) => {
-	await page.route("**/effective-config", (route) =>
-		route.fulfill({ json: { capabilities: { alpha: true } } }),
+	await page.route("**/dashboard", (route) =>
+		route.fulfill({ json: tasks("alpha") }),
 	);
 	await page.route("**/session/store", () => {});
 	await page.goto(origin);

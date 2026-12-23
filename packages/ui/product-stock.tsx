@@ -102,21 +102,21 @@ export function StockCard({
 					<h2 className="m-0 type-heading text-ink">
 						{title}: {formatQuantity(sum(places.map((p) => p.quantity)))} {unit}
 					</h2>
-					<span className="type-small text-muted">
-						{places.length
-							? places
-									.map(
-										({ warehouse, quantity }) =>
-											`${warehouse.branch_name} › ${warehouse.name}` +
-											(places.length > 1
-												? `: ${formatQuantity(quantity)}`
-												: ""),
-									)
-									.join(", ")
-							: ru
-								? "Нет доступного склада"
-								: "Siz uchun ochiq ombor yo‘q"}
-					</span>
+					{/* The name of the only warehouse says nothing new. */}
+					{places.length !== 1 && (
+						<span className="type-small text-muted">
+							{places.length
+								? places
+										.map(
+											({ warehouse, quantity }) =>
+												`${warehouse.branch_name} › ${warehouse.name}: ${formatQuantity(quantity)}`,
+										)
+										.join(", ")
+								: ru
+									? "Нет доступного склада"
+									: "Siz uchun ochiq ombor yo‘q"}
+						</span>
+					)}
 				</div>
 			)}
 			{open && !stock.failed && (

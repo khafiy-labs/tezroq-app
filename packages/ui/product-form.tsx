@@ -1241,9 +1241,14 @@ export function ProductForm({
 		sent: t.stockUnknown,
 		done: t.stockSent,
 	};
-	const warehouseHint = t.stockHint(
-		warehouses.data?.find((item) => item.id === values.warehouse)?.name ?? "—",
-	);
+	// The name of the only warehouse says nothing new.
+	const warehouseHint =
+		(warehouses.data?.length ?? 0) > 1
+			? t.stockHint(
+					warehouses.data?.find((item) => item.id === values.warehouse)?.name ??
+						"—",
+				)
+			: t.optional;
 	const stockProblem = warehouses.isError ? (
 		<LoadFailed t={t} retry={() => void warehouses.refetch()} />
 	) : warehouses.data?.length === 0 ? (

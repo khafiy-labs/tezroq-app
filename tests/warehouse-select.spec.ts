@@ -115,19 +115,25 @@ for (const [path, link] of [
 test("a link to an unknown warehouse asks for another one", async ({
 	page,
 }) => {
-	const { asked } = await open(page, "/inventory?warehouse=other", {
-		warehouses: [main],
-	});
+	const { asked } = await open(page, "/inventory?warehouse=other");
 	await expect(picker(page)).toHaveValue("");
 	expect(asked).toEqual([]);
 });
 
-test("the only warehouse is selected", async ({ page }) => {
-	const { ids } = await open(page, "/inventory", { warehouses: [main] });
-	await expect(picker(page)).toHaveValue(main.id);
-	await expect(rows(page)).toContainText("wh-1-first");
-	expect(ids()).toEqual(["wh-1"]);
-});
+for (const path of [
+	"/inventory",
+	"/reservations",
+	"/inventory?warehouse=other",
+])
+	test(`${path} opens the only warehouse without a selection`, async ({
+		page,
+	}) => {
+		const { ids } = await open(page, path, { warehouses: [main] });
+		await expect(rows(page)).toContainText("wh-1-first");
+		await expect(picker(page)).toHaveCount(0);
+		await expect(page.getByRole("main")).not.toContainText("Asosiy ombor");
+		expect(ids()).toEqual(["wh-1"]);
+	});
 
 test("the selection stays when the rows fail or the list is refused", async ({
 	page,

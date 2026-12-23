@@ -78,13 +78,16 @@ for (const width of [360, 768, 1440]) {
 			const toggle = header.getByRole("button", { name: "Menyuni ixchamlash" });
 			for (const rail of [248, 80, 248]) {
 				await expect(nav).toHaveCSS("width", rail + "px");
-				const logo = await header
-					.getByAltText("Tezroq")
-					.filter({ visible: true })
-					.boundingBox();
+				const logos = header.getByAltText("Tezroq").filter({ visible: true });
 				const button = await toggle.boundingBox();
-				if (!logo || !button) throw new Error("The logo or button is hidden");
-				expect(button.x).toBeGreaterThanOrEqual(logo.x + logo.width);
+				if (!button) throw new Error("The button is hidden");
+				// The narrow sidebar has room for the button only.
+				await expect(logos).toHaveCount(rail === 80 ? 0 : 1);
+				if (rail !== 80) {
+					const logo = await logos.boundingBox();
+					if (!logo) throw new Error("The logo is hidden");
+					expect(button.x).toBeGreaterThanOrEqual(logo.x + logo.width);
+				}
 				expect(button.x + button.width).toBeLessThanOrEqual(rail);
 				await toggle.click();
 			}

@@ -507,11 +507,12 @@ function Records({
 	const warehouses = useWarehouses(store, warehouse && !waiting);
 	const places = warehouses.data;
 	// A link can name a warehouse that is not open to the employee. Only a listed one is selected.
-	const picked = places?.some(({ id }) => id === field)
-		? field
-		: !field && places?.length === 1
+	const picked =
+		places?.length === 1
 			? places[0].id
-			: "";
+			: places?.some(({ id }) => id === field)
+				? field
+				: "";
 	const value = warehouse ? picked : field;
 	const ready = warehouse || report ? !!value : true;
 	const records = useQuery<Result>({
@@ -590,7 +591,7 @@ function Records({
 	const search = ru ? "Поиск на странице" : "Sahifada qidirish";
 	return (
 		<div className="grid min-w-0 gap-4">
-			{warehouse && !!places?.length && (
+			{warehouse && (places?.length ?? 0) > 1 && (
 				<div className="grid min-w-0 gap-2 sm:max-w-80">
 					<label htmlFor={warehouseId} className="type-small font-semibold">
 						{ru ? "Склад" : "Ombor"}
@@ -607,7 +608,7 @@ function Records({
 						<option value="" disabled>
 							{ru ? "Выберите склад" : "Omborni tanlang"}
 						</option>
-						{places.map(({ id, name, branch_name }) => (
+						{places?.map(({ id, name, branch_name }) => (
 							<option key={id} value={id}>
 								{branch_name} › {name}
 							</option>

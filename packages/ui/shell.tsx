@@ -298,13 +298,10 @@ export function mount(
 							admin && "md:h-full md:w-(--rail) md:border-e md:border-divider",
 							admin &&
 								(compact
-									? "md:justify-center md:gap-1"
+									? "md:justify-center"
 									: "md:justify-between md:ps-6 md:pe-3"),
 						)}
 					>
-						{admin && compact && (
-							<img src={mark} className="hidden size-7 md:block" alt="Tezroq" />
-						)}
 						{showStore && (
 							<img src={mark} className="size-8 md:hidden" alt="Tezroq" />
 						)}

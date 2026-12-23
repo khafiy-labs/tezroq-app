@@ -28,7 +28,7 @@ export function Navigation({
 		const classes = cn(
 			"group flex min-w-0 items-center gap-2 rounded-sm type-small font-medium text-muted no-underline hover:bg-panel-sunken hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-link aria-[current=page]:font-semibold",
 			admin
-				? "justify-center max-md:min-h-(--size-nav-bottom) max-md:aria-[current=page]:bg-transparent md:flex-row md:justify-start md:gap-3 md:px-3 md:py-1.5 md:pointer-coarse:py-2 md:text-start md:type-small"
+				? "justify-center max-md:min-h-(--size-nav-bottom) max-md:aria-[current=page]:bg-transparent md:flex-row md:justify-start md:gap-3 md:px-3 md:min-h-10 md:py-2 md:text-start md:type-body"
 				: "flex-1 justify-center px-3 py-3 max-md:min-h-(--size-tap)",
 			!admin &&
 				((key === "cart" && ["/checkout", "/confirm"].includes(path)) ||
@@ -60,7 +60,7 @@ export function Navigation({
 						name={key}
 						className={cn(
 							"size-5 shrink-0 group-aria-[current=page]:stroke-[2.2]",
-							admin ? "max-md:size-6" : "max-md:size-[22px]",
+							admin ? "size-[22px] max-md:size-6" : "max-md:size-[22px]",
 						)}
 					/>
 				</span>
@@ -106,12 +106,12 @@ export function Navigation({
 			)}
 		>
 			{admin ? (
-				<div className="contents md:flex md:flex-1 md:flex-col md:gap-0.5 md:overflow-y-auto md:overscroll-contain md:px-3 md:[&_a]:shrink-0">
+				<div className="contents md:flex md:flex-1 md:flex-col md:gap-1 md:overflow-y-auto md:overscroll-contain md:px-3 md:[&_a]:shrink-0">
 					{sections.map(([uz, rus, keys]) => (
 						<div key={uz} className="contents">
 							<strong
 								className={cn(
-									"hidden px-3 pt-2 pb-0.5 type-caption text-muted md:block",
+									"hidden px-3 pt-3 pb-1 type-caption text-muted md:block",
 									compact && "md:hidden",
 									waiting && "invisible",
 								)}

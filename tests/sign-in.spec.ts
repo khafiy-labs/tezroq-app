@@ -382,8 +382,10 @@ test("an owner invites a seller and revokes the invitation", async ({
 	await page.goto(`${origin}/admin/staff`);
 	const invite = page.getByRole("button", { name: "Taklif qilish" });
 	await page.getByLabel("Email").fill("New@example.org");
-	await expect(invite).toBeDisabled();
-	await page.getByLabel("Asosiy filial").check();
+	// A store with one branch has nothing to choose.
+	await expect(invite).toBeEnabled();
+	await expect(page.getByRole("checkbox")).toHaveCount(0);
+	await expect(page.getByRole("main")).not.toContainText("ilial");
 	await invite.click();
 	await expect(page.getByLabel("Taklif havolasi")).toHaveValue(
 		`${origin}/admin/invite#secret`,
@@ -401,6 +403,38 @@ test("an owner invites a seller and revokes the invitation", async ({
 		0,
 	);
 	expect(calls).toContain("DELETE staff/invitations/i1");
+});
+
+test("an invitation asks for a branch when the store has two", async ({
+	page,
+}) => {
+	let body: unknown;
+	await serve(page, (path, route) => {
+		if (path === "stores") return { json: { stores: [atlas] } };
+		if (path === "branches")
+			return {
+				json: {
+					branches: [
+						{ id: "b1", name: "Asosiy filial" },
+						{ id: "b2", name: "Yunusobod" },
+					],
+				},
+			};
+		if (path === "staff") return { json: { members: [], invitations: [] } };
+		if (path === "staff/invitations") {
+			body = route.request().postDataJSON();
+			return { json: { id: "i1", email: "new@example.org", token: "secret" } };
+		}
+	});
+	await page.goto(`${origin}/admin/staff`);
+	const invite = page.getByRole("button", { name: "Taklif qilish" });
+	await page.getByLabel("Email").fill("new@example.org");
+	await expect(page.getByLabel("Asosiy filial")).toBeVisible();
+	await expect(invite).toBeDisabled();
+	await page.getByLabel("Yunusobod").check();
+	await invite.click();
+	await expect(page.getByLabel("Taklif havolasi")).toBeVisible();
+	expect(body).toMatchObject({ role: "seller", branch_ids: ["b2"] });
 });
 
 test("the menu follows the permissions of the role", async ({ page }) => {

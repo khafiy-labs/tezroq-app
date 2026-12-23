@@ -1,4 +1,3 @@
-import { CircleCheck, CircleMinus } from "lucide-react";
 import { Overview, type Snapshot } from "./admin";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect } from "react";
@@ -51,86 +50,6 @@ export function Failure({
 				retry={ru ? "Повторить" : "Qayta urinish"}
 				onRetry={retry}
 			/>
-		</div>
-	);
-}
-
-function Settings({ store, lang }: { store: Store; lang: Language }) {
-	const [enabledOnly, setEnabledOnly] = useState(false);
-	const config = useQuery({
-		queryKey: [
-			"effective-config",
-			store.organization_id,
-			store.store_id,
-			lang,
-			{ enabledOnly },
-		],
-		queryFn: async ({ signal }) => {
-			const data = await request<{ capabilities: Record<string, boolean> }>(
-				`stores/${encodeURIComponent(store.store_id)}/effective-config`,
-				{ signal, headers: { "Accept-Language": lang } },
-			);
-			return Object.entries(data.capabilities).filter(
-				([, enabled]) => !enabledOnly || enabled,
-			);
-		},
-		placeholderData: (old) => old,
-	});
-	useLoading(config.isPending);
-	return (
-		<div className="mt-5 rounded-md border border-divider bg-panel shadow-card p-4">
-			<strong className="mb-3 block type-heading">
-				{lang === "ru" ? "Доступные функции" : "Do‘kon imkoniyatlari"}
-			</strong>
-			<label className={cn(checkLabel, "mb-3")}>
-				<input
-					className={check}
-					type="checkbox"
-					checked={enabledOnly}
-					onChange={(e) => setEnabledOnly(e.target.checked)}
-				/>
-				{lang === "ru" ? "Только доступные" : "Faqat ruxsat etilganlar"}
-			</label>
-			{config.error ? (
-				<Failure
-					lang={lang}
-					error={config.error}
-					retry={() => config.refetch()}
-				/>
-			) : (
-				<ul
-					aria-busy={config.isPending}
-					className="mt-2 mb-0 list-none rounded-md border border-divider p-0 type-table empty:hidden"
-				>
-					{config.data?.map(([name, on]) => (
-						<li
-							key={name}
-							className="border-t border-divider px-3 py-2 first:border-t-0"
-						>
-							<span className="flex items-center gap-2">
-								{on ? (
-									<CircleCheck
-										className="shrink-0 text-success"
-										size={17}
-										strokeWidth={1.8}
-										role="img"
-										aria-label={lang === "ru" ? "Доступно" : "Ruxsat bor"}
-									/>
-								) : (
-									<CircleMinus
-										className="shrink-0 text-muted"
-										size={17}
-										strokeWidth={1.8}
-										role="img"
-										aria-label={lang === "ru" ? "Недоступно" : "Ruxsat yo‘q"}
-									/>
-								)}{" "}
-								{name}
-							</span>
-						</li>
-					))}
-				</ul>
-			)}
 		</div>
 	);
 }
@@ -238,7 +157,6 @@ export function StorePanel({
 	return (
 		<section key={store.store_id}>
 			<Dashboard store={store} lang={lang} create={create} />
-			{!create && <Settings store={store} lang={lang} />}
 		</section>
 	);
 }
