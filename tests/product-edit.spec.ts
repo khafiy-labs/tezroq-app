@@ -416,7 +416,7 @@ test("the cost needs its permission and the stock link opens the warehouse", asy
 	});
 	await expect(page.getByLabel("Tannarx")).toHaveCount(0);
 	await page.getByRole("link", { name: "Omborda ochish" }).click();
-	await expect(page.getByLabel("Ombor ID")).toHaveValue(id);
+	await expect(page.getByRole("combobox", { name: "Ombor" })).toHaveValue(id);
 	await expect
 		.poll(() => calls.filter(({ path }) => path === "inventory").length)
 		.toBe(2);
