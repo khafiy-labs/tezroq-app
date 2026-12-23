@@ -16,6 +16,24 @@ const account = telegramID();
 /** True when Telegram says who the buyer is, so an order can be sent. */
 export const canOrder = !!account;
 
+const botKey = "tezroq:bot";
+function launchedBot(): string | undefined {
+	const asked = new URLSearchParams(location.search).get("bot");
+	try {
+		if (asked === null) {
+			// Links inside the app drop the bot. A new launch has new signed data, so it forgets the bot.
+			const last = JSON.parse(sessionStorage.getItem(botKey) ?? "null");
+			return last?.proof === proof ? last?.bot : undefined;
+		}
+		sessionStorage.setItem(botKey, JSON.stringify({ proof, bot: asked }));
+	} catch {
+		/* storage may be unavailable */
+	}
+	return asked ?? undefined;
+}
+/** Bot of one store that opened the app. Undefined for the shared bot. */
+export const bot = launchedBot();
+
 export class BuyerError extends Error {
 	constructor(
 		/** Zero means that no answer came. */
@@ -78,7 +96,7 @@ async function open() {
 	// The signed data works once within five minutes. Later only the cookie can continue.
 	let status = same
 		? 401
-		: (await post("telegram", { initData: webApp()?.initData })).status;
+		: (await post("telegram", { initData: webApp()?.initData, bot })).status;
 	if (status === 401) status = (await post("refresh", {})).status;
 	if (status !== 204) throw new BuyerError(status);
 	entered = { proof, at: Date.now() };
