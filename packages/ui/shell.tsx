@@ -3,7 +3,7 @@ import { useAnyLoading, useLoading, useScreenLoader } from "./loader";
 import { Navigation } from "./navigation";
 import { Workspace } from "./workspace";
 import { Account } from "./account";
-import { Menu, SettingsTabs, extra, settingsPages } from "./admin";
+import { Menu, extra, settingsPages } from "./admin";
 import { AcceptInvitation } from "./invitations";
 import {
 	lastStore,
@@ -16,7 +16,10 @@ import {
 	useSwitchStore,
 } from "./session";
 import { SignInPage } from "./sign-in";
-import { StorePanel, StoreSwitch, Design, Failure } from "./stores";
+import { SettingsHead } from "./settings";
+import { Design } from "./store-design";
+import { StorePage } from "./store-form";
+import { StorePanel, StoreSwitch, Failure } from "./stores";
 import { ProductForm } from "./product-form";
 import { ProductPage } from "./product-page";
 import { NoStore, Products } from "./products";
@@ -426,7 +429,8 @@ export function mount(
 							</h1>
 						)}
 						{admin && !signedOut && page && settingsPages.includes(page) && (
-							<SettingsTabs
+							<SettingsHead
+								page={page}
 								ru={lang === "ru"}
 								permissions={permissions}
 								waiting={waiting}
@@ -483,10 +487,27 @@ export function mount(
 								<AcceptInvitation ru={lang === "ru"} />
 							) : !admin && page && catalog ? (
 								catalog(lang === "ru", page)
-							) : page === "design" ? (
+							) : page === "settings" && known?.length ? (
 								waiting ? null : (
-									<Design key={store?.store_id} lang={lang} />
+									<StorePage
+										key={store?.store_id}
+										store={store}
+										stores={known}
+										change={change}
+										ru={lang === "ru"}
+									/>
 								)
+							) : page === "design" && store ? (
+								waiting ? null : (
+									<Design key={store.store_id} store={store} lang={lang} />
+								)
+							) : page === "settings" || page === "design" ? (
+								<NoStore
+									ru={lang === "ru"}
+									failed={stores.isError}
+									ready={!waiting}
+									retry={() => void stores.refetch()}
+								/>
 							) : page === "products" || form ? (
 								store ? (
 									product ? (

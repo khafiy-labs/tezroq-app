@@ -117,19 +117,28 @@ export type Shop = {
 	require_name: boolean;
 	require_phone: boolean;
 	delivery: { zones: { zone: string; fee_minor: string }[] } | null;
+	name?: string;
+	/** Empty until the seller saves the storefront settings. */
+	color?: string;
+	description?: string;
+	layout?: string;
+	comment?: boolean;
+	logo_url?: string;
 };
-/** Store settings for the checkout form, or undefined until they load. */
+/** Public store settings. Undefined until they load, null when they do not. */
 export function useShop(slug: string) {
-	const [shop, setShop] = useState<Shop>();
+	const [shop, setShop] = useState<Shop | null>();
 	useEffect(() => {
-		if (!canOrder || !slug) return;
+		if (!slug) return;
 		let live = true;
 		// The server checks every rule again, so the form works without them.
 		send("shop/" + slug, { credentials: "omit" })
 			.then(({ status, body }) => {
-				if (live && status === 200) setShop(body);
+				if (live) setShop(status === 200 ? body : null);
 			})
-			.catch(() => {});
+			.catch(() => {
+				if (live) setShop(null);
+			});
 		return () => {
 			live = false;
 		};

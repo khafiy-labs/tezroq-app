@@ -34,6 +34,7 @@ type Detail = Omit<Order, "created_at"> & {
 	delivery_minor: string;
 	advance_minor: string;
 	address: string | null;
+	comment?: string | null;
 	history: { status: string; at: string }[] | null;
 };
 type Quote = {
@@ -160,6 +161,7 @@ export function Submit({
 			recipient: form.other
 				? { name: form.recipient, phone: form.recipientPhone }
 				: undefined,
+			comment: form.comment.trim() || undefined,
 		}),
 		[lines, form],
 	);
@@ -477,6 +479,11 @@ export function OrderStatus({ slug, ru }: Omit<Common, "go">) {
 								</span>
 							)}
 						</div>
+						{order.comment && (
+							<p className="m-0 type-small wrap-anywhere whitespace-pre-wrap text-muted">
+								{ru ? "Комментарий" : "Izoh"}: {order.comment}
+							</p>
+						)}
 						<div className={row + " border-t border-divider pt-3 type-heading"}>
 							{ru ? "Итого" : "Jami"}
 							<strong className="tabular-nums">

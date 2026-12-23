@@ -16,6 +16,15 @@ type Shop struct {
 	Open, RequireName, RequirePhone bool
 	// Warehouse is where buyer orders reserve stock.
 	Warehouse string
+	// Color is empty until the seller saves the storefront settings.
+	Color, Description, Layout string
+	Comment                    bool
+	look                       storefront
+}
+
+// LogoURL signs the logo. Call it after the transaction.
+func (s Shop) LogoURL(ctx context.Context, media Objects) string {
+	return s.look.logoURL(ctx, media, s.OrganizationID, s.StoreID)
 }
 
 // OpenShop finds a public store and sets its tenant context for the rest of tx.
@@ -39,9 +48,13 @@ func OpenShop(ctx context.Context, tx pgx.Tx, slug string) (Shop, error) {
 	}
 	s.Settings = version
 	// A store without storefront settings is open and asks for both contacts.
-	s.Open, s.RequireName, s.RequirePhone = true, true, true
+	s.Open, s.RequireName, s.RequirePhone, s.Layout = true, true, true, "grid"
 	if v := data.Storefront; v != nil {
 		s.Open, s.RequireName, s.RequirePhone = v.Open, v.Name, v.Phone
+		s.Color, s.Description, s.Comment, s.look = v.Color, v.Description, v.Comment, *v
+		if v.Layout != "" {
+			s.Layout = v.Layout
+		}
 	}
 	effective, err := data.resolve()
 	if err != nil {

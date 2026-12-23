@@ -32,6 +32,8 @@ func TestBuyerOrderCheck(t *testing.T) {
 		{store.Shop{}, `{` + line + `,"delivery":{"address":" "},"phone":"901234567"}`, "delivery.address"},
 		{store.Shop{}, `{` + line + `,"delivery":{"address":"Chilonzor"},"recipient":{"name":"Vali","phone":"901234567"}}`, ":Telegram"},
 		{store.Shop{}, `{` + line + `,"recipient":{"name":"Vali"}}`, "recipient.phone"},
+		{store.Shop{}, `{` + line + `,"comment":"` + strings.Repeat("a", 1001) + `"}`, "comment"},
+		{store.Shop{}, `{` + line + `,"comment":"a\u0000"}`, "comment"},
 	} {
 		var b buyerOrder
 		if err := json.Unmarshal([]byte(c.body), &b); err != nil {

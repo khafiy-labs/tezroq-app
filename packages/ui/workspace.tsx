@@ -16,7 +16,6 @@ import { NavIcon } from "./icons";
 import { useLoading } from "./loader";
 import { type Invitation, Invitations } from "./invitations";
 import { useWarehouses } from "./product-stock";
-import { StoreForm } from "./store-form";
 import { ApiError, request, type Store } from "./session";
 
 type Row = Record<string, unknown>;
@@ -94,16 +93,6 @@ const sources: Record<string, Source> = {
 			["sales_minor", "Savdo", "Продажи"],
 		],
 	},
-	settings: {
-		path: "stores",
-		list: "stores",
-		columns: [
-			["name", "Do‘kon", "Магазин"],
-			["slug", "Havola nomi", "Адрес"],
-			["role", "Rol", "Роль"],
-			["active", "Holat", "Статус"],
-		],
-	},
 };
 const related: Record<string, [string, string, string]> = {
 	addresses: [
@@ -117,9 +106,9 @@ const related: Record<string, [string, string, string]> = {
 		"Возвраты можно проверить в журнале операций.",
 	],
 	integrations: [
-		"design",
-		"Integratsiyalar boshqaruvi hali ulanmagan. Vitrina havolasini do‘kon dizaynida sozlang.",
-		"Управление интеграциями пока недоступно. Ссылку на витрину можно настроить в дизайне магазина.",
+		"settings",
+		"Integratsiyalar boshqaruvi hali ulanmagan. Vitrina havolasini sozlamalarda yozing.",
+		"Управление интеграциями пока недоступно. Ссылку на витрину можно указать в настройках.",
 	],
 	plan: [
 		"settings",
@@ -169,6 +158,7 @@ type OrderDetail = {
 	contact?: string;
 	recipient_name?: string;
 	recipient_phone?: string;
+	comment?: string;
 	address?: string;
 };
 /** Moves an order to its next status or cancels it. */
@@ -394,6 +384,7 @@ export function OrderLink({
 										.join(", "),
 								],
 								[ru ? "Адрес" : "Manzil", detail.data.address],
+								[ru ? "Комментарий" : "Izoh", detail.data.comment],
 							].map(
 								([label, value]) =>
 									value && (
@@ -443,7 +434,6 @@ function display(value: unknown, key: string, currency: unknown, ru: boolean) {
 			: ru
 				? "Активен"
 				: "Faol";
-	if (key === "active") return value ? (ru ? "Выбран" : "Tanlangan") : "—";
 	return String(value);
 }
 type Props = {
@@ -467,20 +457,8 @@ export function Workspace({ page, t, ru, store, waiting }: Props) {
 				</Link>
 			</section>
 		);
-	const editable =
-		page === "settings" &&
-		!waiting &&
-		(store?.permissions?.includes("store.settings_update") ?? true);
 	return (
 		<div className="grid min-w-0 gap-4">
-			{/* Outside of the provider: a save changes the store list of the shell. */}
-			{editable && store && (
-				<StoreForm
-					store={store}
-					ru={ru}
-					onSaved={() => void client.invalidateQueries()}
-				/>
-			)}
 			<QueryClientProvider client={client}>
 				<Records
 					page={page}
@@ -540,8 +518,7 @@ function Records({
 				signal,
 				headers: { "Accept-Language": ru ? "ru" : "uz-Latn" },
 			};
-			const settings = page === "settings";
-			if (!store && !settings) throw new ApiError(409);
+			if (!store) throw new ApiError(409);
 			const params = new URLSearchParams();
 			if (cursor) params.set("cursor", cursor);
 			if (warehouse) params.set("warehouse_id", value);
@@ -549,12 +526,9 @@ function Records({
 			const path =
 				page === "staff"
 					? "staff"
-					: "stores/" +
-						encodeURIComponent(store?.store_id ?? "") +
-						"/" +
-						source.path;
+					: "stores/" + encodeURIComponent(store.store_id) + "/" + source.path;
 			const data = await request<Row>(
-				settings ? "stores" : path + (params.size ? "?" + params : ""),
+				path + (params.size ? "?" + params : ""),
 				init,
 			);
 			if (!Array.isArray(data[source.list ?? "items"])) throw new Error();

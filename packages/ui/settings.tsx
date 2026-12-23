@@ -1,0 +1,192 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { SettingsTabs } from "./admin";
+import { Button } from "./button";
+import { useLoading } from "./loader";
+import { ApiError, request, type Store } from "./session";
+import { errors } from "./stores";
+
+export const canEditStore = (permissions?: string[]) =>
+	permissions?.includes("store.settings_update") ?? true;
+
+const headings: Record<string, [string, string, string, string]> = {
+	settings: [
+		"Do‘konlar",
+		"Магазины",
+		"Do‘kon nomi, logotipi va Telegram havolasi shu yerda.",
+		"Название, логотип и ссылка Telegram.",
+	],
+	staff: [
+		"Xodimlar",
+		"Сотрудники",
+		"Xodimlarni shu yerda taklif qilasiz va rollarini ko‘rasiz.",
+		"Приглашайте сотрудников и смотрите их роли.",
+	],
+	design: [
+		"Do‘kon dizayni",
+		"Дизайн магазина",
+		"Xaridor Telegramda ko‘radigan vitrinani shu yerda sozlaysiz.",
+		"Настройте витрину, которую покупатель видит в Telegram.",
+	],
+};
+
+/** The heading and the tabs of the settings pages. */
+export function SettingsHead({
+	page,
+	ru,
+	permissions,
+	waiting,
+}: {
+	page: string;
+	ru: boolean;
+	permissions?: string[];
+	waiting: boolean;
+}) {
+	const [uz, rus, hint, hintRu] = headings[page];
+	const viewer = page === "settings" && !canEditStore(permissions);
+	return (
+		<div className="mb-4 grid gap-4">
+			<div>
+				<h2 className="m-0 type-title-lg text-ink">{ru ? rus : uz}</h2>
+				{!waiting && !viewer && (
+					<p className="mt-1 mb-0 text-muted">{ru ? hintRu : hint}</p>
+				)}
+			</div>
+			<SettingsTabs ru={ru} permissions={permissions} waiting={waiting} />
+		</div>
+	);
+}
+
+/** The buttons and the state at the end of a settings form. */
+export function SaveBar({
+	ru,
+	dirty,
+	valid,
+	saved,
+	error,
+	wait,
+	onReset,
+}: {
+	ru: boolean;
+	dirty: boolean;
+	valid: boolean;
+	saved: boolean;
+	error?: Error | null;
+	/** Why the form cannot be saved yet, for example an upload. */
+	wait?: string;
+	onReset: () => void;
+}) {
+	return (
+		<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+			<div className="flex gap-2">
+				<Button
+					type="submit"
+					className="px-6"
+					disabled={!dirty || !valid || !!wait}
+				>
+					{ru ? "Сохранить" : "Saqlash"}
+				</Button>
+				{dirty && (
+					<Button variant="ghost" onClick={onReset}>
+						{ru ? "Отменить" : "Bekor qilish"}
+					</Button>
+				)}
+			</div>
+			{error ? (
+				<p role="alert" className="m-0 type-small text-danger">
+					{(error instanceof ApiError && errors[error.status]?.[ru ? 1 : 0]) ||
+						(ru ? "Не сохранено" : "Saqlanmadi")}
+				</p>
+			) : saved && !dirty ? (
+				<output className="type-small font-semibold text-success">
+					{ru ? "Сохранено" : "Saqlandi"}
+				</output>
+			) : (
+				dirty && (
+					<output className="type-small text-muted">
+						{wait
+							? wait
+							: valid
+								? ru
+									? "Есть несохранённые изменения"
+									: "Saqlanmagan o‘zgarishlar bor"
+								: ru
+									? "Сначала исправьте ошибки"
+									: "Avval xato maydonlarni to‘g‘rilang"}
+					</output>
+				)
+			)}
+		</div>
+	);
+}
+
+/** The values of a store without saved settings. The server uses the same ones. */
+export const storefrontDefaults = {
+	color: "#b83a14",
+	logo: "",
+	open: true,
+	require_name: true,
+	require_phone: true,
+	product_link: "",
+	/** Media ID of an uploaded logo. It takes precedence over `logo`. */
+	logo_media: "",
+	description: "",
+	layout: "grid" as "grid" | "list",
+	comment: false,
+};
+export type Storefront = typeof storefrontDefaults;
+type Settings = {
+	version: number;
+	layers: { storefront?: Partial<Storefront> };
+	/** Address of the saved logo. */
+	logo_url?: string;
+};
+
+/** The storefront part of the store settings. A save sends all parts with the version. */
+export function useStorefront(store: Store) {
+	const client = useQueryClient();
+	const queryKey = ["store-settings", store.store_id];
+	const path = `stores/${encodeURIComponent(store.store_id)}/settings`;
+	const query = useQuery({
+		queryKey,
+		queryFn: ({ signal }) => request<Settings>(path, { signal }),
+	});
+	useLoading(query.isPending);
+	const values: Storefront = {
+		...storefrontDefaults,
+		...query.data?.layers.storefront,
+	};
+	async function save(changes: Partial<Storefront>) {
+		const result = await request<Settings>(path, {
+			method: "PATCH",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				expected_version: query.data?.version,
+				schema_version: 1,
+				layers: {
+					...query.data?.layers,
+					storefront: { ...values, ...changes },
+				},
+			}),
+		});
+		client.setQueryData(queryKey, result);
+	}
+	return { query, values, logo: query.data?.logo_url || values.logo, save };
+}
+
+/** The part of the draft that differs from the saved values. */
+export function changed<T extends object>(saved: T, draft: Partial<T>) {
+	return Object.fromEntries(
+		Object.entries(draft).filter(
+			([key, value]) => saved[key as keyof T] !== value,
+		),
+	) as Partial<T>;
+}
+const words = (name: string) => name.trim().split(/\s+/).filter(Boolean);
+export const initials = (name: string) =>
+	words(name)
+		.slice(0, 2)
+		.map((word) => [...word][0].toUpperCase())
+		.join("") || "?";
+/** The server accepts the same addresses. */
+export const linkPattern =
+	/^https:\/\/t\.me\/\w+(\/\w+)?\?startapp=[\w-]{1,512}$/;

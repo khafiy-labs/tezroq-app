@@ -53,6 +53,7 @@ async function shop(
 		orders: [] as { key: string; body: Record<string, unknown> }[],
 		status: "pending",
 		open: true,
+		comment: false,
 		// Answers for the next checkouts. An empty list accepts the order.
 		replies: [] as Reply[],
 		preview: undefined as Reply | undefined,
@@ -99,6 +100,7 @@ async function shop(
 					open: state.open,
 					require_name: true,
 					require_phone: true,
+					comment: state.comment,
 					delivery: delivery
 						? { zones: [{ zone: "Chilonzor", fee_minor: "1500000" }] }
 						: null,
@@ -226,6 +228,23 @@ test("product link to a confirmed order in the history", async ({ page }) => {
 	await page.getByRole("link", { name: "Savatcha" }).click();
 	await expect(page.getByText("Savatcha bo‘sh")).toBeVisible();
 	expect(errors).toEqual([]);
+});
+
+test("the store can ask for a comment", async ({ page }) => {
+	const state = await shop(page);
+	state.comment = true;
+	await page.goto(`${origin}/?tgWebAppStartParam=atlas_${id}`);
+	await page.getByText("XL").click();
+	await page.getByText("Savatchaga qo‘shish").click();
+	await page.getByText("Rasmiylashtirish").click();
+	await page.getByLabel("Ismingiz").fill("Ali");
+	await page.getByLabel("Telefon").fill("+998 90 123 45 67");
+	await page.getByLabel("Buyurtmaga izoh").fill(" Qo‘ng‘iroq qiling ");
+	await page.getByText(/Davom etish/).click();
+	await expect(page.getByText("Qo‘ng‘iroq qiling")).toBeVisible();
+	await send(page).click();
+	await expect(page).toHaveURL(`${origin}/status`);
+	expect(state.orders[0].body.comment).toBe("Qo‘ng‘iroq qiling");
 });
 
 test("a retry after a lost answer repeats the key", async ({ page }) => {

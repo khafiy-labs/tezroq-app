@@ -71,10 +71,81 @@ test("links only read public products without credentials", async ({
 	);
 	await expect(page.getByText("XL")).toBeVisible();
 	const path = "/api/v1/shop/atlas-chilonzor/products";
-	expect(calls).toEqual([
+	const shop = "/api/v1/shop/atlas-chilonzor";
+	expect(calls.filter((call) => !call.includes("/products"))).toEqual([
+		"/api/v1/shop/bahor",
+		shop,
+		shop,
+		shop,
+	]);
+	expect(calls.filter((call) => call.includes("/products"))).toEqual([
 		"/api/v1/shop/bahor/products",
 		path,
 		path + "/" + id,
 		path + "/" + id,
 	]);
 });
+
+for (const layout of ["grid", "list"])
+	test(
+		"the store settings change the catalogue: " + layout,
+		async ({ page }) => {
+			await page.setViewportSize({ width: 360, height: 800 });
+			await page.route("**/*", (route) => {
+				const path = new URL(route.request().url()).pathname;
+				if (path === "/logo.png")
+					return route.fulfill({
+						contentType: "image/svg+xml",
+						body: "<svg/>",
+					});
+				if (path.endsWith("/products"))
+					return route.fulfill({
+						json: {
+							items: ["1", "2"].map((n) => ({ id: n, name: "Mahsulot " + n })),
+						},
+					});
+				if (path.startsWith("/api/"))
+					return route.fulfill({
+						json: {
+							name: "ProZone Sergeli",
+							open: true,
+							color: "#1f5fd6",
+							description: "Telefon va aksessuarlar",
+							logo_url: "/logo.png",
+							layout,
+							delivery: null,
+						},
+					});
+				return route.fulfill({
+					path:
+						"apps/storefront/dist" +
+						(path.startsWith("/assets/") ? path : "/index.html"),
+				});
+			});
+			await page.goto(origin + "/?startapp=prozone");
+			const main = page.locator("main");
+			await expect(
+				main.getByRole("heading", { name: "ProZone Sergeli" }),
+			).toBeVisible();
+			await expect(main.getByText("Telefon va aksessuarlar")).toBeVisible();
+			await expect(main.locator("img").first()).toHaveAttribute(
+				"src",
+				"/logo.png",
+			);
+			const [first, second] = await main
+				.getByRole("link", { name: /Mahsulot/ })
+				.evaluateAll((links) =>
+					links.map((a) => a.getBoundingClientRect().top),
+				);
+			if (layout === "list") expect(second).toBeGreaterThan(first);
+			else expect(second).toBe(first);
+			expect(
+				await page.evaluate(() =>
+					document.documentElement.style.getPropertyValue("--accent"),
+				),
+			).toBe("#1f5fd6");
+			expect(
+				await page.evaluate(() => document.documentElement.scrollWidth),
+			).toBe(360);
+		},
+	);

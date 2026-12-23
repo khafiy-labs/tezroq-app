@@ -16,13 +16,18 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [name, open, require_name, require_phone, currency, delivery]
+                required: [name, open, require_name, require_phone, currency, delivery, color, description, layout, comment, logo_url]
                 properties:
                   name: {type: string, example: Atlas Chilonzor}
                   open: {type: boolean, description: A closed store refuses new orders with STORE_CLOSED}
                   require_name: {type: boolean}
                   require_phone: {type: boolean}
                   currency: {type: string, example: UZS}
+                  color: {type: string, description: Store color. Empty until the seller saves the storefront settings, example: '#166a57'}
+                  description: {type: string, example: Bolalar kiyimi}
+                  layout: {type: string, enum: [grid, list]}
+                  comment: {type: boolean, description: Show the optional comment field}
+                  logo_url: {type: string, description: Valid for five minutes. Empty without a logo}
                   delivery:
                     description: Null while the store has no delivery rates. Then only pickup is possible
                     type: [object, 'null']
@@ -122,6 +127,7 @@ paths:
                   advance_minor: {type: string}
                   delivery: {type: boolean}
                   address: {type: [string, 'null']}
+                  comment: {type: [string, 'null']}
                   history:
                     type: array
                     items: {type: object, properties: {status: {$ref: '#/components/schemas/Status'}, at: {type: string, format: date-time}}}
@@ -208,4 +214,5 @@ components:
           properties:
             name: {type: string}
             phone: {type: string}
+        comment: {type: string, description: Optional wish of the buyer. At most 1000 bytes}
         pricing_revision: {type: string, description: From the preview. Required at checkout}

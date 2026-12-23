@@ -6,7 +6,7 @@ import { formatMoney, type Locale, type Money } from "./format";
 import { badgeVariants } from "./components";
 import type { Scheme } from "./store-theme";
 
-/** Catalogue card: image, name, price and an optional tag. Sold-out items stay visible. */
+/** Catalogue card: image, name, price and an optional tag. Sold-out items stay visible. `row` puts the image beside the text. */
 export function ProductCard({
 	href,
 	name,
@@ -17,6 +17,7 @@ export function ProductCard({
 	imageAlt = "",
 	tag,
 	soldOut,
+	row,
 	locale = "uz",
 }: {
 	href: string;
@@ -30,14 +31,25 @@ export function ProductCard({
 	/** Short label such as "−20%", "Tugagan" or "Buyurtmaga · 1 kun". */
 	tag?: string;
 	soldOut?: boolean;
+	row?: boolean;
 	locale?: Locale;
 }) {
 	return (
 		<a
 			href={href}
-			className="flex min-w-0 flex-col gap-1 overflow-hidden rounded-md border border-divider bg-panel pb-3.5 shadow-card text-ink no-underline hover:shadow-pop"
+			className={cn(
+				"min-w-0 gap-1 overflow-hidden rounded-md border border-divider bg-panel shadow-card text-ink no-underline hover:shadow-pop",
+				row
+					? "grid min-h-24 grid-cols-[6rem_1fr] grid-rows-[1fr_1fr]"
+					: "flex flex-col pb-3.5",
+			)}
 		>
-			<span className="relative block aspect-4/5 overflow-hidden bg-panel-sunken">
+			<span
+				className={cn(
+					"relative block overflow-hidden bg-panel-sunken",
+					row ? "row-span-2 aspect-square" : "aspect-4/5",
+				)}
+			>
 				{!image && (
 					<img
 						src={mark}
@@ -64,7 +76,14 @@ export function ProductCard({
 					</span>
 				)}
 			</span>
-			<span className="mx-3 mt-1 line-clamp-2 type-table text-ink">{name}</span>
+			<span
+				className={cn(
+					"mx-3 mt-1 line-clamp-2 type-table text-ink",
+					row && "self-end",
+				)}
+			>
+				{name}
+			</span>
 			<span
 				className={cn(
 					"mx-3 font-semibold tabular-nums",

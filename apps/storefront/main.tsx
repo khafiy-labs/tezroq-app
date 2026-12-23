@@ -18,12 +18,17 @@ import {
 	bar,
 } from "./purchase";
 import { isTelegram } from "@tezroq/ui/telegram";
-import { canOrder, enter } from "./buyer";
+import { canOrder, enter, type Shop, useShop } from "./buyer";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { formatMoney, type Money } from "@tezroq/ui/format";
 import { mount } from "@tezroq/ui/shell";
-import { ProductCard, VariantPicker } from "@tezroq/ui/storefront";
+import {
+	ProductCard,
+	useDocumentScheme,
+	VariantPicker,
+} from "@tezroq/ui/storefront";
+import { applyStoreTheme } from "@tezroq/ui/store-theme";
 
 const params = new URLSearchParams(location.search);
 const code =
@@ -262,7 +267,9 @@ function Catalog({
 	add,
 	lines,
 	openCart,
+	shop,
 }: {
+	shop: Shop | null | undefined;
 	ru: boolean;
 	add: Add;
 	lines: Line[];
@@ -334,7 +341,8 @@ function Catalog({
 				)}
 			</p>
 		);
-	if (!items)
+	// The list waits for the settings, so the layout does not jump.
+	if (!items || (!id && shop === undefined))
 		return (
 			<output className="mt-4 block text-muted">
 				{ru ? "Загрузка…" : "Yuklanmoqda…"}
@@ -346,6 +354,7 @@ function Catalog({
 			(mode === 0 || (mode === 1 ? !!p.price : !!p.price_varies)),
 	);
 	const [product] = items;
+	const list = shop?.layout === "list";
 	if (id && product)
 		return (
 			<section className="mt-4">
@@ -357,14 +366,30 @@ function Catalog({
 			<div className="flex items-center gap-3 rounded-lg bg-accent-soft p-5 text-ink">
 				<span
 					aria-hidden="true"
-					className="grid size-12 shrink-0 place-items-center rounded-md bg-panel type-title text-link shadow-card"
+					className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-md bg-panel type-title text-link shadow-card"
 				>
-					<Store size={24} />
+					{shop?.logo_url ? (
+						<img
+							src={shop.logo_url}
+							alt=""
+							referrerPolicy="no-referrer"
+							className="size-full object-cover"
+						/>
+					) : (
+						<Store size={24} />
+					)}
 				</span>
-				<div>
-					<h2 className="m-0 type-title capitalize">
-						{slug.replaceAll("-", " ")}
-					</h2>
+				<div className="min-w-0 wrap-anywhere">
+					{shop?.name ? (
+						<h2 className="m-0 type-title">{shop.name}</h2>
+					) : (
+						<h2 className="m-0 type-title capitalize">
+							{slug.replaceAll("-", " ")}
+						</h2>
+					)}
+					{shop?.description && (
+						<p className="m-0 type-small">{shop.description}</p>
+					)}
 					<span className="type-small text-muted">
 						{ru ? "Товаров: " + items.length : items.length + " ta mahsulot"}
 					</span>
@@ -410,10 +435,17 @@ function Catalog({
 			{!items.length && (
 				<p className="m-0 text-muted">{ru ? "Нет товаров" : "Mahsulot yo‘q"}</p>
 			)}
-			<div className="grid grid-cols-[repeat(auto-fill,minmax(min(calc(50%-0.5rem),11rem),1fr))] gap-3">
+			<div
+				className={
+					list
+						? "grid gap-3 md:grid-cols-2"
+						: "grid grid-cols-[repeat(auto-fill,minmax(min(calc(50%-0.5rem),11rem),1fr))] gap-3"
+				}
+			>
 				{visible.map((p) => (
 					<ProductCard
 						key={p.id}
+						row={list}
 						href={`/?startapp=${slug}_${p.id}`}
 						name={p.name}
 						image={p.image_url || undefined}
@@ -483,6 +515,12 @@ function Buyer({ ru, page }: { ru: boolean; page: string }) {
 		void navigate({ to });
 	};
 	const basket = useBasket(slug ?? "");
+	const shop = useShop(slug && !slug.includes("--") ? slug : "");
+	const scheme = useDocumentScheme();
+	const color = shop?.color;
+	useEffect(() => {
+		if (color) applyStoreTheme(document.documentElement, color, scheme);
+	}, [color, scheme]);
 	// Telegram's signed data expires in five minutes, long before checkout.
 	useEffect(() => {
 		if (canOrder && slug) enter().catch(() => {});
@@ -491,6 +529,7 @@ function Buyer({ ru, page }: { ru: boolean; page: string }) {
 		page === "catalog" ? (
 			<Catalog
 				ru={ru}
+				shop={shop}
 				lines={basket.lines}
 				openCart={() => go("/cart")}
 				add={(line) => {
@@ -499,7 +538,15 @@ function Buyer({ ru, page }: { ru: boolean; page: string }) {
 				}}
 			/>
 		) : (
-			<Flow page={page} ru={ru} go={go} basket={basket} slug={slug ?? ""} />
+			<Flow
+				page={page}
+				ru={ru}
+				go={go}
+				basket={basket}
+				slug={slug ?? ""}
+				// A browser keeps only drafts, so the rules of the store do not apply.
+				store={(canOrder && shop) || undefined}
+			/>
 		);
 	return (
 		<>
