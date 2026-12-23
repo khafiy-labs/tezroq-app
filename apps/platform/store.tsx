@@ -5,6 +5,7 @@ import { ConfirmDialog, controlClass, fieldLabel } from "@tezroq/ui/components";
 import { request } from "@tezroq/ui/session";
 import { Notice } from "@tezroq/ui/states";
 import { useState } from "react";
+import { BotCard } from "./bot";
 import { SalesChart } from "./chart";
 import {
 	date,
@@ -152,6 +153,7 @@ export function StorePage({ id }: { id: string }) {
 					key={`${s.product_limit} ${s.monthly_product_limit}`}
 					store={s}
 				/>
+				<BotCard id={id} />
 				<Suspension store={s} />
 				<Card title={t("Kirishlar tarixi", "История входов")}>
 					{s.accesses.length ? (
