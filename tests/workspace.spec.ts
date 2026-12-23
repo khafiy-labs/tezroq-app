@@ -92,8 +92,15 @@ for (const width of [360, 768, 1440]) {
 		const paths = await nav
 			.locator("a")
 			.evaluateAll((links) => links.map((a) => a.getAttribute("href") ?? "/"));
-		expect(paths).toHaveLength(15);
-		const hidden = ["/products/new", "/addresses", "/refunds", "/integrations"];
+		expect(paths).toHaveLength(12);
+		const hidden = [
+			"/staff",
+			"/design",
+			"/products/new",
+			"/addresses",
+			"/refunds",
+			"/integrations",
+		];
 		for (const path of [...paths, ...hidden, "/plan"]) {
 			await page.goto(origin + path);
 			await expect(page.locator("main h1")).toBeVisible();

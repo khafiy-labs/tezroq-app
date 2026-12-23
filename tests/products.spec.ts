@@ -9,6 +9,7 @@ import {
 	overflow,
 	second,
 	serve,
+	shirt,
 	shot,
 	store,
 } from "./product-api";
@@ -35,6 +36,8 @@ for (const width of [1440, 768, 390, 360])
 			id,
 			name,
 			status,
+			category_id: "cat-1",
+			unit: "dona",
 			price: price ? { amount_minor: price, currency: "UZS" } : null,
 			price_varies: id === "2",
 		});
@@ -74,16 +77,40 @@ for (const width of [1440, 768, 390, 360])
 		);
 		for (const middle of middles)
 			expect(Math.abs(middle - middles[0])).toBeLessThanOrEqual(1);
+		// The last column opens the product without a scroll of the table.
+		const edit = rows.nth(1).getByRole("link", { name: "Tahrirlash" });
+		await expect(edit).toHaveAttribute("href", "/products/2");
+		await expect(edit).toHaveAccessibleDescription("Shim");
+		await expect(edit).toBeInViewport({ ratio: 1 });
+		const category = rows.nth(1).getByRole("cell").nth(1);
+		if (width === 1440) await expect(category).toContainText("Erkaklar");
 		await shot(page, `list-${width}`);
 		await button(page, "Keyingi").click();
 		await expect(rows).toHaveCount(1);
 		await expect(rows).toContainText("Arxivda");
+		await expect(rows.getByRole("link", { name: "Ko‘rish" })).toBeVisible();
 		await button(page, "Oldingi").click();
 		await expect(rows).toHaveCount(2);
 		await page.getByRole("link", { name: "Yangi mahsulot" }).click();
 		await expect(page).toHaveURL(`${origin}/products/new`);
 		expect(errors).toEqual([]);
 	});
+
+test("an employee without the write permission opens a product to read it", async ({
+	page,
+}) => {
+	await serve(page, {
+		permissions: ["catalog.read"],
+		products: [shirt()],
+	});
+	await page.goto(`${origin}/products`);
+	await expect(page.getByRole("link", { name: "Tahrirlash" })).toHaveCount(0);
+	await page.getByRole("link", { name: "Ko‘rish" }).click();
+	await expect(page).toHaveURL(`${origin}/products/shirt`);
+	await expect(
+		page.getByRole("heading", { level: 1, name: "Paxta ko‘ylak" }),
+	).toBeVisible();
+});
 
 for (const width of [1440, 768, 390])
 	test(`a draft needs only the API fields at ${width}`, async ({ page }) => {

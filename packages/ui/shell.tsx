@@ -3,7 +3,7 @@ import { useAnyLoading, useLoading, useScreenLoader } from "./loader";
 import { Navigation } from "./navigation";
 import { Workspace } from "./workspace";
 import { Account } from "./account";
-import { Menu, extra } from "./admin";
+import { Menu, SettingsTabs, extra, settingsPages } from "./admin";
 import { AcceptInvitation } from "./invitations";
 import {
 	lastStore,
@@ -423,6 +423,13 @@ export function mount(
 									/>
 								)}
 							</div>
+						)}
+						{admin && !signedOut && page && settingsPages.includes(page) && (
+							<SettingsTabs
+								ru={lang === "ru"}
+								permissions={permissions}
+								waiting={waiting}
+							/>
 						)}
 						{admin && change.variables && change.error && (
 							<div className="mb-4">

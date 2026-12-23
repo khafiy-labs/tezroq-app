@@ -7,15 +7,15 @@ body {
 	min-height: 100dvh;
 	margin: 0;
 	place-items: center;
-	background: light-dark(#f6f9f7, #0b1911);
-	color: light-dark(#293b38, #dce7e2);
+	background: light-dark(#f6f9f7, #0e1621);
+	color: light-dark(#293b38, #f5f5f5);
 }
 main {
 	box-sizing: border-box;
 	width: min(100% - 2rem, 24rem);
 	padding: 2rem;
 	border-radius: 1rem;
-	background: light-dark(#fff, #14261d);
+	background: light-dark(#fff, #17212b);
 	text-align: center;
 }
 h1 {
@@ -30,8 +30,8 @@ a {
 	padding: 0.75rem;
 	border: 0;
 	border-radius: 0.5rem;
-	background: light-dark(#008342, #6bdba0);
-	color: light-dark(#fff, #002514);
+	background: light-dark(#008342, #14804a);
+	color: #fff;
 	font: inherit;
 	font-weight: 600;
 	text-decoration: none;

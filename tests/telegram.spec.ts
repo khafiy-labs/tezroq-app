@@ -28,9 +28,9 @@ test("storefront follows Telegram: theme, safe area, back and settings", async (
 		expect.arrayContaining([
 			"expand",
 			"disableVerticalSwipes",
-			"header #0b1911",
-			"background #0b1911",
-			"bottomBar #14261d",
+			"header #0e1621",
+			"background #0e1621",
+			"bottomBar #17212b",
 			"settings.show",
 		]),
 	);

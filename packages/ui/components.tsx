@@ -724,7 +724,12 @@ export function DataTable<T extends { id: string }>({
 	empty,
 }: {
 	rows: T[];
-	columns: { label: string; cell: (row: T) => ReactNode }[];
+	/** `className` applies to the heading and the cells, e.g. to hide a column on a phone. */
+	columns: {
+		label: string;
+		cell: (row: T) => ReactNode;
+		className?: string;
+	}[];
 	empty: string;
 }) {
 	return rows.length ? (
@@ -736,7 +741,10 @@ export function DataTable<T extends { id: string }>({
 							<th
 								key={c.label}
 								scope="col"
-								className="bg-panel-sunken px-3 py-2.5 text-start type-caption whitespace-nowrap text-muted"
+								className={cn(
+									"bg-panel-sunken px-3 py-2.5 text-start type-caption whitespace-nowrap text-muted",
+									c.className,
+								)}
 							>
 								{c.label}
 							</th>
@@ -749,7 +757,10 @@ export function DataTable<T extends { id: string }>({
 							{columns.map((c) => (
 								<td
 									key={c.label}
-									className="border-t border-divider px-3 py-2.5 text-start align-middle"
+									className={cn(
+										"border-t border-divider px-3 py-2.5 text-start align-middle",
+										c.className,
+									)}
 								>
 									{c.cell(row)}
 								</td>
