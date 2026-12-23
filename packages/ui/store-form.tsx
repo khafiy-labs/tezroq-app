@@ -1,13 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, ExternalLink, Plus, Upload } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Check, Copy, ExternalLink, Plus } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Button, buttonVariants } from "./button";
 import { cn } from "./cn";
-import { controlClass, FormField, imageTypes, Select } from "./components";
-import { canRetry, ImageQueue } from "./image-queue";
+import { controlClass, FormField, Select } from "./components";
+import { ImagePicker, useOneImage } from "./image-picker";
 import { useLoading } from "./loader";
 import { Card } from "./product-form";
-import { imageError } from "./product-images";
 import { ApiError, request, type Store, type useSwitchStore } from "./session";
 import {
 	canEditStore,
@@ -307,12 +306,8 @@ function Fields({
 	const client = useQueryClient();
 	const [draft, setDraft] = useState<Partial<Values>>({});
 	const [edits, setEdits] = useState<Partial<Storefront>>({});
-	const [queue] = useState(() => new ImageQueue(saved.store_id));
-	const [picture] = useSyncExternalStore(queue.subscribe, queue.snapshot);
-	const file = useRef<HTMLInputElement>(null);
-	useEffect(() => () => queue.clear(), [queue]);
-	const uploading =
-		picture?.state === "queued" || picture?.state === "uploading";
+	const image = useOneImage(saved.store_id);
+	const { queue, picture, uploading } = image;
 	const links: Partial<Storefront> = {
 		...edits,
 		...(edits.description !== undefined && {
@@ -433,64 +428,19 @@ function Fields({
 						/>
 						<div className="grid min-w-0 flex-[1_1_16rem] gap-2">
 							{upload && (
-								<div className="flex flex-wrap gap-2">
-									<input
-										ref={file}
-										type="file"
-										hidden
-										accept={imageTypes.join(",")}
-										aria-label={ru ? "Файл логотипа" : "Logotip fayli"}
-										onChange={(e) => {
-											const chosen = [...(e.target.files ?? [])].slice(0, 1);
-											e.target.value = "";
-											if (!chosen.length) return;
-											queue.clear();
-											queue.add(chosen);
-											save.reset();
-										}}
-									/>
-									<Button
-										variant="secondary"
-										onClick={() => file.current?.click()}
-									>
-										<Upload aria-hidden="true" size={16} />
-										{ru ? "Загрузить фото" : "Rasm yuklash"}
-									</Button>
-									{picture && canRetry(picture) && (
-										<Button
-											variant="ghost"
-											onClick={() => queue.retry(picture.key)}
-										>
-											{ru ? "Повторить" : "Qayta urinish"}
-										</Button>
-									)}
-									{(logo || picture) && (
-										<Button
-											variant="ghost"
-											onClick={() => {
-												queue.clear();
-												setLook({ logo: "", logo_media: "" });
-											}}
-										>
-											{ru ? "Удалить" : "O‘chirish"}
-										</Button>
-									)}
-								</div>
-							)}
-							{picture?.state === "error" ? (
-								<p role="alert" className="m-0 type-small text-danger">
-									{imageError(picture, ru)}
-								</p>
-							) : (
-								<p className="m-0 type-small text-muted">
-									{uploading
-										? ru
-											? `Загрузка, ${picture.percent}%`
-											: `Yuklanmoqda, ${picture.percent}%`
-										: ru
+								<ImagePicker
+									image={image}
+									shown={!!logo}
+									label={ru ? "Файл логотипа" : "Logotip fayli"}
+									hint={
+										ru
 											? "Квадратный PNG, JPG или WebP. Без логотипа видны первые буквы названия."
-											: "Kvadrat PNG, JPG yoki WebP. Logotip bo‘lmasa, nomning bosh harflari chiqadi."}
-								</p>
+											: "Kvadrat PNG, JPG yoki WebP. Logotip bo‘lmasa, nomning bosh harflari chiqadi."
+									}
+									ru={ru}
+									onSelect={save.reset}
+									onRemove={() => setLook({ logo: "", logo_media: "" })}
+								/>
 							)}
 						</div>
 					</div>

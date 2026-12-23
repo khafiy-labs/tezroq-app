@@ -373,6 +373,7 @@ test("the keyboard fills and publishes the whole form", async ({ page }) => {
 	await keys.type("Medovik");
 	await next(page.getByLabel("Kategoriya"));
 	await keys.type("Erkaklar");
+	await next(button(page, "Kategoriya yaratish"));
 	await next(page.getByLabel("Birlik"));
 	await next(button(page, "dona"));
 	await next(button(page, "kg"));

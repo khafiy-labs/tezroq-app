@@ -60,21 +60,11 @@ func (a Writer) showcase(ctx context.Context, page Page) (Page, error) {
 // signImages runs after the transaction because signing can contact the object
 // store. A product without a reachable image stays visible.
 func (a Writer) signImages(ctx context.Context, media store.Objects, out any) {
-	sign := func(id, suffix string) string {
-		if media == nil || id == "" {
-			return ""
-		}
-		url, err := media.URL(ctx, a.org+"/"+a.shop+"/"+id+suffix)
-		if err != nil {
-			return ""
-		}
-		return url
-	}
 	switch v := out.(type) {
 	case Page:
 		for i, item := range v.Items {
 			p := item.(ShowcaseProduct)
-			p.Image = sign(p.media, ".png")
+			p.Image = a.sign(ctx, media, p.media, ".png")
 			v.Items[i] = p
 		}
 	case result:
@@ -82,10 +72,35 @@ func (a Writer) signImages(ctx context.Context, media store.Objects, out any) {
 		images, _ := v["images"].([]any)
 		for _, image := range images {
 			id, _ := image.(string)
-			if url := sign(id, ""); url != "" {
+			if url := a.sign(ctx, media, id, ""); url != "" {
 				urls = append(urls, url)
 			}
 		}
 		v["image_urls"] = urls
 	}
+}
+
+// signCategories adds a preview URL to one category or to a page of them.
+func (a Writer) signCategories(ctx context.Context, media store.Objects, out any) {
+	page, _ := out.(result)
+	items, ok := page["items"].([]result)
+	if !ok {
+		items = []result{page}
+	}
+	for _, item := range items {
+		id, _ := item["media_id"].(string)
+		item["image_url"] = a.sign(ctx, media, id, ".png")
+	}
+}
+
+// sign returns an address that the browser can load, or an empty text.
+func (a Writer) sign(ctx context.Context, media store.Objects, id, suffix string) string {
+	if media == nil || id == "" {
+		return ""
+	}
+	url, err := media.URL(ctx, a.org+"/"+a.shop+"/"+id+suffix)
+	if err != nil {
+		return ""
+	}
+	return url
 }

@@ -22,6 +22,7 @@ import { StorePage } from "./store-form";
 import { StorePanel, StoreSwitch, Failure } from "./stores";
 import { ProductForm } from "./product-form";
 import { ProductPage } from "./product-page";
+import { Categories } from "./categories";
 import { NoStore, Products } from "./products";
 import {
 	QueryClient,
@@ -122,6 +123,7 @@ export function mount(
 					"/confirm": "/checkout",
 					"/status": "/history",
 					"/products/new": "/products",
+					"/categories": "/products",
 				};
 				if (!admin && options.backTo && !parent[path])
 					location.assign(options.backTo);
@@ -508,7 +510,7 @@ export function mount(
 									ready={!waiting}
 									retry={() => void stores.refetch()}
 								/>
-							) : page === "products" || form ? (
+							) : page === "products" || page === "categories" || form ? (
 								store ? (
 									product ? (
 										<ProductPage
@@ -519,6 +521,12 @@ export function mount(
 										/>
 									) : form ? (
 										<ProductForm
+											key={store.store_id}
+											store={store}
+											ru={lang === "ru"}
+										/>
+									) : page === "categories" ? (
+										<Categories
 											key={store.store_id}
 											store={store}
 											ru={lang === "ru"}
