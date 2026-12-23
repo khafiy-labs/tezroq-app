@@ -32,7 +32,7 @@ func TestPage(t *testing.T) {
 	w := httptest.NewRecorder()
 	s.page()(w, httptest.NewRequest("GET", "/login", nil))
 	body, policy := w.Body.String(), w.Header().Get("Content-Security-Policy")
-	if !strings.Contains(body, `href="/admin/"`) || !strings.Contains(policy, source(pageScript)) || strings.Contains(policy, "unsafe") {
+	if !strings.Contains(body, `href="/admin/"`) || !strings.Contains(body, `rel="icon"`) || !strings.Contains(policy, "img-src 'self'") || !strings.Contains(policy, source(pageScript)) || strings.Contains(policy, "unsafe") {
 		t.Fatal("login page")
 	}
 }

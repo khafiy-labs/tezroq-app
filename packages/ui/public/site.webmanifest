@@ -2,7 +2,7 @@
 	"name": "Tijoratchi",
 	"short_name": "Tijoratchi",
 	"theme_color": "#15161A",
-	"background_color": "#FFFFFF",
+	"background_color": "#15161A",
 	"icons": [
 		{
 			"src": "app-icon-192.png",
