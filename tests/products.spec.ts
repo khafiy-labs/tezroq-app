@@ -762,7 +762,10 @@ test("two images upload at a time and the save waits", async ({ page }) => {
 	).toBeVisible();
 	waiting[0]();
 	await expect.poll(() => waiting.length).toBe(3);
-	await expect(item(page, "old.jpg")).toContainText(/Tayyor, 2\sKB/);
+	// The first two uploads can reach the server in any order.
+	await expect(
+		page.getByRole("listitem").filter({ hasText: /Tayyor, 2\sKB/ }),
+	).toHaveCount(1);
 	waiting[1]();
 	await expect(
 		page.getByText("yon.webp yuklanishini kuting yoki olib tashlang"),
