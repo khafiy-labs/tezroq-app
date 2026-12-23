@@ -138,6 +138,7 @@ test("upload a logo and describe the store", async ({ page }) => {
 	});
 	let body: unknown;
 	let refused = true;
+	const link = "https://t.me/demo_bot/shop?startapp=atlas";
 	await page.route("**/stores/a/settings", (route) => {
 		if (route.request().method() !== "PATCH")
 			return route.fulfill({
@@ -154,7 +155,15 @@ test("upload a logo and describe the store", async ({ page }) => {
 		return route.fulfill({
 			json: {
 				version: 3,
-				layers: route.request().postDataJSON().layers,
+				layers: {
+					storefront: { color: "#166a57", logo: "", product_link: link },
+				},
+				storefront_options: {
+					logo_media: "media-1",
+					description: "Bolalar kiyimi",
+					layout: "grid",
+					comment: false,
+				},
 				logo_url: "https://cdn.test/new.png",
 			},
 		});
@@ -192,7 +201,6 @@ test("upload a logo and describe the store", async ({ page }) => {
 	refused = false;
 	await choose.setInputFiles(image);
 	await page.getByLabel("Qisqa tavsif").fill(" Bolalar kiyimi ");
-	const link = "https://t.me/demo_bot/shop?startapp=atlas";
 	await page.getByLabel("Mini ilova havolasi").fill(link);
 	await save.click();
 	await expect(page.getByText("Saqlandi")).toBeVisible();
@@ -219,6 +227,7 @@ test("upload a logo and describe the store", async ({ page }) => {
 	await expect(
 		page.getByRole("link", { name: "Ochib ko‘rish" }),
 	).toHaveAttribute("href", link);
+	await expect(page.getByLabel("Qisqa tavsif")).toHaveValue("Bolalar kiyimi");
 	await page.getByRole("button", { name: "O‘chirish" }).click();
 	await expect(logo).toHaveCount(0);
 	await expect(save).toBeEnabled();

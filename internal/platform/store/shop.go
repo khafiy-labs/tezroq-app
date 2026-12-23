@@ -52,9 +52,7 @@ func OpenShop(ctx context.Context, tx pgx.Tx, slug string) (Shop, error) {
 	if v := data.Storefront; v != nil {
 		s.Open, s.RequireName, s.RequirePhone = v.Open, v.Name, v.Phone
 		s.Color, s.Description, s.Comment, s.look = v.Color, v.Description, v.Comment, *v
-		if v.Layout != "" {
-			s.Layout = v.Layout
-		}
+		s.Layout = v.layout()
 	}
 	effective, err := data.resolve()
 	if err != nil {
