@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
 
@@ -16,11 +17,11 @@ func Backfill(ctx context.Context, tx pgx.Tx, actor, org, shop string) (int, err
 		if err := store.Scope(ctx, t, actor, org, shop); err != nil {
 			return err
 		}
-		var owner bool
-		if err := t.QueryRow(ctx, `SELECT role='owner' FROM tezroq.memberships WHERE organization_id=$1 AND store_id=$2 AND user_id=$3 AND blocked_at IS NULL`, org, shop, actor).Scan(&owner); err != nil {
+		member, err := access.Load(ctx, t, org, shop, actor)
+		if err != nil {
 			return err
 		}
-		if !owner {
+		if member.Role != "owner" {
 			return errors.New("owner required")
 		}
 		// Serialize batches before reading missing links, including simultaneous retries.
