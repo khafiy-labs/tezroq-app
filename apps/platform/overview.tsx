@@ -35,31 +35,44 @@ export function OverviewPage() {
 	const data = query.data;
 	return (
 		<>
-			<div className="mb-4 flex flex-wrap items-center gap-3">
-				<fieldset className="m-0 flex gap-1 rounded-sm border border-divider bg-panel p-1">
-					<legend className="sr-only">{t("Davr", "Период")}</legend>
-					{(Object.keys(periods) as Period[]).map((key) => (
-						<button
-							key={key}
-							type="button"
-							aria-pressed={period === key}
-							onClick={() => setPeriod(key)}
-							className="min-h-9 rounded-xs border-0 bg-transparent px-3 type-small font-semibold text-muted aria-pressed:bg-accent-soft aria-pressed:text-link"
-						>
-							{names[key]}
-						</button>
-					))}
-				</fieldset>
-				{data && (
-					<span className="type-small text-muted">
-						{data.refreshed_at
-							? `${t("Yangilangan", "Обновлено")}: ${dateTime(data.refreshed_at)}`
-							: t(
-									"Statistika hali hisoblanmagan",
-									"Статистика ещё не рассчитана",
-								)}
-					</span>
-				)}
+			<div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+				<div className="min-w-0">
+					<h1 className="m-0 type-title-lg">
+						{t("Umumiy ko‘rinish", "Обзор платформы")}
+					</h1>
+					<p className="m-0 mt-1 type-small text-muted">
+						{t(
+							"Do‘konlar va savdo ko‘rsatkichlari",
+							"Магазины и показатели продаж",
+						)}
+					</p>
+				</div>
+				<div className="flex flex-wrap items-center gap-3">
+					<fieldset className="m-0 flex gap-1 rounded-sm border border-divider bg-panel p-1">
+						<legend className="sr-only">{t("Davr", "Период")}</legend>
+						{(Object.keys(periods) as Period[]).map((key) => (
+							<button
+								key={key}
+								type="button"
+								aria-pressed={period === key}
+								onClick={() => setPeriod(key)}
+								className="min-h-9 rounded-xs border-0 bg-transparent px-3 type-small font-semibold text-muted aria-pressed:bg-accent-soft aria-pressed:text-link"
+							>
+								{names[key]}
+							</button>
+						))}
+					</fieldset>
+					{data && (
+						<span className="type-small text-muted">
+							{data.refreshed_at
+								? `${t("Yangilangan", "Обновлено")}: ${dateTime(data.refreshed_at)}`
+								: t(
+										"Statistika hali hisoblanmagan",
+										"Статистика ещё не рассчитана",
+									)}
+						</span>
+					)}
+				</div>
 			</div>
 			{data ? (
 				<div
