@@ -6,6 +6,8 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -63,6 +65,46 @@ type Product struct {
 	Variants             []Variant
 	// SKU and Barcode supply the hidden variant for a simple product.
 	SKU, Barcode string
+	// Description and Characteristics are for buyers.
+	Description     string
+	Characteristics []Characteristic
+}
+
+// Characteristic is one line for buyers, for example "Material: cotton".
+type Characteristic struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+const (
+	maxDescription     = 5000
+	maxCharacteristics = 30
+	maxName            = 100
+	maxValue           = 500
+)
+
+func cleanDescription(text string) (string, error) {
+	text = strings.TrimSpace(text)
+	if utf8.RuneCountInString(text) > maxDescription {
+		return "", invalid
+	}
+	return text, nil
+}
+
+// cleanCharacteristics never returns a nil list, because nil becomes NULL in the database.
+func cleanCharacteristics(list []Characteristic) ([]Characteristic, error) {
+	if len(list) > maxCharacteristics {
+		return nil, invalid
+	}
+	clean := make([]Characteristic, 0, len(list))
+	for _, c := range list {
+		c = Characteristic{strings.TrimSpace(c.Name), strings.TrimSpace(c.Value)}
+		if c.Name == "" || c.Value == "" || utf8.RuneCountInString(c.Name) > maxName || utf8.RuneCountInString(c.Value) > maxValue {
+			return nil, invalid
+		}
+		clean = append(clean, c)
+	}
+	return clean, nil
 }
 
 func (w Writer) Category(ctx context.Context, name string, parent *string) (string, error) {
@@ -76,12 +118,20 @@ func (w Writer) Create(ctx context.Context, p Product) (string, error) {
 	if len(p.Variants) == 0 {
 		p.Variants = []Variant{{SKU: p.SKU, Barcode: p.Barcode}}
 	}
+	description, err := cleanDescription(p.Description)
+	if err != nil {
+		return "", err
+	}
+	characteristics, err := cleanCharacteristics(p.Characteristics)
+	if err != nil {
+		return "", err
+	}
 	if err := store.ConsumeProduct(ctx, w.tx, w.org, w.shop); err != nil {
 		return "", err
 	}
 	var id string
-	err := w.tx.QueryRow(ctx, `INSERT INTO tezroq.products(organization_id,store_id,category_id,name,unit)
- VALUES($1,$2,$3,$4,$5) RETURNING id`, w.org, w.shop, p.Category, p.Name, p.Unit).Scan(&id)
+	err = w.tx.QueryRow(ctx, `INSERT INTO tezroq.products(organization_id,store_id,category_id,name,unit,description,characteristics)
+ VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, w.org, w.shop, p.Category, p.Name, p.Unit, description, characteristics).Scan(&id)
 	if err != nil {
 		return "", err
 	}
@@ -130,11 +180,11 @@ func (w Writer) add(ctx context.Context, id string, v Variant) error {
 	return nil
 }
 
-// Copy preserves image links and options. New SKUs use the supplied prefix and barcodes are cleared.
+// Copy preserves image links, options and the text for buyers. New SKUs use the supplied prefix and barcodes are cleared.
 func (w Writer) Copy(ctx context.Context, id, prefix string) (string, error) {
 	var p Product
-	err := w.tx.QueryRow(ctx, `SELECT category_id,name,unit,ARRAY(SELECT media_id::text FROM tezroq.product_media WHERE product_id=$1)
- FROM tezroq.products WHERE id=$1`, id).Scan(&p.Category, &p.Name, &p.Unit, &p.Images)
+	err := w.tx.QueryRow(ctx, `SELECT category_id,name,unit,description,characteristics,ARRAY(SELECT media_id::text FROM tezroq.product_media WHERE product_id=$1)
+ FROM tezroq.products WHERE id=$1`, id).Scan(&p.Category, &p.Name, &p.Unit, &p.Description, &p.Characteristics, &p.Images)
 	if err != nil {
 		return "", err
 	}

@@ -2,6 +2,7 @@ import type { Money } from "./format";
 import type { ProductStatus } from "./products";
 import { ApiError, request } from "./session";
 
+export type Characteristic = { name: string; value: string };
 /** A simple product has one variant without options. */
 export type VariantDraft = {
 	options: Record<string, string>;
@@ -15,6 +16,8 @@ export type ProductDraft = {
 	name: string;
 	category: string;
 	unit: string;
+	description: string;
+	characteristics: Characteristic[];
 	/** Media IDs of finished uploads. */
 	images: string[];
 	variants: VariantDraft[];
@@ -45,6 +48,9 @@ export type Detail = {
 	name: string;
 	category_id: string;
 	unit: string;
+	/** Text for buyers. */
+	description?: string;
+	characteristics?: Characteristic[];
 	status: ProductStatus;
 	/** Missing without product.cost_read. */
 	cost?: Money | null;
@@ -233,13 +239,24 @@ export function savedOptions({
 function savedKey(variant: SavedVariant) {
 	return combinationKey(savedOptions(variant));
 }
-type ProductPart = Pick<Detail, "name" | "category_id" | "unit" | "status">;
+type ProductPart = Pick<
+	Detail,
+	"name" | "category_id" | "unit" | "status" | "description" | "characteristics"
+>;
 type VariantPart = Pick<
 	SavedVariant,
 	"sku" | "barcode" | "price_minor" | "extras"
 >;
-function productText({ name, category_id, unit, status }: ProductPart) {
-	return JSON.stringify([name, category_id, unit, status]);
+/** One text for the list. The order has a meaning. */
+export function characteristicsKey(list: Characteristic[] = []) {
+	return JSON.stringify(list.map(({ name, value }) => [name, value]));
+}
+function productText(part: ProductPart) {
+	return JSON.stringify([
+		...[part.name, part.category_id, part.unit, part.status],
+		part.description ?? "",
+		characteristicsKey(part.characteristics),
+	]);
 }
 function variantText({ sku, barcode, price_minor, extras }: VariantPart) {
 	return JSON.stringify([
@@ -381,6 +398,7 @@ export class ProductSave {
 		this.attempt = draft;
 		try {
 			const { name, category, unit, images } = draft;
+			const { description, characteristics } = draft;
 			const variants = draft.variants.map(({ sku, barcode, options }) => ({
 				sku,
 				...(barcode && { barcode }),
@@ -395,6 +413,8 @@ export class ProductSave {
 					name,
 					category,
 					unit,
+					...(description && { description }),
+					...(characteristics.length && { characteristics }),
 					...(images.length && { images }),
 					...(simple ? only : { variants }),
 				}),
@@ -411,16 +431,22 @@ export class ProductSave {
 	}
 
 	private async saveProduct(base: Detail, draft: ProductDraft) {
+		const { description, characteristics } = draft;
 		const changes = {
 			...(base.name !== draft.name && { name: draft.name }),
 			...(base.category_id !== draft.category && { category: draft.category }),
 			...(base.unit !== draft.unit && { unit: draft.unit }),
+			...((base.description ?? "") !== description && { description }),
+			...(characteristicsKey(base.characteristics) !==
+				characteristicsKey(characteristics) && { characteristics }),
 		};
 		if (!Object.keys(changes).length) return;
 		const wanted = {
 			name: draft.name,
 			category_id: draft.category,
 			unit: draft.unit,
+			description,
+			characteristics,
 		};
 		this.touched.set("product", productText({ ...base, ...wanted }));
 		await this.change(

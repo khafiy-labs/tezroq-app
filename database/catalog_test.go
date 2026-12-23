@@ -28,7 +28,7 @@ func checkCatalog(t *testing.T, p *pgxpool.Pool) {
 	must(err)
 	cat, err := w.Category(ctx, "Shirts", &root)
 	must(err)
-	product := catalog.Product{Name: "Shirt", Category: cat, Unit: "pcs"}
+	product := catalog.Product{Name: "Shirt", Category: cat, Unit: "pcs", Description: "Soft", Characteristics: []catalog.Characteristic{{Name: "Material", Value: "Cotton"}}}
 	for _, color := range []string{"red", "blue", "black"} {
 		for _, size := range []string{"S", "M", "L", "XL"} {
 			product.Variants = append(product.Variants, catalog.Variant{SKU: color + size, Barcode: fmt.Sprint(100 + len(product.Variants)), Options: map[string]string{"color": color, "size": size}})
@@ -108,6 +108,11 @@ func checkCatalog(t *testing.T, p *pgxpool.Pool) {
 	clone, err := w.Copy(ctx, id, "new-")
 	must(err)
 	count(clone, 11)
+	var kept bool
+	must(tx.QueryRow(ctx, `SELECT description='Soft' AND characteristics='[{"name":"Material","value":"Cotton"}]' FROM tezroq.products WHERE id=$1`, clone).Scan(&kept))
+	if !kept {
+		t.Fatal("the copy lost the text for buyers")
+	}
 	check(clone, false)
 	q := catalog.Search{Category: cat, Query: "HIR", Limit: 1}
 	public, err := catalog.Public(ctx, tx, seedAtlas, seedChil, q)

@@ -69,8 +69,9 @@ func failure(r *http.Request, out any, err error) error {
 type input struct {
 	Extras map[string]pricing.Extra `json:"extras"`
 	Product
-	// Barcode shadows Product.Barcode to tell an empty value from a missing one.
-	Barcode                 *string
+	// These fields shadow the ones of Product to tell an empty value from a missing one.
+	Barcode, Description    *string
+	Characteristics         *[]Characteristic
 	ProductID               string  `json:"product_id"`
 	Parent                  *string `json:"parent_id"`
 	Media                   *string `json:"media_id"`
@@ -110,6 +111,20 @@ func sellerRequest(w http.ResponseWriter, r *http.Request, tx pgx.Tx, user strin
 	}
 	if b.Barcode != nil {
 		b.Product.Barcode = *b.Barcode
+	}
+	if b.Description != nil {
+		text, err := cleanDescription(*b.Description)
+		if err != nil {
+			return nil, err
+		}
+		b.Description, b.Product.Description = &text, text
+	}
+	if b.Characteristics != nil {
+		list, err := cleanCharacteristics(*b.Characteristics)
+		if err != nil {
+			return nil, err
+		}
+		b.Characteristics, b.Product.Characteristics = &list, list
 	}
 	for id, extra := range b.Extras {
 		if kind != "variants" || strings.TrimSpace(id) == "" || extra.Minor < 0 {
@@ -287,10 +302,10 @@ func (a Writer) read(r *http.Request, kind string, public, cost bool) (any, erro
 		}
 		return search(ctx, a.tx, a.org, a.shop, Search{Query: q.Get("q"), Limit: limit, Category: q.Get("category_id"), Status: q.Get("status"), Cursor: q.Get("cursor"), OldestFirst: q.Get("order") == "asc"}, !public, cost)
 	}
-	fields := map[string]string{"products": "name,category_id,unit,status", "categories": "name,parent_id,media_id", "attributes": "name", "variants": "product_id,sku,barcode,combination,price_minor::text,extras", "images": "product_id,media_id"}[kind]
+	fields := map[string]string{"products": "name,category_id,unit,status,description,characteristics", "categories": "name,parent_id,media_id", "attributes": "name", "variants": "product_id,sku,barcode,combination,price_minor::text,extras", "images": "product_id,media_id"}[kind]
 	where := "true"
 	if public {
-		fields = "name,category_id,unit"
+		fields = "name,category_id,unit,description,characteristics"
 		where = "status='published'"
 	} else if kind == "products" && cost {
 		fields += ",CASE WHEN cost_minor IS NOT NULL THEN jsonb_build_object('amount_minor',cost_minor::text,'currency','UZS') END AS cost"
@@ -405,7 +420,8 @@ func (a Writer) edit(ctx context.Context, kind, id, match, method string, b inpu
 			}
 			err = a.Transition(ctx, id, b.Status)
 		} else {
-			_, err = a.tx.Exec(ctx, "UPDATE tezroq.products SET name=coalesce(nullif($2,''),name),category_id=coalesce(nullif($3,'')::uuid,category_id),unit=coalesce(nullif($4,''),unit) WHERE id=$1", id, b.Name, b.Category, b.Unit)
+			_, err = a.tx.Exec(ctx, `UPDATE tezroq.products SET name=coalesce(nullif($2,''),name),category_id=coalesce(nullif($3,'')::uuid,category_id),unit=coalesce(nullif($4,''),unit),
+ description=coalesce($5,description),characteristics=coalesce($6::jsonb,characteristics) WHERE id=$1`, id, b.Name, b.Category, b.Unit, b.Description, b.Characteristics)
 		}
 	case "categories":
 		// A missing field keeps its value. An empty one moves the category to the top level or removes the image.

@@ -118,9 +118,10 @@ function Loading({ label, t }: { label: string; t: typeof uz }) {
 function Fields({ items }: { items: [string, ReactNode][] }) {
 	return (
 		<dl className="m-0 grid">
-			{items.map(([label, value]) => (
+			{items.map(([label, value], i) => (
 				<div
-					key={label}
+					// Two characteristics can have the same name.
+					key={`${i} ${label}`}
 					className="flex items-baseline justify-between gap-4 border-t border-divider py-2.5"
 				>
 					<dt className="shrink-0 text-muted">{label}</dt>
@@ -203,6 +204,7 @@ function ProductView({
 					],
 				]
 			: [];
+	const { description, characteristics = [] } = product;
 	const code = (text: string | null) => (
 		<span className="font-mono">{text || "—"}</span>
 	);
@@ -294,6 +296,20 @@ function ProductView({
 								/>
 							</section>
 						))}
+					</Card>
+				)}
+				{(description || characteristics.length > 0) && (
+					<Card title={t.about}>
+						{description && (
+							<p className="m-0 whitespace-pre-line wrap-anywhere text-ink">
+								{description}
+							</p>
+						)}
+						{characteristics.length > 0 && (
+							<Fields
+								items={characteristics.map(({ name, value }) => [name, value])}
+							/>
+						)}
 					</Card>
 				)}
 			</div>

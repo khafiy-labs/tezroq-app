@@ -199,6 +199,37 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 		if pub["status"] != nil || pub["cost"] != nil {
 			t.Fatal("private fields")
 		}
+		// A missing field keeps its text and an empty one removes it.
+		for _, step := range []struct {
+			body, description, characteristics string
+		}{
+			{"", "", "[]"},
+			{`{"description":" Soft\ncotton ","characteristics":[{"name":" Material ","value":"Cotton"},{"name":"Brand","value":"Atlas"}]}`, "Soft\ncotton", `[{"name":"Material","value":"Cotton"},{"name":"Brand","value":"Atlas"}]`},
+			{`{"unit":"pcs"}`, "Soft\ncotton", `[{"name":"Material","value":"Cotton"},{"name":"Brand","value":"Atlas"}]`},
+			{`{"description":""}`, "", `[{"name":"Material","value":"Cotton"},{"name":"Brand","value":"Atlas"}]`},
+			{`{"characteristics":[]}`, "", "[]"},
+		} {
+			if step.body != "" {
+				match = api("GET", item, "", 200)["version"].(string)
+				api("PATCH", item, step.body, 200)
+			}
+			for _, out := range []map[string]any{api("GET", item, "", 200), call("GET", "/api/v1/shop/alpha/"+item, "", "", "", 200)} {
+				list, _ := json.Marshal(out["characteristics"])
+				if out["description"] != step.description || string(list) != step.characteristics {
+					t.Fatalf("%s: %v %s", step.body, out["description"], list)
+				}
+			}
+		}
+		match = api("GET", item, "", 200)["version"].(string)
+		for _, wrong := range []string{
+			`{"description":"` + strings.Repeat("a", 5001) + `"}`,
+			`{"characteristics":[{"name":" ","value":"x"}]}`,
+			`{"characteristics":[{"name":"x","value":""}]}`,
+			`{"characteristics":[{"name":"x","value":"` + strings.Repeat("a", 501) + `"}]}`,
+			`{"characteristics":[` + strings.Repeat(`{"name":"x","value":"y"},`, 30) + `{"name":"x","value":"y"}]}`,
+		} {
+			api("PATCH", item, wrong, 422)
+		}
 		card := func() map[string]any {
 			t.Helper()
 			items := call("GET", "/api/v1/shop/alpha/products", "", "", "", 200)["items"].([]any)

@@ -1,5 +1,6 @@
 import { formatMoney, moneyText, parseMoney } from "./format";
 import {
+	characteristicsKey,
 	combinationKey,
 	savedExtras,
 	savedOptions,
@@ -20,6 +21,7 @@ export type Extra = {
 	price: string;
 	perLine: boolean;
 };
+export type CharacteristicRow = { key: string; name: string; value: string };
 /** The product form as typed. */
 export type Values = {
 	name: string;
@@ -33,6 +35,9 @@ export type Values = {
 	stock: string;
 	warehouse: string;
 	extras: Extra[];
+	/** Text for buyers. */
+	description: string;
+	characteristics: CharacteristicRow[];
 	variants: VariantValues;
 };
 export const empty: Values = {
@@ -45,6 +50,8 @@ export const empty: Values = {
 	stock: "",
 	warehouse: "",
 	extras: [],
+	description: "",
+	characteristics: [],
 	variants: { on: false, attributes: [], edits: {} },
 };
 export function rowsOf(values: Values) {
@@ -148,6 +155,11 @@ export function toValues(product: Detail): Values | undefined {
 		category: product.category_id,
 		unit: product.unit,
 		extras: [...extras.values()],
+		description: product.description ?? "",
+		characteristics: (product.characteristics ?? []).map((item, i) => ({
+			...item,
+			key: `saved-${i}`,
+		})),
 	};
 	if (!first) return values;
 	if (variants.length === 1 && !first.combination.length)
@@ -193,12 +205,27 @@ function extrasText({ extras }: Values) {
 			.sort(([a], [b]) => (a < b ? -1 : 1)),
 	);
 }
+/** The rows with text. An empty row says nothing. */
+export function filledCharacteristics({ characteristics }: Values) {
+	return characteristics
+		.map(({ key, name, value }) => ({
+			key,
+			name: name.trim(),
+			value: value.trim(),
+		}))
+		.filter(({ name, value }) => name || value);
+}
+function characteristicsText(values: Values) {
+	return characteristicsKey(filledCharacteristics(values));
+}
 /** True when the employee sees the same content, also after an undone change. */
 export function sameValues(a: Values, b: Values) {
 	const text = (values: Values) =>
 		JSON.stringify([
 			...[values.name, values.category, values.unit, values.sku],
 			...[values.barcode, values.stock, values.warehouse].map((s) => s.trim()),
+			values.description.trim(),
+			characteristicsText(values),
 			parseMoney(values.price) ?? values.price,
 			extrasText(values),
 			// The attributes of a switch that is off are not visible.
@@ -270,8 +297,9 @@ export function mergeValues(
 	typed: Values,
 	fresh: Values,
 ): Values {
-	const pick = (key: "name" | "category" | "unit" | "sku" | "barcode") =>
-		sameText(typed[key], before[key]) ? fresh[key] : typed[key];
+	const pick = (
+		key: "name" | "category" | "unit" | "sku" | "barcode" | "description",
+	) => (sameText(typed[key], before[key]) ? fresh[key] : typed[key]);
 	const price = samePrice(typed.price, before.price)
 		? fresh.price
 		: typed.price;
@@ -285,12 +313,24 @@ export function mergeValues(
 		price,
 		extras:
 			extrasText(typed) === extrasText(before) ? fresh.extras : typed.extras,
+		description: pick("description"),
+		characteristics:
+			characteristicsText(typed) === characteristicsText(before)
+				? fresh.characteristics
+				: typed.characteristics,
 		variants: mergeVariants(before, typed, fresh, price),
 	};
 }
 
 export type FieldNames = Record<
-	"name" | "category" | "unit" | "barcode" | "price" | "extras",
+	| "name"
+	| "category"
+	| "unit"
+	| "barcode"
+	| "price"
+	| "extras"
+	| "description"
+	| "characteristics",
 	string
 >;
 export type Difference = {
@@ -340,6 +380,13 @@ export function differences(
 			({ name, price }) => `${name.trim()}: ${money(price)}`,
 		);
 		add(t.extras, extras.sort().join(", "));
+		add(t.description, values.description);
+		add(
+			t.characteristics,
+			filledCharacteristics(values)
+				.map(({ name, value }) => `${name}: ${value}`)
+				.join(", "),
+		);
 		if (!values.variants.on) addCells(values);
 		for (const row of rowsOf(values))
 			if (row.on) addCells(row, `${row.name}: `, combinationKey(row.options));

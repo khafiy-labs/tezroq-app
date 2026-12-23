@@ -88,6 +88,8 @@ export type Product = {
 	image_url?: string;
 	image_urls?: string[];
 	variants?: Variant[] | null;
+	description?: string;
+	characteristics?: { name: string; value: string }[];
 };
 
 function amount(value: string): Money {
@@ -121,6 +123,7 @@ function optionsOf(variant: Variant) {
 }
 
 type Add = (line: Line) => void;
+const panelTitle = "m-0 mb-2.5 text-base font-semibold";
 function Details({
 	product,
 	preview,
@@ -176,7 +179,7 @@ function Details({
 		: product.image_url
 			? [product.image_url]
 			: [];
-	const { id, name } = product;
+	const { id, name, description, characteristics = [] } = product;
 	return (
 		<>
 			{loading && (
@@ -278,6 +281,33 @@ function Details({
 						}}
 						unavailable={ru ? "нет" : "yo‘q"}
 					/>
+					{description && (
+						<section className="rounded-lg bg-panel p-4">
+							<h2 className={panelTitle}>{ru ? "Описание" : "Tavsif"}</h2>
+							<p className="m-0 text-[15px]/5.5 whitespace-pre-line wrap-anywhere">
+								{description}
+							</p>
+						</section>
+					)}
+					{characteristics.length > 0 && (
+						<section className="rounded-lg bg-panel p-4">
+							<h2 className={panelTitle}>
+								{ru ? "Характеристики" : "Xususiyatlar"}
+							</h2>
+							<dl className="m-0 grid gap-2.5 text-[15px]/5.5">
+								{characteristics.map(({ name, value }, i) => (
+									<div
+										// Two characteristics can have the same name.
+										key={`${i} ${name}`}
+										className="grid grid-cols-[2fr_3fr] gap-3"
+									>
+										<dt className="min-w-0 wrap-anywhere text-muted">{name}</dt>
+										<dd className="m-0 min-w-0 wrap-anywhere">{value}</dd>
+									</div>
+								))}
+							</dl>
+						</section>
+					)}
 				</div>
 			</div>
 			<BottomBar>
