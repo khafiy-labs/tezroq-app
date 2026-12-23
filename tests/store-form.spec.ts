@@ -41,6 +41,8 @@ async function open(
 			}
 			return route.fulfill({ json: { ...store, store_id: active } });
 		}
+		if (pathname === "/api/v1/stores/a/settings")
+			return route.fulfill({ json: { version: 0, layers: {} } });
 		if (pathname.startsWith("/api/")) return route.fulfill({ json: {} });
 		return route.fulfill({
 			path:
@@ -51,6 +53,8 @@ async function open(
 	await page.goto(origin + "/settings");
 	return bodies;
 }
+
+const list = (page: Page) => page.locator("main").getByRole("list");
 
 for (const width of [360, 1440])
 	test("rename the store " + width, async ({ page }) => {
@@ -70,7 +74,7 @@ for (const width of [360, 1440])
 		expect(bodies).toEqual([{ name: "Yangi Atlas", expected_store_id: "a" }]);
 		await expect(name).toHaveValue("Yangi Atlas");
 		await expect(page.locator("header")).toContainText("Yangi Atlas");
-		await expect(page.locator("tbody")).toContainText("Yangi Atlas");
+		await expect(list(page)).toContainText("Yangi Atlas");
 		expect(
 			await page.evaluate(() => document.documentElement.scrollWidth),
 		).toBe(width);
@@ -124,6 +128,148 @@ test("another store in the session is not edited", async ({ page }) => {
 
 test("a role without the permission sees only the list", async ({ page }) => {
 	await open(page, { permissions: ["store.read"] });
-	await expect(page.locator("tbody")).toContainText("Atlas");
+	await expect(list(page)).toContainText("Atlas");
 	await expect(page.getByLabel("Do‘kon nomi")).toHaveCount(0);
+});
+
+test("upload a logo and describe the store", async ({ page }) => {
+	await open(page, {
+		permissions: ["store.read", "store.settings_update", "media.write"],
+	});
+	let body: unknown;
+	let refused = true;
+	await page.route("**/stores/a/settings", (route) => {
+		if (route.request().method() !== "PATCH")
+			return route.fulfill({
+				json: {
+					version: 2,
+					layers: {
+						store: { ttl: 900 },
+						storefront: { color: "#166a57", logo: "https://cdn.test/old.png" },
+					},
+					logo_url: "https://cdn.test/old.png",
+				},
+			});
+		body = route.request().postDataJSON();
+		return route.fulfill({
+			json: {
+				version: 3,
+				layers: route.request().postDataJSON().layers,
+				logo_url: "https://cdn.test/new.png",
+			},
+		});
+	});
+	await page.route("https://cdn.test/**", (route) =>
+		route.fulfill({ contentType: "image/svg+xml", body: "<svg/>" }),
+	);
+	await page.route("**/media/uploads", (route) =>
+		route.fulfill({ status: 201, json: { id: "media-1" } }),
+	);
+	await page.route("**/media/media-1/complete", (route) => {
+		if (refused)
+			return route.fulfill({
+				status: 422,
+				json: { error: { code: "INVALID_IMAGE" } },
+			});
+		return route.fulfill({ json: { id: "media-1" } });
+	});
+	await page.reload();
+	const logo = page.locator("form img");
+	const save = page.getByRole("button", { name: "Saqlash" });
+	const choose = page.getByLabel("Logotip fayli");
+	await expect(logo).toHaveAttribute("src", "https://cdn.test/old.png");
+	const image = {
+		name: "logo.png",
+		mimeType: "image/png",
+		buffer: Buffer.from("png"),
+	};
+	await choose.setInputFiles({ ...image, mimeType: "text/plain" });
+	await expect(page.getByRole("alert")).toContainText("Bu rasm emas");
+	await choose.setInputFiles(image);
+	await expect(page.getByRole("alert")).toContainText("Rasm o‘qilmadi");
+	// A failed upload leaves nothing to save.
+	await expect(save).toBeDisabled();
+	refused = false;
+	await choose.setInputFiles(image);
+	await page.getByLabel("Qisqa tavsif").fill(" Bolalar kiyimi ");
+	const link = "https://t.me/demo_bot/shop?startapp=atlas";
+	await page.getByLabel("Mini ilova havolasi").fill(link);
+	await save.click();
+	await expect(page.getByText("Saqlandi")).toBeVisible();
+	expect(body).toEqual({
+		expected_version: 2,
+		schema_version: 1,
+		layers: {
+			store: { ttl: 900 },
+			storefront: {
+				color: "#166a57",
+				logo: "",
+				logo_media: "media-1",
+				open: true,
+				require_name: true,
+				require_phone: true,
+				product_link: link,
+				description: "Bolalar kiyimi",
+				layout: "grid",
+				comment: false,
+			},
+		},
+	});
+	await expect(logo).toHaveAttribute("src", "https://cdn.test/new.png");
+	await expect(
+		page.getByRole("link", { name: "Ochib ko‘rish" }),
+	).toHaveAttribute("href", link);
+	await page.getByRole("button", { name: "O‘chirish" }).click();
+	await expect(logo).toHaveCount(0);
+	await expect(save).toBeEnabled();
+	await page.getByRole("button", { name: "Bekor qilish" }).click();
+	await expect(logo).toHaveCount(1);
+});
+
+test("add a store and open it", async ({ page }) => {
+	await open(page);
+	await expect(page.getByLabel("Do‘kon nomi")).toHaveValue("Atlas");
+	const add = page.getByRole("button", { name: "Do‘kon qo‘shish" });
+	// Unsaved changes of the open store come first.
+	await page.getByLabel("Do‘kon nomi").fill("Atlas 2");
+	await expect(add).toBeDisabled();
+	await page.getByRole("button", { name: "Bekor qilish" }).click();
+	await add.click();
+	let body: unknown;
+	const row = (id: string, active: boolean) => ({
+		store_id: id,
+		organization_id: "org-" + id,
+		name: id === "n" ? "Yangi" : "Atlas",
+		slug: "store-" + id,
+		role: "owner",
+		active,
+		permissions: ["store.read", "store.settings_update"],
+	});
+	await page.route("**/api/v1/organizations", (route) => {
+		body = route.request().postDataJSON();
+		return route.fulfill({
+			status: 201,
+			json: { organization_id: "org-n", store_id: "n" },
+		});
+	});
+	await page.route("**/api/v1/stores", (route) =>
+		route.fulfill({ json: { stores: [row("a", false), row("n", true)] } }),
+	);
+	await page.route("**/api/v1/store", (route) =>
+		route.fulfill({
+			json: { ...row("n", true), time_zone: "Asia/Tashkent" },
+		}),
+	);
+	await page.route("**/stores/n/settings", (route) =>
+		route.fulfill({ json: { version: 0, layers: {} } }),
+	);
+	await page.getByLabel("Yangi do‘kon nomi").fill(" Yangi ");
+	await page.getByRole("button", { name: "Yaratish", exact: true }).click();
+	await expect(
+		page.getByLabel("Do‘kon nomi", { exact: false }).first(),
+	).toHaveValue("Yangi");
+	expect(body).toEqual({ name: "Yangi" });
+	await expect(list(page).getByRole("button", { pressed: true })).toContainText(
+		"Yangi",
+	);
 });

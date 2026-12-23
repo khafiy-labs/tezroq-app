@@ -41,6 +41,8 @@ type CheckoutRequest struct {
 	Media                               []string
 	// Recipient is set only when another person receives the order.
 	Recipient string `json:",omitempty"`
+	// Comment is a wish of the buyer for this order.
+	Comment string `json:",omitempty"`
 	// buyer skips the membership check for a verified buyer session.
 	buyer bool
 }
@@ -148,7 +150,7 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		_, err = orders.Place(ctx, t, org, shop, orders.Order{
 			ID: id, Actor: actor, Key: key, Hash: hash[:], Contact: r.Contact, Currency: currency, Total: estimate.Total, Advance: estimate.Advance,
 			Reservation: reservation, Media: r.Media, Source: r.Draft.Source, PolicyVersion: version, PricingRevision: estimate.Version, Branch: branch,
-			Phone: phone, Zone: zone, Delivery: estimate.Delivery, Recipient: r.Recipient, Reason: "checkout", Address: &r.Address,
+			Phone: phone, Zone: zone, Delivery: estimate.Delivery, Recipient: r.Recipient, Comment: r.Comment, Reason: "checkout", Address: &r.Address,
 		})
 		if err != nil {
 			return err

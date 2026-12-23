@@ -70,7 +70,7 @@ paths:
       - {name: id, in: path, required: true, schema: {type: string}}
     get:
       responses:
-        '200': {description: 'Order with frozen lines, current address and required_advance_minor. Contact, recipient_name and recipient_phone need customer.read'}
+        '200': {description: 'Order with frozen lines, current address and required_advance_minor. Contact, recipient_name, recipient_phone and comment need customer.read'}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/orders/{id}/address:
     parameters:

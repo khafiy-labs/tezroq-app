@@ -19,7 +19,7 @@ import {
 	ChevronRight,
 } from "@tezroq/ui/buyer-controls";
 import { webApp } from "@tezroq/ui/telegram";
-import { canOrder, useShop } from "./buyer";
+import { canOrder, type Shop } from "./buyer";
 import type { Product } from "./main";
 import { OrderHistory, OrderStatus, Submit } from "./order";
 export type Line = {
@@ -113,6 +113,7 @@ const emptyForm = {
 	other: false,
 	recipient: "",
 	recipientPhone: "",
+	comment: "",
 };
 export function useBasket(slug: string) {
 	const key = "tezroq:basket:" + slug + (account ? ":" + account : "");
@@ -184,6 +185,8 @@ type Props = {
 	page: string;
 	ru: boolean;
 	go: (path: string) => void;
+	/** Rules of the store, or undefined when they are unknown. */
+	store?: Shop;
 };
 function LineItem({
 	line,
@@ -382,6 +385,15 @@ function Review({ basket, slug, ru, go }: Props) {
 					{form.other ? form.recipientPhone : form.phone}
 				</div>
 				{form.delivery && <div>{form.address}</div>}
+				{form.comment.trim() && (
+					<div className="wrap-anywhere whitespace-pre-wrap">
+						<span className="type-small text-muted">
+							{ru ? "Комментарий" : "Izoh"}
+						</span>
+						<br />
+						{form.comment.trim()}
+					</div>
+				)}
 			</section>
 			{canOrder ? (
 				<Submit
@@ -418,11 +430,10 @@ function Review({ basket, slug, ru, go }: Props) {
 	);
 }
 export function Flow(props: Props) {
-	const { basket, ru, page, go, slug } = props;
+	const { basket, ru, page, go, slug, store } = props;
 	const { lines, form, setForm, drafts } = basket;
 	const draft = drafts.find((d) => d.time === basket.selected) ?? drafts[0];
 	const [past, setPast] = useState(false);
-	const store = useShop(slug);
 	const zones = store?.delivery?.zones ?? [];
 	const catalog = slug ? "/?startapp=" + slug : "/";
 	const back = (path: string, label: string) => (
@@ -777,6 +788,24 @@ export function Flow(props: Props) {
 						{form.delivery &&
 							field("address", ru ? "Адрес доставки" : "Yetkazish manzili")}
 					</section>
+					{store?.comment && (
+						<section className={panel}>
+							<label className={fieldLabel}>
+								{ru ? "Комментарий к заказу" : "Buyurtmaga izoh"}
+								<textarea
+									rows={3}
+									maxLength={300}
+									placeholder={ru ? "Необязательно" : "Ixtiyoriy"}
+									className={controlClass + " scroll-mb-48"}
+									value={form.comment}
+									onChange={(e) => {
+										basket.setChecked(false);
+										setForm({ ...form, comment: e.target.value });
+									}}
+								/>
+							</label>
+						</section>
+					)}
 					<section className="flex items-center gap-3 rounded-md bg-accent-soft p-3 type-small text-link">
 						<Wallet className="shrink-0" size={19} />
 						{canOrder

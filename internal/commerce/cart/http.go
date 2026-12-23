@@ -346,7 +346,7 @@ func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id strin
 		return result{"orders": items, "next_cursor": out["next_cursor"]}, nil
 	}
 	ctx := r.Context()
-	rows, err := t.Query(ctx, `SELECT o.id,o.branch_id,o.status,o.currency,o.total::text,h.version,coalesce(h.assignee::text,''),coalesce(h.address,''),o.delivery_minor::text,o.required_advance::text,o.contact,coalesce(o.recipient_name,''),coalesce(o.recipient_phone,'')
+	rows, err := t.Query(ctx, `SELECT o.id,o.branch_id,o.status,o.currency,o.total::text,h.version,coalesce(h.assignee::text,''),coalesce(h.address,''),o.delivery_minor::text,o.required_advance::text,o.contact,coalesce(o.recipient_name,''),coalesce(o.recipient_phone,''),coalesce(o.buyer_comment,'')
  FROM tezroq.orders o JOIN LATERAL (SELECT version,address,assignee FROM tezroq.order_history WHERE order_id=o.id ORDER BY version DESC LIMIT 1) h ON true
  WHERE o.branch_id IS NOT NULL AND o.id=$1 AND o.organization_id=$2 AND o.store_id=$3`, id, s.Scope.OrganizationID, s.Scope.StoreID)
 	if err != nil {
@@ -359,9 +359,9 @@ func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id strin
 		}
 		return nil, pgx.ErrNoRows
 	}
-	var order, branch, status, currency, total, assigned, address, delivery, advance, contact, recipient, phone string
+	var order, branch, status, currency, total, assigned, address, delivery, advance, contact, recipient, phone, comment string
 	var version int64
-	if err = rows.Scan(&order, &branch, &status, &currency, &total, &version, &assigned, &address, &delivery, &advance, &contact, &recipient, &phone); err != nil {
+	if err = rows.Scan(&order, &branch, &status, &currency, &total, &version, &assigned, &address, &delivery, &advance, &contact, &recipient, &phone, &comment); err != nil {
 		return nil, err
 	}
 	if !m.Can(access.OrderRead, access.Target{BranchID: branch, AssigneeID: assigned}) {
@@ -369,7 +369,7 @@ func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id strin
 	}
 	item := result{"order_id": order, "status": status, "currency": currency, "total_minor": total, "version": version, "delivery_minor": delivery, "required_advance_minor": advance}
 	if m.Allows(access.CustomerRead) {
-		item["contact"], item["recipient_name"], item["recipient_phone"] = contact, recipient, phone
+		item["contact"], item["recipient_name"], item["recipient_phone"], item["comment"] = contact, recipient, phone, comment
 	}
 
 	rows.Close()

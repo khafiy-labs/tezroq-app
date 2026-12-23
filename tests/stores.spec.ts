@@ -253,27 +253,25 @@ test("seller storefront preview and versioned save", async ({ page }) => {
 			},
 		});
 	});
-	await page.route("https://cdn.test/logo.png", (r) => r.abort());
 	await page.goto(origin + "/design");
-	await expect(page.getByText("Yopiq", { exact: true })).toBeVisible();
-	await page.getByLabel("Rang").fill("#cc0022");
-	await page.getByLabel("Logotip").fill("https://cdn.test/logo.png");
-	await page.getByLabel("Do‘kon ochiq").check();
-	await page.getByLabel("Ism majburiy").uncheck();
-	const link = "https://t.me/demo_bot/shop?startapp=shirt";
-	await page.getByLabel("Mahsulot havolasi").fill(link);
-	await expect(page.locator("main img")).toHaveAttribute(
-		"src",
-		"https://cdn.test/logo.png",
-	);
-	await expect(page.locator('main a[href^="https://t.me"]')).toHaveAttribute(
-		"href",
-		link,
-	);
-	await expect(page.locator("input[type=tel]")).toBeEnabled();
-	await expect(page.locator("input[type=tel]")).toHaveAttribute("required", "");
+	const preview = page.getByRole("complementary", { name: "Oldindan ko‘rish" });
+	// A store without settings is open, as on the server.
+	await expect(preview.getByText("Ochiq", { exact: true })).toBeVisible();
+	const save = page.getByRole("button", { name: "Saqlash" });
+	await expect(save).toBeDisabled();
+	await page.getByRole("button", { name: "Yashil" }).click();
+	await page.getByLabel("Boshqa rang").fill("#cc0022");
+	await page.getByRole("button", { name: /Ro‘yxat/ }).click();
+	await page.getByRole("switch", { name: "Ism majburiy" }).uncheck();
+	await expect(preview.locator("input[type=tel]")).toBeEnabled();
+	await expect(preview.locator("textarea")).toHaveCount(0);
+	await page.getByRole("switch", { name: "Izoh maydoni" }).check();
+	await expect(preview.locator("textarea")).toBeVisible();
+	await page.getByRole("switch", { name: "Do‘kon ochiq" }).uncheck();
+	await expect(preview.getByText("Yopiq", { exact: true })).toBeVisible();
+	await expect(preview.locator("input[type=tel]")).toBeDisabled();
 	expect(body).toBeUndefined();
-	await page.getByText("Saqlash", { exact: true }).click();
+	await save.click();
 	await expect(page.getByText("Saqlandi")).toBeVisible();
 	expect(body).toEqual({
 		expected_version: 3,
@@ -282,11 +280,15 @@ test("seller storefront preview and versioned save", async ({ page }) => {
 			store: { ttl: 900 },
 			storefront: {
 				color: "#cc0022",
-				logo: "https://cdn.test/logo.png",
-				open: true,
+				logo: "",
+				logo_media: "",
+				open: false,
 				require_name: false,
 				require_phone: true,
-				product_link: link,
+				product_link: "",
+				description: "",
+				layout: "list",
+				comment: true,
 			},
 		},
 	});

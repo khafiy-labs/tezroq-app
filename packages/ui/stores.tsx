@@ -1,13 +1,10 @@
 import { Menu, Overview, type Snapshot } from "./admin";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { Select, controlClass, fieldLabel } from "./components";
 
-const check = "size-4.5 accent-accent";
-const checkLabel = "flex items-center gap-2 type-small font-semibold text-ink";
-import { storePreviewStyle, storeTheme } from "./store-theme";
 import { NavIcon } from "./icons";
 import { mayLeave } from "./leave";
 import { useLoading } from "./loader";
@@ -15,12 +12,12 @@ import { ErrorState } from "./states";
 import {
 	ApiError,
 	type Language,
+	rememberStore,
 	request,
 	type Store,
 	useStores,
 	type useSwitchStore,
 } from "./session";
-import { useDocumentScheme } from "./storefront";
 
 export const errors: Record<number, [string, string]> = {
 	401: ["Qayta kiring", "Войдите снова"],
@@ -163,25 +160,38 @@ export function StorePanel({
 	);
 }
 
-function CreateStore({ lang }: { lang: Language }) {
-	const ru = lang === "ru";
+/** Creates a store. The server makes it the active one for the session. */
+export function useCreateStore() {
 	const client = useQueryClient();
-	const [name, setName] = useState("");
-	const create = useMutation({
-		mutationFn: () =>
-			request("organizations", {
+	return useMutation({
+		mutationFn: (name: string) =>
+			request<{ store_id: string }>("organizations", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ name: name.trim() }),
 			}),
-		onSuccess: () => client.invalidateQueries({ queryKey: ["my-stores"] }),
+		onSuccess: ({ store_id }) => {
+			rememberStore(store_id);
+			return client.invalidateQueries({ queryKey: ["my-stores"] });
+		},
 	});
+}
+export function createError(error: Error, ru: boolean) {
+	return (
+		(error instanceof ApiError && errors[error.status]?.[ru ? 1 : 0]) ||
+		(ru ? "Магазин не создан" : "Do‘kon yaratilmadi")
+	);
+}
+function CreateStore({ lang }: { lang: Language }) {
+	const ru = lang === "ru";
+	const [name, setName] = useState("");
+	const create = useCreateStore();
 	return (
 		<form
 			className="grid max-w-lg gap-4 rounded-md border border-divider bg-panel p-5 shadow-card"
 			onSubmit={(e) => {
 				e.preventDefault();
-				create.mutate();
+				create.mutate(name);
 			}}
 		>
 			<strong className="type-heading">
@@ -209,9 +219,7 @@ function CreateStore({ lang }: { lang: Language }) {
 			</Button>
 			{create.error && (
 				<p role="alert" className="m-0 type-small text-danger">
-					{(create.error instanceof ApiError &&
-						errors[create.error.status]?.[ru ? 1 : 0]) ||
-						(ru ? "Магазин не создан" : "Do‘kon yaratilmadi")}
+					{createError(create.error, ru)}
 				</p>
 			)}
 		</form>
@@ -264,244 +272,4 @@ function Dashboard({
 			</>
 		);
 	return <Overview create={create} ru={ru} data={query.data} store={store} />;
-}
-
-const defaults = {
-	color: "#b83a14",
-	logo: "",
-	open: false,
-	require_name: true,
-	require_phone: true,
-	product_link: "",
-};
-type Settings = { version: number; layers: { storefront?: typeof defaults } };
-export function Design({ lang }: { lang: Language }) {
-	const ru = lang === "ru";
-	const [source, setSource] = useState<{
-		path: string;
-		name: string;
-		settings: Settings;
-	}>();
-	const [draft, setDraft] = useState(defaults);
-	const scheme = useDocumentScheme();
-	const [error, setError] = useState<Error>();
-	const [busy, setBusy] = useState(false);
-	const [saved, setSaved] = useState(false);
-	const [loading, setLoading] = useState(true);
-	useEffect(() => {
-		if (!loading) return;
-		const controller = new AbortController();
-		const signal = controller.signal;
-		async function load() {
-			const { stores } = await request<{ stores: Store[] }>("stores", {
-				signal,
-			});
-			const store = stores.find((s) => s.active);
-			if (!store) throw new ApiError(403);
-			const path = "stores/" + store.store_id + "/settings";
-			const settings = await request<Settings>(path, { signal });
-			setSource({ path, name: store.name, settings });
-			setDraft(settings.layers.storefront ?? defaults);
-		}
-		load().catch((e) => {
-			if (!signal.aborted) {
-				setLoading(false);
-				setError(e);
-			}
-		});
-		return () => controller.abort();
-	}, [loading]);
-	useLoading(!source && !error);
-	if (error)
-		return (
-			<Failure
-				error={error}
-				lang={lang}
-				retry={() => {
-					setSource(undefined);
-					setError(undefined);
-					setLoading(true);
-				}}
-			/>
-		);
-	if (!source) return null;
-	const { path, name, settings } = source;
-	const fields = [
-		["open", "Do‘kon ochiq", "Магазин открыт"],
-		["require_name", "Ism majburiy", "Имя обязательно"],
-		["require_phone", "Telefon majburiy", "Телефон обязателен"],
-	] as const;
-	const validLink =
-		/^https:\/\/t\.me\/\w+(\/\w+)?\?startapp=[\w-]{1,512}$/.test(
-			draft.product_link,
-		);
-	return (
-		<section className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.8fr)]">
-			<form
-				className="rounded-md border border-divider bg-panel shadow-card p-5"
-				onChange={() => setSaved(false)}
-				onSubmit={async (e) => {
-					e.preventDefault();
-					setBusy(true);
-					try {
-						const result = await request<Settings>(path, {
-							method: "PATCH",
-							headers: { "Content-Type": "application/json" },
-							body: JSON.stringify({
-								expected_version: settings.version,
-								schema_version: 1,
-								layers: { ...settings.layers, storefront: draft },
-							}),
-						});
-						setSource({ path, name, settings: result });
-						setSaved(true);
-					} catch (e) {
-						setLoading(false);
-						setError(e as Error);
-					} finally {
-						setBusy(false);
-					}
-				}}
-			>
-				<fieldset
-					disabled={busy}
-					className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0"
-				>
-					<legend className="mb-4 p-0 type-heading text-ink">
-						{ru ? "Оформление витрины" : "Vitrina ko‘rinishi"}
-					</legend>
-					<p className="m-0">
-						<label className={checkLabel}>
-							{ru ? "Цвет" : "Rang"}{" "}
-							<input
-								className="h-10 w-14 cursor-pointer rounded-sm border border-border bg-panel p-1"
-								type="color"
-								value={draft.color}
-								onChange={(e) => setDraft({ ...draft, color: e.target.value })}
-							/>
-						</label>
-					</p>
-					<p className="m-0">
-						<label className={fieldLabel}>
-							<span className="text-ink">
-								{ru ? "Логотип" : "Logotip"} (HTTPS)
-							</span>
-							<input
-								className={controlClass}
-								type="url"
-								maxLength={512}
-								value={draft.logo}
-								onChange={(e) => setDraft({ ...draft, logo: e.target.value })}
-							/>
-						</label>
-					</p>
-					{fields.map(([key, uz, rus]) => (
-						<p key={key} className="m-0">
-							<label className={checkLabel}>
-								<input
-									className={check}
-									type="checkbox"
-									checked={draft[key]}
-									onChange={(e) =>
-										setDraft({ ...draft, [key]: e.target.checked })
-									}
-								/>{" "}
-								{ru ? rus : uz}
-							</label>
-						</p>
-					))}
-					<label className={fieldLabel}>
-						<span className="text-ink">
-							{ru ? "Ссылка на товар" : "Mahsulot havolasi"}
-						</span>
-						<input
-							className={controlClass}
-							type="url"
-							placeholder="https://t.me/bot?startapp=..."
-							value={draft.product_link}
-							onChange={(e) =>
-								setDraft({ ...draft, product_link: e.target.value })
-							}
-						/>
-					</label>
-					<p className="m-0">
-						<Button disabled={!!draft.product_link && !validLink} type="submit">
-							{ru ? "Сохранить" : "Saqlash"}
-						</Button>
-					</p>
-					{saved && (
-						<output className="type-small font-semibold text-success">
-							{ru ? "Сохранено" : "Saqlandi"}
-						</output>
-					)}
-				</fieldset>
-			</form>
-			<div
-				style={storePreviewStyle(draft.color, scheme)}
-				className="flex flex-col gap-3 rounded-lg border border-divider bg-panel shadow-card p-5 lg:sticky lg:top-24"
-			>
-				<h2 className="m-0 type-caption text-muted uppercase">
-					{ru ? "Предпросмотр" : "Oldindan ko‘rish"}
-				</h2>
-				{/^https:\/\/[a-zA-Z0-9.-]+\/[a-zA-Z0-9_./-]+$/.test(draft.logo) && (
-					<img
-						className="rounded-sm"
-						src={draft.logo}
-						width={64}
-						referrerPolicy="no-referrer"
-						alt={name}
-					/>
-				)}
-				<h3 className="m-0 type-heading text-ink">{name}</h3>
-				<p className="m-0 type-small text-muted">
-					{draft.open ? (ru ? "Открыто" : "Ochiq") : ru ? "Закрыто" : "Yopiq"}
-				</p>
-				{validLink && (
-					<a
-						className="text-link"
-						href={draft.product_link}
-						target="_blank"
-						rel="noreferrer"
-					>
-						{ru ? "Товар" : "Mahsulot"}
-					</a>
-				)}
-				<p className="m-0">
-					<label className={fieldLabel}>
-						<span className="text-ink">
-							{ru ? "Имя" : "Ism"} {draft.require_name && "*"}
-						</span>
-						<input
-							className={cn(controlClass, "disabled:bg-disabled")}
-							required={draft.require_name}
-							disabled={!draft.open}
-						/>
-					</label>
-				</p>
-				<p className="m-0">
-					<label className={fieldLabel}>
-						<span className="text-ink">
-							{ru ? "Телефон" : "Telefon"} {draft.require_phone && "*"}
-						</span>
-						<input
-							className={cn(controlClass, "disabled:bg-disabled")}
-							type="tel"
-							required={draft.require_phone}
-							disabled={!draft.open}
-						/>
-					</label>
-				</p>
-				<Button size="block" disabled={!draft.open}>
-					{ru ? "Оформить заказ" : "Buyurtma berish"}
-				</Button>
-				{storeTheme(draft.color, scheme).adjusted && (
-					<p className="m-0 type-small text-muted">
-						{ru
-							? "Цвет немного изменён, чтобы текст читался"
-							: "Rang matn o‘qilishi uchun biroz o‘zgartirildi"}
-					</p>
-				)}
-			</div>
-		</section>
-	);
 }

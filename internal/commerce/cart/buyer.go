@@ -102,6 +102,8 @@ type buyerOrder struct {
 		Name  string `json:"name"`
 		Phone string `json:"phone"`
 	} `json:"recipient"`
+	// Comment is omitted when empty, so the hash of an order without it is stable.
+	Comment  string `json:"comment,omitempty"`
 	Revision string `json:"pricing_revision"`
 }
 
@@ -130,6 +132,12 @@ func (b *buyerOrder) check(shop store.Shop) error {
 	}
 	if err := text("name", &b.Name, shop.RequireName); err != nil {
 		return err
+	}
+	if err := text("comment", &b.Comment, false); err != nil {
+		return err
+	}
+	if strings.ContainsRune(b.Comment, 0) {
+		return buyerInvalid("comment")
 	}
 	// The courier needs a phone even if the store does not ask for one.
 	if err := phone("phone", &b.Phone, shop.RequirePhone || b.Delivery != nil && b.Recipient == nil); err != nil {
@@ -176,12 +184,17 @@ func registerBuyer(router chi.Router, h store.Handler) {
 		})
 	}
 	router.Get("/api/v1/shop/{slug}", limited(api.NewLimiter(capacity), func(r *http.Request) (any, error) {
-		var out any
+		var out result
+		var shop store.Shop
 		err := transaction.WithinRetryableTx(r.Context(), h.DB, func(tx pgx.Tx) (err error) {
-			out, err = shopInfo(r.Context(), tx, chi.URLParam(r, "slug"))
+			out, shop, err = shopInfo(r.Context(), tx, chi.URLParam(r, "slug"))
 			return err
 		})
-		return out, err
+		if err != nil {
+			return nil, err
+		}
+		out["logo_url"] = shop.LogoURL(r.Context(), h.Media)
+		return out, nil
 	}))
 	slots := api.NewLimiter(64)
 	for _, route := range []string{"POST checkout/preview", "POST checkout", "GET me/orders", "GET me/orders/{id}"} {
@@ -240,16 +253,17 @@ func buyerRequest(r *http.Request, h store.Handler, route string, b buyerOrder) 
 }
 
 // shopInfo is what the Mini App needs before checkout. Everything in it is public.
-func shopInfo(ctx context.Context, t pgx.Tx, slug string) (any, error) {
+func shopInfo(ctx context.Context, t pgx.Tx, slug string) (result, store.Shop, error) {
 	shop, err := store.OpenShop(ctx, t, slug)
 	if err != nil {
-		return nil, err
+		return nil, shop, err
 	}
 	rates, offered, err := deliveryRates(ctx, t, shop)
 	if err != nil {
-		return nil, err
+		return nil, shop, err
 	}
-	out := result{"name": shop.Name, "open": shop.Open, "require_name": shop.RequireName, "require_phone": shop.RequirePhone, "currency": shop.Currency, "delivery": nil}
+	out := result{"name": shop.Name, "open": shop.Open, "require_name": shop.RequireName, "require_phone": shop.RequirePhone, "currency": shop.Currency, "delivery": nil,
+		"color": shop.Color, "description": shop.Description, "layout": shop.Layout, "comment": shop.Comment}
 	if offered {
 		zones := []any{}
 		for zone, fee := range rates.Zones {
@@ -257,7 +271,7 @@ func shopInfo(ctx context.Context, t pgx.Tx, slug string) (any, error) {
 		}
 		out["delivery"] = result{"flat_minor": strconv.FormatInt(rates.Flat, 10), "free_from_minor": strconv.FormatInt(rates.FreeFrom, 10), "zones": zones}
 	}
-	return out, nil
+	return out, shop, nil
 }
 
 // deliveryRates also reports whether the store offers delivery. Without rates
@@ -338,7 +352,7 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, telegram, key stri
 	if err != nil {
 		return nil, buyerInvalid("lines")
 	}
-	req := CheckoutRequest{Draft: draft, Warehouse: shop.Warehouse, Contact: b.contact(), PricingRevision: b.Revision, SettingsVersion: shop.Settings, httpHash: &hash, buyer: true}
+	req := CheckoutRequest{Draft: draft, Warehouse: shop.Warehouse, Contact: b.contact(), PricingRevision: b.Revision, SettingsVersion: shop.Settings, Comment: b.Comment, httpHash: &hash, buyer: true}
 	if d := b.Delivery; d != nil {
 		req.Address, req.Delivery = d.Address, &Delivery{Zone: d.Zone, Phone: b.Phone}
 	}
@@ -455,7 +469,7 @@ func (s Service) buyerOrder(ctx context.Context, t pgx.Tx, telegram, id string) 
 		return nil, err
 	}
 	rows, err := t.Query(ctx, `SELECT o.id::text AS order_id,o.status,o.currency,o.total::text AS total_minor,o.delivery_minor::text AS delivery_minor,
- o.required_advance::text AS advance_minor,o.recipient_phone IS NOT NULL AS delivery,
+ o.required_advance::text AS advance_minor,o.recipient_phone IS NOT NULL AS delivery,o.buyer_comment AS comment,
  (SELECT address FROM tezroq.order_history a WHERE (a.organization_id,a.store_id,a.order_id)=(o.organization_id,o.store_id,o.id) ORDER BY version DESC LIMIT 1) AS address,
  (SELECT json_agg(json_build_object('status',a.status,'at',a.created_at) ORDER BY a.version) FROM tezroq.order_history a
  WHERE (a.organization_id,a.store_id,a.order_id)=(o.organization_id,o.store_id,o.id) AND a.status IS DISTINCT FROM a.previous_status AND a.edit_key IS NULL) AS history,`+buyerItems+` AS lines

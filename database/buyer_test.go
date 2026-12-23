@@ -154,6 +154,7 @@ func checkBuyer(t *testing.T, dsn string) {
 	// The link opens the variants and gives no identity.
 	expect(caller{}, "GET", "shop/mini/products/"+product, "", "", 200, variant, `"M"`)
 	expect(caller{}, "GET", "shop/mini", "", "", 200, `"open":true`, `"delivery":null`)
+	expect(caller{}, "GET", "shop/mini", "", "", 200, `"layout":"grid"`, `"comment":false`, `"color":""`, `"logo_url":""`)
 	expect(caller{}, "GET", "shop/yo-q", "", "", 404)
 	order := func(quantity, extra, revision string) string {
 		return `{"lines":[{"variant_id":"` + variant + `","quantity":"` + quantity + `"}],"name":"Ali","phone":"90 111 22 33"` + extra + `,"pricing_revision":"` + revision + `"}`
@@ -167,7 +168,7 @@ func checkBuyer(t *testing.T, dsn string) {
 	expect(first, "GET", "stores/"+shop+"/orders", "", "", 401)
 
 	// Delivery is refused until the store sets a rate.
-	delivery := `,"delivery":{"address":"Chilonzor 9"},"recipient":{"name":"Vali","phone":"901112244"}`
+	delivery := `,"comment":" Qo‘ng‘iroq qiling ","delivery":{"address":"Chilonzor 9"},"recipient":{"name":"Vali","phone":"901112244"}`
 	expect(first, "POST", preview, "", order("1", delivery, ""), 422, `"path":"delivery"`)
 	exec(`UPDATE tezroq.stores SET delivery_rates='{"Flat":1500000}' WHERE id=$1`, shop)
 	expect(caller{}, "GET", "shop/mini", "", "", 200, `"flat_minor":"1500000"`)
@@ -218,18 +219,19 @@ func checkBuyer(t *testing.T, dsn string) {
 
 	// The seller receives the order with the contact and confirms it.
 	expect(seller, "GET", "stores/"+shop+"/orders", "", "", 200, id)
-	expect(seller, "GET", "stores/"+shop+"/orders/"+id, "", "", 200, "Ali, +998901112233", "Chilonzor 9", `"recipient_name":"Vali"`, "+998901112244")
+	expect(seller, "GET", "stores/"+shop+"/orders/"+id, "", "", 200, "Ali, +998901112233", "Chilonzor 9", `"recipient_name":"Vali"`, "+998901112244", `"comment":"Qo‘ng‘iroq qiling"`)
 	expect(first, "GET", history, "", "", 200, id, `"status":"pending"`, `"options":["M"]`)
 	expect(seller, "POST", "stores/"+shop+"/orders/"+id+"/transitions", "confirm", `{"expected_version":1,"status":"confirmed","reason":"internal-reason"}`, 200)
 	expect(first, "GET", history, "", "", 200, `"status":"confirmed"`)
-	detail := expect(first, "GET", history+"/"+id, "", "", 200, `"status":"confirmed"`, `"total_minor":"26400000"`, `"pending"`, "Chilonzor 9")
+	detail := expect(first, "GET", history+"/"+id, "", "", 200, `"status":"confirmed"`, `"total_minor":"26400000"`, `"pending"`, "Chilonzor 9", "Qo‘ng‘iroq qiling")
 	if strings.Contains(detail, "internal-reason") {
 		t.Fatal("staff reason reached the buyer")
 	}
 
 	// A closed store takes no new orders but still answers a repeated request.
 	exec(`INSERT INTO tezroq.settings_versions(organization_id,store_id,version,schema_version,layers,actor_id)
- VALUES ($1,$2,1,1,'{"storefront":{"color":"#126755","logo":"","open":false,"require_name":true,"require_phone":true,"product_link":""}}',$3)`, org, shop, owner)
+ VALUES ($1,$2,1,1,'{"storefront":{"color":"#126755","logo":"","open":false,"require_name":true,"require_phone":true,"product_link":"","description":"Tikilgan kiyim","layout":"list","comment":true}}',$3)`, org, shop, owner)
+	expect(caller{}, "GET", "shop/mini", "", "", 200, `"open":false`, `"color":"#126755"`, `"description":"Tikilgan kiyim"`, `"layout":"list"`, `"comment":true`)
 	expect(first, "POST", preview, "", order("1", "", ""), 409, "STORE_CLOSED")
 	expect(first, "POST", checkout, "tap", body, 200, id)
 	exec(`INSERT INTO tezroq.settings_versions(organization_id,store_id,version,schema_version,layers,actor_id) VALUES ($1,$2,2,1,'{}',$3)`, org, shop, owner)

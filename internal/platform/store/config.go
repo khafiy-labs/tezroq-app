@@ -5,6 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -41,6 +44,39 @@ type storefront struct {
 	Name    bool   `json:"require_name"`
 	Phone   bool   `json:"require_phone"`
 	Product string `json:"product_link"`
+	// LogoMedia is an uploaded image. It takes precedence over the Logo address.
+	LogoMedia   string `json:"logo_media,omitempty"`
+	Description string `json:"description,omitempty"`
+	// Layout is "grid" or "list". Empty means "grid".
+	Layout string `json:"layout,omitempty"`
+	// Comment shows an optional comment field in the order form.
+	Comment bool `json:"comment,omitempty"`
+}
+
+// maxDescription is the longest store description in characters.
+const maxDescription = 160
+
+func (v storefront) valid() bool {
+	return colorPattern.MatchString(v.Color) && len(v.Logo) <= 512 && (v.Logo == "" || logoPattern.MatchString(v.Logo)) &&
+		(v.Product == "" || productPattern.MatchString(v.Product)) &&
+		(v.LogoMedia == "" || uuidPattern.MatchString(v.LogoMedia)) &&
+		utf8.RuneCountInString(v.Description) <= maxDescription && !strings.ContainsFunc(v.Description, unicode.IsControl) &&
+		(v.Layout == "" || v.Layout == "grid" || v.Layout == "list")
+}
+
+// logoURL returns an address that the browser can load, or an empty text.
+func (v storefront) logoURL(ctx context.Context, media Objects, org, shop string) string {
+	if v.LogoMedia == "" {
+		return v.Logo
+	}
+	if media == nil {
+		return ""
+	}
+	url, err := media.URL(ctx, org+"/"+shop+"/"+v.LogoMedia+".png")
+	if err != nil {
+		return ""
+	}
+	return url
 }
 
 var colorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
@@ -67,10 +103,8 @@ func invalidConfig(field string) error {
 }
 
 func (l layers) resolve() (layer, error) {
-	if v := l.Storefront; v != nil {
-		if !colorPattern.MatchString(v.Color) || len(v.Logo) > 512 || (v.Logo != "" && !logoPattern.MatchString(v.Logo)) || (v.Product != "" && !productPattern.MatchString(v.Product)) {
-			return layer{}, invalidConfig("storefront")
-		}
+	if l.Storefront != nil && !l.Storefront.valid() {
+		return layer{}, invalidConfig("storefront")
 	}
 	if l.Category.Invite != nil || l.Product.Invite != nil {
 		return layer{}, invalidConfig("staff_invite")
@@ -118,7 +152,9 @@ func (l layers) resolve() (layer, error) {
 
 func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 	write := r.Method == http.MethodPatch
-	h.seller(w, r, write, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
+	var look storefront
+	var org, shop string
+	out, err := h.sellerTx(r, write, false, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
 		ctx := r.Context()
 		if chi.URLParam(r, "store_id") != s.StoreID {
 			return nil, errNotFound
@@ -134,6 +170,10 @@ func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 		version, data, entitled, err := snapshot(ctx, tx, s)
 		if err != nil {
 			return nil, err
+		}
+		var logo string
+		if data.Storefront != nil {
+			logo = data.Storefront.LogoMedia
 		}
 		var edit struct {
 			Expected *int64  `json:"expected_version"`
@@ -179,6 +219,16 @@ func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		if write && !edit.Preview {
+			// Only the owner of an upload can choose it. Others can keep the current logo.
+			if v := data.Storefront; edit.Layers != nil && v != nil && v.LogoMedia != "" && v.LogoMedia != logo {
+				err := AttachMedia(ctx, tx, s.OrganizationID, s.StoreID, user, []string{v.LogoMedia})
+				if errors.Is(err, ErrMediaUnavailable) {
+					return nil, invalidConfig("logo_media")
+				}
+				if err != nil {
+					return nil, err
+				}
+			}
 			// Competing edits of the same revision contend on the primary key.
 			version++
 			tag, err := tx.Exec(ctx, `INSERT INTO tezroq.settings_versions
@@ -200,8 +250,19 @@ func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 				v.Prepayment = nil
 			}
 		}
+		look, org, shop = storefront{}, s.OrganizationID, s.StoreID
+		if data.Storefront != nil {
+			look = *data.Storefront
+		}
 		return map[string]any{"prepayments": policies, "version": version, "schema_version": 1, "layers": data, "effective": effective, "capabilities": capabilities(member, entitled, effective)}, nil
 	})
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	// Signing can contact the object store, so it runs after the transaction.
+	out.(map[string]any)["logo_url"] = look.logoURL(r.Context(), h.Media, org, shop)
+	api.JSON(w, http.StatusOK, out)
 }
 
 // Read the plan and latest revision in one statement under the active tenant.

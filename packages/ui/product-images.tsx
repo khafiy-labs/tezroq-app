@@ -70,6 +70,12 @@ export function uploadNote(items: readonly QueuedImage[], russian: boolean) {
 	const names = items.filter(isPending).flatMap(({ file }) => file?.name ?? []);
 	return names.length ? (russian ? ru : uz).wait(names) : "";
 }
+/** Explains a failed upload. */
+export function imageError({ problem, file }: QueuedImage, russian: boolean) {
+	return (russian ? ru : uz).problems[problem ?? "failed"](
+		formatSize(file?.size ?? 0, russian ? "ru" : "uz"),
+	);
+}
 /** Media IDs of the finished uploads. */
 export function readyImages(items: readonly QueuedImage[]) {
 	return items.flatMap(({ media }) => media ?? []);
@@ -89,10 +95,11 @@ export function ProductImages({
 	readOnly?: boolean;
 }) {
 	const t = russian ? ru : uz;
-	function text({ state, percent, problem, file }: QueuedImage) {
+	function text(item: QueuedImage) {
+		const { state, percent, file } = item;
 		if (!file) return t.saved;
 		const size = formatSize(file.size, russian ? "ru" : "uz");
-		if (state === "error") return t.problems[problem ?? "failed"](size);
+		if (state === "error") return imageError(item, russian);
 		if (state === "ready") return t.ready(size);
 		return state === "queued" ? t.queued : t.uploading(percent);
 	}

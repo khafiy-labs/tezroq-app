@@ -67,7 +67,7 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 	session(cookieB, "b@example.org")
 
 	router := chi.NewRouter()
-	store.Handler{DB: p, Origin: origin}.Register(router)
+	store.Handler{DB: p, Origin: origin, Media: signer{}}.Register(router)
 	catalog.Register(router, store.Handler{DB: p, Origin: origin, Media: signer{}})
 	match := ""
 	call := func(method, path, cookie, from, body string, want int) map[string]any {
@@ -374,7 +374,24 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 	exec("UPDATE tezroq.stores SET staff_invite_entitled=false WHERE id=$1", alpha)
 	denyInvite()
 	exec("UPDATE tezroq.stores SET staff_invite_entitled=true WHERE id=$1", alpha)
-	edit(`{"schema_version":1,"expected_version":3,"layers":{"store":{"staff_invite":false}}}`, 200)
+	// Only a finished upload of the seller can become the logo.
+	const logoID, foreignID = "60000000-0000-4000-8000-000000000001", "60000000-0000-4000-8000-000000000002"
+	exec("INSERT INTO tezroq.media(organization_id,store_id,id,owner_id,expires_at,mime) VALUES ($1,$2,$3,$4,NULL,'image/png'),($1,$2,$5,$6,NULL,'image/png')", orgOne, alpha, logoID, sellerA, foreignID, sellerB)
+	look := func(media string) string {
+		return `{"schema_version":1,"expected_version":3,"layers":{"store":{"staff_invite":false},"storefront":{"color":"#166a57","logo_media":"` + media + `","description":"Bolalar kiyimi","layout":"list","comment":true}}}`
+	}
+	if got := code(edit(look(foreignID), 422)); got != "INVALID_CONFIG/logo_media" {
+		t.Fatal(got)
+	}
+	if got := edit(look(logoID), 200)["logo_url"]; got != "signed/"+orgOne+"/"+alpha+"/"+logoID+".png" {
+		t.Fatal(got)
+	}
+	exec("UPDATE tezroq.media SET owner_id=$2 WHERE id=$1", logoID, sellerB)
+	// Another employee keeps the current logo when the other settings change.
+	kept := edit(strings.Replace(look(logoID), `"expected_version":3`, `"expected_version":4`, 1), 200)
+	if v := kept["layers"].(map[string]any)["storefront"].(map[string]any); v["logo_media"] != logoID || v["layout"] != "list" || v["comment"] != true || v["description"] != "Bolalar kiyimi" {
+		t.Fatal(kept)
+	}
 	denyInvite()
 	call("GET", "/api/v1/stores/"+gamma+"/settings", cookieA, noOrigin, "", 404)
 	if got := strings.Join(names(cookieA), ","); got != "Alpha*,Beta" {
