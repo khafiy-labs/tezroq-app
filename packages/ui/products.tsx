@@ -8,7 +8,9 @@ import { DataTable, StatusBadge, toneOf } from "./components";
 import { formatMoney, type Money } from "./format";
 import { useLoading } from "./loader";
 import { unitName } from "./product-form";
+import { ProductShare } from "./product-share";
 import { ApiError, request, type Store } from "./session";
+import { useProductLinks } from "./settings";
 import { EmptyState, ErrorState } from "./states";
 
 export type ProductStatus = "draft" | "published" | "archived";
@@ -88,6 +90,10 @@ export function Products({ store, ru }: { store: Store; ru: boolean }) {
 	});
 	useLoading(products.isPending);
 	const next = products.data?.next_cursor ?? "";
+	const linkFor = useProductLinks(
+		store,
+		!!products.data?.items.some((row) => row.status === "published"),
+	);
 	const canWrite = !!store.permissions?.includes("catalog.write");
 	// The list does not wait for the category names.
 	const categories = useCategories(store, true);
@@ -206,27 +212,37 @@ export function Products({ store, ru }: { store: Store; ru: boolean }) {
 								const edit = canWrite && row.status !== "archived";
 								const Icon = edit ? Pencil : Eye;
 								return (
-									<Link
-										to={"/products/" + encodeURIComponent(row.id)}
-										aria-describedby={"product-" + row.id}
-										className={buttonVariants({
-											variant: "secondary",
-											size: "sm",
-											className:
-												"min-h-(--size-tap) max-lg:w-(--size-tap) max-lg:p-0",
-										})}
-									>
-										<Icon aria-hidden="true" size={16} strokeWidth={1.8} />
-										<span className="max-lg:sr-only">
-											{edit
-												? ru
-													? "Изменить"
-													: "Tahrirlash"
-												: ru
-													? "Открыть"
-													: "Ko‘rish"}
-										</span>
-									</Link>
+									<div className="flex items-center justify-end gap-1">
+										{row.status === "published" && (
+											<ProductShare
+												href={linkFor(row.id)}
+												ru={ru}
+												compact
+												name={row.name}
+											/>
+										)}
+										<Link
+											to={"/products/" + encodeURIComponent(row.id)}
+											aria-describedby={"product-" + row.id}
+											className={buttonVariants({
+												variant: "secondary",
+												size: "sm",
+												className:
+													"min-h-(--size-tap) max-lg:w-(--size-tap) max-lg:p-0",
+											})}
+										>
+											<Icon aria-hidden="true" size={16} strokeWidth={1.8} />
+											<span className="max-lg:sr-only">
+												{edit
+													? ru
+														? "Изменить"
+														: "Tahrirlash"
+													: ru
+														? "Открыть"
+														: "Ko‘rish"}
+											</span>
+										</Link>
+									</div>
 								);
 							},
 						},
