@@ -1080,6 +1080,62 @@ func checkCheckout(t *testing.T, dsn string) {
 			t.Fatalf("stock of another product %d %s", w.Code, w.Body)
 		}
 		checkMoney("GET", byProduct+"wrong", "", "", 422)
+		page := func(path string) (items []map[string]any, next string) {
+			t.Helper()
+			w := call("GET", path, "", "")
+			var out struct {
+				Items []map[string]any `json:"items"`
+				Next  string           `json:"next_cursor"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != 200 {
+				t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+			}
+			return out.Items, out.Next
+		}
+		// The full list has the variants without stock, and its cursor visits each one once.
+		var unstocked, name, sku string
+		var all int
+		must(admin.QueryRow(ctx, `SELECT count(*) FROM tezroq.variants v JOIN tezroq.products p ON p.id=v.product_id
+ LEFT JOIN tezroq.stock_balances b ON b.variant_id=v.id AND b.warehouse_id=$2 WHERE v.store_id=$1 AND (p.status<>'archived' OR b.on_hand>0)`, seedChil, warehouse).Scan(&all))
+		must(admin.QueryRow(ctx, `INSERT INTO tezroq.variants(organization_id,store_id,product_id,sku,combination)
+ SELECT organization_id,store_id,product_id,'NEW-Stock',ARRAY['size','fresh'] FROM tezroq.variants WHERE id=$1 RETURNING id::text`, variant).Scan(&unstocked))
+		must(admin.QueryRow(ctx, "SELECT p.name,v.sku FROM tezroq.variants v JOIN tezroq.products p ON p.id=v.product_id WHERE v.id=$1", unstocked).Scan(&name, &sku))
+		seen, cursor := map[string]map[string]any{}, ""
+		for {
+			items, next := page("inventory?all=true&limit=2&warehouse_id=" + warehouse + "&cursor=" + url.QueryEscape(cursor))
+			for _, item := range items {
+				id := item["variant_id"].(string)
+				if seen[id] != nil {
+					t.Fatalf("repeated %s", id)
+				}
+				seen[id] = item
+			}
+			if cursor = next; next == "" {
+				break
+			}
+		}
+		if len(seen) != all+1 || seen[unstocked]["on_hand"] != "0" || seen[unstocked]["product_name"] != name || seen[unstocked]["sku"] != sku || seen[variant]["on_hand"] == "0" {
+			t.Fatalf("full stock list: %d of %d, %v, %v", len(seen), all+1, seen[unstocked], seen[variant])
+		}
+		for query, want := range map[string]int{"&q=new-stock": 1, "&q=nothing-here": 0, "&q=new-stock&product_id=" + product: 1, "&q=new-stock&product_id=e0000000-0000-4000-8000-000000000002": 0} {
+			if items, _ := page("inventory?all=true&warehouse_id=" + warehouse + query); len(items) != want {
+				t.Fatalf("%s: %v", query, items)
+			}
+		}
+		if w := call("POST", stockPath, "stock-first", strings.Replace(receiptBody, variant, unstocked, 1)); w.Code != 201 {
+			t.Fatalf("first receipt %d %s", w.Code, w.Body)
+		}
+		if w := call("POST", stockPath, "stock-second", strings.Replace(strings.Replace(receiptBody, variant, unstocked, 1), `"1"`, `"3"`, 1)); w.Code != 201 {
+			t.Fatalf("second receipt %d %s", w.Code, w.Body)
+		}
+		// The history of one variant can start with the newest movement.
+		history := "inventory/movements?limit=1&order=desc&warehouse_id=" + warehouse + "&variant_id=" + unstocked
+		newest, cursor := page(history)
+		oldest, end := page(history + "&cursor=" + url.QueryEscape(cursor))
+		if len(newest) != 1 || len(oldest) != 1 || end != "" || newest[0]["hand_delta"] != "3.000000" || oldest[0]["hand_delta"] != "1.000000" {
+			t.Fatalf("history %v %v %q", newest, oldest, end)
+		}
+		checkMoney("GET", history+"x", "", "", 422)
 		var total string
 		must(admin.QueryRow(ctx, "SELECT (reserved+1)::text FROM tezroq.stock_balances WHERE warehouse_id=$1 AND variant_id=$2", warehouse, variant).Scan(&total))
 		countBody := strings.Replace(strings.Replace(receiptBody, "receipt", "count", 1), `"1"`, `"`+total+`"`, 1)

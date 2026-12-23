@@ -7,7 +7,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type CSSProperties, useId, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useId, useRef, useState } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { controlClass, Select, StatusBadge } from "./components";
@@ -17,6 +17,12 @@ import { useLoading } from "./loader";
 import { type Invitation, Invitations } from "./invitations";
 import { useWarehouses } from "./product-stock";
 import { ApiError, request, type Store } from "./session";
+import {
+	StockDialog,
+	stockName,
+	stockQuantity,
+	type StockRow,
+} from "./stock-dialog";
 
 type Row = Record<string, unknown>;
 type Result = { data: Row; path: string; permissions: string[] };
@@ -58,7 +64,7 @@ const sources: Record<string, Source> = {
 	inventory: {
 		path: "inventory",
 		columns: [
-			["variant_id", "Variant", "Вариант"],
+			["product_name", "Mahsulot", "Товар"],
 			["on_hand", "Omborda", "В наличии"],
 			["reserved", "Bron", "Бронь"],
 			["available", "Erkin", "Доступно"],
@@ -491,7 +497,23 @@ function Records({
 	);
 	const [history, setHistory] = useState<string[]>([]);
 	const cursor = history.at(-1) ?? "";
-	const [query, setQuery] = useState("");
+	const stock = page === "inventory";
+	const [query, setQuery] = useState(
+		() => (stock && new URLSearchParams(location.search).get("q")) || "",
+	);
+	// The server searches the stock, because the list has many pages.
+	const [asked, setAsked] = useState(query.trim());
+	useEffect(() => {
+		if (!stock || query.trim() === asked) return;
+		const timer = setTimeout(() => {
+			setHistory([]);
+			setAsked(query.trim());
+		}, 300);
+		return () => clearTimeout(timer);
+	}, [stock, query, asked]);
+	const [editing, setEditing] = useState<StockRow>();
+	const opener = useRef<HTMLButtonElement>(null);
+	const adjust = stock && !!store?.permissions?.includes("inventory.adjust");
 	const [filter, setFilter] = useState("");
 	const warehouseId = useId();
 	const warehouses = useWarehouses(store, warehouse && !waiting);
@@ -506,7 +528,7 @@ function Records({
 	const value = warehouse ? picked : field;
 	const ready = warehouse || report ? !!value : true;
 	const records = useQuery<Result>({
-		queryKey: [page, value, cursor, ru],
+		queryKey: [page, value, cursor, ru, asked],
 		enabled: ready && !waiting,
 		retry: false,
 		gcTime: 0,
@@ -522,6 +544,10 @@ function Records({
 			const params = new URLSearchParams();
 			if (cursor) params.set("cursor", cursor);
 			if (warehouse) params.set("warehouse_id", value);
+			if (stock) {
+				params.set("all", "true");
+				if (asked) params.set("q", asked);
+			}
 			if (report) params.set("day", value);
 			const path =
 				page === "staff"
@@ -560,12 +586,13 @@ function Records({
 	const index = ru ? 2 : 1;
 	const visible = rows.filter(
 		(row) =>
-			(!filter || row.status === filter) &&
-			source.columns.some(([k]) =>
-				localized(display(row[k], k, row.currency ?? data?.currency, ru), ru)
-					.toLowerCase()
-					.includes(query.trim().toLowerCase()),
-			),
+			stock ||
+			((!filter || row.status === filter) &&
+				source.columns.some(([k]) =>
+					localized(display(row[k], k, row.currency ?? data?.currency, ru), ru)
+						.toLowerCase()
+						.includes(query.trim().toLowerCase()),
+				)),
 	);
 	const statuses = [
 		...new Set(
@@ -574,7 +601,22 @@ function Records({
 				.filter((v): v is string => typeof v === "string"),
 		),
 	];
-	const search = ru ? "Поиск на странице" : "Sahifada qidirish";
+	const search = stock
+		? ru
+			? "Товар, SKU или штрихкод"
+			: "Mahsulot, SKU yoki shtrix-kod"
+		: ru
+			? "Поиск на странице"
+			: "Sahifada qidirish";
+	const columns = source.columns.length + (adjust ? 1 : 0);
+	const edit = ru ? "Изменить" : "O‘zgartirish";
+	// The dialog shows the balance of the last answer, also after a conflict.
+	const edited =
+		editing &&
+		((rows as StockRow[]).find(
+			({ variant_id }) => variant_id === editing.variant_id,
+		) ??
+			editing);
 	return (
 		<div className="grid min-w-0 gap-4">
 			{warehouse && (places?.length ?? 0) > 1 && (
@@ -680,7 +722,9 @@ function Records({
 					</Button>
 					{!records.error && (
 						<>
-							<span className="relative w-full sm:w-56">
+							<span
+								className={cn("relative w-full", stock ? "sm:w-76" : "sm:w-56")}
+							>
 								<Search
 									aria-hidden="true"
 									size={17}
@@ -719,7 +763,7 @@ function Records({
 				<div className="overflow-x-auto">
 					<table
 						aria-busy={loading}
-						style={{ "--cols": source.columns.length } as CSSProperties}
+						style={{ "--cols": columns } as CSSProperties}
 						className={cn(
 							"w-full table-fixed border-collapse text-start type-table transition-opacity sm:min-w-[calc(var(--cols)*7rem)]",
 							records.isPlaceholderData && "opacity-60",
@@ -735,6 +779,11 @@ function Records({
 										{c[index]}
 									</th>
 								))}
+								{adjust && (
+									<th className="px-4 py-3">
+										<span className="sr-only">{edit}</span>
+									</th>
+								)}
 							</tr>
 						</thead>
 						<tbody>
@@ -751,6 +800,24 @@ function Records({
 								>
 									{source.columns.map((column) => {
 										const k = column[0];
+										if (k === "product_name") {
+											const { name, details } = stockName(row as StockRow);
+											return (
+												<td
+													key={k}
+													className="[overflow-wrap:anywhere] sm:px-4 sm:py-3"
+												>
+													<span className="block font-semibold text-ink">
+														{name}
+													</span>
+													{details && (
+														<span className="block type-small text-muted">
+															{details}
+														</span>
+													)}
+												</td>
+											);
+										}
 										const value = display(
 											row[k],
 											k,
@@ -799,12 +866,30 @@ function Records({
 													>
 														{localized(value, ru)}
 													</StatusBadge>
+												) : stock && typeof row[k] === "string" ? (
+													stockQuantity(row[k], (row as StockRow).unit, ru)
 												) : (
 													value
 												)}
 											</td>
 										);
 									})}
+									{adjust && (
+										<td className="sm:px-4 sm:py-3 sm:text-end">
+											<Button
+												variant="secondary"
+												size="sm"
+												className="max-sm:min-h-(--size-tap) max-sm:w-full"
+												aria-label={`${stockName(row as StockRow).name} ${stockName(row as StockRow).details}: ${edit}`}
+												onClick={(e) => {
+													opener.current = e.currentTarget;
+													setEditing(row as StockRow);
+												}}
+											>
+												{edit}
+											</Button>
+										</td>
+									)}
 								</tr>
 							))}
 						</tbody>
@@ -865,7 +950,7 @@ function Records({
 							) : (
 								"Sanani tanlang"
 							)
-						) : query || filter ? (
+						) : (stock ? asked : query) || filter ? (
 							ru ? (
 								"Ничего не найдено"
 							) : (
@@ -884,7 +969,7 @@ function Records({
 							onClick={() => {
 								setHistory(history.slice(0, -1));
 								setFilter("");
-								setQuery("");
+								if (!stock) setQuery("");
 							}}
 						>
 							<ChevronLeft aria-hidden="true" size={16} />
@@ -896,7 +981,7 @@ function Records({
 							onClick={() => {
 								setHistory([...history, next]);
 								setFilter("");
-								setQuery("");
+								if (!stock) setQuery("");
 							}}
 						>
 							{ru ? "Далее" : "Keyingi"}
@@ -905,6 +990,18 @@ function Records({
 					</div>
 				)}
 			</section>
+			{edited && store && (
+				<StockDialog
+					key={edited.variant_id}
+					store={store}
+					warehouse={value}
+					row={edited}
+					ru={ru}
+					refresh={() => records.refetch()}
+					onClose={() => setEditing(undefined)}
+					finalFocus={opener}
+				/>
+			)}
 		</div>
 	);
 }

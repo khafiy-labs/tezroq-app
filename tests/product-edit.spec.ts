@@ -70,7 +70,10 @@ for (const width of [1440, 390])
 		await expect(page.getByLabel("Boshlang‘ich qoldiq")).toHaveCount(0);
 		await expect(
 			page.getByRole("link", { name: "Omborda ochish" }),
-		).toHaveAttribute("href", "/inventory?warehouse=wh-1");
+		).toHaveAttribute(
+			"href",
+			`/inventory?${new URLSearchParams({ warehouse: "wh-1", q: "Paxta ko‘ylak" })}`,
+		);
 		await expect(button(page, "O‘zgarishlarni saqlash")).toBeDisabled();
 		expect(await overflow(page)).toBe(0);
 		await shot(page, `tahrirlash-oddiy-${width}`);
