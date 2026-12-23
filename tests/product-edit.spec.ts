@@ -58,7 +58,7 @@ for (const width of [1440, 390])
 		await page.getByRole("link", { name: "Paxta ko‘ylak" }).click();
 		await expect(page).toHaveURL(`${origin}/products/shirt`);
 		await expect(
-			page.getByRole("heading", { level: 1, name: "Paxta ko‘ylak" }),
+			page.getByRole("heading", { level: 2, name: "Paxta ko‘ylak" }),
 		).toBeVisible();
 		await expect(page.getByLabel("Sotuv narxi")).toHaveValue(/^189\s000$/);
 		await expect(page.getByLabel("Shtrix-kod")).toHaveValue("4780012345678");

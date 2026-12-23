@@ -146,10 +146,12 @@ export function StoreSwitch({
 	lang: Language;
 }) {
 	const label = lang === "ru" ? "Магазин" : "Do‘kon";
-	const box = "flex h-(--size-tap) w-full min-w-0 items-center md:w-60";
-	if (!stores) return <span className={box} />;
+	const box = "flex h-(--size-tap) min-w-0 items-center";
+	// On a narrow screen the store gives its room to the page name.
+	const wide = "min-w-20 max-w-60 flex-1 max-md:max-w-none";
+	if (!stores) return <span className={cn(box, wide)} />;
 	const [only] = stores;
-	if (!only) return <span className={box} />;
+	if (!only) return null;
 	const active = stores.find((s) => s.active);
 	const icon = (
 		<span className="pointer-events-none text-link">
@@ -158,7 +160,12 @@ export function StoreSwitch({
 	);
 	if (stores.length === 1 && only.active)
 		return (
-			<span className={cn(box, "gap-2 type-small font-semibold text-ink")}>
+			<span
+				className={cn(
+					box,
+					"min-w-16 max-w-60 gap-2 type-small font-semibold text-ink shrink-[999]",
+				)}
+			>
 				{icon}
 				<span className="sr-only">{label}: </span>
 				<span className="truncate">{only.name}</span>
@@ -168,15 +175,15 @@ export function StoreSwitch({
 		? change.variables.store_id
 		: active?.store_id;
 	return (
-		<label htmlFor="active-store" className={cn(box, "relative")}>
+		<label htmlFor="active-store" className={cn(box, wide, "relative")}>
 			<span className="sr-only">{label}</span>
-			<span aria-hidden="true" className="absolute start-3 z-10">
+			<span aria-hidden="true" className="absolute start-3 z-10 max-lg:hidden">
 				{icon}
 			</span>
 			<span className="min-w-0 flex-1">
 				<Select
 					id="active-store"
-					className="h-(--size-tap) items-center rounded-full py-0 ps-10 pe-9 type-small font-semibold hover:bg-accent-soft"
+					className="overflow-clip! h-(--size-tap) items-center rounded-full py-0 ps-10 pe-9 type-small font-semibold [overflow-clip-margin:content-box] hover:bg-accent-soft max-lg:ps-3 max-lg:pe-8"
 					disabled={change.isPending}
 					value={selected ?? ""}
 					onChange={(e) => {

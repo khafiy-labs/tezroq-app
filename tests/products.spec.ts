@@ -61,10 +61,13 @@ for (const width of [1440, 768, 390, 360])
 		await expect(rows.nth(1)).toContainText("E’lon qilingan");
 		await expect(rows.nth(1)).toContainText(/189\s000\sso‘m dan/);
 		expect(await overflow(page)).toBe(0);
-		// The heading and both buttons share one row.
+		// The header names the page after the store. The page starts with its buttons.
+		await expect(
+			page.getByRole("banner").getByRole("heading", { level: 1 }),
+		).toHaveText("Mahsulotlar");
+		await expect(page.locator("main h1")).toHaveCount(0);
 		const middles = await Promise.all(
 			[
-				page.getByRole("heading", { level: 1, name: "Mahsulotlar" }),
 				button(page, "Yangilash"),
 				page.getByRole("link", { name: "Yangi mahsulot" }),
 			].map(async (item) => {

@@ -96,7 +96,13 @@ for (const width of [360, 768, 1440]) {
 		const hidden = ["/products/new", "/addresses", "/refunds", "/integrations"];
 		for (const path of [...paths, ...hidden, "/plan"]) {
 			await page.goto(origin + path);
-			await expect(page.locator("main h1")).toBeVisible();
+			const title = page.locator("header h1");
+			await expect(title).toBeVisible();
+			await expect(page.locator("h1")).toHaveCount(1);
+			expect(
+				await title.evaluate((el) => el.scrollWidth - el.clientWidth),
+				path,
+			).toBeLessThanOrEqual(0);
 			await expect(page.locator("main")).not.toContainText(
 				"Something went wrong",
 			);
@@ -125,3 +131,38 @@ test("filter orders and page through customers", async ({ page }) => {
 	await page.getByText("Oldingi").click();
 	await expect(page.locator("tbody")).toContainText("001");
 });
+for (const width of [360, 768, 1440])
+	test(`the page name fits next to the store list at ${width}`, async ({
+		page,
+	}) => {
+		const shop = (id: string, active: boolean) => ({
+			store_id: id,
+			organization_id: "org",
+			name: "Chilonzordagi katta do‘kon",
+			active,
+		});
+		await page.route("**/api/v1/stores", (route) =>
+			route.fulfill({
+				json: { stores: [shop("shop", true), shop("other", false)] },
+			}),
+		);
+		await page.setViewportSize({ width, height: 800 });
+		await page.goto(origin + "/delivery");
+		const title = page.getByRole("banner").getByRole("heading", { level: 1 });
+		await expect(title).toBeVisible();
+		await expect(title).toHaveText("Yetkazish vazifalari");
+		expect(
+			await title.evaluate((el) => el.scrollWidth - el.clientWidth),
+		).toBeLessThanOrEqual(0);
+		const store = await page
+			.getByRole("banner")
+			.getByLabel("Do‘kon")
+			.boundingBox();
+		const box = await title.boundingBox();
+		if (!store || !box) throw new Error("The store or page name is hidden");
+		expect(store.width).toBeGreaterThanOrEqual(80);
+		expect(box.x).toBeGreaterThan(store.x + store.width);
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth),
+		).toBe(width);
+	});
