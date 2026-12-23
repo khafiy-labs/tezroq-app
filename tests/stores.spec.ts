@@ -102,6 +102,41 @@ test("clear visible store data before the switch responds", async ({
 	expect(await page.getByText(/alpha/).count()).toBe(0);
 	await expect(page.getByLabel("Do‘kon")).toBeDisabled();
 });
+for (const width of [360, 1440])
+	test(
+		"the main page shows the open pages without figures " + width,
+		async ({ page }) => {
+			await page.setViewportSize({ width, height: 800 });
+			await page.route("**/api/v1/stores", (route) =>
+				route.fulfill({
+					json: {
+						stores: [
+							{
+								store_id: "a",
+								organization_id: "org-a",
+								name: "a",
+								active: true,
+								permissions: ["catalog.read", "customer.read"],
+							},
+						],
+					},
+				}),
+			);
+			await page.route("**/dashboard", (route) =>
+				route.fulfill({
+					json: { ...tasks("alpha"), items: [], orders: false },
+				}),
+			);
+			await page.goto(origin);
+			const links = page.locator("main").getByRole("link");
+			await expect(links).toHaveText(["Mahsulotlar", "Mijozlar", "Sozlamalar"]);
+			expect(
+				await page.evaluate(() => document.documentElement.scrollWidth),
+			).toBe(width);
+			await links.first().click();
+			await expect(page).toHaveURL(origin + "/products");
+		},
+	);
 test("dashboard separates handovers, advances and yesterday", async ({
 	page,
 }) => {

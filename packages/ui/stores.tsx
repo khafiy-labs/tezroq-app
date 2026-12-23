@@ -1,4 +1,4 @@
-import { Overview, type Snapshot } from "./admin";
+import { Menu, Overview, type Snapshot } from "./admin";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect } from "react";
 import { Button } from "./button";
@@ -129,10 +129,12 @@ export function StoreSwitch({
 
 export function StorePanel({
 	lang,
+	t,
 	create,
 	switching,
 }: {
 	lang: Language;
+	t: Record<string, string>;
 	create: boolean;
 	switching: boolean;
 }) {
@@ -156,7 +158,7 @@ export function StorePanel({
 		);
 	return (
 		<section key={store.store_id}>
-			<Dashboard store={store} lang={lang} create={create} />
+			<Dashboard store={store} lang={lang} t={t} create={create} />
 		</section>
 	);
 }
@@ -218,10 +220,12 @@ function CreateStore({ lang }: { lang: Language }) {
 function Dashboard({
 	store,
 	lang,
+	t,
 	create,
 }: {
 	store: Store;
 	lang: Language;
+	t: Record<string, string>;
 	create: boolean;
 }) {
 	const query = useQuery({
@@ -245,7 +249,21 @@ function Dashboard({
 				/>
 			</div>
 		);
-	return <Overview create={create} ru={lang === "ru"} data={query.data} />;
+	const ru = lang === "ru";
+	const { orders, finance, stock } = query.data;
+	// Without any figures to show, the main page leads to the pages that open.
+	if (!create && !orders && !finance && !stock)
+		return (
+			<>
+				<p className="m-0 type-small text-muted">
+					{ru
+						? "Нет доступа к показателям магазина. Вам доступны эти разделы:"
+						: "Do‘kon ko‘rsatkichlarini ko‘rishga ruxsat yo‘q. Sizga ochiq bo‘limlar:"}
+				</p>
+				<Menu ru={ru} t={t} permissions={store.permissions} home={false} />
+			</>
+		);
+	return <Overview create={create} ru={ru} data={query.data} />;
 }
 
 const defaults = {

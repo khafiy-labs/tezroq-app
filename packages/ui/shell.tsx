@@ -447,6 +447,7 @@ export function mount(
 								(page === "home" || page === "create") && (
 									<StorePanel
 										lang={lang}
+										t={t}
 										create={page === "create"}
 										switching={switching || !!pick}
 									/>

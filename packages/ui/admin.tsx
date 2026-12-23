@@ -108,15 +108,24 @@ export function Menu({
 	ru,
 	t,
 	permissions,
+	home = true,
 }: {
 	ru: boolean;
 	t: Record<string, string>;
 	permissions?: string[];
+	/** The main page shows this menu without a link to itself. */
+	home?: boolean;
 }) {
 	const visible = groups
 		.map(
 			([uz, rus, keys]) =>
-				[uz, rus, keys.filter((key) => canOpen(key, permissions))] as const,
+				[
+					uz,
+					rus,
+					keys.filter(
+						(key) => (home || key !== "home") && canOpen(key, permissions),
+					),
+				] as const,
 		)
 		.filter(([, , keys]) => keys.length);
 	return (
@@ -181,7 +190,6 @@ export function Overview({
 	const [filter, setFilter] = useState<Key>(
 		data.orders ? "tasks" : data.finance ? "handover" : "low",
 	);
-	const denied = ru ? "Нет доступа" : "Ruxsat yo‘q";
 	if (create) {
 		const allowed = actions.filter(
 			([permission, path]) => data.actions[permission] && canOpen(path),
@@ -207,7 +215,9 @@ export function Overview({
 								{ru ? rus : uz}
 							</a>
 						))
-					: denied}
+					: ru
+						? "Нет доступа"
+						: "Ruxsat yo‘q"}
 			</section>
 		);
 	}
@@ -253,24 +263,22 @@ export function Overview({
 					: "Bugun va kecha · joriy vazifalar, qarz va ombor"}
 			</p>
 			<div className="my-4 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:gap-4">
-				{keys.length
-					? keys.map((key) => (
-							<KpiCard
-								key={key}
-								icon={<NavIcon name={key} />}
-								label={metrics[key][i]}
-								value={metric(key)}
-								unit={isCount(key) ? undefined : data.currency}
-								pressed={filter === key}
-								onOpen={() => setFilter(key)}
-								delta={
-									["new", "handover", "receipt"].includes(key)
-										? `${ru ? "Вчера" : "Kecha"} · ${total(key, 1)}`
-										: undefined
-								}
-							/>
-						))
-					: denied}
+				{keys.map((key) => (
+					<KpiCard
+						key={key}
+						icon={<NavIcon name={key} />}
+						label={metrics[key][i]}
+						value={metric(key)}
+						unit={isCount(key) ? undefined : data.currency}
+						pressed={filter === key}
+						onOpen={() => setFilter(key)}
+						delta={
+							["new", "handover", "receipt"].includes(key)
+								? `${ru ? "Вчера" : "Kecha"} · ${total(key, 1)}`
+								: undefined
+						}
+					/>
+				))}
 			</div>
 			<div
 				className={data.finance && peak > 0n ? "grid gap-4 lg:grid-cols-2" : ""}
