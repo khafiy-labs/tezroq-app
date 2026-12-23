@@ -14,6 +14,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/database"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/events"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/operator"
 )
 
 func main() {
@@ -85,6 +86,20 @@ func main() {
 			}
 			if err != nil {
 				log.Print("daily report reconciliation failed: ", events.Cause(err))
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	})
+	startup.Go(&tasks, stop, func() {
+		ticker := time.NewTicker(5 * time.Minute)
+		defer ticker.Stop()
+		for {
+			if err := operator.RefreshStats(ctx, pool); err != nil && ctx.Err() == nil {
+				log.Print("platform statistics failed: ", events.Cause(err))
 			}
 			select {
 			case <-ctx.Done():
