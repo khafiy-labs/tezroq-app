@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -20,7 +22,9 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
 
 // ErrNotMember means the user has no active (unblocked) membership in the
@@ -28,12 +32,9 @@ import (
 var ErrNotMember = errors.New("store membership not found")
 
 // Scope sets the RLS tenant context for the rest of tx after checking that
-// userID is a member of the store. set_config(..., true) behaves like
-// SET LOCAL, so the context ends with the transaction and never leaks to the
-// next user of the pooled connection. app.user_id is cleared again so that
-// tenant queries only see the active store.
+// userID is a member of the store.
 func Scope(ctx context.Context, tx pgx.Tx, userID, organizationID, storeID string) error {
-	if _, err := tx.Exec(ctx, "SELECT set_config('app.user_id', $1, true)", userID); err != nil {
+	if err := tenant.User(ctx, tx, userID); err != nil {
 		return err
 	}
 	var member bool
@@ -46,9 +47,7 @@ func Scope(ctx context.Context, tx pgx.Tx, userID, organizationID, storeID strin
 	if !member {
 		return ErrNotMember
 	}
-	_, err = tx.Exec(ctx, `SELECT set_config('app.user_id', '', true),
- set_config('app.organization_id', $1, true), set_config('app.store_id', $2, true)`, organizationID, storeID)
-	return err
+	return tenant.Scope(ctx, tx, organizationID, storeID)
 }
 
 // Settings is the active store as returned by the API.
@@ -82,47 +81,34 @@ var (
 	locales         = map[string]bool{"uz-Latn": true, "ru": true}
 )
 
-type apiError struct {
-	status int
-	code   string
-	field  string
-}
+// maxName is the longest store name in characters, as in the admin panel.
+const maxName = 120
 
-func (e *apiError) Error() string { return e.code }
-
-func reply(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if body != nil {
-		json.NewEncoder(w).Encode(body)
-	}
+func validName(v string) bool {
+	return v != "" && utf8.RuneCountInString(v) <= maxName && !strings.ContainsFunc(v, unicode.IsControl)
 }
 
 func fail(w http.ResponseWriter, err error) {
 	if transaction.Retryable(err) {
-		err = &apiError{409, "CONFLICT", ""}
+		err = &api.Error{Status: 409, Code: "CONFLICT"}
 	}
 	if custom, ok := err.(interface{ WriteError(http.ResponseWriter) }); ok {
 		custom.WriteError(w)
 		return
 	}
-	var e *apiError
+	var e *api.Error
 	if !errors.As(err, &e) {
-		e = &apiError{status: 500, code: "STORE_FAILED"}
+		e = &api.Error{Status: 500, Code: "STORE_FAILED"}
 	}
-	body := map[string]string{"code": e.code}
-	if e.field != "" {
-		body["field"] = e.field
-	}
-	reply(w, e.status, map[string]any{"error": body})
+	e.WriteError(w)
 }
 
 var (
-	errUnauthorized = &apiError{status: 401, code: "UNAUTHORIZED"}
-	errOrigin       = &apiError{status: 403, code: "INVALID_ORIGIN"}
-	errNotFound     = &apiError{status: 404, code: "STORE_NOT_FOUND"}
-	errNoStore      = &apiError{status: 409, code: "STORE_NOT_SELECTED"}
-	errForbidden    = &apiError{status: 403, code: "FORBIDDEN"}
+	errUnauthorized = &api.Error{Status: 401, Code: "UNAUTHORIZED"}
+	errOrigin       = &api.Error{Status: 403, Code: "INVALID_ORIGIN"}
+	errNotFound     = &api.Error{Status: 404, Code: "STORE_NOT_FOUND"}
+	errNoStore      = &api.Error{Status: 409, Code: "STORE_NOT_SELECTED"}
+	errForbidden    = &api.Error{Status: 403, Code: "FORBIDDEN"}
 )
 
 // Handler serves the store endpoints for sellers.
@@ -183,7 +169,7 @@ func (h Handler) sellerStatus(w http.ResponseWriter, r *http.Request, write bool
 	if response, ok := out.(interface{ HTTPStatus() int }); ok {
 		status = response.HTTPStatus()
 	}
-	reply(w, status, out)
+	api.JSON(w, status, out)
 }
 
 func (h Handler) list(w http.ResponseWriter, r *http.Request) {
@@ -193,7 +179,7 @@ func (h Handler) list(w http.ResponseWriter, r *http.Request) {
 			return map[string]any{"stores": stores}, nil
 		}
 		ctx := r.Context()
-		if _, err := tx.Exec(ctx, "SELECT set_config('app.user_id', $1, true)", userID); err != nil {
+		if err := tenant.User(ctx, tx, userID); err != nil {
 			return nil, err
 		}
 		rows, err := tx.Query(ctx, `SELECT s.organization_id::text, s.id::text, s.name, s.slug, m.role,
@@ -220,7 +206,7 @@ func decode(w http.ResponseWriter, r *http.Request, v any) error {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	dec.DisallowUnknownFields()
 	if dec.Decode(v) != nil || dec.Decode(new(any)) != io.EOF {
-		return &apiError{status: 400, code: "INVALID_JSON"}
+		return &api.Error{Status: 400, Code: "INVALID_JSON"}
 	}
 	return nil
 }
@@ -300,6 +286,10 @@ func (h Handler) get(w http.ResponseWriter, r *http.Request) {
 
 func (h Handler) update(w http.ResponseWriter, r *http.Request) {
 	var input struct {
+		// Expected is the store the client shows. Another tab can switch the
+		// session. It never selects a store.
+		Expected *string `json:"expected_store_id"`
+		Name     *string `json:"name"`
 		Slug     *string `json:"slug"`
 		TimeZone *string `json:"time_zone"`
 		Locale   *string `json:"locale"`
@@ -309,18 +299,22 @@ func (h Handler) update(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
+	if input.Name != nil {
+		*input.Name = strings.TrimSpace(*input.Name)
+	}
 	for _, c := range []struct {
 		value *string
 		ok    func(string) bool
 		field string
 	}{
+		{input.Name, validName, "name"},
 		{input.Slug, func(v string) bool { return slugPattern.MatchString(v) && !doubleHyphen.MatchString(v) }, "slug"},
 		{input.TimeZone, func(v string) bool { return v != "" && len(v) <= 64 }, "time_zone"},
 		{input.Locale, func(v string) bool { return locales[v] }, "locale"},
 		{input.Currency, currencyPattern.MatchString, "currency"},
 	} {
 		if c.value != nil && !c.ok(*c.value) {
-			fail(w, &apiError{status: 422, code: "INVALID_SETTING", field: c.field})
+			fail(w, &api.Error{Status: 422, Code: "INVALID_SETTING", Field: c.field})
 			return
 		}
 	}
@@ -329,17 +323,21 @@ func (h Handler) update(w http.ResponseWriter, r *http.Request) {
 		if _, err := active(ctx, tx, userID, s, access.StoreSettingsUpdate); err != nil {
 			return nil, err
 		}
+		if input.Expected != nil && *input.Expected != s.StoreID {
+			return nil, errNoStore
+		}
 		_, err := tx.Exec(ctx, `UPDATE tezroq.stores SET slug = coalesce($1, slug),
- time_zone = coalesce($2, time_zone), locale = coalesce($3, locale), currency = coalesce($4, currency)
- WHERE organization_id = $5::uuid AND id = $6::uuid`,
-			input.Slug, input.TimeZone, input.Locale, input.Currency, s.OrganizationID, s.StoreID)
+ time_zone = coalesce($2, time_zone), locale = coalesce($3, locale), currency = coalesce($4, currency),
+ name = coalesce($5, name)
+ WHERE organization_id = $6::uuid AND id = $7::uuid`,
+			input.Slug, input.TimeZone, input.Locale, input.Currency, input.Name, s.OrganizationID, s.StoreID)
 		var pg *pgconn.PgError
 		if errors.As(err, &pg) {
 			switch {
 			case pg.Code == "23505" && pg.ConstraintName == "stores_slug":
-				return nil, &apiError{status: 409, code: "SLUG_TAKEN", field: "slug"}
+				return nil, &api.Error{Status: 409, Code: "SLUG_TAKEN", Field: "slug"}
 			case pg.Code == "23514" && pg.ColumnName == "time_zone":
-				return nil, &apiError{status: 422, code: "INVALID_SETTING", field: "time_zone"}
+				return nil, &api.Error{Status: 422, Code: "INVALID_SETTING", Field: "time_zone"}
 			}
 		}
 		if err != nil {
@@ -355,7 +353,7 @@ type Branch struct {
 	Name string `json:"name"`
 }
 
-var errBranchNotFound = &apiError{status: 404, code: "BRANCH_NOT_FOUND"}
+var errBranchNotFound = &api.Error{Status: 404, Code: "BRANCH_NOT_FOUND"}
 
 func (h Handler) branches(w http.ResponseWriter, r *http.Request) {
 	h.seller(w, r, false, func(tx pgx.Tx, userID string, s *login.Seller) (any, error) {
@@ -434,22 +432,36 @@ items AS (
 ), balances AS (
  SELECT order_id,sum(CASE WHEN kind='refund' THEN -amount_minor ELSE amount_minor END) paid
  FROM journal WHERE kind IN ('receipt','refund','reversal') GROUP BY order_id
-)
-SELECT kind,source_id::text,sum(amount_minor)::text,today-day FROM journal CROSS JOIN dates
- WHERE kind IN ('handover','receipt') AND day BETWEEN today-1 AND today GROUP BY kind,source_id,today,day
-UNION ALL SELECT 'new',order_id::text,'1',today-(created_at AT TIME ZONE $3::text)::date FROM tezroq.order_history CROSS JOIN dates
+), facts(kind,id,value,day,order_id,warehouse_id,variant_id) AS (
+SELECT kind,source_id::text,sum(amount_minor)::text,today-day,order_id,NULL::uuid,NULL::uuid FROM journal CROSS JOIN dates
+ WHERE kind IN ('handover','receipt') AND day BETWEEN today-1 AND today GROUP BY kind,source_id,order_id,today,day
+UNION ALL SELECT 'new',order_id::text,'1',today-(created_at AT TIME ZONE $3::text)::date,order_id,NULL,NULL FROM tezroq.order_history CROSS JOIN dates
  WHERE organization_id=$1 AND store_id=$2 AND $5 AND version=1 AND (created_at AT TIME ZONE $3::text)::date BETWEEN today-1 AND today
-UNION ALL SELECT 'tasks',id::text,status,0 FROM items WHERE status IN ('pending','ready')
-UNION ALL SELECT 'due',id::text,(total-coalesce(paid,0))::text,0 FROM items LEFT JOIN balances ON order_id=id WHERE $6 AND total>coalesce(paid,0)
-UNION ALL SELECT 'low',warehouse_id::text||' / '||variant_id::text,(on_hand-reserved)::text,0 FROM tezroq.stock_balances
+UNION ALL SELECT 'tasks',id::text,status,0,id,NULL,NULL FROM items WHERE status IN ('pending','ready')
+UNION ALL SELECT 'due',id::text,(total-coalesce(paid,0))::text,0,id,NULL,NULL FROM items LEFT JOIN balances ON order_id=id WHERE $6 AND total>coalesce(paid,0)
+UNION ALL SELECT 'low',warehouse_id::text||' / '||variant_id::text,(on_hand-reserved)::text,0,NULL,warehouse_id,variant_id FROM tezroq.stock_balances
  WHERE organization_id=$1 AND store_id=$2 AND $7 AND on_hand-reserved<=1
-ORDER BY 1,4,2`, s.OrganizationID, s.StoreID, settings.TimeZone, settings.Currency, orders, finance, stock)
+)
+SELECT f.kind,f.id,f.value,f.day,coalesce(f.order_id::text,''),coalesce(p.id::text,''),
+ concat_ws(' · ',p.name,(SELECT string_agg(o,', ' ORDER BY n) FROM unnest(v.combination) WITH ORDINALITY c(o,n) WHERE n%2=0)),
+ coalesce(p.unit,''),
+ CASE WHEN (SELECT count(*) FROM tezroq.warehouses WHERE organization_id=$1 AND store_id=$2)>1 THEN coalesce(b.name||' › '||w.name,'') ELSE '' END
+FROM facts f
+LEFT JOIN tezroq.variants v ON (v.organization_id,v.store_id,v.id)=($1,$2,f.variant_id)
+LEFT JOIN tezroq.products p ON (p.organization_id,p.store_id,p.id)=(v.organization_id,v.store_id,v.product_id)
+LEFT JOIN tezroq.warehouses w ON (w.organization_id,w.store_id,w.id)=($1,$2,f.warehouse_id)
+LEFT JOIN tezroq.branches b ON (b.organization_id,b.store_id,b.id)=(w.organization_id,w.store_id,w.branch_id)
+ORDER BY f.kind,f.day,p.name,f.id`, s.OrganizationID, s.StoreID, settings.TimeZone, settings.Currency, orders, finance, stock)
 		if err != nil {
 			return nil, err
 		}
 		type item struct {
 			Kind, ID, Value string
 			Day             int
+			// The order or the product behind the row. Empty when the row has none.
+			OrderID, ProductID, Name, Unit string
+			// Warehouse is set only when the store has several.
+			Warehouse string
 		}
 		items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[item])
 		if err != nil {
@@ -478,7 +490,7 @@ func (h Handler) salesReport(w http.ResponseWriter, r *http.Request) {
 		day, err := time.Parse(time.DateOnly, q.Get("day"))
 		cursor := q.Get("cursor")
 		if err != nil || day.Year() == 0 || (cursor != "" && !reportCursor.MatchString(cursor)) {
-			return nil, &apiError{status: 400, code: "INVALID_REPORT_FILTER"}
+			return nil, &api.Error{Status: 400, Code: "INVALID_REPORT_FILTER"}
 		}
 		var result json.RawMessage
 		err = tx.QueryRow(ctx, "SELECT tezroq.daily_report($1,$2,$3,$4)", s.OrganizationID, s.StoreID, day, cursor).Scan(&result)
@@ -514,17 +526,17 @@ func (h Handler) export(w http.ResponseWriter, r *http.Request) {
 		if create {
 			day, err := time.Parse(time.DateOnly, r.URL.Query().Get("day"))
 			if err != nil || day.Year() == 0 {
-				return nil, &apiError{status: 400, code: "INVALID_REPORT_FILTER"}
+				return nil, &api.Error{Status: 400, Code: "INVALID_REPORT_FILTER"}
 			}
 			err = tx.QueryRow(ctx, `INSERT INTO tezroq.sales_exports(organization_id,store_id,requester,business_day)
  VALUES($1,$2,$3,$4) RETURNING id::text`, s.OrganizationID, s.StoreID, user, day).Scan(&id)
 			return map[string]string{"id": id, "status": "pending"}, err
 		}
-		missing := &apiError{status: 404, code: "EXPORT_NOT_FOUND"}
+		missing := &api.Error{Status: 404, Code: "EXPORT_NOT_FOUND"}
 		if !reportCursor.MatchString(id) {
 			return nil, missing
 		}
-		if _, err = tx.Exec(ctx, "SELECT set_config('app.actor_id',$1,true)", user); err != nil {
+		if err = tenant.Actor(ctx, tx, user); err != nil {
 			return nil, err
 		}
 		var data *string
@@ -537,7 +549,7 @@ func (h Handler) export(w http.ResponseWriter, r *http.Request) {
 		}
 		if strings.HasSuffix(r.URL.Path, "/download") {
 			if data == nil {
-				return nil, &apiError{status: 409, code: "EXPORT_PENDING"}
+				return nil, &api.Error{Status: 409, Code: "EXPORT_PENDING"}
 			}
 			return exportCSV(*data), nil
 		}
@@ -575,7 +587,7 @@ func (h Handler) sellerTx(r *http.Request, write, reserve bool, fn func(pgx.Tx, 
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(r.Context(), `SELECT set_config('app.actor_id',$1,true), set_config('app.request_id',$2,true)`, userID, middleware.GetReqID(r.Context())); err != nil {
+		if err := tenant.Audit(r.Context(), tx, userID, middleware.GetReqID(r.Context())); err != nil {
 			return err
 		}
 		selected := s

@@ -1,22 +1,25 @@
 import { NavIcon } from "./icons";
+import { useAnyLoading, useLoading, useScreenLoader } from "./loader";
 import { Navigation } from "./navigation";
 import { Workspace } from "./workspace";
 import { Account } from "./account";
-import { Menu, extra, groups } from "./admin";
+import { Menu, SettingsTabs, extra, settingsPages } from "./admin";
 import { AcceptInvitation } from "./invitations";
 import {
 	lastStore,
+	openStore,
 	rememberPage,
-	rememberStore,
-	request,
-	type Store,
 	signedIn,
 	useSignedOut,
 	useStores,
+	useSwitching,
+	useSwitchStore,
 } from "./session";
 import { SignInPage } from "./sign-in";
-import { StorePanel, Design } from "./stores";
-import { ProductExample } from "./example";
+import { StorePanel, StoreSwitch, Design, Failure } from "./stores";
+import { ProductForm } from "./product-form";
+import { ProductPage } from "./product-page";
+import { NoStore, Products } from "./products";
 import {
 	QueryClient,
 	QueryClientProvider,
@@ -35,6 +38,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { messages } from "@tezroq/i18n";
 import "@tezroq/design-tokens/theme.css";
+import "./splash.css";
 import mark from "./assets/tijoratchi-symbol.svg";
 import logoDark from "./assets/tijoratchi-wordmark-reverse.svg";
 import logo from "./assets/tijoratchi-wordmark-primary.svg";
@@ -53,6 +57,8 @@ type Page =
 	| "home"
 	| "orders"
 	| "products"
+	| "product-new"
+	| "product"
 	| "catalog"
 	| "cart"
 	| "history"
@@ -72,7 +78,12 @@ export function mount(
 		for (const key of Object.keys(extra)) pages["/" + key] = key as Page;
 	function Shell() {
 		const path = useLocation().pathname.replace(/\/+$/, "") || "/";
-		const page = pages[path];
+		// "/products/new" is a page of its own.
+		const product =
+			app === "admin" && !pages[path]
+				? /^\/products\/([^/]+)$/.exec(path)?.[1]
+				: undefined;
+		const page: Page | undefined = product ? "product" : pages[path];
 		// The admin keeps the choice in this browser. The storefront keeps it for the visit.
 		const remember = app === "admin" || !!page;
 		const kept = app === "admin" ? "localStorage" : "sessionStorage";
@@ -107,10 +118,11 @@ export function mount(
 					"/checkout": "/cart",
 					"/confirm": "/checkout",
 					"/status": "/history",
+					"/products/new": "/products",
 				};
 				if (!admin && options.backTo && !parent[path])
 					location.assign(options.backTo);
-				else navigate({ to: parent[path] ?? "/" });
+				else navigate({ to: parent[path] ?? (product ? "/products" : "/") });
 			} else if (options.backTo) location.assign(options.backTo);
 		});
 		useSettingsButton(() => setSettings(true));
@@ -137,7 +149,7 @@ export function mount(
 		const admin = app === "admin";
 		const client = useQueryClient();
 		const signedOut = useSignedOut();
-		const stores = useStores(lang, admin && !signedOut);
+		const stores = useStores(admin && !signedOut);
 		const known = admin && !signedOut ? stores.data?.stores : undefined;
 		// A new session has no store. Open the last store of this browser or the first one.
 		const [missed, setMissed] = useState("");
@@ -152,28 +164,12 @@ export function mount(
 		useEffect(() => {
 			if (!pickOrg || !pickStore || picking.current === pickStore) return;
 			picking.current = pickStore;
-			const organization_id = pickOrg;
-			const store_id = pickStore;
-			request("session/store", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ organization_id, store_id }),
-			}).then(
-				() => {
-					rememberStore(store_id);
-					client.setQueriesData<{ stores: Store[] }>(
-						{ queryKey: ["my-stores"] },
-						(data) =>
-							data && {
-								stores: data.stores.map((s) => ({
-									...s,
-									active: s.store_id === store_id,
-								})),
-							},
-					);
-				},
+			openStore(client, {
+				organization_id: pickOrg,
+				store_id: pickStore,
+			}).catch(
 				// The store selector stays empty, and the seller selects a store.
-				() => setMissed(store_id),
+				() => setMissed(pickStore),
 			);
 		}, [pickOrg, pickStore, client]);
 		const leave = admin && signedOut && !!page && page !== "sign-in";
@@ -182,15 +178,29 @@ export function mount(
 			rememberPage();
 			void navigate({ to: "/sign-in", replace: true });
 		}, [leave, navigate]);
-		const permissions = known?.find((s) => s.active)?.permissions;
+		const store = known?.find((s) => s.active);
+		const permissions = store?.permissions;
+		const change = useSwitchStore();
+		const switching = useSwitching();
+		// Keep the place of the store name while the stores load.
+		const showStore = admin && !signedOut && (!!known || stores.isPending);
+		const waiting = stores.isPending || switching || !!pick;
+		// Holds the loader until the parts of the page start their own requests.
+		useLoading(admin && !signedOut && waiting);
+		const partLoading = useAnyLoading();
+		const opening = !signedOut && (stores.isPending || !!pick);
+		const screen = admin && (leave || opening || (!signedOut && switching));
+		const loading = screen || (admin && !signedOut && partLoading);
+		const label = lang === "ru" ? "Загрузка…" : "Yuklanmoqda…";
+		useScreenLoader({ screen, part: partLoading }, label);
 		const [compact, setCompact] = useState(false);
-		const section =
-			groups.find(([, , keys]) => keys.some((k) => k === page))?.[
-				lang === "ru" ? 1 : 0
-			] ?? t.admin;
-		const language = (
+		// The form has its own heading and, on a phone, its own bottom panel.
+		const form = page === "product-new" || page === "product";
+		// The header names the page after the store, so the page starts with its content.
+		const named = showStore && !!page;
+		const language = (id: string) => (
 			<label
-				htmlFor="app-language"
+				htmlFor={id}
 				className="relative flex items-center gap-2 type-small font-semibold text-muted"
 			>
 				<span className="sr-only">{t.language}</span>
@@ -201,7 +211,7 @@ export function mount(
 					<NavIcon name="globe" />
 				</span>
 				<Select
-					id="app-language"
+					id={id}
 					className="mt-0 h-(--size-tap) w-auto rounded-full ps-10 pe-9 py-0 items-center type-small font-semibold hover:bg-accent-soft"
 					value={lang}
 					onKeyDown={(e) => {
@@ -254,7 +264,7 @@ export function mount(
 						void client.resetQueries({ queryKey: ["my-stores"] });
 					}}
 				>
-					{!telegram && language}
+					{!telegram && language("app-language")}
 					{!telegram && theme}
 				</SignInPage>
 			);
@@ -263,9 +273,9 @@ export function mount(
 				className={cn(
 					admin
 						? "isolate min-h-dvh bg-canvas [--bar:4.5rem] [--rail:15.5rem] md:grid md:grid-rows-[var(--bar)_1fr] md:grid-cols-[var(--rail)_minmax(0,1fr)]"
-						: "isolate mx-auto max-w-4xl px-4 md:px-6 pt-[calc(var(--tg-safe-top,0px)+1rem)] pb-[calc(var(--tg-safe-bottom,0px)+2rem)]",
+						: "isolate mx-auto max-w-4xl pl-[calc(var(--tg-safe-left,0px)+1rem)] pr-[calc(var(--tg-safe-right,0px)+1rem)] md:pl-[calc(var(--tg-safe-left,0px)+1.5rem)] md:pr-[calc(var(--tg-safe-right,0px)+1.5rem)] pt-[calc(var(--tg-safe-top,0px)+1rem)] pb-[calc(var(--tg-safe-bottom,0px)+2rem)]",
 					admin && compact && "md:[--rail:5rem]",
-					"max-md:pb-[calc(7rem+var(--tg-safe-bottom,0px))]",
+					!form && "max-md:pb-[calc(7rem+var(--tg-safe-bottom,0px))]",
 				)}
 			>
 				<a
@@ -276,7 +286,7 @@ export function mount(
 				</a>
 				<header
 					className={cn(
-						"flex items-center gap-3 max-[355px]:gap-2",
+						"flex items-center gap-3 max-[355px]:gap-2 md:max-lg:gap-2",
 						admin
 							? "sticky top-0 z-30 col-span-full min-h-(--bar) border-b border-divider bg-panel px-4 pt-(--tg-safe-top) md:ps-0 md:pe-6"
 							: "flex-wrap pb-2",
@@ -284,54 +294,88 @@ export function mount(
 				>
 					<span
 						className={cn(
-							"me-auto flex min-w-0 items-center gap-2",
+							"flex min-w-0 items-center gap-2",
+							showStore ? "shrink-0" : "me-auto",
+							admin && "md:h-full md:w-(--rail) md:border-e md:border-divider",
 							admin &&
-								"md:me-0 md:h-full md:w-(--rail) md:justify-center md:border-e md:border-divider",
+								(compact
+									? "md:justify-center"
+									: "md:justify-between md:ps-6 md:pe-3"),
 						)}
 					>
 						{/* The wordmark must not be narrower than 90px, so tight places show the symbol. */}
 						<img
 							src={mark}
 							className={cn(
-								"hidden size-9 max-[355px]:block",
-								admin && compact && "md:block",
+								"size-8 md:hidden",
+								!showStore && "min-[356px]:hidden",
 							)}
 							alt="Tijoratchi"
 						/>
 						<span
 							className={cn(
 								"max-[355px]:hidden",
+								showStore && "max-md:hidden",
 								admin && compact && "md:hidden",
 							)}
 						>
 							<img
 								src={logo}
 								alt="Tijoratchi"
-								className="h-auto w-26.5 md:w-44 dark:hidden"
+								className="h-auto w-26.5 md:w-40 dark:hidden"
 							/>
 							<img
 								src={logoDark}
 								alt="Tijoratchi"
-								className="hidden h-auto w-26.5 md:w-44 dark:block"
+								className="hidden h-auto w-26.5 md:w-40 dark:block"
 							/>
 						</span>
+						{admin && (
+							<button
+								type="button"
+								aria-pressed={compact}
+								aria-label={
+									lang === "ru" ? "Свернуть меню" : "Menyuni ixchamlash"
+								}
+								onClick={() => setCompact(!compact)}
+								className="hidden size-9 shrink-0 place-items-center rounded-sm text-muted hover:bg-panel-sunken hover:text-ink md:grid"
+							>
+								<NavIcon name={compact ? "expand" : "panel"} />
+							</button>
+						)}
 						{!admin && (
 							<span className="hidden type-heading text-muted sm:inline">
 								/ {t[app]}
 							</span>
 						)}
 					</span>
-					{admin && (
-						<div className="me-auto hidden min-w-0 items-center gap-3 ps-3 type-small text-muted md:flex">
-							<span className="hidden lg:inline">{t.admin} /</span>
-							{section !== t.admin && (
-								<span className="hidden lg:inline">{section} /</span>
+					{showStore && (
+						<div className="flex min-w-0 flex-1 items-center gap-2 md:ps-2 lg:ps-3">
+							<StoreSwitch stores={known} change={change} lang={lang} />
+							{named && !!known?.length && (
+								<span aria-hidden="true" className="text-muted">
+									·
+								</span>
 							)}
-							<strong className="truncate text-ink">{title}</strong>
+							{named && (
+								<h1
+									id="page-title"
+									className="m-0 min-w-0 truncate type-small font-semibold text-ink"
+								>
+									{title}
+								</h1>
+							)}
 						</div>
 					)}
-					{!telegram && language}
+					{!telegram && (
+						<div className={cn(showStore && "max-md:hidden")}>
+							{language("app-language")}
+						</div>
+					)}
 					{!telegram && theme}
+					{showStore && !known && (
+						<span className="hidden size-(--size-tap) md:block" />
+					)}
 					{known && (
 						<Account
 							ru={lang === "ru"}
@@ -350,77 +394,152 @@ export function mount(
 					)}
 				</header>
 				<div className={admin ? "contents" : "mt-3"}>
-					<Navigation
-						compact={compact}
-						onToggle={() => setCompact(!compact)}
-						admin={admin}
-						t={t}
-						ru={lang === "ru"}
-						backTo={options.backTo}
-						permissions={permissions}
-					/>
+					<div className={form ? "contents max-md:hidden" : "contents"}>
+						<Navigation
+							compact={compact}
+							admin={admin}
+							t={t}
+							ru={lang === "ru"}
+							backTo={options.backTo}
+							permissions={permissions}
+							waiting={showStore && (stores.isPending || !!pick)}
+						/>
+					</div>
 					<main
 						id="content"
 						ref={main}
 						tabIndex={-1}
+						aria-labelledby={named ? "page-title" : undefined}
 						className={cn(
 							"min-w-0 bg-canvas [overflow-wrap:anywhere]",
 							admin && "relative scroll-mt-(--bar) p-4 md:p-6 xl:p-8",
 						)}
 					>
-						<h1
-							className={cn(
-								"m-0 mb-4 type-title-lg text-ink",
-								!admin && page === "catalog" && "sr-only",
-								admin &&
-									(page === "home" || page === "create") &&
-									"lg:flex lg:min-h-15 lg:items-center lg:pe-84",
-							)}
-						>
-							{title}
-						</h1>
-						{admin && !signedOut && (page === "home" || page === "create") && (
-							<StorePanel lang={lang} create={page === "create"} />
-						)}
-						{admin && !signedOut && page === "menu" && (
-							<>
-								<Menu ru={lang === "ru"} t={t} permissions={permissions} />
-								{known && (
-									<Account
-										ru={lang === "ru"}
-										trigger={<Button variant="secondary" size="block" />}
-									>
-										<NavIcon name="account" />
-										{lang === "ru" ? "Аккаунт" : "Hisob"}
-									</Account>
+						{!named && !form && (
+							<h1
+								className={cn(
+									"m-0 mb-4 type-title-lg text-ink",
+									!admin && page === "catalog" && "sr-only",
 								)}
-							</>
+							>
+								{title}
+							</h1>
 						)}
-						{leave ? null : pick && page !== "invite" ? (
-							<output className="text-muted">
-								{lang === "ru" ? "Загрузка…" : "Yuklanmoqda…"}
+						{admin && !signedOut && page && settingsPages.includes(page) && (
+							<SettingsTabs
+								ru={lang === "ru"}
+								permissions={permissions}
+								waiting={waiting}
+							/>
+						)}
+						{admin && change.variables && change.error && (
+							<div className="mb-4">
+								<Failure
+									error={change.error}
+									lang={lang}
+									retry={() => change.mutate(change.variables)}
+								/>
+							</div>
+						)}
+						{loading && (
+							<output
+								data-page-loader
+								className="absolute inset-x-0 top-48 mx-auto size-8 rounded-full border-3 border-divider border-t-accent transition-opacity delay-300 duration-150 motion-safe:animate-spin starting:opacity-0"
+							>
+								<span className="sr-only">{label}</span>
 							</output>
-						) : admin && page === "invite" ? (
-							<AcceptInvitation ru={lang === "ru"} />
-						) : !admin && page && catalog ? (
-							catalog(lang === "ru", page)
-						) : page === "design" ? (
-							<Design lang={lang} />
-						) : page === "products" ? (
-							<ProductExample ru={lang === "ru"} />
-						) : admin && page && !["home", "create", "menu"].includes(page) ? (
-							<Workspace key={page} page={page} t={t} ru={lang === "ru"} />
-						) : (
-							page &&
-							!["home", "create", "menu"].includes(page) && (
-								<div className="flex min-h-60 flex-col items-center justify-center gap-3 rounded-md border border-divider bg-panel p-6 text-center text-muted">
-									<span className="rounded-full bg-accent-soft p-4 text-link">
-										<NavIcon name={page} />
-									</span>
-									<p>{t.empty}</p>
-								</div>
-							)
 						)}
+						<div className={cn(loading && "opacity-0")}>
+							{admin &&
+								!signedOut &&
+								(page === "home" || page === "create") && (
+									<StorePanel
+										lang={lang}
+										t={t}
+										create={page === "create"}
+										switching={switching || !!pick}
+									/>
+								)}
+							{admin && !signedOut && page === "menu" && (
+								<>
+									<Menu ru={lang === "ru"} t={t} permissions={permissions} />
+									{showStore && !telegram && (
+										<div className="mb-4 md:hidden">
+											{language("menu-language")}
+										</div>
+									)}
+									{known && (
+										<Account
+											ru={lang === "ru"}
+											trigger={<Button variant="secondary" size="block" />}
+										>
+											<NavIcon name="account" />
+											{lang === "ru" ? "Аккаунт" : "Hisob"}
+										</Account>
+									)}
+								</>
+							)}
+							{leave ? null : admin && page === "invite" ? (
+								<AcceptInvitation ru={lang === "ru"} />
+							) : !admin && page && catalog ? (
+								catalog(lang === "ru", page)
+							) : page === "design" ? (
+								waiting ? null : (
+									<Design key={store?.store_id} lang={lang} />
+								)
+							) : page === "products" || form ? (
+								store ? (
+									product ? (
+										<ProductPage
+											key={store.store_id + product}
+											store={store}
+											ru={lang === "ru"}
+											id={product}
+										/>
+									) : form ? (
+										<ProductForm
+											key={store.store_id}
+											store={store}
+											ru={lang === "ru"}
+										/>
+									) : (
+										<Products
+											key={store.store_id}
+											store={store}
+											ru={lang === "ru"}
+										/>
+									)
+								) : (
+									<NoStore
+										ru={lang === "ru"}
+										failed={stores.isError}
+										ready={!waiting}
+										retry={() => void stores.refetch()}
+									/>
+								)
+							) : admin &&
+								page &&
+								!["home", "create", "menu"].includes(page) ? (
+								<Workspace
+									key={page + (store?.store_id ?? "")}
+									page={page}
+									t={t}
+									ru={lang === "ru"}
+									store={store}
+									waiting={waiting}
+								/>
+							) : (
+								page &&
+								!["home", "create", "menu"].includes(page) && (
+									<div className="flex min-h-60 flex-col items-center justify-center gap-3 rounded-md border border-divider bg-panel p-6 text-center text-muted">
+										<span className="rounded-full bg-accent-soft p-4 text-link">
+											<NavIcon name={page} />
+										</span>
+										<p>{t.empty}</p>
+									</div>
+								)
+							)}
+						</div>
 					</main>
 				</div>
 				{telegram && (
@@ -435,7 +554,7 @@ export function mount(
 								<Dialog.Title className="m-0 type-heading text-ink">
 									{t.settings}
 								</Dialog.Title>
-								{language}
+								{language("telegram-language")}
 								<Dialog.Close
 									render={<Button variant="secondary" size="block" />}
 								>

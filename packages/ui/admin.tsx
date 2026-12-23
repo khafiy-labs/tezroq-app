@@ -2,7 +2,12 @@ import { NavIcon } from "./icons";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { buttonVariants } from "./button";
+import { cn } from "./cn";
+import { formatQuantity, moneyText } from "./format";
 import { KpiCard } from "./order";
+import { unitAfter } from "./product-form";
+import type { Store } from "./session";
+import { localized, OrderLink } from "./workspace";
 
 const grid = "my-6 grid gap-4 sm:grid-cols-2 2xl:grid-cols-4";
 export const groups = [
@@ -12,16 +17,17 @@ export const groups = [
 		["home", "orders", "products", "inventory", "reservations"],
 	],
 	["Xaridor", "Покупатель", ["customers", "addresses", "delivery"]],
-	["Hisob", "Учёт", ["finance", "transactions", "refunds", "reports"]],
-	["Biznes", "Бизнес", ["design", "staff", "integrations", "settings", "plan"]],
+	["Hisob", "Учёт", ["transactions", "refunds", "reports"]],
+	["Biznes", "Бизнес", ["integrations", "settings", "plan"]],
 ] as const;
+/** Pages with tabs of their own under "Sozlamalar". The menus show only the first one. */
+export const settingsPages = ["settings", "staff", "design"];
 export const extra = {
 	inventory: ["Ombor", "Склад"],
 	reservations: ["Bronlar", "Брони"],
 	customers: ["Mijozlar", "Клиенты"],
 	addresses: ["Manzillar", "Адреса"],
 	delivery: ["Yetkazish vazifalari", "Доставка"],
-	finance: ["Moliya", "Финансы"],
 	transactions: ["Tranzaksiyalar", "Транзакции"],
 	refunds: ["Refundlar", "Возвраты"],
 	reports: ["Hisobotlar", "Отчёты"],
@@ -43,7 +49,6 @@ const needs: Record<string, string> = {
 	customers: "customer.read",
 	addresses: "delivery.read",
 	delivery: "delivery.read",
-	finance: "finance.read",
 	transactions: "finance.read",
 	refunds: "finance.read",
 	reports: "report.read",
@@ -53,13 +58,7 @@ const needs: Record<string, string> = {
 	plan: "plan.manage",
 };
 /** Screens without a working API connection stay out of the menus. Their routes still open. */
-const unfinished = new Set([
-	"products",
-	"addresses",
-	"refunds",
-	"integrations",
-	"plan",
-]);
+const unfinished = new Set(["addresses", "refunds", "integrations", "plan"]);
 /** Hides screens only. The API checks every request. Unknown permissions show all screens. */
 export function canOpen(key: string, permissions?: string[]) {
 	if (unfinished.has(key)) return false;
@@ -71,19 +70,66 @@ export function canOpen(key: string, permissions?: string[]) {
 		);
 	return !needs[key] || permissions.includes(needs[key]);
 }
+export function SettingsTabs({
+	ru,
+	permissions,
+	waiting,
+}: {
+	ru: boolean;
+	permissions?: string[];
+	/** Hides the tabs until the permissions are known, so they do not move. */
+	waiting: boolean;
+}) {
+	const tabs = settingsPages.filter((key) => canOpen(key, permissions));
+	// An employee without the other pages needs no tabs.
+	if (tabs.length < 2) return null;
+	const [uz, rus] = extra.settings;
+	return (
+		<nav
+			aria-label={ru ? rus : uz}
+			className={cn(
+				"mb-4 flex gap-1 overflow-x-auto border-b border-divider",
+				waiting && "invisible",
+			)}
+		>
+			{tabs.map((key) => (
+				<Link
+					key={key}
+					to={"/" + key}
+					className="flex min-h-(--size-tap) shrink-0 items-center border-b-2 border-transparent px-3 type-small font-semibold text-muted no-underline hover:text-ink aria-[current=page]:border-link aria-[current=page]:text-link"
+				>
+					{key === "settings"
+						? ru
+							? "Магазины"
+							: "Do‘konlar"
+						: extra[key as keyof typeof extra][ru ? 1 : 0]}
+				</Link>
+			))}
+		</nav>
+	);
+}
 export function Menu({
 	ru,
 	t,
 	permissions,
+	home = true,
 }: {
 	ru: boolean;
 	t: Record<string, string>;
 	permissions?: string[];
+	/** The main page shows this menu without a link to itself. */
+	home?: boolean;
 }) {
 	const visible = groups
 		.map(
 			([uz, rus, keys]) =>
-				[uz, rus, keys.filter((key) => canOpen(key, permissions))] as const,
+				[
+					uz,
+					rus,
+					keys.filter(
+						(key) => (home || key !== "home") && canOpen(key, permissions),
+					),
+				] as const,
 		)
 		.filter(([, , keys]) => keys.length);
 	return (
@@ -122,7 +168,17 @@ const metrics = {
 };
 type Key = keyof typeof metrics;
 export type Snapshot = {
-	items: { Kind: Key; ID: string; Value: string; Day: number }[];
+	items: {
+		Kind: Key;
+		ID: string;
+		Value: string;
+		Day: number;
+		OrderID?: string;
+		ProductID?: string;
+		Name?: string;
+		Unit?: string;
+		Warehouse?: string;
+	}[];
 	orders: boolean;
 	finance: boolean;
 	stock: boolean;
@@ -134,21 +190,22 @@ const actions = [
 	["catalog.write", "products", "Mahsulot", "Товар"],
 	["order.create", "customers", "Mijoz", "Клиент"],
 	["finance.record", "transactions", "Kirim", "Приход"],
-	["finance.record", "finance", "Xarajat", "Расход"],
+	["finance.record", "transactions", "Xarajat", "Расход"],
 ] as const;
 export function Overview({
 	data,
 	ru,
+	store,
 	create,
 }: {
 	data: Snapshot;
 	ru: boolean;
+	store: Store;
 	create: boolean;
 }) {
 	const [filter, setFilter] = useState<Key>(
 		data.orders ? "tasks" : data.finance ? "handover" : "low",
 	);
-	const denied = ru ? "Нет доступа" : "Ruxsat yo‘q";
 	if (create) {
 		const allowed = actions.filter(
 			([permission, path]) => data.actions[permission] && canOpen(path),
@@ -161,9 +218,9 @@ export function Overview({
 								key={uz}
 								href={
 									import.meta.env.BASE_URL +
-									path +
-									"?create=" +
-									encodeURIComponent(uz)
+									(path === "products"
+										? "products/new"
+										: path + "?create=" + encodeURIComponent(uz))
 								}
 								className={
 									buttonVariants({ variant: "secondary" }) +
@@ -174,7 +231,9 @@ export function Overview({
 								{ru ? rus : uz}
 							</a>
 						))
-					: denied}
+					: ru
+						? "Нет доступа"
+						: "Ruxsat yo‘q"}
 			</section>
 		);
 	}
@@ -198,46 +257,83 @@ export function Overview({
 	function metric(key: Key, day = 0) {
 		return isCount(key)
 			? rows(key, day).length
-			: amount(key, day)
-					.toLocaleString(ru ? "ru" : "uz")
-					.replaceAll(",", " ");
+			: moneyText(String(amount(key, day)));
 	}
+	const currency =
+		data.currency === "UZS" ? (ru ? "сум" : "so‘m") : data.currency;
 	function total(key: Key, day = 0) {
-		return isCount(key)
-			? metric(key, day)
-			: metric(key, day) + " " + data.currency;
+		return isCount(key) ? metric(key, day) : metric(key, day) + " " + currency;
 	}
 	const sales = data.finance
 		? [amount("handover", 0), amount("handover", 1)]
 		: [];
 	const peak = sales.reduce((max, value) => (value > max ? value : max), 0n);
 	const i = ru ? 1 : 0;
+	function subject(row: Snapshot["items"][number]) {
+		if (row.Kind === "low") {
+			const name = row.Name || (ru ? "Товар" : "Mahsulot");
+			return (
+				<span className="grid min-w-0 gap-0.5">
+					{row.ProductID && data.actions["catalog.read"] ? (
+						<Link
+							to={"/products/" + encodeURIComponent(row.ProductID)}
+							className="font-semibold break-words text-link underline-offset-4 hover:underline"
+						>
+							{name}
+						</Link>
+					) : (
+						<span className="font-semibold break-words">{name}</span>
+					)}
+					{row.Warehouse && (
+						<span className="type-small text-muted">{row.Warehouse}</span>
+					)}
+				</span>
+			);
+		}
+		if (!row.OrderID) return <span>{metrics[row.Kind][i]}</span>;
+		return (
+			<span>
+				{ru ? "Заказ" : "Buyurtma"}{" "}
+				{data.orders ? (
+					<OrderLink
+						id={row.OrderID}
+						path={`stores/${encodeURIComponent(store.store_id)}/orders`}
+						ru={ru}
+						status={row.Kind === "tasks" ? row.Value : undefined}
+						editable={!!data.actions["order.update"]}
+					/>
+				) : (
+					<strong>#{row.OrderID.slice(-8)}</strong>
+				)}
+			</span>
+		);
+	}
+	function detail(row: Snapshot["items"][number]) {
+		if (row.Kind === "low")
+			return `${formatQuantity(row.Value)} ${unitAfter(row.Unit ?? "", ru)}`.trim();
+		if (row.Kind === "tasks") return localized(row.Value, ru);
+		// Each row of the new orders is one order, so a figure says nothing.
+		return row.Kind === "new" ? "" : `${moneyText(row.Value)} ${currency}`;
+	}
 	return (
 		<section>
-			<p className="mt-2 mb-0 type-small text-muted">
-				{ru
-					? "Сегодня и вчера · текущие задачи, долг и склад"
-					: "Bugun va kecha · joriy vazifalar, qarz va ombor"}
-			</p>
-			<div className="my-4 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:gap-4">
-				{keys.length
-					? keys.map((key) => (
-							<KpiCard
-								key={key}
-								icon={<NavIcon name={key} />}
-								label={metrics[key][i]}
-								value={metric(key)}
-								unit={isCount(key) ? undefined : data.currency}
-								pressed={filter === key}
-								onOpen={() => setFilter(key)}
-								delta={
-									["new", "handover", "receipt"].includes(key)
-										? `${ru ? "Вчера" : "Kecha"} · ${total(key, 1)}`
-										: undefined
-								}
-							/>
-						))
-					: denied}
+			<div className="mt-2 mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:gap-4">
+				{keys.map((key) => (
+					<KpiCard
+						key={key}
+						icon={<NavIcon name={key} />}
+						label={metrics[key][i]}
+						value={metric(key)}
+						unit={isCount(key) ? undefined : currency}
+						pressed={filter === key}
+						onOpen={() => setFilter(key)}
+						delta={
+							["new", "handover", "receipt"].includes(key)
+								? `${ru ? "Вчера" : "Kecha"} · ${total(key, 1)}`
+								: undefined
+						}
+					/>
+				))}
 			</div>
 			<div
 				className={data.finance && peak > 0n ? "grid gap-4 lg:grid-cols-2" : ""}
@@ -296,10 +392,10 @@ export function Overview({
 								{rows(filter).map((row) => (
 									<li
 										key={row.ID}
-										className="border-t border-divider py-2 first:border-t-0"
+										className="flex items-center justify-between gap-4 border-t border-divider py-3 first:border-t-0"
 									>
-										<span className="font-semibold">{row.ID}</span> ·{" "}
-										<span className="tabular-nums">{row.Value}</span>
+										{subject(row)}
+										<span className="shrink-0 tabular-nums">{detail(row)}</span>
 									</li>
 								))}
 							</ul>

@@ -22,9 +22,21 @@ for (const [app, link, title, missing] of [
 			);
 			if (app === "admin") {
 				const links = nav.getByRole("link");
-				await expect(links).toHaveCount(width < 768 ? 5 : 14);
+				await expect(links).toHaveCount(width < 768 ? 5 : 10);
+				if (width >= 768) {
+					for (const name of ["Menyu", "Yaratish"])
+						await expect(nav.getByRole("link", { name })).toBeHidden();
+					// Every page fits a laptop window without a scroll.
+					await page.setViewportSize({ width, height: 720 });
+					const list = nav.locator("> div");
+					expect(
+						await list.evaluate((el) => el.scrollHeight - el.clientHeight),
+					).toBe(0);
+					await page.setViewportSize({ width, height: 800 });
+				}
 				if (width < 768) {
-					await expect(nav.getByRole("link", { name: "Menyu" })).toBeVisible();
+					for (const name of ["Menyu", "Yaratish"])
+						await expect(nav.getByRole("link", { name })).toBeVisible();
 					await expect(links.locator("span:last-child")).toHaveCount(5);
 					const positions = await links.evaluateAll((items) =>
 						items.map((item) => {
@@ -48,17 +60,25 @@ for (const [app, link, title, missing] of [
 				"/site.webmanifest",
 			);
 			const language = page.getByRole("combobox", { name: "Til" });
+			await expect(language).toBeVisible();
 			await expect(language).toHaveCSS("padding-right", "36px");
 			await expect(
 				page.locator("header svg.lucide[aria-hidden=true]"),
-			).toHaveCount(3);
+			).toHaveCount(app === "admin" ? 4 : 3);
 			await expect(nav.locator("a svg.lucide")).toHaveCount(
-				app === "admin" ? 14 : 3,
+				app === "admin" ? 12 : 3,
 			);
 			const press = (key: string) => page.keyboard.press(key);
 			await press("Tab");
 			await expect(page.getByText("Asosiy mazmunga o‘tish")).toBeFocused();
 			await press("Tab");
+			// On wide screens the menu button is next to the logo, before the language.
+			if (app === "admin" && width >= 768) {
+				await expect(
+					page.getByRole("button", { name: "Menyuni ixchamlash" }),
+				).toBeFocused();
+				await press("Tab");
+			}
 			await press("ArrowDown");
 			await expect(page.locator("html")).toHaveAttribute("lang", "ru");
 			await press("Tab");

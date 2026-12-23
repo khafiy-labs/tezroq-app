@@ -74,19 +74,47 @@ for (const width of [360, 768, 1440]) {
 		await expect(page.locator("header")).toHaveCSS("width", width + "px");
 		const nav = page.getByRole("navigation");
 		if (width >= 768) {
-			const toggle = nav.getByRole("button", { name: "Menyuni ixchamlash" });
-			await toggle.click();
-			await expect(nav).toHaveCSS("width", "80px");
-			await toggle.click();
+			const header = page.locator("header");
+			const toggle = header.getByRole("button", { name: "Menyuni ixchamlash" });
+			for (const rail of [248, 80, 248]) {
+				await expect(nav).toHaveCSS("width", rail + "px");
+				const logos = header
+					.getByAltText("Tijoratchi")
+					.filter({ visible: true });
+				const button = await toggle.boundingBox();
+				if (!button) throw new Error("The button is hidden");
+				// The narrow sidebar has room for the button only.
+				await expect(logos).toHaveCount(rail === 80 ? 0 : 1);
+				if (rail !== 80) {
+					const logo = await logos.boundingBox();
+					if (!logo) throw new Error("The logo is hidden");
+					expect(button.x).toBeGreaterThanOrEqual(logo.x + logo.width);
+				}
+				expect(button.x + button.width).toBeLessThanOrEqual(rail);
+				await toggle.click();
+			}
 		}
 		const paths = await nav
 			.locator("a")
 			.evaluateAll((links) => links.map((a) => a.getAttribute("href") ?? "/"));
-		expect(paths).toHaveLength(14);
-		const hidden = ["/products", "/addresses", "/refunds", "/integrations"];
+		expect(paths).toHaveLength(12);
+		const hidden = [
+			"/staff",
+			"/design",
+			"/products/new",
+			"/addresses",
+			"/refunds",
+			"/integrations",
+		];
 		for (const path of [...paths, ...hidden, "/plan"]) {
 			await page.goto(origin + path);
-			await expect(page.locator("main h1")).toBeVisible();
+			const title = page.locator("header h1");
+			await expect(title).toBeVisible();
+			await expect(page.locator("h1")).toHaveCount(1);
+			expect(
+				await title.evaluate((el) => el.scrollWidth - el.clientWidth),
+				path,
+			).toBeLessThanOrEqual(0);
 			await expect(page.locator("main")).not.toContainText(
 				"Something went wrong",
 			);
@@ -115,3 +143,38 @@ test("filter orders and page through customers", async ({ page }) => {
 	await page.getByText("Oldingi").click();
 	await expect(page.locator("tbody")).toContainText("001");
 });
+for (const width of [360, 768, 1440])
+	test(`the page name fits next to the store list at ${width}`, async ({
+		page,
+	}) => {
+		const shop = (id: string, active: boolean) => ({
+			store_id: id,
+			organization_id: "org",
+			name: "Chilonzordagi katta do‘kon",
+			active,
+		});
+		await page.route("**/api/v1/stores", (route) =>
+			route.fulfill({
+				json: { stores: [shop("shop", true), shop("other", false)] },
+			}),
+		);
+		await page.setViewportSize({ width, height: 800 });
+		await page.goto(origin + "/delivery");
+		const title = page.getByRole("banner").getByRole("heading", { level: 1 });
+		await expect(title).toBeVisible();
+		await expect(title).toHaveText("Yetkazish vazifalari");
+		expect(
+			await title.evaluate((el) => el.scrollWidth - el.clientWidth),
+		).toBeLessThanOrEqual(0);
+		const store = await page
+			.getByRole("banner")
+			.getByLabel("Do‘kon")
+			.boundingBox();
+		const box = await title.boundingBox();
+		if (!store || !box) throw new Error("The store or page name is hidden");
+		expect(store.width).toBeGreaterThanOrEqual(80);
+		expect(box.x).toBeGreaterThan(store.x + store.width);
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth),
+		).toBe(width);
+	});

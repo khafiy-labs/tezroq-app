@@ -12,7 +12,9 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
 
 type result struct {
@@ -22,11 +24,7 @@ type result struct {
 
 func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		fail := func(status int, code string) {
-			w.WriteHeader(status)
-			json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": code}})
-		}
+		fail := func(status int, code string) { (&api.Error{Status: status, Code: code}).WriteError(w) }
 		if origin == "" || r.Header.Get("Origin") != origin {
 			fail(403, "INVALID_ORIGIN")
 			return
@@ -84,20 +82,23 @@ func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 			fail(500, "CREATE_FAILED")
 			return
 		}
-		w.WriteHeader(201)
-		json.NewEncoder(w).Encode(ids)
+		api.JSON(w, 201, ids)
 	}
 }
 
 func provision(ctx context.Context, tx pgx.Tx, user, name string, ids *result) error {
 	var branch string
-	err := tx.QueryRow(ctx, `SELECT set_config('app.organization_id',gen_random_uuid()::text,true),
- set_config('app.store_id',gen_random_uuid()::text,true), gen_random_uuid()::text`).Scan(&ids.Organization, &ids.Store, &branch)
+	err := tx.QueryRow(ctx, "SELECT gen_random_uuid()::text,gen_random_uuid()::text,gen_random_uuid()::text").Scan(&ids.Organization, &ids.Store, &branch)
 	if err != nil {
 		return err
 	}
+	if err = tenant.Scope(ctx, tx, ids.Organization, ids.Store); err != nil {
+		return err
+	}
+	if err = tenant.Audit(ctx, tx, user, middleware.GetReqID(ctx)); err != nil {
+		return err
+	}
 	batch := new(pgx.Batch)
-	batch.Queue(`SELECT set_config('app.actor_id',$1,true), set_config('app.request_id',$2,true)`, user, middleware.GetReqID(ctx))
 	batch.Queue("INSERT INTO tezroq.organizations(id,name) VALUES ($1,$2)", ids.Organization, name)
 	batch.Queue("INSERT INTO tezroq.stores(organization_id,id,name) VALUES ($1,$2,$3)", ids.Organization, ids.Store, name)
 	batch.Queue("INSERT INTO tezroq.branches(organization_id,store_id,id,name) VALUES ($1,$2,$3,'Asosiy filial')", ids.Organization, ids.Store, branch)

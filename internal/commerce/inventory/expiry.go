@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -51,7 +52,7 @@ func Sweep(ctx context.Context, p *pgxpool.Pool) error {
 }
 
 func expire(ctx context.Context, tx pgx.Tx, org, shop, id string) error {
-	if _, err := tx.Exec(ctx, `SELECT set_config('app.organization_id',$1,true),set_config('app.store_id',$2,true)`, org, shop); err != nil {
+	if err := tenant.Scope(ctx, tx, org, shop); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, "SELECT tezroq.lock_reservation_order($1,$2,$3)", org, shop, id); err != nil {

@@ -79,6 +79,10 @@ export function Invitations({
 				signal,
 			}),
 	});
+	const places = branches.data?.branches ?? [];
+	// There is nothing to choose in a store with one branch.
+	const only = places.length === 1;
+	const selected = only ? [places[0].id] : chosen;
 	const invite = useMutation({
 		mutationFn: () =>
 			request<Invitation>("staff/invitations", {
@@ -87,7 +91,7 @@ export function Invitations({
 				body: JSON.stringify({
 					email: email.trim().toLowerCase(),
 					role,
-					branch_ids: scoped ? chosen : [],
+					branch_ids: scoped ? selected : [],
 				}),
 			}),
 		onSuccess: () => {
@@ -150,17 +154,17 @@ export function Invitations({
 				</label>
 				<Button
 					type="submit"
-					disabled={invite.isPending || (scoped && !chosen.length)}
+					disabled={invite.isPending || (scoped && !selected.length)}
 					aria-busy={invite.isPending}
 				>
 					{ru ? "Пригласить" : "Taklif qilish"}
 				</Button>
-				{scoped && (
+				{scoped && !only && (
 					<fieldset className="m-0 flex flex-wrap gap-4 border-0 p-0 md:col-span-full">
 						<legend className="mb-2 p-0 type-small font-semibold">
 							{ru ? "Филиалы (минимум один)" : "Filiallar (kamida bitta)"}
 						</legend>
-						{branches.data?.branches?.map((branch) => (
+						{places.map((branch) => (
 							<label
 								key={branch.id}
 								className="flex items-center gap-2 type-small"

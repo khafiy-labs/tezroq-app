@@ -1,4 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import {
+	type QueryClient,
+	useIsMutating,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
 export type Language = "uz-Latn" | "ru";
@@ -7,6 +13,7 @@ export type Store = {
 	store_id: string;
 	active: boolean;
 	name: string;
+	slug?: string;
 	role?: string;
 	permissions?: string[];
 };
@@ -14,6 +21,7 @@ export class ApiError extends Error {
 	constructor(
 		readonly status: number,
 		readonly code?: string,
+		readonly fields: { path: string; value: string }[] = [],
 	) {
 		super();
 	}
@@ -118,12 +126,82 @@ async function renew() {
 	});
 }
 
-export async function request<T>(
+/** fetch does not report the progress of an upload, but XMLHttpRequest does. */
+function upload(
+	url: string,
+	file: Blob,
+	signal: AbortSignal,
+	onProgress: (percent: number) => void,
+) {
+	return new Promise<Response>((resolve, reject) => {
+		const xhr = new XMLHttpRequest();
+		const abort = () => xhr.abort();
+		xhr.open("POST", url);
+		xhr.setRequestHeader("Content-Type", file.type);
+		xhr.upload.onprogress = ({ loaded, total }) =>
+			onProgress(total ? Math.floor((loaded * 100) / total) : 0);
+		xhr.onload = () =>
+			resolve(new Response(xhr.responseText, { status: xhr.status }));
+		xhr.onerror = xhr.onabort = () => reject(new Error("No answer"));
+		xhr.onloadend = () => signal.removeEventListener("abort", abort);
+		signal.addEventListener("abort", abort);
+		if (signal.aborted) return reject(new Error("Aborted"));
+		xhr.send(file);
+	});
+}
+
+/** Sends the bytes of one file. */
+export function sendFile<T>(
+	path: string,
+	file: Blob,
+	signal: AbortSignal,
+	onProgress: (percent: number) => void,
+) {
+	return answer<T>(() => upload("/api/v1/" + path, file, signal, onProgress));
+}
+export function request<T>(
 	path: string,
 	init: RequestInit = {},
+	/** Reads the answer, for example when JSON.parse would lose digits. */
+	read?: (response: Response) => Promise<T>,
+) {
+	return answer<T>(
+		() => fetch("/api/v1/" + path, { cache: "no-store", ...init }),
+		read,
+	);
+}
+/** Every item of a list, page by page. The path can have a query. */
+export async function requestAll<T>(path: string, signal?: AbortSignal) {
+	const items: T[] = [];
+	let cursor = "";
+	do {
+		const page = await request<{ items: T[]; next_cursor?: string }>(
+			`${path}${path.includes("?") ? "&" : "?"}limit=100${cursor && "&cursor=" + encodeURIComponent(cursor)}`,
+			{ signal },
+		);
+		items.push(...page.items);
+		cursor = page.next_cursor ?? "";
+	} while (cursor);
+	return items;
+}
+function onConnection(notify: () => void) {
+	window.addEventListener("online", notify);
+	window.addEventListener("offline", notify);
+	return () => {
+		window.removeEventListener("online", notify);
+		window.removeEventListener("offline", notify);
+	};
+}
+/** False while the device has no network. */
+export function useOnline() {
+	return useSyncExternalStore(onConnection, () => navigator.onLine);
+}
+async function answer<T>(
+	start: () => Promise<Response>,
+	read: (response: Response) => Promise<T> = (response) => response.json(),
 ): Promise<T> {
 	const send = () =>
-		fetch("/api/v1/" + path, { cache: "no-store", ...init }).catch(() => {
+		start().catch(() => {
 			throw new ApiError(0);
 		});
 	const started = Date.now();
@@ -136,9 +214,13 @@ export async function request<T>(
 	if (response.status === 401) setSignedOut(true);
 	if (!response.ok) {
 		const body = await response.json().catch(() => undefined);
-		throw new ApiError(response.status, body?.error?.code);
+		throw new ApiError(
+			response.status,
+			body?.error?.code,
+			body?.error?.fields ?? [],
+		);
 	}
-	const data = await response.json();
+	const data = await read(response);
 	void renew();
 	return data;
 }
@@ -152,14 +234,44 @@ export function signOut(everywhere: boolean) {
 	});
 }
 
-export function useStores(lang: Language, enabled = true) {
+export function useStores(enabled = true) {
 	return useQuery({
-		queryKey: ["my-stores", lang],
+		queryKey: ["my-stores"],
 		enabled,
-		queryFn: ({ signal }) =>
-			request<{ stores: Store[] }>("stores", {
-				signal,
-				headers: { "Accept-Language": lang },
-			}),
+		queryFn: ({ signal }) => request<{ stores: Store[] }>("stores", { signal }),
 	});
+}
+
+type StoreKey = Pick<Store, "organization_id" | "store_id">;
+export async function openStore(
+	client: QueryClient,
+	{ organization_id, store_id }: StoreKey,
+) {
+	await request("session/store", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ organization_id, store_id }),
+	});
+	rememberStore(store_id);
+	client.setQueriesData<{ stores: Store[] }>(
+		{ queryKey: ["my-stores"] },
+		(data) =>
+			data && {
+				stores: data.stores.map((s) => ({
+					...s,
+					active: s.store_id === store_id,
+				})),
+			},
+	);
+}
+const switchKey = ["switch-store"];
+export function useSwitchStore() {
+	const client = useQueryClient();
+	return useMutation({
+		mutationKey: switchKey,
+		mutationFn: (store: StoreKey) => openStore(client, store),
+	});
+}
+export function useSwitching() {
+	return useIsMutating({ mutationKey: switchKey }) > 0;
 }

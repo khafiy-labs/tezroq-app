@@ -1,5 +1,5 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import { canOpen, groups } from "./admin";
+import { canOpen, groups, settingsPages } from "./admin";
 import { cn } from "./cn";
 
 import { NavIcon } from "./icons";
@@ -7,19 +7,20 @@ const primary = ["home", "orders", "create", "customers", "menu"];
 export function Navigation({
 	admin,
 	compact,
-	onToggle,
 	ru,
 	t,
 	backTo,
 	permissions,
+	waiting,
 }: {
 	admin: boolean;
 	compact: boolean;
-	onToggle: () => void;
 	ru: boolean;
 	t: Record<string, string>;
 	backTo?: string;
 	permissions?: string[];
+	/** Hides the links until the permissions are known, so they do not move. */
+	waiting: boolean;
 }) {
 	const path = useLocation().pathname;
 	function item(key: string) {
@@ -27,16 +28,22 @@ export function Navigation({
 		const classes = cn(
 			"group flex min-w-0 items-center gap-2 rounded-sm type-small font-medium text-muted no-underline hover:bg-panel-sunken hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-link aria-[current=page]:font-semibold",
 			admin
-				? "justify-center max-md:min-h-(--size-nav-bottom) max-md:aria-[current=page]:bg-transparent md:flex-row md:justify-start md:gap-3 md:px-3 md:py-2 md:text-start md:type-small"
+				? "justify-center max-md:min-h-(--size-nav-bottom) max-md:aria-[current=page]:bg-transparent md:flex-row md:justify-start md:gap-3 md:px-3 md:min-h-10 md:py-2 md:text-start md:type-body"
 				: "flex-1 justify-center px-3 py-3 max-md:min-h-(--size-tap)",
 			!admin &&
 				((key === "cart" && ["/checkout", "/confirm"].includes(path)) ||
 					(key === "history" && path === "/status")) &&
 				"bg-accent-soft text-link",
+			// Its other tabs have no link here.
+			admin &&
+				key === "settings" &&
+				settingsPages.includes(path.slice(1)) &&
+				"bg-accent-soft font-semibold text-link",
 			compact && "md:justify-center",
+			waiting && "invisible",
 			admin && !primary.includes(key) && "hidden md:flex",
-			key === "create" &&
-				"md:order-first md:mb-3 md:justify-center md:bg-accent md:text-on-accent md:hover:bg-accent-hover",
+			// The sidebar shows every page, and the pages have their own create buttons.
+			["menu", "create"].includes(key) && "md:hidden",
 		);
 		const content = (
 			<>
@@ -53,7 +60,7 @@ export function Navigation({
 						name={key}
 						className={cn(
 							"size-5 shrink-0 group-aria-[current=page]:stroke-[2.2]",
-							admin ? "max-md:size-6" : "max-md:size-[22px]",
+							admin ? "size-[22px] max-md:size-6" : "max-md:size-[22px]",
 						)}
 					/>
 				</span>
@@ -73,7 +80,7 @@ export function Navigation({
 				key={key}
 				title={t[key]}
 				to={to}
-				activeOptions={{ exact: true, includeSearch: false }}
+				activeOptions={{ exact: to === "/", includeSearch: false }}
 				className={classes}
 			>
 				{content}
@@ -95,38 +102,27 @@ export function Navigation({
 				"fixed inset-x-0 bottom-0 z-20 border-t border-divider bg-panel pb-[max(env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))]",
 				admin
 					? "grid auto-cols-fr grid-flow-col max-md:px-2 md:sticky md:inset-auto md:top-(--bar) md:flex md:h-[calc(100dvh-var(--bar))] md:flex-col md:gap-3 md:border-t-0 md:border-e md:py-3"
-					: "flex gap-2 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] md:static md:mb-4 md:rounded-md md:border md:p-1",
+					: "flex gap-2 pl-[calc(var(--tg-safe-left,0px)+0.5rem)] pr-[calc(var(--tg-safe-right,0px)+0.5rem)] pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] md:static md:mb-4 md:rounded-md md:border md:p-1",
 			)}
 		>
 			{admin ? (
-				<>
-					<div className="contents md:flex md:flex-1 md:flex-col md:gap-1 md:overflow-y-auto md:overscroll-contain md:px-3 md:[scrollbar-width:thin] md:[&_a]:shrink-0">
-						{sections.map(([uz, rus, keys]) => (
-							<div key={uz} className="contents">
-								<strong
-									className={cn(
-										"hidden px-3 pt-3 pb-1 type-caption text-muted md:block",
-										compact && "md:hidden",
-									)}
-								>
-									{ru ? rus : uz}
-								</strong>
-								{keys.map(item)}
-							</div>
-						))}
-						{item("menu")}
-					</div>
-					<button
-						type="button"
-						aria-pressed={compact}
-						aria-label={ru ? "Свернуть меню" : "Menyuni ixchamlash"}
-						onClick={onToggle}
-						className="mx-3 hidden shrink-0 items-center justify-center gap-2 rounded-sm border border-divider bg-panel py-2 type-small text-muted hover:bg-panel-sunken md:flex"
-					>
-						<NavIcon name={compact ? "expand" : "panel"} />
-						{!compact && (ru ? "Свернуть" : "Ixchamlash")}
-					</button>
-				</>
+				<div className="contents md:flex md:flex-1 md:flex-col md:gap-1 md:overflow-y-auto md:overscroll-contain md:px-3 md:[&_a]:shrink-0">
+					{sections.map(([uz, rus, keys]) => (
+						<div key={uz} className="contents">
+							<strong
+								className={cn(
+									"hidden px-3 pt-3 pb-1 type-caption text-muted md:block",
+									compact && "md:hidden",
+									waiting && "invisible",
+								)}
+							>
+								{ru ? rus : uz}
+							</strong>
+							{keys.map(item)}
+						</div>
+					))}
+					{item("menu")}
+				</div>
 			) : (
 				["catalog", "cart", "history"].map(item)
 			)}

@@ -15,7 +15,15 @@ paths:
         - {name: order, in: query, schema: {type: string}}
         - {name: status, in: query, schema: {type: string}}
       responses:
-        '200': {description: Page with items and next_cursor}
+        '200':
+          description: Page with items and next_cursor
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/SellerProduct'}}
+                  next_cursor: {type: string}
         default: {$ref: '#/components/responses/Error'}
     post:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Product'}}}}
@@ -28,7 +36,11 @@ paths:
       - {name: id, in: path, required: true, schema: {type: string}}
     get:
       responses:
-        '200': {description: Resource with version}
+        '200':
+          description: Resource with version
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProductDetail'}
         default: {$ref: '#/components/responses/Error'}
     patch:
       parameters: [{name: If-Match, in: header, required: true, schema: {type: string}, description: Version from detail GET}]
@@ -240,7 +252,7 @@ components:
     session: {type: apiKey, in: cookie, name: __Host-session}
   responses:
     Error:
-      description: Authentication (401), permission (403), missing (404), conflict including PRICE_CHANGED with current quote (409), invalid input or product limit (422), busy storefront (429)
+      description: Authentication (401), permission (403), missing (404), conflict including PRICE_CHANGED with current quote and SKU_TAKEN with the SKU in fields (409), invalid input or product limit (422), busy storefront (429)
       content:
         application/json:
           schema:
@@ -252,6 +264,14 @@ components:
                   code: {type: string}
                   message_key: {type: string}
                   request_id: {type: string}
+                  fields:
+                    type: array
+                    description: Empty unless code is SKU_TAKEN
+                    items:
+                      type: object
+                      properties:
+                        path: {type: string, description: Field name, example: sku}
+                        value: {type: string, description: SKU that is already in use, example: SHIRT-M}
   schemas:
     ShowcaseProduct:
       type: object
@@ -270,6 +290,72 @@ components:
                 currency: {type: string}
         price_varies: {type: boolean, description: True when variants have different prices}
         image_url: {type: string, description: 'Preview URL that is valid for 5 minutes, or an empty string'}
+    SellerProduct:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        category_id: {type: string, format: uuid}
+        unit: {type: string}
+        status: {type: string, enum: [draft, published, archived]}
+        price:
+          description: Lowest variant price, or null when no variant has a price
+          oneOf:
+            - type: 'null'
+            - type: object
+              properties:
+                amount_minor: {type: string, pattern: '^[0-9]+$'}
+                currency: {type: string}
+        price_varies: {type: boolean, description: True when variants have different prices}
+        cost:
+          description: Only for members with product.cost_read
+          oneOf:
+            - type: 'null'
+            - type: object
+              properties:
+                amount_minor: {type: string}
+                currency: {type: string}
+    ProductDetail:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        version: {type: string}
+        name: {type: string}
+        category_id: {type: string, format: uuid}
+        unit: {type: string}
+        status: {type: string, enum: [draft, published, archived]}
+        cost:
+          description: Only for members with product.cost_read
+          oneOf:
+            - type: 'null'
+            - type: object
+              properties:
+                amount_minor: {type: string}
+                currency: {type: string}
+        images: {type: array, description: Media IDs, items: {type: string, format: uuid}}
+        product_images:
+          type: array
+          description: 'Image links. Use id and version to replace or delete a link through /images/{id}.'
+          items:
+            type: object
+            required: [id, media_id, version]
+            properties:
+              id: {type: string, format: uuid}
+              media_id: {type: string, format: uuid}
+              version: {type: string, description: 'If-Match value for /images/{id}'}
+        variants:
+          type: array
+          items:
+            type: object
+            required: [id, sku, barcode, version, combination, price_minor, extras]
+            properties:
+              id: {type: string, format: uuid}
+              sku: {type: string}
+              barcode: {type: [string, 'null']}
+              version: {type: string, description: 'If-Match value for /variants/{id}'}
+              combination: {type: array, description: Alternating attribute names and values, items: {type: string}}
+              price_minor: {type: [string, 'null']}
+              extras: {type: object}
     Product:
       type: object
       description: Create a draft with category UUID, name, unit and SKU or variants. PATCH status separately.
@@ -286,7 +372,7 @@ components:
       type: object
       properties:
         sku: {type: string}
-        barcode: {type: string}
+        barcode: {type: string, description: An empty value in a variant PATCH removes the barcode. A missing field keeps it.}
         options: {type: object, additionalProperties: {type: string}}
     Variant:
       allOf:

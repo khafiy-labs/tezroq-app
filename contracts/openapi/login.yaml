@@ -7,6 +7,23 @@ servers:
   - url: /api/v1
 security: []
 paths:
+  /login:
+    servers:
+      - url: /
+    get:
+      operationId: loginPage
+      summary: Page opened from the login email. It verifies the link token and leads to the admin panel (no pagination)
+      responses:
+        '200':
+          description: Self-contained page. The token stays in the URL fragment and never reaches the server
+          headers:
+            Content-Security-Policy:
+              schema: {type: string}
+            X-Request-ID:
+              schema: {type: string}
+          content:
+            text/html:
+              schema: {type: string}
   /auth/email/request:
     post:
       operationId: emailLogin

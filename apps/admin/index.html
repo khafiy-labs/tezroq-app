@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="uz-Latn">
+<html lang="uz-Latn" class="overflow-y-scroll">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,18 +8,16 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/site.webmanifest">
   <meta name="theme-color" content="#15161A">
-  <link rel="stylesheet" href="/splash.css">
   <title>Tijoratchi</title>
 </head>
 <body>
-  <div id="root">
-    <div class="splash">
-      <div class="splash-pattern"></div>
-      <img class="splash-mark" src="/splash.svg" alt="">
-      <p role="status">Yuklanmoqda…</p>
-      <img class="splash-wordmark" src="/splash-wordmark.svg" alt="Tijoratchi">
-    </div>
+  <div id="loader" class="splash" data-loader>
+    <div class="splash-pattern"></div>
+    <div class="splash-mark"></div>
+    <p role="status">Yuklanmoqda…</p>
+    <img class="splash-wordmark" src="/splash-wordmark.svg" alt="Tijoratchi">
   </div>
+  <div id="root"></div>
   <script type="module" src="/main.tsx"></script>
 </body>
 </html>

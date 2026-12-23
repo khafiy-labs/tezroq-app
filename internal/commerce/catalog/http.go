@@ -5,14 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 	"io"
 	"net/http"
 	"strconv"
@@ -21,18 +22,6 @@ import (
 )
 
 type result map[string]any
-type problem struct {
-	status        int
-	code, request string
-	current       any
-}
-
-func (p problem) Error() string { return p.code }
-func (p problem) WriteError(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(p.status)
-	json.NewEncoder(w).Encode(result{"error": result{"code": p.code, "message_key": "catalog." + strings.ToLower(p.code), "request_id": p.request, "fields": []any{}}, "current": p.current})
-}
 
 var invalid = errors.New("invalid input")
 var conflict = errors.New("version conflict")
@@ -48,6 +37,7 @@ func failure(r *http.Request, out any, err error) error {
 	}
 	var db *pgconn.PgError
 	errors.As(err, &db)
+	var taken *SKUTakenError
 	status, code := 500, "CATALOG_FAILED"
 	switch {
 	case errors.Is(err, pricing.ErrPriceChanged):
@@ -58,6 +48,8 @@ func failure(r *http.Request, out any, err error) error {
 		status, code = 404, "NOT_FOUND"
 	case err == forbidden:
 		status, code = 403, "FORBIDDEN"
+	case errors.As(err, &taken):
+		status, code = 409, "SKU_TAKEN"
 	case err == conflict, db != nil && db.Code == "23505":
 		status, code = 409, "CONFLICT"
 	case err == invalid, err == ErrSearch, db != nil && (strings.HasPrefix(db.Code, "22") || strings.HasPrefix(db.Code, "23")):
@@ -66,12 +58,19 @@ func failure(r *http.Request, out any, err error) error {
 	if code != "PRICE_CHANGED" {
 		out = nil
 	}
-	return problem{status, code, middleware.GetReqID(r.Context()), out}
+	p := api.NewProblem(r, "catalog", status, code)
+	p.Extra = map[string]any{"current": out}
+	if taken != nil {
+		p.Fields = []any{result{"path": "sku", "value": taken.SKU}}
+	}
+	return p
 }
 
 type input struct {
 	Extras map[string]pricing.Extra `json:"extras"`
 	Product
+	// Barcode shadows Product.Barcode to tell an empty value from a missing one.
+	Barcode                 *string
 	ProductID               string  `json:"product_id"`
 	Parent                  *string `json:"parent_id"`
 	Media                   string  `json:"media_id"`
@@ -108,6 +107,9 @@ func sellerRequest(w http.ResponseWriter, r *http.Request, tx pgx.Tx, user strin
 		if dec.Decode(&b) != nil || dec.Decode(new(any)) != io.EOF {
 			return nil, invalid
 		}
+	}
+	if b.Barcode != nil {
+		b.Product.Barcode = *b.Barcode
 	}
 	for id, extra := range b.Extras {
 		if kind != "variants" || strings.TrimSpace(id) == "" || extra.Minor < 0 {
@@ -156,15 +158,7 @@ func Register(router chi.Router, h store.Handler) {
 	if h.DB != nil {
 		capacity = max(1, int(h.DB.Config().MaxConns)/2)
 	}
-	slots := make(chan struct{}, capacity)
-	public := func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case slots <- struct{}{}:
-			defer func() { <-slots }()
-		default:
-			problem{429, "RATE_LIMITED", middleware.GetReqID(r.Context()), nil}.WriteError(w)
-			return
-		}
+	public := api.NewLimiter(capacity).Wrap("catalog", "RATE_LIMITED", func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		var out any
 		var a Writer
@@ -177,7 +171,7 @@ func Register(router chi.Router, h store.Handler) {
 			if err := tx.QueryRow(ctx, "SELECT organization_id,id FROM tezroq.stores WHERE slug=$1", slug).Scan(&a.org, &a.shop); err != nil {
 				return err
 			}
-			_, err := tx.Exec(ctx, "SELECT set_config('app.organization_id',$1,true),set_config('app.store_id',$2,true)", a.org, a.shop)
+			err := tenant.Scope(ctx, tx, a.org, a.shop)
 			if err != nil {
 				return err
 			}
@@ -199,14 +193,14 @@ func Register(router chi.Router, h store.Handler) {
 			if transaction.Retryable(err) {
 				err = conflict
 			}
-			failure(r, nil, err).(problem).WriteError(w)
+			failure(r, nil, err).(api.Problem).WriteError(w)
 			return
 		}
 		a.signImages(ctx, h.Media, out)
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(out)
-	}
+	})
 	router.Get("/api/v1/shop/{slug}/products", public)
 	router.Get("/api/v1/shop/{slug}/products/{id}", public)
 }
@@ -276,8 +270,13 @@ func (a Writer) read(r *http.Request, kind string, public, cost bool) (any, erro
 		fields += ",CASE WHEN cost_minor IS NOT NULL THEN jsonb_build_object('amount_minor',cost_minor::text,'currency','UZS') END AS cost"
 	}
 	if kind == "products" {
+		private := ""
+		if !public {
+			private = ",'sku',sku,'barcode',barcode,'version',xmin::text"
+			fields += `,(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'media_id',media_id,'version',xmin::text) ORDER BY id),'[]') FROM tezroq.product_media WHERE product_id=products.id) AS product_images`
+		}
 		fields += `,ARRAY(SELECT media_id FROM tezroq.product_media WHERE product_id=products.id) AS images,
- (SELECT jsonb_agg(jsonb_build_object('id',id,'combination',combination,'price_minor',price_minor::text,'extras',extras)) FROM tezroq.variants WHERE product_id=products.id) AS variants`
+ (SELECT jsonb_agg(jsonb_build_object('id',id,'combination',combination,'price_minor',price_minor::text,'extras',extras` + private + `)) FROM tezroq.variants WHERE product_id=products.id) AS variants`
 	}
 	sql := "SELECT to_jsonb(x) FROM (SELECT id,xmin::text AS version," + fields + " FROM tezroq." + tables[kind] + " WHERE " + where
 	if id != "" {
@@ -312,7 +311,7 @@ func (a Writer) create(ctx context.Context, kind string, b input) (any, error) {
 	case "attributes":
 		err = a.tx.QueryRow(ctx, "INSERT INTO tezroq.attributes(organization_id,store_id,name) VALUES($1,$2,$3) RETURNING id", a.org, a.shop, b.Name).Scan(&id)
 	case "variants":
-		if err = a.add(ctx, b.ProductID, Variant{SKU: b.SKU, Barcode: b.Barcode, Options: b.Options}); err == nil {
+		if err = a.add(ctx, b.ProductID, Variant{SKU: b.SKU, Barcode: b.Product.Barcode, Options: b.Options}); err == nil {
 			err = a.tx.QueryRow(ctx, "UPDATE tezroq.variants SET price_minor=$2,extras=coalesce($3,'{}'::jsonb) WHERE sku=$1 RETURNING id", b.SKU, b.Price, b.Extras).Scan(&id)
 		}
 	case "images":
@@ -348,20 +347,25 @@ func (a Writer) edit(ctx context.Context, kind, id, match, method string, b inpu
 		return result{"id": copyID}, err
 	}
 	if method == "DELETE" {
-		var cleanup []string
+		var statements []string
 		switch kind {
 		case "products":
-			cleanup = []string{"DELETE FROM tezroq.option_values WHERE variant_id IN (SELECT id FROM tezroq.variants WHERE product_id=$1)", "DELETE FROM tezroq.variants WHERE product_id=$1", "DELETE FROM tezroq.product_media WHERE product_id=$1"}
+			statements = []string{"DELETE FROM tezroq.option_values WHERE variant_id IN (SELECT id FROM tezroq.variants WHERE product_id=$1)", "DELETE FROM tezroq.variants WHERE product_id=$1", "DELETE FROM tezroq.product_media WHERE product_id=$1", "DELETE FROM tezroq.products WHERE id=$1"}
 		case "variants":
-			cleanup = []string{"DELETE FROM tezroq.option_values WHERE variant_id=$1"}
+			statements = []string{"DELETE FROM tezroq.option_values WHERE variant_id=$1", "DELETE FROM tezroq.variants WHERE id=$1"}
+		case "categories":
+			statements = []string{"DELETE FROM tezroq.categories WHERE id=$1"}
+		case "attributes":
+			statements = []string{"DELETE FROM tezroq.attributes WHERE id=$1"}
+		case "images":
+			statements = []string{"DELETE FROM tezroq.product_media WHERE id=$1"}
 		}
-		for _, sql := range cleanup {
+		for _, sql := range statements {
 			if _, err := a.tx.Exec(ctx, sql, id); err != nil {
 				return nil, err
 			}
 		}
-		_, err := a.tx.Exec(ctx, "DELETE FROM "+table+" WHERE id=$1", id)
-		return result{"id": id}, err
+		return result{"id": id}, nil
 	}
 	var err error
 	switch kind {
@@ -389,7 +393,8 @@ func (a Writer) edit(ctx context.Context, kind, id, match, method string, b inpu
 			return nil, pgx.ErrNoRows
 		}
 	case "variants":
-		_, err = a.tx.Exec(ctx, "UPDATE tezroq.variants SET sku=coalesce(nullif($2,''),sku),barcode=coalesce(nullif($3,''),barcode),price_minor=coalesce($4,price_minor),extras=coalesce($5,extras) WHERE id=$1", id, b.SKU, b.Barcode, b.Price, b.Extras)
+		_, err = a.tx.Exec(ctx, "UPDATE tezroq.variants SET sku=coalesce(nullif($2,''),sku),barcode=CASE WHEN $3::text IS NULL THEN barcode ELSE nullif($3,'') END,price_minor=coalesce($4,price_minor),extras=coalesce($5,extras) WHERE id=$1", id, b.SKU, b.Barcode, b.Price, b.Extras)
+		err = skuTaken(err, b.SKU)
 	}
 	return result{"id": id}, err
 }

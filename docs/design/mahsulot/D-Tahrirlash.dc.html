@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>Tahrirlash, desktop</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/tezroq/tokens.css">
+<link rel="stylesheet" href="ds/tezroq/components/bundle.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito+Sans:opsz,wght@6..12,400;6..12,600;6..12,700&display=swap">
+<style>
+body{margin:0}
+a{color:var(--link)}a:hover{color:var(--accent-hover)}
+.nav a{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-radius:8px;color:var(--ink);text-decoration:none;font-weight:400}
+.nav a:hover{background:var(--panel-sunken);color:var(--ink)}
+.nav a[aria-current]{background:var(--accent-soft);color:var(--link);font-weight:600}
+.tz .tz-input,.tz .tz-btn{min-height:44px}
+.tz .tz-btn--icon{width:44px}
+.tz .tz-table .tz-input input{width:100%}
+.tz .tz-table tbody tr:hover td{background:transparent}
+</style>
+</helmet>
+<div class="tz" data-theme="{{theme}}" style="min-height: 2380px; background: var(--canvas); display: flex; flex-wrap: wrap; align-items: stretch">
+
+<aside style="flex: 1 0 240px; box-sizing: border-box; padding: 20px 12px; background: var(--panel); border-right: 1px solid var(--divider); display: flex; flex-direction: column; gap: 20px">
+<div style="padding: 0 12px">
+<sc-if value="{{isLight}}" hint-placeholder-val="{{ true }}"><img src="/_blob/7405ef83c66ecef55203cb02b1eba288" alt="Tezroq" style="display: block; width: 124px; height: auto"></sc-if>
+<sc-if value="{{isDark}}" hint-placeholder-val="{{ false }}"><img src="/_blob/85d683b848c4803352ac9efdd11b704b" alt="Tezroq" style="display: block; width: 124px; height: auto"></sc-if>
+</div>
+<nav class="nav" aria-label="Asosiy menyu" style="display: flex; flex-direction: column; gap: 2px">
+<div class="caption tz-muted" style="padding: 4px 12px">Operatsiyalar</div>
+<a href="#"><svg class="tz-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"></path></svg>Bosh sahifa</a>
+<a href="#"><svg class="tz-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6"></path></svg>Buyurtmalar</a>
+<a href="#" aria-current="page"><svg class="tz-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"></path></svg>Mahsulotlar</a>
+<a href="#"><svg class="tz-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9l9-6 9 6v12H3zM7 21v-8h10v8M7 17h10"></path></svg>Ombor</a>
+<div class="caption tz-muted" style="padding: 16px 12px 4px">Xaridor</div>
+<a href="#"><svg class="tz-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"></path></svg>Mijozlar</a>
+<div class="caption tz-muted" style="padding: 16px 12px 4px">Hisob</div>
+<a href="#"><svg class="tz-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path></svg>Hisobotlar</a>
+<div class="caption tz-muted" style="padding: 16px 12px 4px">Biznes</div>
+<a href="#"><svg class="tz-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"></path><circle cx="16" cy="7" r="2"></circle><circle cx="8" cy="17" r="2"></circle></svg>Sozlamalar</a>
+</nav>
+</aside>
+
+<div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+<main style="flex: 1; width: 100%; max-width: 1136px; box-sizing: border-box; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; gap: 24px">
+
+<header style="display: flex; flex-direction: column; gap: 4px">
+<a href="#" class="small" style="display: inline-flex; align-items: center; gap: 4px; min-height: 32px; align-self: flex-start; text-decoration: none; font-weight: 600"><svg class="tz-icon tz-icon--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>Mahsulotlar</a>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+<h1 class="title-lg" style="margin: 0; flex: 1 1 auto">Paxta ko‘ylak <span class="tz-badge tz-badge--success" style="vertical-align: middle; margin-left: 8px; letter-spacing: 0">E‘lon qilingan</span></h1>
+<button type="button" class="tz-btn tz-btn--secondary">Nusxalash</button><button type="button" class="tz-btn tz-btn--danger-soft">Arxivlash</button>
+</div>
+</header>
+
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px">
+<div style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+
+<section class="tz-card" style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px"><h2 class="heading" style="margin: 0">Rasmlar</h2><span class="tz-hint">Ixtiyoriy</span></div>
+<div style="display: flex; flex-wrap: wrap; gap: 12px">
+<div data-picture-slot style="width: 112px; height: 112px; border-radius: 8px; background: var(--panel-sunken); color: var(--muted); font-size: 13px; display: flex; align-items: center; justify-content: center">Old tomoni</div>
+<div data-picture-slot style="width: 112px; height: 112px; border-radius: 8px; background: var(--panel-sunken); color: var(--muted); font-size: 13px; display: flex; align-items: center; justify-content: center">Orqa tomoni</div>
+<button type="button" class="tz-drop" style="flex: 1 1 260px; min-height: 112px; justify-content: center; font: inherit; padding: 12px"><span><strong>Rasm tanlang</strong> yoki shu yerga tashlang</span><span class="tz-hint">JPG, PNG yoki WebP, har biri 10 MB gacha</span></button>
+</div>
+</section>
+
+<section class="tz-card" style="display: flex; flex-direction: column; gap: 16px">
+<h2 class="heading" style="margin: 0">Asosiy</h2>
+<div class="tz-field"><label class="tz-label" for="n">Nomi<span class="tz-req">*</span></label><div class="tz-input"><input id="n" required value="{{name}}" onChange="{{setName}}" placeholder="Masalan, Paxta ko‘ylak"></div></div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px">
+<div class="tz-field"><label class="tz-label" for="c">Kategoriya<span class="tz-req">*</span></label><div class="tz-input"><select id="c" value="{{cat}}" onChange="{{setCat}}" style="appearance: none"><option value="">Kategoriyani tanlang</option><option value="1">Erkaklar › Ko‘ylaklar</option><option value="2">Erkaklar › Shimlar</option><option value="3">Ayollar › Liboslar</option></select><svg class="tz-icon tz-icon--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></div></div>
+<div class="tz-field"><label class="tz-label" for="u">Birlik<span class="tz-req">*</span></label><div class="tz-input"><input id="u" required value="{{unit}}" onChange="{{setUnit}}"></div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><sc-for list="{{units}}" as="x" hint-placeholder-count="4"><button type="button" class="tz-chip" aria-pressed="{{x.on}}" onClick="{{x.pick}}">{{x.label}}</button></sc-for></div></div>
+<div class="tz-field"><label class="tz-label" for="s">{{skuLabel}}<span class="tz-req">*</span></label><div class="tz-input"><input id="s" required value="{{sku}}" onChange="{{setSku}}" style="font-family: var(--font-mono)"></div><span class="tz-hint">{{skuHint}}</span></div>
+<sc-if value="{{simple}}" hint-placeholder-val="{{ true }}"><div class="tz-field"><label class="tz-label" for="b">Shtrix-kod</label><div class="tz-input"><input id="b" inputmode="numeric" placeholder="Skanerlang yoki yozing" style="font-family: var(--font-mono)"></div></div></sc-if>
+</div>
+</section>
+
+<section class="tz-card" style="display: flex; flex-direction: column; gap: 16px">
+<h2 class="heading" style="margin: 0">{{priceTitle}}</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px">
+<div class="tz-field" style="max-width: 360px"><label class="tz-label" for="p">{{priceLabel}}</label><div class="tz-input tz-input--money"><input id="p" inputmode="numeric" value="{{price}}" onChange="{{setPrice}}" placeholder="0"><span class="tz-input__affix">so‘m</span></div><span class="tz-hint">{{priceHint}}</span></div>
+<sc-if value="{{simple}}" hint-placeholder-val="{{ true }}"><div class="tz-field"><label class="tz-label" for="q">Boshlang‘ich qoldiq</label><div class="tz-input tz-input--money"><input id="q" inputmode="decimal" placeholder="0"><span class="tz-input__affix">{{unit}}</span></div><span class="tz-hint">Ixtiyoriy. Chilonzor filiali omboriga yoziladi</span></div></sc-if>
+</div>
+</section>
+
+<section class="tz-card" style="display: flex; flex-direction: column; gap: 16px">
+<label style="display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; cursor: pointer"><span style="display: flex; flex-direction: column; gap: 2px"><span class="heading">Variantlar</span><span class="tz-hint">Rangi, o‘lchami yoki boshqa farqi bo‘lsa, yoqing</span></span><input type="checkbox" role="switch" class="tz-switch" style="flex: none" checked="{{variants}}" onChange="{{toggleVariants}}" aria-label="Variantlar"></label>
+<sc-if value="{{variants}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 20px; padding-top: 16px; border-top: 1px solid var(--divider)">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px"><strong style="width: 72px; font-weight: 600">Rang</strong><span class="tz-chip">Qora</span><span class="tz-chip">Oq</span><span class="tz-chip">Ko‘k</span><button type="button" class="tz-btn tz-btn--ghost tz-btn--sm">Qiymat qo‘shish</button></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px"><strong style="width: 72px; font-weight: 600">O‘lcham</strong><span class="tz-chip">S</span><span class="tz-chip">M</span><span class="tz-chip">L</span><span class="tz-chip">XL</span><button type="button" class="tz-btn tz-btn--ghost tz-btn--sm">Qiymat qo‘shish</button></div>
+<button type="button" class="tz-btn tz-btn--secondary" style="align-self: flex-start">Yana xususiyat qo‘shish</button>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h3 class="body-strong" style="margin: 0">Qaysilari sotuvda bor?</h3>
+<div class="tz-table-wrap"><table class="tz-table" style="width: 100%">
+<thead><tr><th scope="col" style="width: 24%">Rang</th><th scope="col" style="width: 19%">S</th><th scope="col" style="width: 19%">M</th><th scope="col" style="width: 19%">L</th><th scope="col" style="width: 19%">XL</th></tr></thead>
+<tbody><sc-for list="{{matrix}}" as="r" hint-placeholder-count="3"><tr><th scope="row" style="background: var(--panel); color: var(--ink); font-size: 14px; border-top: 1px solid var(--divider)">{{r.name}}</th><sc-for list="{{r.cells}}" as="k" hint-placeholder-count="4"><td><input type="checkbox" role="switch" class="tz-switch" checked="{{k.on}}" onChange="{{k.flip}}" aria-label="{{k.name}}"></td></sc-for></tr></sc-for></tbody>
+</table></div>
+<span class="tz-hint">12 tadan {{count}} tasi yoqilgan</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h3 class="body-strong" style="margin: 0">SKU, narx va qoldiq</h3>
+<div class="tz-table-wrap"><table class="tz-table" style="width: 100%; min-width: 700px; table-layout: fixed">
+<thead><tr><th scope="col" style="width: 13%">Variant</th><th scope="col" style="width: 29%">SKU *</th><th scope="col" style="width: 23%">Shtrix-kod</th><th scope="col" style="width: 22%; text-align: right">Narx, so‘m</th><th scope="col" style="width: 13%; text-align: right">Qoldiq</th></tr></thead>
+<tbody><sc-for list="{{rows}}" as="v" hint-placeholder-count="10"><tr><td style="font-weight: 600; white-space: nowrap">{{v.name}}</td><td><div class="tz-input"><input value="{{v.sku}}" onChange="{{v.setSku}}" aria-label="{{v.skuA}}" style="font: 400 13px/20px var(--font-mono)"></div></td><td><div class="tz-input"><input aria-label="{{v.barA}}" inputmode="numeric" style="font: 400 13px/20px var(--font-mono)"></div></td><td><div class="tz-input tz-input--money"><input value="{{v.price}}" onChange="{{v.setPrice}}" placeholder="0" aria-label="{{v.priceA}}"></div></td><td><div class="tz-num" style="text-align: right">{{v.stock}}</div></td></tr></sc-for></tbody>
+</table></div>
+</div>
+</div>
+</sc-if>
+</section>
+
+<section class="tz-card" style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px"><div style="display: flex; flex-direction: column; gap: 2px"><h2 class="heading" style="margin: 0">Qo‘shimchalar</h2><span class="tz-hint">Xaridor pul to‘lab qo‘shadigan narsa, masalan, sovg‘a qutisi</span></div><button type="button" class="tz-btn tz-btn--secondary" onClick="{{addAddon}}">Qo‘shimcha qo‘shish</button></div>
+<sc-for list="{{addons}}" as="a" hint-placeholder-count="0"><div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding-top: 12px; border-top: 1px solid var(--divider)">
+<label class="tz-field" style="flex: 2 1 180px"><span class="tz-label">Nomi</span><span class="tz-input"><input placeholder="Sovg‘a qutisi"></span></label>
+<label class="tz-field" style="flex: 1 1 150px"><span class="tz-label">Narxi</span><span class="tz-input tz-input--money"><input placeholder="0" inputmode="numeric"><span class="tz-input__affix">so‘m</span></span></label>
+<label class="tz-field" style="flex: 1 1 170px"><span class="tz-label">Hisoblash</span><span class="tz-input"><select><option>Har birlikka</option><option>Satrga bir marta</option></select></span></label>
+<button type="button" class="tz-btn tz-btn--ghost tz-btn--icon" aria-label="Qo‘shimchani olib tashlash" onClick="{{a.remove}}"><svg class="tz-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"></path></svg></button>
+</div></sc-for>
+</section>
+</div>
+
+<aside style="flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+<div class="tz-card" style="display: flex; flex-direction: column; gap: 8px">
+<h2 class="heading" style="margin: 0">Tannarx</h2>
+<div class="amount-lg tz-num">112&nbsp;000&nbsp;so‘m</div>
+<p class="tz-hint" style="margin: 0">Faqat o‘qiladi. Uni ruxsati bor xodimlar ko‘radi</p>
+</div>
+<div class="tz-card" style="display: flex; flex-direction: column; gap: 8px">
+<h2 class="heading" style="margin: 0">Variantni o‘zgartirish</h2>
+<p class="tz-hint" style="margin: 0">Yaratilgan variantning rangi va o‘lchami o‘zgarmaydi. Uni o‘chirib, yangisini qo‘shing.</p>
+</div>
+</aside>
+</div>
+</main>
+
+<footer style="position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--divider)">
+<div style="max-width: 1136px; box-sizing: border-box; margin: 0 auto; padding: 12px 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px">
+<span class="tz-hint" role="status" style="flex: 1 1 200px">{{saveNote}}</span>
+<button type="button" class="tz-btn" disabled="{{blocked}}" onClick="{{save}}">O‘zgarishlarni saqlash</button>
+</div>
+</footer>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1440,"height":2380}}'>
+const AXIS_A = ['Qora', 'Oq', 'Ko‘k'], AXIS_B = ['S', 'M', 'L', 'XL'];
+const CODE = { 'Qora': 'QOR', 'Oq': 'OQ', 'Ko‘k': 'KOK' };
+class Component extends DCLogic {
+state = { name: 'Paxta ko‘ylak', cat: '1', unit: 'dona', sku: 'KOY-014', price: '189\u00a0000', variants: true, off: { 'Oq XL': true, 'Ko‘k S': true }, skus: {}, prices: { 'Qora XL': '199\u00a0000', 'Ko‘k XL': '199\u00a0000' }, addons: [], saved: false };
+money(v) { return v.replace(/\D/g, '').replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0'); }
+renderVals() {
+const s = this.state, theme = this.props.theme ?? 'light';
+const set = (o) => this.setState({ ...o, saved: false });
+const combos = AXIS_A.flatMap((a) => AXIS_B.map((b) => ({ a, b, name: a + ' ' + b })));
+const live = combos.filter((c) => !s.off[c.name]);
+const priceOf = (n) => s.prices[n] ?? s.price;
+const priced = s.variants ? live.length > 0 && live.every((c) => priceOf(c.name)) : !!s.price;
+const items = [['Nomi', !!s.name.trim()], ['Kategoriya', !!s.cat], ['Birlik', !!s.unit.trim()], ['SKU', !!s.sku.trim()], ['Sotuv narxi', priced]];
+const ready = items.every((i) => i[1]);
+return {
+theme, isLight: theme !== 'dark', isDark: theme === 'dark',
+name: s.name, cat: s.cat, unit: s.unit, sku: s.sku, price: s.price, variants: s.variants, simple: !s.variants,
+setName: (e) => set({ name: e.target.value }), setCat: (e) => set({ cat: e.target.value }), setUnit: (e) => set({ unit: e.target.value }), setSku: (e) => set({ sku: e.target.value }),
+setPrice: (e) => set({ price: this.money(e.target.value) }),
+toggleVariants: () => set({ variants: !s.variants }),
+units: ['dona', 'kg', 'litr', 'metr'].map((label) => ({ label, on: s.unit === label ? 'true' : 'false', pick: () => set({ unit: label }) })),
+skuLabel: s.variants ? 'SKU boshlanishi' : 'SKU',
+skuHint: s.variants ? 'Har bir variantga rang va o‘lcham qo‘shiladi' : 'Do‘konda takrorlanmaydi',
+priceTitle: s.variants ? 'Narx' : 'Narx va qoldiq',
+priceLabel: s.variants ? 'Umumiy narx' : 'Sotuv narxi',
+priceHint: s.variants ? 'Hamma variantga yoziladi, jadvalda alohida o‘zgartirsa bo‘ladi' : '1 ' + (s.unit || 'birlik') + ' uchun. E‘lon qilish uchun kerak',
+matrix: AXIS_A.map((a) => ({ name: a, cells: AXIS_B.map((b) => { const n = a + ' ' + b; return { name: n, on: !s.off[n], flip: () => set({ off: { ...s.off, [n]: !s.off[n] } }) }; }) })),
+count: live.length,
+rows: live.map((c) => ({ name: c.name, sku: s.skus[c.name] ?? s.sku + '-' + CODE[c.a] + '-' + c.b, setSku: (e) => set({ skus: { ...s.skus, [c.name]: e.target.value } }), price: priceOf(c.name), setPrice: (e) => set({ prices: { ...s.prices, [c.name]: this.money(e.target.value) } }), skuA: c.name + ' SKU', barA: c.name + ' shtrix-kodi', priceA: c.name + ' narxi', stock: { S: 6, M: 12, L: 9, XL: 4 }[c.b] })),
+addons: s.addons.map((id) => ({ id, remove: () => set({ addons: s.addons.filter((x) => x !== id) }) })),
+addAddon: () => set({ addons: [...s.addons, Date.now()] }),
+checks: items.map(([label, ok]) => ({ label, state: ok ? 'Tayyor' : 'Kiritilmagan', path: ok ? 'M5 12l5 5L20 7' : 'M12 6v7M12 17v.5', dot: { display: 'grid', placeItems: 'center', width: '24px', height: '24px', flex: 'none', borderRadius: '50%', background: ok ? 'var(--success-soft)' : 'var(--warning-soft)', color: ok ? 'var(--success)' : 'var(--warning)' } })),
+railNote: ready ? 'Hammasi tayyor. E‘lon qilingach, mahsulot vitrinada ko‘rinadi va qoralamaga qaytmaydi.' : 'Qoralamani hozir ham saqlash mumkin. E‘lon qilish uchun yetishmaganini kiriting.',
+saveNote: s.saved ? 'O‘zgarishlar saqlandi' : 'Saqlanmagan o‘zgarishlar bor',
+save: () => this.setState({ saved: true }),
+blocked: !ready
+};
+}
+}
+</script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -12,29 +13,16 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
 
-type problem struct {
-	status  int
-	request string
-	code    string
-}
-
-func (p problem) Error() string { return http.StatusText(p.status) }
-func (p problem) WriteError(w http.ResponseWriter) {
-	code := strings.ReplaceAll(strings.ToUpper(p.Error()), " ", "_")
-	if p.code != "" {
-		code = p.code
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(p.status)
-	json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message_key": "inventory." + strings.ToLower(code), "request_id": p.request, "fields": []any{}}})
+func problem(r *http.Request, status int, code string) api.Problem {
+	return api.NewProblem(r, "inventory", status, code)
 }
 func failure(r *http.Request, err error) error {
 	if transaction.Retryable(err) {
@@ -47,9 +35,9 @@ func failure(r *http.Request, err error) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, ErrPending):
-		return problem{409, middleware.GetReqID(r.Context()), "REQUEST_IN_PROGRESS"}
+		return problem(r, 409, "REQUEST_IN_PROGRESS")
 	case errors.Is(err, ErrStock):
-		return problem{409, middleware.GetReqID(r.Context()), "INSUFFICIENT_STOCK"}
+		return problem(r, 409, "INSUFFICIENT_STOCK")
 	case errors.Is(err, ErrConflict):
 		status = 409
 	case errors.Is(err, ErrDenied):
@@ -59,18 +47,18 @@ func failure(r *http.Request, err error) error {
 	case errors.Is(err, ErrInvalid), errors.As(err, &db) && strings.HasPrefix(db.Code, "22"):
 		status = 422
 	}
-	return problem{status, middleware.GetReqID(r.Context()), ""}
+	return problem(r, status, "")
 }
 
 const root = "/api/v1/stores/{store_id}/inventory"
 
 func Register(router chi.Router, h store.Handler) {
-	register(router, h, make(chan struct{}, 64))
+	register(router, h, api.NewLimiter(64))
 }
 
-func register(router chi.Router, h store.Handler, slots chan struct{}) {
+func register(router chi.Router, h store.Handler, slots api.Limiter) {
 	for _, route := range []struct{ method, path string }{
-		{"GET", ""}, {"GET", "/movements"}, {"GET", "/reservations"}, {"GET", "/stock-reviews"}, {"POST", "/movements"},
+		{"GET", ""}, {"GET", "/movements"}, {"GET", "/reservations"}, {"GET", "/stock-reviews"}, {"GET", "/warehouses"}, {"POST", "/movements"},
 	} {
 		path := route.path
 		write := route.method == "POST"
@@ -78,14 +66,7 @@ func register(router chi.Router, h store.Handler, slots chan struct{}) {
 		if write {
 			status = http.StatusCreated
 		}
-		router.MethodFunc(route.method, root+path, func(w http.ResponseWriter, r *http.Request) {
-			select {
-			case slots <- struct{}{}:
-				defer func() { <-slots }()
-			default:
-				problem{429, middleware.GetReqID(r.Context()), ""}.WriteError(w)
-				return
-			}
+		router.MethodFunc(route.method, root+path, slots.Wrap("inventory", "", func(w http.ResponseWriter, r *http.Request) {
 			h.SellerStatus(w, r, write, status, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
 				if chi.URLParam(r, "store_id") != s.StoreID {
 					return nil, failure(r, pgx.ErrNoRows)
@@ -108,7 +89,7 @@ func register(router chi.Router, h store.Handler, slots chan struct{}) {
 				err := Apply(r.Context(), tx, user, s.OrganizationID, s.StoreID, r.Header.Get("Idempotency-Key"), Movement{Kind: b.Kind, Warehouse: b.Warehouse, Variant: b.Variant, Quantity: b.Quantity})
 				return b, failure(r, err)
 			})
-		})
+		}))
 	}
 }
 
@@ -119,7 +100,7 @@ func list(r *http.Request, tx pgx.Tx, user string, s *login.Seller, path string)
 	if q.Has("limit") {
 		limit, _ = strconv.Atoi(q.Get("limit"))
 	}
-	if warehouse == "" || limit < 1 || limit > 100 {
+	if warehouse == "" && path != "/warehouses" || limit < 1 || limit > 100 {
 		return nil, ErrInvalid
 	}
 	org, shop := s.OrganizationID, s.StoreID
@@ -130,6 +111,18 @@ func list(r *http.Request, tx pgx.Tx, user string, s *login.Seller, path string)
 	if err != nil {
 		return nil, err
 	}
+	if path == "/warehouses" {
+		if !member.Can(access.InventoryRead, access.Target{}) {
+			return nil, ErrDenied
+		}
+		var branches []string // Nil means every branch.
+		if member.Permissions[access.InventoryRead] != access.ScopeStore {
+			branches = member.BranchList()
+		}
+		return page(ctx, tx, `SELECT w.name||'/'||w.id AS k,w.id,w.name,b.name AS branch_name
+ FROM tezroq.warehouses w JOIN tezroq.branches b ON (b.organization_id,b.store_id,b.id)=(w.organization_id,w.store_id,w.branch_id)
+ WHERE w.organization_id=$1 AND w.store_id=$2 AND ($3::text[] IS NULL OR w.branch_id=ANY($3::text[]::uuid[]))`, org, shop, branches, q.Get("cursor"), limit)
+	}
 	var branch string
 	if err = tx.QueryRow(ctx, "SELECT branch_id FROM tezroq.warehouses WHERE organization_id=$1 AND store_id=$2 AND id=$3", org, shop, warehouse).Scan(&branch); err != nil {
 		return nil, err
@@ -139,9 +132,14 @@ func list(r *http.Request, tx pgx.Tx, user string, s *login.Seller, path string)
 	}
 	// Each query produces one unique, immutable sort key per visible row.
 	var query string
+	var extra []any
 	switch path {
 	case "":
 		query = `SELECT variant_id::text AS k,variant_id,on_hand::text,reserved::text,(on_hand-reserved)::text AS available FROM tezroq.stock_balances WHERE organization_id=$1 AND store_id=$2 AND warehouse_id=$3`
+		if product := q.Get("product_id"); product != "" {
+			query += ` AND variant_id IN (SELECT id FROM tezroq.variants WHERE organization_id=$1 AND store_id=$2 AND product_id=$6::text::uuid)`
+			extra = append(extra, product)
+		}
 	case "/movements":
 		var at time.Time
 		var id pgtype.UUID
@@ -186,7 +184,15 @@ func list(r *http.Request, tx pgx.Tx, user string, s *login.Seller, path string)
 		warehouse = branch
 		query = `SELECT stock_review_at::text||'/'||id AS k,id AS order_id,stock_review_at FROM tezroq.orders WHERE organization_id=$1 AND store_id=$2 AND branch_id=$3 AND stock_review_at IS NOT NULL`
 	}
-	rows, err := tx.Query(ctx, "SELECT k,to_jsonb(x)-'k' FROM ("+query+") x WHERE k>$4 ORDER BY k LIMIT $5", org, shop, warehouse, q.Get("cursor"), limit+1)
+	return page(ctx, tx, query, org, shop, warehouse, q.Get("cursor"), limit, extra...)
+}
+
+// page runs a query whose unique column k orders the rows and is the cursor.
+// The query filters by organization $1, store $2 and filter $3. The extra
+// arguments start at $6.
+func page(ctx context.Context, tx pgx.Tx, query, org, shop string, filter any, cursor string, limit int, extra ...any) (any, error) {
+	args := append([]any{org, shop, filter, cursor, limit + 1}, extra...)
+	rows, err := tx.Query(ctx, "SELECT k,to_jsonb(x)-'k' FROM ("+query+") x WHERE k>$4 ORDER BY k LIMIT $5", args...)
 	if err != nil {
 		return nil, err
 	}

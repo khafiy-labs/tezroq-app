@@ -8,8 +8,10 @@ import (
 	"slices"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
 
 type Writer struct {
@@ -28,14 +30,33 @@ func Open(ctx context.Context, tx pgx.Tx, actor, org, shop string) (Writer, erro
 	if !m.Allows(access.CatalogWrite) {
 		return Writer{}, errors.New("catalog.write required")
 	}
-	_, err = tx.Exec(ctx, "SELECT set_config('app.actor_id',$1,true)", actor)
-	return Writer{tx, org, shop}, err
+	return Writer{tx, org, shop}, tenant.Actor(ctx, tx, actor)
 }
 
 type Variant struct {
 	SKU, Barcode string
 	Options      map[string]string
 }
+
+// SKUTakenError reports a SKU that another variant in the store already uses.
+type SKUTakenError struct {
+	SKU string
+	err error
+}
+
+func (e *SKUTakenError) Error() string { return "SKU is taken: " + e.err.Error() }
+func (e *SKUTakenError) Unwrap() error { return e.err }
+
+// skuTaken names the SKU when err violates the unique SKU constraint. Other
+// errors, including a repeated option combination, pass through unchanged.
+func skuTaken(err error, sku string) error {
+	var db *pgconn.PgError
+	if errors.As(err, &db) && db.Code == "23505" && db.ConstraintName == "variants_organization_id_store_id_sku_key" {
+		return &SKUTakenError{sku, err}
+	}
+	return err
+}
+
 type Product struct {
 	Category, Name, Unit string
 	Images               []string
@@ -93,7 +114,7 @@ func (w Writer) add(ctx context.Context, id string, v Variant) error {
 	err := w.tx.QueryRow(ctx, `INSERT INTO tezroq.variants(organization_id,store_id,product_id,sku,barcode,combination)
  VALUES($1,$2,$3,$4,nullif($5,''),$6) RETURNING id`, w.org, w.shop, id, v.SKU, v.Barcode, pairs).Scan(&variant)
 	if err != nil {
-		return err
+		return skuTaken(err, v.SKU)
 	}
 	for _, k := range keys {
 		_, err = w.tx.Exec(ctx, `INSERT INTO tezroq.attributes(organization_id,store_id,name) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, w.org, w.shop, k)

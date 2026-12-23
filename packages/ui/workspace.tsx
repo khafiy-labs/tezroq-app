@@ -4,17 +4,23 @@ import {
 	QueryClient,
 	QueryClientProvider,
 	useQuery,
+	useQueryClient,
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { type CSSProperties, useId, useRef, useState } from "react";
 import { Button } from "./button";
+import { cn } from "./cn";
 import { controlClass, Select, StatusBadge } from "./components";
 import { formatMoney } from "./format";
 import { NavIcon } from "./icons";
+import { useLoading } from "./loader";
 import { type Invitation, Invitations } from "./invitations";
+import { useWarehouses } from "./product-stock";
+import { StoreForm } from "./store-form";
 import { ApiError, request, type Store } from "./session";
 
 type Row = Record<string, unknown>;
+type Result = { data: Row; path: string; permissions: string[] };
 type Column = [string, string, string];
 type Source = { path: string; list?: string; columns: Column[] };
 const status: Column = ["status", "Holat", "Статус"];
@@ -79,7 +85,6 @@ const sources: Record<string, Source> = {
 		],
 	},
 	transactions: journal,
-	finance: journal,
 	reports: {
 		path: "reports/sales",
 		list: "customers",
@@ -145,33 +150,195 @@ const labels = new Map<string, [string, string]>([
 	["finance", ["Moliya", "Финансы"]],
 	["warehouse", ["Ombor", "Склад"]],
 ]);
-function localized(value: string, ru: boolean) {
+export function localized(value: string, ru: boolean) {
 	return labels.get(value)?.[ru ? 1 : 0] ?? value;
 }
-function OrderLink({
+// Completion also needs a full payment and a handover, which this screen does not record.
+const steps: Record<string, [string, string, string]> = {
+	pending: ["confirmed", "Tasdiqlash", "Подтвердить"],
+	confirmed: ["processing", "Tayyorlashni boshlash", "Начать подготовку"],
+	processing: ["ready", "Tayyor", "Готов"],
+};
+type OrderDetail = {
+	lines: { sku: string; name: string; quantity: string; unit: string }[];
+	currency: string;
+	total_minor: string;
+	status: string;
+	version: number;
+	required_advance_minor?: string;
+	contact?: string;
+	recipient_name?: string;
+	recipient_phone?: string;
+	address?: string;
+};
+/** Moves an order to its next status or cancels it. */
+function OrderActions({
+	order,
+	path,
+	ru,
+	done,
+}: {
+	order: OrderDetail;
+	path: string;
+	ru: boolean;
+	done: () => Promise<unknown>;
+}) {
+	const [busy, setBusy] = useState(false);
+	const [cancelling, setCancelling] = useState(false);
+	const [reason, setReason] = useState("");
+	const [error, setError] = useState<number>();
+	// A retry after a lost answer repeats the key, so the change applies once.
+	const sent = useRef({ body: "", key: "" });
+	const step = steps[order.status];
+	async function move(status: string, why: string) {
+		const body = JSON.stringify({
+			expected_version: order.version,
+			status,
+			reason: why,
+		});
+		if (sent.current.body !== body)
+			sent.current = { body, key: crypto.randomUUID() };
+		setBusy(true);
+		setError(undefined);
+		try {
+			await request(path + "/transitions", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": sent.current.key,
+				},
+				body,
+			});
+			setCancelling(false);
+			await done();
+		} catch (e) {
+			setError(e instanceof ApiError ? e.status : 500);
+		} finally {
+			setBusy(false);
+		}
+	}
+	if (!step && order.status !== "ready") return null;
+	const advance = order.required_advance_minor ?? "0";
+	return (
+		<div className="grid gap-3">
+			{order.status === "pending" && advance !== "0" && (
+				<p className="m-0 type-small text-muted">
+					{ru ? "Нужна предоплата: " : "Kerakli avans: "}
+					{display(advance, "required_advance_minor", order.currency, ru)}
+				</p>
+			)}
+			{error !== undefined && (
+				<p role="alert" className="m-0 text-danger">
+					{error === 409
+						? ru
+							? "Не выполнено. Заказ уже изменён, бронь истекла или не внесена предоплата."
+							: "Bajarilmadi. Buyurtma o‘zgargan, bron muddati tugagan yoki avans kiritilmagan."
+						: error === 403
+							? ru
+								? "Нет доступа"
+								: "Ruxsat yo‘q"
+							: ru
+								? "Не удалось сохранить. Повторите."
+								: "Saqlanmadi. Qayta urining."}
+				</p>
+			)}
+			{cancelling ? (
+				<form
+					className="grid gap-3"
+					onSubmit={(e) => {
+						e.preventDefault();
+						void move("cancelled", reason.trim());
+					}}
+				>
+					<label className="type-small font-semibold">
+						{ru ? "Причина отмены" : "Bekor qilish sababi"}
+						<input
+							required
+							pattern=".*\S.*"
+							maxLength={200}
+							className={controlClass}
+							value={reason}
+							onChange={(e) => setReason(e.target.value)}
+						/>
+					</label>
+					<div className="flex flex-wrap gap-2">
+						<Button type="submit" variant="danger" disabled={busy}>
+							{ru ? "Отменить заказ" : "Buyurtmani bekor qilish"}
+						</Button>
+						<Button
+							variant="secondary"
+							disabled={busy}
+							onClick={() => setCancelling(false)}
+						>
+							{ru ? "Назад" : "Orqaga"}
+						</Button>
+					</div>
+				</form>
+			) : (
+				<div className="flex flex-wrap gap-2">
+					{step && (
+						<Button
+							disabled={busy}
+							onClick={() => void move(step[0], "Admin panel")}
+						>
+							{step[ru ? 2 : 1]}
+						</Button>
+					)}
+					<Button
+						variant="secondary"
+						disabled={busy}
+						onClick={() => setCancelling(true)}
+					>
+						{ru ? "Отменить" : "Bekor qilish"}
+					</Button>
+				</div>
+			)}
+		</div>
+	);
+}
+/** The order number. It opens the order beside the page. */
+export function OrderLink({
 	id,
 	path,
 	ru,
+	status,
+	editable,
 }: {
 	id: string;
 	path: string;
 	ru: boolean;
+	/** The status that the list shows, if it shows one. */
+	status?: string;
+	editable: boolean;
 }) {
 	const [open, setOpen] = useState(false);
+	const moved = useRef(false);
+	const client = useQueryClient();
 	const detail = useQuery({
 		queryKey: [path, id],
 		enabled: open,
 		retry: false,
 		gcTime: 0,
 		queryFn: ({ signal }) =>
-			request<{
-				lines: { sku: string; name: string; quantity: string; unit: string }[];
-				currency: string;
-				total_minor: string;
-			}>(path + "/" + encodeURIComponent(id), { signal }),
+			request<OrderDetail>(path + "/" + encodeURIComponent(id), { signal }),
 	});
 	return (
-		<Dialog.Root open={open} onOpenChange={setOpen}>
+		<Dialog.Root
+			open={open}
+			onOpenChange={(next) => {
+				setOpen(next);
+				// Show a changed status in the list. Refreshing it earlier would close this window.
+				if (
+					!next &&
+					(moved.current ||
+						(status && detail.data && detail.data.status !== status))
+				) {
+					moved.current = false;
+					void client.invalidateQueries({ queryKey: ["orders"] });
+					void client.invalidateQueries({ queryKey: ["dashboard"] });
+				}
+			}}
+		>
 			<Dialog.Trigger
 				className="cursor-pointer font-semibold text-link underline-offset-4 hover:underline"
 				title={id}
@@ -194,7 +361,7 @@ function OrderLink({
 					</Dialog.Description>
 					{detail.isError ? (
 						<p role="alert">{ru ? "Ошибка загрузки" : "Yuklashda xato"}</p>
-					) : detail.isFetching || !detail.data ? (
+					) : detail.isPending ? (
 						<p>{ru ? "Загрузка…" : "Yuklanmoqda…"}</p>
 					) : (
 						<>
@@ -218,6 +385,36 @@ function OrderLink({
 									ru,
 								)}
 							</strong>
+							{[
+								[ru ? "Контакт" : "Kontakt", detail.data.contact],
+								[
+									ru ? "Получатель" : "Qabul qiluvchi",
+									[detail.data.recipient_name, detail.data.recipient_phone]
+										.filter(Boolean)
+										.join(", "),
+								],
+								[ru ? "Адрес" : "Manzil", detail.data.address],
+							].map(
+								([label, value]) =>
+									value && (
+										<div key={label}>
+											<span className="type-small text-muted">{label}</span>
+											<div className="break-words">{value}</div>
+										</div>
+									),
+							)}
+							{editable && (
+								<OrderActions
+									key={detail.data.version}
+									order={detail.data}
+									path={path + "/" + encodeURIComponent(id)}
+									ru={ru}
+									done={() => {
+										moved.current = true;
+										return detail.refetch();
+									}}
+								/>
+							)}
 						</>
 					)}
 				</Dialog.Popup>
@@ -249,8 +446,15 @@ function display(value: unknown, key: string, currency: unknown, ru: boolean) {
 	if (key === "active") return value ? (ru ? "Выбран" : "Tanlangan") : "—";
 	return String(value);
 }
-type Props = { page: string; t: Record<string, string>; ru: boolean };
-export function Workspace({ page, t, ru }: Props) {
+type Props = {
+	page: string;
+	t: Record<string, string>;
+	ru: boolean;
+	store?: Store;
+	/** True while the active store is not known. */
+	waiting: boolean;
+};
+export function Workspace({ page, t, ru, store, waiting }: Props) {
 	const [client] = useState(() => new QueryClient());
 	const link = related[page];
 	if (link)
@@ -263,43 +467,85 @@ export function Workspace({ page, t, ru }: Props) {
 				</Link>
 			</section>
 		);
+	const editable =
+		page === "settings" &&
+		!waiting &&
+		(store?.permissions?.includes("store.settings_update") ?? true);
 	return (
-		<QueryClientProvider client={client}>
-			<Records page={page} ru={ru} t={t} source={sources[page]} />
-		</QueryClientProvider>
+		<div className="grid min-w-0 gap-4">
+			{/* Outside of the provider: a save changes the store list of the shell. */}
+			{editable && store && (
+				<StoreForm
+					store={store}
+					ru={ru}
+					onSaved={() => void client.invalidateQueries()}
+				/>
+			)}
+			<QueryClientProvider client={client}>
+				<Records
+					page={page}
+					ru={ru}
+					t={t}
+					source={sources[page]}
+					store={store}
+					waiting={waiting}
+				/>
+			</QueryClientProvider>
+		</div>
 	);
 }
-function Records({ page, ru, t, source }: Props & { source: Source }) {
+function Records({
+	page,
+	ru,
+	t,
+	source,
+	store,
+	waiting,
+}: Props & { source: Source }) {
 	const warehouse = page === "inventory" || page === "reservations";
 	const report = page === "reports";
 	const [field, setField] = useState(() =>
-		report ? new Intl.DateTimeFormat("sv-SE").format(new Date()) : "",
+		report
+			? new Intl.DateTimeFormat("sv-SE").format(new Date())
+			: // The product page links to the stock of one warehouse.
+				(warehouse && new URLSearchParams(location.search).get("warehouse")) ||
+				"",
 	);
 	const [history, setHistory] = useState<string[]>([]);
 	const cursor = history.at(-1) ?? "";
 	const [query, setQuery] = useState("");
 	const [filter, setFilter] = useState("");
-	const ready = warehouse
-		? /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(field)
-		: !report || !!field;
-	const records = useQuery({
-		queryKey: [page, field, cursor, ru],
-		enabled: ready,
+	const warehouseId = useId();
+	const warehouses = useWarehouses(store, warehouse && !waiting);
+	const places = warehouses.data;
+	// A link can name a warehouse that is not open to the employee. Only a listed one is selected.
+	const picked =
+		places?.length === 1
+			? places[0].id
+			: places?.some(({ id }) => id === field)
+				? field
+				: "";
+	const value = warehouse ? picked : field;
+	const ready = warehouse || report ? !!value : true;
+	const records = useQuery<Result>({
+		queryKey: [page, value, cursor, ru],
+		enabled: ready && !waiting,
 		retry: false,
 		gcTime: 0,
+		// Keep the rows during a page or language change. Rows of another warehouse or day do not stay.
+		placeholderData: (old, query) =>
+			query?.queryKey[1] === value ? old : undefined,
 		queryFn: async ({ signal }) => {
 			const init = {
 				signal,
 				headers: { "Accept-Language": ru ? "ru" : "uz-Latn" },
 			};
-
-			const result = await request<{ stores: Store[] }>("stores", init);
-			const store = result.stores.find((s) => s.active);
-			if (!store && page !== "settings") throw new ApiError(409);
+			const settings = page === "settings";
+			if (!store && !settings) throw new ApiError(409);
 			const params = new URLSearchParams();
 			if (cursor) params.set("cursor", cursor);
-			if (warehouse) params.set("warehouse_id", field);
-			if (report) params.set("day", field);
+			if (warehouse) params.set("warehouse_id", value);
+			if (report) params.set("day", value);
 			const path =
 				page === "staff"
 					? "staff"
@@ -307,27 +553,34 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 						encodeURIComponent(store?.store_id ?? "") +
 						"/" +
 						source.path;
-			const data: Row =
-				page === "settings"
-					? result
-					: await request<Row>(path + (params.size ? "?" + params : ""), init);
+			const data = await request<Row>(
+				settings ? "stores" : path + (params.size ? "?" + params : ""),
+				init,
+			);
 			if (!Array.isArray(data[source.list ?? "items"])) throw new Error();
 			return {
 				data,
 				path,
-				store: store?.name,
 				permissions: store?.permissions ?? [],
 			};
 		},
 	});
-	const data =
-		records.isFetching || records.error ? undefined : records.data?.data;
+	const data = records.error ? undefined : records.data?.data;
+	const loading =
+		waiting ||
+		(warehouse && !!store && warehouses.isPending) ||
+		(ready && !data && !records.error);
+	useLoading(loading);
+	const noWarehouses = warehouse && !!warehouses.error && !places;
+	const failure = !warehouse
+		? records.error
+		: !store
+			? new ApiError(409)
+			: noWarehouses
+				? warehouses.error
+				: records.error;
 	const error =
-		records.error instanceof ApiError
-			? records.error.status
-			: records.error
-				? 500
-				: undefined;
+		failure instanceof ApiError ? failure.status : failure ? 500 : undefined;
 	const rows = (data?.[source.list ?? "items"] ?? []) as Row[];
 	const next = typeof data?.next_cursor === "string" ? data.next_cursor : "";
 	const index = ru ? 2 : 1;
@@ -350,54 +603,56 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 	const search = ru ? "Поиск на странице" : "Sahifada qidirish";
 	return (
 		<div className="grid min-w-0 gap-4">
-			<div className="flex flex-wrap items-center gap-3">
-				{records.data?.store && (
-					<span className="me-auto flex items-center gap-2 type-small font-semibold text-muted">
-						<NavIcon name="store" />
-						{records.data?.store}
-					</span>
-				)}
-				{(warehouse || report) && (
-					<label className="flex min-w-0 flex-wrap items-center gap-2 type-small font-semibold">
-						{warehouse ? (ru ? "ID склада" : "Ombor ID") : ru ? "Дата" : "Sana"}
-						<input
-							type={warehouse ? "text" : "date"}
-							className={controlClass + " mt-0 w-auto"}
-							value={field}
-							onChange={(e) => {
-								setHistory([]);
-								setFilter("");
-								setField(e.target.value.trim());
-							}}
-						/>
+			{warehouse && (places?.length ?? 0) > 1 && (
+				<div className="grid min-w-0 gap-2 sm:max-w-80">
+					<label htmlFor={warehouseId} className="type-small font-semibold">
+						{ru ? "Склад" : "Ombor"}
 					</label>
-				)}
-				<Button
-					variant="secondary"
-					disabled={!ready || (!data && !error)}
-					onClick={() => void records.refetch()}
-				>
-					<RefreshCw
-						aria-hidden="true"
-						size={16}
-						strokeWidth={1.8}
-						className={
-							records.isFetching ? "motion-safe:animate-spin" : undefined
-						}
+					<Select
+						id={warehouseId}
+						value={value}
+						onChange={(e) => {
+							setHistory([]);
+							setFilter("");
+							setField(e.target.value);
+						}}
+					>
+						<option value="" disabled>
+							{ru ? "Выберите склад" : "Omborni tanlang"}
+						</option>
+						{places?.map(({ id, name, branch_name }) => (
+							<option key={id} value={id}>
+								{branch_name} › {name}
+							</option>
+						))}
+					</Select>
+				</div>
+			)}
+			{report && (
+				<label className="flex min-w-0 flex-wrap items-center gap-2 type-small font-semibold">
+					{ru ? "Дата" : "Sana"}
+					<input
+						type="date"
+						className={controlClass + " mt-0 w-auto"}
+						value={field}
+						onChange={(e) => {
+							setHistory([]);
+							setFilter("");
+							setField(e.target.value.trim());
+						}}
 					/>
-					{ru ? "Обновить" : "Yangilash"}
-				</Button>
-			</div>
-			{page === "staff" && records.data && !records.error && (
+				</label>
+			)}
+			{page === "staff" && store && !records.error && (
 				<Invitations
-					items={(records.data.data.invitations ?? []) as Invitation[]}
-					permissions={records.data.permissions}
+					items={(data?.invitations ?? []) as Invitation[]}
+					permissions={store.permissions ?? []}
 					ru={ru}
 					label={(role) => localized(role, ru)}
 					refresh={() => void records.refetch()}
 				/>
 			)}
-			{report && data && (
+			{report && !records.error && (
 				<>
 					<div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
 						{totals.map((col) => (
@@ -407,12 +662,12 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 							>
 								<div className="type-small text-muted">{col[index]}</div>
 								<strong className="type-heading tabular-nums">
-									{display(data[col[0]], col[0], data.currency, ru)}
+									{display(data?.[col[0]], col[0], data?.currency, ru)}
 								</strong>
 							</div>
 						))}
 					</div>
-					{!!(data.cost_incomplete || data.journal_warning) && (
+					{!!(data?.cost_incomplete || data?.journal_warning) && (
 						<p role="alert" className="text-warning">
 							{ru
 								? "Проверьте себестоимость и журнал операций."
@@ -426,12 +681,30 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 					<strong className="me-auto type-heading">
 						{report
 							? t.customers
-							: page === "finance"
+							: page === "transactions"
 								? t.transactions
-								: t[page]}
-						{data && " · " + visible.length}
+								: ru
+									? "На странице"
+									: "Sahifada"}
+						{" · "}
+						{visible.length}
 					</strong>
-					{data && (
+					<Button
+						variant="secondary"
+						disabled={!ready || loading}
+						onClick={() => void records.refetch()}
+					>
+						<RefreshCw
+							aria-hidden="true"
+							size={16}
+							strokeWidth={1.8}
+							className={
+								records.isFetching ? "motion-safe:animate-spin" : undefined
+							}
+						/>
+						{ru ? "Обновить" : "Yangilash"}
+					</Button>
+					{!records.error && (
 						<>
 							<span className="relative w-full sm:w-56">
 								<Search
@@ -449,8 +722,9 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 									onChange={(e) => setQuery(e.target.value)}
 								/>
 							</span>
-							{!!(statuses.length || filter) && (
+							{source.columns.includes(status) && (
 								<Select
+									className="min-h-(--size-control) py-2 type-small"
 									aria-label={status[index]}
 									value={filter}
 									onChange={(e) => setFilter(e.target.value)}
@@ -469,7 +743,14 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 					)}
 				</div>
 				<div className="overflow-x-auto">
-					<table className="w-full border-collapse text-start type-table">
+					<table
+						aria-busy={loading}
+						style={{ "--cols": source.columns.length } as CSSProperties}
+						className={cn(
+							"w-full table-fixed border-collapse text-start type-table transition-opacity sm:min-w-[calc(var(--cols)*7rem)]",
+							records.isPlaceholderData && "opacity-60",
+						)}
+					>
 						<thead className="border-y border-divider bg-panel-sunken text-muted max-sm:sr-only">
 							<tr>
 								{source.columns.map((c) => (
@@ -505,7 +786,7 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 										return (
 											<td
 												key={k}
-												className="sm:max-w-72 sm:min-w-28 sm:px-4 sm:py-4 tabular-nums first:font-semibold max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-4 max-sm:text-end"
+												className="sm:px-4 sm:py-4 tabular-nums first:font-semibold max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-4 max-sm:text-end"
 											>
 												<span
 													aria-hidden="true"
@@ -518,6 +799,10 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 														path={records.data.path}
 														id={value}
 														ru={ru}
+														status={String(row.status)}
+														editable={records.data.permissions.includes(
+															"order.update",
+														)}
 													/>
 												) : k === "status" || k === "role" ? (
 													<StatusBadge
@@ -551,7 +836,7 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 						</tbody>
 					</table>
 				</div>
-				{!visible.length && (
+				{!loading && !visible.length && (
 					<div
 						className="flex min-h-56 flex-col items-center justify-center gap-3 p-5 text-center text-muted"
 						role={error ? "alert" : "status"}
@@ -559,19 +844,7 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 						<span className="rounded-md bg-accent-soft p-3 text-link">
 							<NavIcon name={page} />
 						</span>
-						{!ready ? (
-							warehouse ? (
-								ru ? (
-									"Введите UUID склада"
-								) : (
-									"Ombor UUID raqamini kiriting"
-								)
-							) : ru ? (
-								"Выберите дату"
-							) : (
-								"Sanani tanlang"
-							)
-						) : error === 401 || error === 409 ? (
+						{error === 401 || error === 409 ? (
 							<Link className="text-link" to="/">
 								{ru ? "Войти и выбрать магазин" : "Kirish va do‘kon tanlash"} →
 							</Link>
@@ -581,17 +854,42 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 							) : (
 								"Ruxsat yo‘q"
 							)
+						) : noWarehouses ? (
+							<>
+								{ru
+									? "Не удалось загрузить список складов"
+									: "Omborlar ro‘yxati yuklanmadi"}
+								<Button
+									variant="secondary"
+									size="sm"
+									onClick={() => void warehouses.refetch()}
+								>
+									{ru ? "Повторить" : "Qayta urinish"}
+								</Button>
+							</>
 						) : error ? (
 							ru ? (
 								"Не удалось загрузить данные"
 							) : (
 								"Ma’lumotlarni yuklab bo‘lmadi"
 							)
-						) : !data ? (
+						) : warehouse && !places?.length ? (
 							ru ? (
-								"Загрузка…"
+								"Нет доступного склада"
 							) : (
-								"Yuklanmoqda…"
+								"Siz uchun ochiq ombor yo‘q"
+							)
+						) : !ready ? (
+							warehouse ? (
+								ru ? (
+									"Выберите склад"
+								) : (
+									"Omborni tanlang"
+								)
+							) : ru ? (
+								"Выберите дату"
+							) : (
+								"Sanani tanlang"
 							)
 						) : query || filter ? (
 							ru ? (
@@ -608,7 +906,7 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 					<div className="flex items-center justify-end gap-3 p-4">
 						<Button
 							variant="secondary"
-							disabled={!cursor}
+							disabled={!cursor || records.isPlaceholderData}
 							onClick={() => {
 								setHistory(history.slice(0, -1));
 								setFilter("");
@@ -620,7 +918,7 @@ function Records({ page, ru, t, source }: Props & { source: Source }) {
 						</Button>
 						{history.length + 1}
 						<Button
-							disabled={!next}
+							disabled={!next || records.isPlaceholderData}
 							onClick={() => {
 								setHistory([...history, next]);
 								setFilter("");

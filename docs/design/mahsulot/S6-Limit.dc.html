@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>Mahsulot limiti tugagan (422)</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/tezroq/tokens.css">
+<link rel="stylesheet" href="ds/tezroq/components/bundle.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito+Sans:opsz,wght@6..12,400;6..12,600;6..12,700&display=swap">
+<style>
+body{margin:0}
+a{color:var(--link)}a:hover{color:var(--accent-hover)}
+.tz .tz-input,.tz .tz-btn{min-height:44px}
+.tz .tz-btn--icon{width:44px;flex:none}
+.tz .tz-table tbody tr:hover td{background:transparent}
+</style>
+</helmet>
+<div class="tz" data-theme="light" style="position: relative; width: 390px; min-height: 844px; background: var(--canvas); display: flex; flex-direction: column">
+
+<header style="display: flex; align-items: center; gap: 4px; min-height: 56px; box-sizing: border-box; padding: 6px 16px 6px 4px; background: var(--panel); border-bottom: 1px solid var(--divider)"><button type="button" class="tz-btn tz-btn--ghost tz-btn--icon" aria-label="Mahsulotlarga qaytish" style="color: var(--ink)"><svg class="tz-icon" viewBox="0 0 24 24" aria-hidden="true" style=""><path d="M15 5l-7 7 7 7"></path></svg></button><h1 class="heading" style="margin: 0; flex: 1; min-width: 0">Yangi mahsulot</h1><span class="tz-badge">Qoralama</span></header>
+<main style="flex: 1; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div role="alert" style="display: flex; gap: 12px; padding: 12px 16px; border-radius: var(--radius-md); background: var(--warning-soft); color: var(--warning)"><svg class="tz-icon" viewBox="0 0 24 24" aria-hidden="true" style="margin-top: 1px"><path d="M12 3l10 18H2zM12 10v5M12 18v.5"></path></svg><div style="flex: 1; display: flex; flex-direction: column; gap: 4px"><strong style="font-weight: 600">Mahsulot limiti tugagan</strong><span style="color: var(--ink)">Bu mahsulot saqlanmadi. Yozganlaringiz shu sahifada turibdi. Tarifni kengaytirib, qayta saqlang.</span><button type="button" class="tz-btn tz-btn--secondary" style="align-self: flex-start; margin-top: 8px">Tariflarni ko‘rish</button></div></div><section class="tz-card" style="display: flex; flex-direction: column; gap: 16px"><div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px"><h2 class="heading" style="margin: 0">Asosiy</h2></div><div class="tz-field"><label class="tz-label" for="f50">Nomi<span class="tz-req">*</span></label><div class="tz-input"><input id="f50" required value="Paxta ko‘ylak" placeholder="Masalan, Paxta ko‘ylak"></div></div><div class="tz-field"><label class="tz-label" for="f51">Kategoriya<span class="tz-req">*</span></label><div class="tz-input"><select id="f51" style="appearance: none"><option>Erkaklar › Ko‘ylaklar</option></select><svg class="tz-icon tz-icon--sm" viewBox="0 0 24 24" aria-hidden="true" style=""><path d="M6 9l6 6 6-6"></path></svg></div></div><div class="tz-field"><label class="tz-label" for="f52">Birlik<span class="tz-req">*</span></label><div class="tz-input"><input id="f52" required value="dona" placeholder=""></div><div style="display: flex; flex-wrap: wrap; gap: 8px"><button type="button" class="tz-chip" aria-pressed="true">dona</button><button type="button" class="tz-chip" aria-pressed="false">kg</button><button type="button" class="tz-chip" aria-pressed="false">litr</button><button type="button" class="tz-chip" aria-pressed="false">metr</button></div></div><div class="tz-field"><label class="tz-label" for="f53">SKU<span class="tz-req">*</span></label><div class="tz-input"><input id="f53" aria-describedby="f53h" required value="KOY-014" placeholder="" style="font-family: var(--font-mono)"></div><span class="tz-hint" id="f53h">Do‘konda takrorlanmaydi</span></div></section>
+</main>
+<footer style="position: sticky; bottom: 0; padding: 12px 16px 16px; background: var(--panel); border-top: 1px solid var(--divider); display: flex; flex-wrap: wrap; gap: 8px"><button type="button" class="tz-btn tz-btn--secondary" style="flex: 1 1 140px">Qoralama saqlash</button><button type="button" class="tz-btn" style="flex: 1 1 140px">E‘lon qilish</button></footer>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

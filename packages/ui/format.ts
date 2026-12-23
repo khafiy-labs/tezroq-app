@@ -28,3 +28,48 @@ export function formatQuantity(value: string) {
 	const trimmed = fraction?.replace(/0+$/, "");
 	return trimmed ? `${groups(whole)},${trimmed}` : groups(whole);
 }
+
+/** Text of a money or quantity input without the spaces between digit groups. */
+function digitsOf(text: string) {
+	return text.trim().replace(/(\d)\s+(?=\d)/g, "$1");
+}
+
+/** Reads so‘m as typed ("189 000" or "125,50") into tiyin. Wrong text gives undefined. */
+export function parseMoney(text: string) {
+	const match = /^(\d{1,16})(?:[.,](\d{1,2}))?$/.exec(digitsOf(text));
+	if (!match) return undefined;
+	return (match[1] + (match[2] ?? "").padEnd(2, "0")).replace(/^0+(?=\d)/, "");
+}
+
+/** Reads a typed quantity ("3,5") into an API decimal ("3.5"). Wrong text gives undefined. */
+export function parseQuantity(text: string) {
+	const match = /^(\d{1,14})(?:[.,](\d{1,6}))?$/.exec(digitsOf(text));
+	if (!match) return undefined;
+	const whole = match[1].replace(/^0+(?=\d)/, "");
+	const fraction = match[2]?.replace(/0+$/, "");
+	return fraction ? `${whole}.${fraction}` : whole;
+}
+
+/** Text of a money input for an API amount: "18900000" → "189 000". */
+export function moneyText(minor: string) {
+	return formatMoney({ amount_minor: minor, currency: "UZS" }).replace(
+		`${NBSP}${unit.uz}`,
+		"",
+	);
+}
+
+/** Groups the digits of a typed so‘m amount: "189000" → "189 000". Wrong text stays as it is. */
+export function groupMoney(text: string) {
+	const minor = parseMoney(text);
+	return minor === undefined ? text : moneyText(minor);
+}
+
+/** File size: 2202010 → "2,1 MB". It rounds up, so a file above a limit never shows the limit. */
+export function formatSize(bytes: number, locale: Locale = "uz") {
+	const names = locale === "ru" ? ["КБ", "МБ"] : ["KB", "MB"];
+	const megabyte = 1024 * 1024;
+	if (bytes < megabyte / 10)
+		return `${Math.ceil(bytes / 1024)}${NBSP}${names[0]}`;
+	const tenths = Math.ceil((bytes * 10) / megabyte);
+	return `${formatQuantity(`${Math.floor(tenths / 10)}.${tenths % 10}`)}${NBSP}${names[1]}`;
+}

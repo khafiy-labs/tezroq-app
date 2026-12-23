@@ -1070,6 +1070,16 @@ func checkCheckout(t *testing.T, dsn string) {
 				t.Fatalf("inventory %s %d %s", suffix, w.Code, w.Body)
 			}
 		}
+		var product string
+		must(admin.QueryRow(ctx, "SELECT product_id::text FROM tezroq.variants WHERE id=$1", variant).Scan(&product))
+		byProduct := "inventory?warehouse_id=" + warehouse + "&product_id="
+		if w := call("GET", byProduct+product, "", ""); w.Code != 200 || !strings.Contains(w.Body.String(), variant) {
+			t.Fatalf("stock of a product %d %s", w.Code, w.Body)
+		}
+		if w := call("GET", byProduct+"e0000000-0000-4000-8000-000000000002", "", ""); w.Code != 200 || strings.Contains(w.Body.String(), "variant_id") {
+			t.Fatalf("stock of another product %d %s", w.Code, w.Body)
+		}
+		checkMoney("GET", byProduct+"wrong", "", "", 422)
 		var total string
 		must(admin.QueryRow(ctx, "SELECT (reserved+1)::text FROM tezroq.stock_balances WHERE warehouse_id=$1 AND variant_id=$2", warehouse, variant).Scan(&total))
 		countBody := strings.Replace(strings.Replace(receiptBody, "receipt", "count", 1), `"1"`, `"`+total+`"`, 1)

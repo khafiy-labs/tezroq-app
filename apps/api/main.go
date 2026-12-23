@@ -116,9 +116,6 @@ func main() {
 			return cfg.Send(to, integrations.InviteSubject, integrations.InviteText(origin+api.admin+"invite#"+token))
 		}
 	}
-	svc.Register(handler)
-	handler.Post("/api/v1/webhooks/telegram/{bot_ref}", webhook.Telegram(pool, api.bot, api.secret))
-	handler.Post("/api/v1/organizations", organization.Create(pool, origin))
 	if bucket := api.bucket; bucket != nil {
 		stores.Media = bucket
 		startup.Go(&tasks, stop, func() {
@@ -138,12 +135,7 @@ func main() {
 			}
 		})
 	}
-	stores.Register(handler)
-	catalog.Register(handler, stores)
-	cart.Register(handler, stores)
-	quote.Register(handler, stores)
-	inventory.Register(handler, stores)
-	payment.Register(handler, stores, api.sandbox)
+	routes(handler, &svc, stores, api)
 	server := newServer(ctx, handler)
 
 	startup.Go(&tasks, stop, func() {
@@ -159,6 +151,20 @@ func main() {
 		log.Fatal(err)
 	}
 
+}
+
+// routes mounts every API route. contract_test.go compares them with
+// contracts/openapi.
+func routes(r chi.Router, svc *login.Service, stores store.Handler, api apiConfig) {
+	svc.Register(r)
+	r.Post("/api/v1/webhooks/telegram/{bot_ref}", webhook.Telegram(stores.DB, api.bot, api.secret))
+	r.Post("/api/v1/organizations", organization.Create(stores.DB, stores.Origin))
+	stores.Register(r)
+	catalog.Register(r, stores)
+	cart.Register(r, stores)
+	quote.Register(r, stores)
+	inventory.Register(r, stores)
+	payment.Register(r, stores, api.sandbox)
 }
 
 func newServer(ctx context.Context, h http.Handler) *http.Server {

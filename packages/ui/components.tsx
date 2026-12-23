@@ -1,4 +1,11 @@
-import { ChevronDown } from "lucide-react";
+import {
+	Camera,
+	ChevronDown,
+	Plus,
+	RotateCw,
+	TriangleAlert,
+	X,
+} from "lucide-react";
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { cva, type VariantProps } from "class-variance-authority";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -15,7 +22,7 @@ import {
 } from "./form-schema";
 
 export const controlClass =
-	"mt-1.5 block w-full min-w-0 rounded-sm border border-border bg-panel px-3.5 py-2.5 type-input text-ink placeholder:text-muted focus-visible:border-focus focus-visible:ring-4 focus-visible:ring-accent-soft focus-visible:outline-1 focus-visible:outline-offset-0 user-invalid:border-danger";
+	"mt-1.5 block w-full min-w-0 rounded-sm border border-border bg-panel px-3.5 py-2.5 type-input text-ink placeholder:text-muted focus-visible:border-focus focus-visible:ring-4 focus-visible:ring-accent-soft focus-visible:outline-1 focus-visible:outline-offset-0 user-invalid:border-danger aria-invalid:border-danger";
 const fileControl = cn(
 	controlClass,
 	"type-small file:me-3 file:rounded-xs file:border-0 file:bg-accent-soft file:px-3 file:py-1.5 file:font-semibold file:text-link",
@@ -40,7 +47,7 @@ export function Select({
 				{...props}
 				className={cn(
 					controlClass,
-					"tz-select peer mt-0 cursor-pointer appearance-none truncate border-divider pe-10 hover:border-accent disabled:cursor-wait disabled:opacity-60",
+					"tz-select peer mt-0 cursor-pointer appearance-none truncate border-divider pe-10 hover:border-accent disabled:cursor-wait disabled:text-muted",
 					className,
 				)}
 			>
@@ -66,27 +73,125 @@ export type Field = {
 	| { kind: "money" | "quantity" | "checkbox" | "image" }
 );
 
-type Input = Omit<ComponentProps<"input">, "type">;
-export function MoneyInput({ className, ...props }: Input) {
-	return (
+type Input = Omit<ComponentProps<"input">, "type"> & {
+	/** Unit at the end of the control, for example "so‘m" or "kg". */
+	affix?: string;
+};
+function NumberInput({ className, affix, ...props }: Input) {
+	const input = (
 		<input
 			{...props}
-			className={cn(controlClass, "text-end tabular-nums", className)}
+			className={cn(
+				controlClass,
+				"text-end tabular-nums",
+				affix && "mt-0 pe-20",
+				className,
+			)}
 			inputMode="decimal"
+		/>
+	);
+	if (!affix) return input;
+	return (
+		<span className="relative mt-1.5 block min-w-0">
+			{input}
+			<span
+				aria-hidden="true"
+				className="pointer-events-none absolute end-3.5 top-1/2 max-w-14 -translate-y-1/2 truncate font-normal text-muted"
+			>
+				{affix}
+			</span>
+		</span>
+	);
+}
+export function MoneyInput(props: Input) {
+	return (
+		<NumberInput
 			pattern="[0-9]{1,16}([.,][0-9]{1,2})?"
 			placeholder="125000.00"
+			{...props}
 		/>
 	);
 }
-export function QuantityInput({ className, ...props }: Input) {
+export function QuantityInput(props: Input) {
 	return (
-		<input
-			{...props}
-			className={cn(controlClass, "text-end tabular-nums", className)}
-			inputMode="decimal"
+		<NumberInput
 			pattern="[0-9]{1,14}([.,][0-9]{1,6})?"
 			placeholder="1.000000"
+			{...props}
 		/>
+	);
+}
+/** Label, control, hint and error of one field. `children` puts the given props on the control. */
+export function FormField({
+	label,
+	required,
+	hint,
+	error,
+	inline,
+	labelClassName,
+	children,
+}: {
+	label: string;
+	required?: boolean;
+	hint?: string;
+	error?: string;
+	/** Puts the control before the label, for a checkbox. */
+	inline?: boolean;
+	/** Styles the label text, for example to hide it below a column header. */
+	labelClassName?: string;
+	children: (props: {
+		id: string;
+		"aria-invalid"?: true;
+		"aria-describedby"?: string;
+	}) => ReactNode;
+}) {
+	const id = useId();
+	const described = [hint && `${id}-hint`, error && `${id}-error`]
+		.filter(Boolean)
+		.join(" ");
+	return (
+		<div className="flex min-w-0 flex-col gap-1.5">
+			<label
+				htmlFor={id}
+				className={
+					inline
+						? "flex min-w-0 flex-row-reverse items-center justify-end gap-2 type-small font-semibold"
+						: fieldLabel
+				}
+			>
+				<span className={cn("text-ink", labelClassName)}>
+					{label}
+					{required && (
+						<span aria-hidden="true" className="ms-0.5 text-danger">
+							*
+						</span>
+					)}
+				</span>
+				{children({
+					id,
+					"aria-invalid": error ? true : undefined,
+					"aria-describedby": described || undefined,
+				})}
+			</label>
+			{hint && (
+				<span id={`${id}-hint`} className="type-small text-muted">
+					{hint}
+				</span>
+			)}
+			{error && (
+				<span
+					id={`${id}-error`}
+					className="flex items-start gap-1.5 type-small text-danger"
+				>
+					<TriangleAlert
+						aria-hidden="true"
+						size={14}
+						className="mt-0.5 shrink-0"
+					/>
+					<span className="min-w-0">{error}</span>
+				</span>
+			)}
+		</div>
 	);
 }
 /**
@@ -104,17 +209,8 @@ export function FieldRenderer({
 	error?: string;
 }) {
 	const { label, kind, name, required } = field;
-	const id = useId();
-	const errorId = `${id}-error`;
-	const props = {
-		name,
-		...registration,
-		required,
-		id,
-		"aria-invalid": error ? true : undefined,
-		"aria-describedby": error ? errorId : undefined,
-	};
-	function control() {
+	function control(aria: { id: string }) {
+		const props = { name, ...registration, required, ...aria };
 		switch (kind) {
 			case "money":
 				return <MoneyInput {...props} />;
@@ -176,38 +272,15 @@ export function FieldRenderer({
 				throw new Error("Unknown field kind");
 		}
 	}
-	const text = (
-		<span className="text-ink">
-			{label}
-			{required && (
-				<span aria-hidden="true" className="ms-0.5 text-danger">
-					*
-				</span>
-			)}
-		</span>
-	);
 	return (
-		<div className="flex min-w-0 flex-col gap-1.5">
-			{kind === "checkbox" ? (
-				<label
-					htmlFor={id}
-					className="flex min-w-0 flex-row-reverse items-center justify-end gap-2 type-small font-semibold"
-				>
-					{text}
-					{control()}
-				</label>
-			) : (
-				<label htmlFor={id} className={fieldLabel}>
-					{text}
-					{control()}
-				</label>
-			)}
-			{error && (
-				<span id={errorId} className="type-small text-danger">
-					{error}
-				</span>
-			)}
-		</div>
+		<FormField
+			label={label}
+			required={required}
+			error={error}
+			inline={kind === "checkbox"}
+		>
+			{control}
+		</FormField>
 	);
 }
 
@@ -297,96 +370,334 @@ export function DynamicForm({
 		</form>
 	);
 }
-const imageTypes = ["image/png", "image/jpeg", "image/webp"];
+export const imageTypes = ["image/png", "image/jpeg", "image/webp"];
+export type MediaItem = {
+	key: string;
+	name: string;
+	/** State in words, for example "Yuklanmoqda, 62%". */
+	text: string;
+	preview?: string;
+	/** 0–100 while the file uploads. */
+	percent?: number;
+	error?: boolean;
+	retry?: boolean;
+};
+function hasFiles(e: { dataTransfer: DataTransfer | null }) {
+	return !!e.dataTransfer?.types.includes("Files");
+}
 /**
- * One product image: JPG, PNG or WebP up to 10 MiB. Shows a preview; a wrong
- * file shows `wrongFile` and calls onSelect(undefined) without uploading.
+ * List of images with a file button and a drop area. It only shows the items:
+ * the owner checks the files, uploads them and gives the state back as text.
  */
 export function MediaUploader({
 	label,
-	onSelect,
-	maxBytes = 10 * 1024 * 1024,
-	wrongFile = "Faqat JPG, PNG yoki WebP, 10 MiB gacha",
+	dropText,
+	hint,
+	items,
+	disabled,
+	readOnly,
+	onFiles,
+	onRemove,
+	onRetry,
+	removeLabel,
+	retryLabel,
 }: {
 	label: string;
-	onSelect: (file: File | undefined) => void;
-	maxBytes?: number;
-	wrongFile?: string;
+	/** Continues the label where a mouse can drop files. */
+	dropText: string;
+	hint: string;
+	items: MediaItem[];
+	disabled?: boolean;
+	/** Shows the images without any action. */
+	readOnly?: boolean;
+	onFiles: (files: File[]) => void;
+	onRemove: (key: string) => void;
+	onRetry: (key: string) => void;
+	removeLabel: (name: string) => string;
+	retryLabel: (name: string) => string;
 }) {
-	const [preview, setPreview] = useState<string>();
-	const [invalid, setInvalid] = useState(false);
-	const errorId = useId();
-	useEffect(
-		() => () => {
-			if (preview) URL.revokeObjectURL(preview);
-		},
-		[preview],
-	);
+	const [over, setOver] = useState(false);
+	const input = useRef<HTMLInputElement>(null);
+	const choose = useRef<HTMLButtonElement>(null);
+	const hintId = useId();
+	useEffect(() => {
+		// The browser opens a file that misses the area, and the form is lost.
+		const stay = (e: DragEvent) => {
+			if (hasFiles(e)) e.preventDefault();
+		};
+		window.addEventListener("dragover", stay);
+		window.addEventListener("drop", stay);
+		return () => {
+			window.removeEventListener("dragover", stay);
+			window.removeEventListener("drop", stay);
+		};
+	}, []);
+	const action = "size-(--size-tap) shrink-0 p-0";
 	return (
-		<div className="flex min-w-0 flex-col gap-2">
-			<label className={fieldLabel}>
-				<span className="text-ink">{label}</span>
-				<input
-					className={fileControl}
-					type="file"
-					accept={imageTypes.join(",")}
-					aria-invalid={invalid || undefined}
-					aria-describedby={invalid ? errorId : undefined}
-					onChange={(e) => {
-						const file = e.target.files?.[0];
-						const ok =
-							!file ||
-							(imageTypes.includes(file.type) && file.size <= maxBytes);
-						setInvalid(!ok);
-						setPreview(ok && file ? URL.createObjectURL(file) : undefined);
-						onSelect(ok ? file : undefined);
-					}}
-				/>
-			</label>
-			{preview && (
-				<img
-					src={preview}
-					alt=""
-					className="size-18 rounded-sm bg-panel-sunken object-cover"
-				/>
+		// biome-ignore lint/a11y/noStaticElementInteractions: the button does the same with a keyboard.
+		<div
+			className="grid min-w-0 gap-2"
+			onDragOver={(e) => {
+				if (hasFiles(e) && !disabled && !readOnly) setOver(true);
+			}}
+			onDragLeave={(e) => {
+				if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+					setOver(false);
+			}}
+			onDrop={(e) => {
+				if (!hasFiles(e)) return;
+				e.preventDefault();
+				setOver(false);
+				if (!disabled && !readOnly) onFiles([...e.dataTransfer.files]);
+			}}
+		>
+			{items.length > 0 && (
+				<ul className="m-0 grid min-w-0 list-none gap-x-6 p-0 md:grid-cols-2">
+					{items.map((item) => (
+						<li
+							key={item.key}
+							className="flex min-w-0 items-center gap-3 border-t border-divider py-3"
+						>
+							<span
+								className={cn(
+									"relative grid size-18 shrink-0 place-items-center overflow-hidden rounded-sm bg-panel-sunken text-muted",
+									item.error && "bg-danger-soft text-danger",
+								)}
+							>
+								{item.error ? (
+									<TriangleAlert aria-hidden="true" size={22} />
+								) : item.preview ? (
+									<img
+										src={item.preview}
+										alt=""
+										className="size-full object-cover"
+									/>
+								) : (
+									<Camera aria-hidden="true" size={22} />
+								)}
+								{item.percent !== undefined && (
+									<span
+										aria-hidden="true"
+										className="absolute inset-x-1.5 bottom-1.5 h-1 overflow-hidden rounded-full bg-panel"
+									>
+										<span
+											className="block h-full bg-accent"
+											style={{ width: `${item.percent}%` }}
+										/>
+									</span>
+								)}
+							</span>
+							<span className="grid min-w-0 flex-1 gap-0.5">
+								<span className="truncate font-semibold text-ink">
+									{item.name}
+								</span>
+								<span
+									role={item.error ? "alert" : undefined}
+									className={cn(
+										"type-small",
+										item.error ? "text-danger" : "text-muted",
+									)}
+								>
+									{item.text}
+								</span>
+							</span>
+							{item.retry && !readOnly && (
+								<Button
+									variant="ghost"
+									className={action}
+									disabled={disabled}
+									aria-label={retryLabel(item.name)}
+									onClick={() => {
+										onRetry(item.key);
+										choose.current?.focus();
+									}}
+								>
+									<RotateCw aria-hidden="true" size={20} />
+								</Button>
+							)}
+							{!readOnly && (
+								<Button
+									variant="ghost"
+									className={cn(action, "text-muted")}
+									disabled={disabled}
+									aria-label={removeLabel(item.name)}
+									onClick={() => {
+										onRemove(item.key);
+										choose.current?.focus();
+									}}
+								>
+									<X aria-hidden="true" size={20} />
+								</Button>
+							)}
+						</li>
+					))}
+				</ul>
 			)}
-			{invalid && (
-				<span id={errorId} role="alert" className="type-small text-danger">
-					{wrongFile}
-				</span>
+			{!readOnly && (
+				<>
+					<input
+						ref={input}
+						hidden
+						type="file"
+						multiple
+						accept={imageTypes.join(",")}
+						aria-label={label}
+						disabled={disabled}
+						onChange={(e) => {
+							onFiles([...(e.target.files ?? [])]);
+							// The same file can be selected again.
+							e.target.value = "";
+						}}
+					/>
+					<button
+						ref={choose}
+						type="button"
+						disabled={disabled}
+						aria-describedby={hintId}
+						className={cn(
+							"flex min-h-(--size-tap) w-full items-center justify-center gap-2 rounded-sm border border-dashed border-border bg-panel px-4 type-body text-ink hover:bg-panel-sunken disabled:cursor-not-allowed disabled:text-on-disabled md:min-h-24",
+							over && "border-accent bg-accent-soft",
+						)}
+						onClick={() => input.current?.click()}
+					>
+						<Camera aria-hidden="true" size={20} className="shrink-0" />
+						<span>
+							<strong>{label}</strong>
+							<span className="max-md:hidden"> {dropText}</span>
+						</span>
+					</button>
+					<span id={hintId} className="type-small text-muted">
+						{hint}
+					</span>
+				</>
 			)}
 		</div>
 	);
 }
+const chip =
+	"inline-flex min-h-(--size-tap) max-w-full items-center rounded-full border border-divider bg-panel type-small font-semibold text-ink";
+/** Values of one attribute as chips. A comma or Enter ends a value. */
 export function VariantBuilder({
 	label,
 	values,
 	onChange,
+	add,
+	addLabel,
+	removeLabel,
+	locked,
+	error,
 }: {
+	/** Names the group and the input for a screen reader. */
 	label: string;
 	values: string[];
 	onChange: (values: string[]) => void;
+	/** Text of the button that opens the input. */
+	add: string;
+	addLabel: string;
+	removeLabel: (value: string) => string;
+	/** Values that can not be removed. New values can always be added. */
+	locked?: boolean | ((value: string) => boolean);
+	error?: string;
 }) {
+	const [text, setText] = useState<string>();
+	const opener = useRef<HTMLButtonElement>(null);
+	const errorId = useId();
+	const fixed = (value: string) =>
+		typeof locked === "function" ? locked(value) : !!locked;
+	function commit(typed: string) {
+		const next = [
+			...new Set([
+				...values,
+				...typed
+					.split(",")
+					.map((s) => s.trim())
+					.filter(Boolean),
+			]),
+		];
+		if (next.length > values.length) onChange(next);
+	}
 	return (
-		<label className={fieldLabel}>
-			<span className="text-ink">{label}</span>
-			<input
-				className={controlClass}
-				onChange={(e) =>
-					onChange([
-						...new Set(
-							e.target.value
-								.split(",")
-								.map((s) => s.trim())
-								.filter(Boolean),
-						),
-					])
-				}
-			/>
-			<output className="mt-1.5 type-small font-normal text-muted">
-				{values.join(" · ")}
-			</output>
-		</label>
+		<fieldset
+			aria-label={label}
+			className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0"
+		>
+			{values.map((value) => (
+				<span key={value} className={cn(chip, fixed(value) ? "px-4" : "ps-4")}>
+					<span className="min-w-0 truncate">{value}</span>
+					{!fixed(value) && (
+						<button
+							type="button"
+							aria-label={removeLabel(value)}
+							className="grid size-(--size-tap) shrink-0 place-items-center rounded-full border-0 bg-transparent p-0 text-muted hover:text-ink"
+							onClick={() => {
+								onChange(values.filter((other) => other !== value));
+								opener.current?.focus();
+							}}
+						>
+							<X aria-hidden="true" size={16} />
+						</button>
+					)}
+				</span>
+			))}
+			{text === undefined ? (
+				<button
+					ref={opener}
+					type="button"
+					data-invalid={error ? true : undefined}
+					aria-label={addLabel}
+					aria-describedby={error ? errorId : undefined}
+					className={cn(
+						chip,
+						"gap-1.5 border-dashed border-border px-4 text-link hover:bg-accent-soft",
+						error && "border-danger",
+					)}
+					onClick={() => setText("")}
+				>
+					<Plus aria-hidden="true" size={16} />
+					{add}
+				</button>
+			) : (
+				<input
+					// The seller just opened this input.
+					ref={(node) => {
+						if (node && !node.dataset.ready) {
+							node.dataset.ready = "true";
+							node.focus();
+						}
+					}}
+					aria-label={addLabel}
+					autoComplete="off"
+					className={cn(
+						controlClass,
+						"mt-0 min-h-(--size-tap) w-36 rounded-full",
+					)}
+					value={text}
+					onChange={(e) => {
+						const typed = e.target.value;
+						if (!typed.includes(",")) return setText(typed);
+						const end = typed.lastIndexOf(",");
+						commit(typed.slice(0, end));
+						setText(typed.slice(end + 1).trimStart());
+					}}
+					onKeyDown={(e) => {
+						if (e.key === "Enter") {
+							e.preventDefault();
+							commit(text);
+							setText("");
+						} else if (e.key === "Escape") setText(undefined);
+					}}
+					onBlur={() => {
+						commit(text);
+						setText(undefined);
+					}}
+				/>
+			)}
+			{error && (
+				<span id={errorId} className="w-full type-small text-danger">
+					{error}
+				</span>
+			)}
+		</fieldset>
 	);
 }
 export function FilterBar({
@@ -413,7 +724,12 @@ export function DataTable<T extends { id: string }>({
 	empty,
 }: {
 	rows: T[];
-	columns: { label: string; cell: (row: T) => ReactNode }[];
+	/** `className` applies to the heading and the cells, e.g. to hide a column on a phone. */
+	columns: {
+		label: string;
+		cell: (row: T) => ReactNode;
+		className?: string;
+	}[];
 	empty: string;
 }) {
 	return rows.length ? (
@@ -425,7 +741,10 @@ export function DataTable<T extends { id: string }>({
 							<th
 								key={c.label}
 								scope="col"
-								className="bg-panel-sunken px-3 py-2.5 text-start type-caption whitespace-nowrap text-muted"
+								className={cn(
+									"bg-panel-sunken px-3 py-2.5 text-start type-caption whitespace-nowrap text-muted",
+									c.className,
+								)}
 							>
 								{c.label}
 							</th>
@@ -438,7 +757,10 @@ export function DataTable<T extends { id: string }>({
 							{columns.map((c) => (
 								<td
 									key={c.label}
-									className="border-t border-divider px-3 py-2.5 text-start align-middle"
+									className={cn(
+										"border-t border-divider px-3 py-2.5 text-start align-middle",
+										c.className,
+									)}
 								>
 									{c.cell(row)}
 								</td>
@@ -547,43 +869,122 @@ export function ActivityTimeline({
 		</ol>
 	);
 }
-/** Confirmation for risky actions. Escape, the backdrop's close and Cancel all call onCancel. */
+/** A bottom sheet on a phone and a window in the middle of a wider screen. */
+export const sheetClass =
+	"fixed inset-x-0 bottom-0 z-50 max-h-dvh overflow-y-auto rounded-t-lg bg-panel-raised px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] text-ink shadow-pop [overflow-wrap:anywhere] md:inset-x-auto md:top-1/2 md:bottom-auto md:left-1/2 md:w-[26rem] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-md md:p-5";
+export function SheetGrip() {
+	return (
+		<span
+			aria-hidden="true"
+			className="mx-auto h-1 w-9 shrink-0 rounded-full bg-divider md:hidden"
+		/>
+	);
+}
+/**
+ * Confirmation for risky actions. Escape and Cancel call onCancel. Then the
+ * focus returns to the element that had it before.
+ */
 export function ConfirmDialog({
 	title,
+	text,
+	error,
+	busy,
 	cancel,
 	confirm,
+	confirmDisabled,
+	other,
 	onConfirm,
 	onCancel,
+	finalFocus,
 	tone = "primary",
+	children,
 }: {
 	title: string;
+	text?: string;
+	/** Why the action failed. The dialog stays open. */
+	error?: string;
+	/** Disables the buttons while the confirmed action runs. */
+	busy?: boolean;
 	cancel: string;
 	confirm: string;
+	/** The confirmed action is not possible now, but the others are. */
+	confirmDisabled?: boolean;
+	/** A second way out, for example to leave without a save. */
+	other?: { label: string; onClick: () => void };
 	onConfirm: () => void;
 	onCancel: () => void;
+	finalFocus?: ComponentProps<typeof AlertDialog.Popup>["finalFocus"];
 	tone?: "primary" | "danger";
+	/** Fields of the action, between the text and the buttons. */
+	children?: ReactNode;
 }) {
+	const button = "min-h-(--size-tap) flex-[1_1_9rem]";
+	const confirmButton = (
+		<Button
+			type="submit"
+			variant={tone}
+			disabled={busy || confirmDisabled}
+			className={cn(button, other && "flex-[1_0_100%]")}
+		>
+			{confirm}
+		</Button>
+	);
 	return (
 		<AlertDialog.Root
 			open
 			onOpenChange={(open) => {
-				if (!open) onCancel();
+				if (!open && !busy) onCancel();
 			}}
 		>
 			<AlertDialog.Portal>
-				<AlertDialog.Backdrop className="fixed inset-0 bg-scrim" />
-				<AlertDialog.Popup className="fixed top-1/2 left-1/2 flex w-[min(calc(100%-2rem),25rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-md bg-panel-raised p-5 text-ink shadow-pop">
-					<AlertDialog.Title className="m-0 type-heading text-ink">
-						{title}
-					</AlertDialog.Title>
-					<div className="mt-2 flex flex-wrap justify-end gap-2">
-						<AlertDialog.Close render={<Button variant="secondary" />}>
-							{cancel}
-						</AlertDialog.Close>
-						<Button variant={tone} onClick={onConfirm}>
-							{confirm}
-						</Button>
-					</div>
+				<AlertDialog.Backdrop className="fixed inset-0 z-40 bg-scrim" />
+				<AlertDialog.Popup finalFocus={finalFocus} className={sheetClass}>
+					<form
+						noValidate
+						className="flex flex-col gap-3"
+						onSubmit={(e) => {
+							e.preventDefault();
+							// React sends the event of a portal to the form around it too.
+							e.stopPropagation();
+							onConfirm();
+						}}
+					>
+						<SheetGrip />
+						<AlertDialog.Title className="m-0 type-heading text-ink">
+							{title}
+						</AlertDialog.Title>
+						{text && (
+							<AlertDialog.Description className="m-0 text-muted">
+								{text}
+							</AlertDialog.Description>
+						)}
+						{children}
+						{error && (
+							<p role="alert" className="m-0 type-small text-danger">
+								{error}
+							</p>
+						)}
+						<div className="mt-1 flex flex-wrap gap-2">
+							{other && confirmButton}
+							{other && (
+								<Button
+									variant="secondary"
+									disabled={busy}
+									className={cn(button, "text-danger")}
+									onClick={other.onClick}
+								>
+									{other.label}
+								</Button>
+							)}
+							<AlertDialog.Close
+								disabled={busy}
+								render={<Button variant="secondary" className={button} />}
+							>
+								{cancel}
+							</AlertDialog.Close>
+							{!other && confirmButton}
+						</div>
+					</form>
 				</AlertDialog.Popup>
 			</AlertDialog.Portal>
 		</AlertDialog.Root>

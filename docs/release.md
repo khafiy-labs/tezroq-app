@@ -161,3 +161,35 @@ HTTP xatolari va tashlangan iteratsiyalar 0 bo‘ldi.
 | 3 | 602 | 1501 | 47,85 ms / 93,41 ms |
 
 Kechikish o‘zgaruvchan. §7.1 staging ko‘rsatkichlari tasdiqlanmadi.
+
+## B16 · KHA-17 · 2026-12-22 · havoladan buyurtma tasdig‘igacha
+
+Mini App buyurtmani [xaridor API](../contracts/openapi/buyer.yaml)si orqali
+beradi. Sotuvchi uni admin panelda tasdiqlaydi, xaridor holatni tarixda ko‘radi.
+Brauzer oqimi `tests/order.spec.ts` da API o‘rnini bosuvchi javoblar bilan,
+API oqimi `database/buyer_test.go` da PostgreSQL bilan tekshiriladi.
+
+| Qurilma sinovi | Holat |
+| --- | --- |
+| Android, Telegram ilovasi | **Bajarilmagan** |
+| iOS, Telegram ilovasi | **Bajarilmagan** |
+
+Sinov uchun BotFather test boti, Mini App ulangan HTTPS staging va ikki
+telefon kerak. Har telefonda quyidagilarni bajaring va natijani shu yerga yozing.
+
+1. `https://t.me/<bot>/<app>?startapp=<do‘kon>_<mahsulot UUID>` havolasini
+   Telegram chatidan oching. Variantlar sahifasi ochilishi kerak.
+2. Variantni savatga qo‘shing, ism va telefonni yozing, «Buyurtma berish»ni
+   ikki marta tez bosing. Admin panelda bitta buyurtma ko‘rinishi kerak.
+3. Admin panelda 15 daqiqa ichida «Tasdiqlash»ni bosing.
+4. Mini Appda «Buyurtmalarim»ni oching. Holat «Tasdiqlandi» bo‘lishi kerak.
+5. Ilovani yopib, havolani qayta oching. Tarix saqlangan bo‘lishi kerak.
+
+Ochiq bandlar:
+
+- To‘lanmagan buyurtma broni 15 daqiqada tugaydi ([§8.A](core.md)). Undan
+  keyin tasdiqlash 409 qaytaradi.
+- `stores.delivery_rates` ni o‘zgartiradigan ekran yo‘q. U bo‘sh do‘konda
+  xaridor faqat olib ketishni tanlaydi.
+- Admin panelda to‘lov va topshirishni yozish ekrani yo‘q.
+- Telegram Web tekshirilmagan.

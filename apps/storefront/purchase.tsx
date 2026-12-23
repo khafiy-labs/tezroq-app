@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Button } from "@tezroq/ui/button";
-import { controlClass, fieldLabel } from "@tezroq/ui/components";
+import { controlClass, fieldLabel, Select } from "@tezroq/ui/components";
 import { formatMoney } from "@tezroq/ui/format";
 import {
 	ArrowLeft,
@@ -18,7 +18,10 @@ import {
 	UserRound,
 	ChevronRight,
 } from "@tezroq/ui/buyer-controls";
+import { webApp } from "@tezroq/ui/telegram";
+import { canOrder, useShop } from "./buyer";
 import type { Product } from "./main";
+import { OrderHistory, OrderStatus, Submit } from "./order";
 export type Line = {
 	id: string;
 	variant: string;
@@ -30,14 +33,46 @@ export type Line = {
 };
 type Draft = { time: number; lines: Line[]; delivery: boolean };
 export const bar =
-	"fixed inset-x-4 md:sticky md:inset-x-auto bottom-[calc(4.5rem+max(env(safe-area-inset-bottom),var(--tg-safe-bottom,0px)))] z-10 flex items-center gap-2 rounded-lg border border-divider bg-panel-raised p-2 shadow-pop md:bottom-4";
-const panel =
+	"fixed left-[calc(var(--tg-safe-left,0px)+1rem)] right-[calc(var(--tg-safe-right,0px)+1rem)] md:sticky md:inset-x-auto bottom-[calc(4.5rem+max(env(safe-area-inset-bottom),var(--tg-safe-bottom,0px)))] z-10 flex items-center gap-2 rounded-lg border border-divider bg-panel-raised p-2 shadow-pop md:bottom-[calc(1rem+var(--tg-safe-bottom,0px))]";
+export const panel =
 	"grid min-w-0 gap-4 rounded-lg border border-divider bg-panel shadow-card p-4";
-const row = "flex items-center justify-between gap-3";
+export const row = "flex items-center justify-between gap-3";
 export const total = (lines: Line[]) =>
 	lines.reduce((sum, line) => sum + BigInt(line.price) * BigInt(line.qty), 0n);
 export const money = (v: bigint, ru: boolean) =>
 	formatMoney({ amount_minor: String(v), currency: "UZS" }, ru ? "ru" : "uz");
+/**
+ * Reads public JSON, or null when it does not exist (404). A stalled
+ * connection fails after 20 seconds, so the buyer can retry.
+ */
+export async function load(path: string, init: RequestInit = {}) {
+	const limit = new AbortController();
+	const stop = () => limit.abort();
+	const timer = setTimeout(stop, 20_000);
+	if (init.signal?.aborted) stop();
+	init.signal?.addEventListener("abort", stop);
+	try {
+		const response = await fetch(path, {
+			credentials: "omit",
+			redirect: "error",
+			...init,
+			signal: limit.signal,
+		});
+		if (response.status === 404) return null;
+		if (!response.ok) throw new Error();
+		return await response.json();
+	} finally {
+		clearTimeout(timer);
+		init.signal?.removeEventListener("abort", stop);
+	}
+}
+// Telegram drops sessionStorage when the Mini App closes. Keep the basket on the
+// device there, apart for each Telegram account. A browser keeps it for the tab.
+const account = webApp()?.initDataUnsafe?.user?.id;
+const kept = account ? "localStorage" : "sessionStorage";
+const place = account
+	? { uz: "shu qurilmada", ru: "на этом устройстве" }
+	: { uz: "shu oynada", ru: "в этой вкладке" };
 function valid(line: Line) {
 	return (
 		line &&
@@ -53,7 +88,7 @@ function valid(line: Line) {
 }
 function restore(shop: string): { lines: Line[]; drafts: Draft[] } {
 	try {
-		const data = JSON.parse(sessionStorage.getItem(shop) ?? "null");
+		const data = JSON.parse(window[kept].getItem(shop) ?? "null");
 		if (
 			data &&
 			Array.isArray(data.lines) &&
@@ -69,27 +104,29 @@ function restore(shop: string): { lines: Line[]; drafts: Draft[] } {
 	}
 	return { lines: [], drafts: [] };
 }
+const emptyForm = {
+	name: "",
+	phone: "",
+	delivery: false,
+	address: "",
+	zone: "",
+	other: false,
+	recipient: "",
+	recipientPhone: "",
+};
 export function useBasket(slug: string) {
-	const key = "tezroq:basket:" + slug;
+	const key = "tezroq:basket:" + slug + (account ? ":" + account : "");
 	const [initial] = useState(() => restore(key));
 	const [lines, setLines] = useState(initial.lines);
 	const [drafts, setDrafts] = useState(initial.drafts);
 	const [selected, select] = useState<number>();
-	const [form, setForm] = useState({
-		name: "",
-		phone: "",
-		delivery: false,
-		address: "",
-		other: false,
-		recipient: "",
-		recipientPhone: "",
-	});
+	const [form, setForm] = useState(emptyForm);
 	const [checked, setChecked] = useState(false);
 	const [volatile, setVolatile] = useState(false);
 	useEffect(() => {
 		if (!slug) return;
 		try {
-			sessionStorage.setItem(
+			window[kept].setItem(
 				key,
 				JSON.stringify({ lines, drafts }, (k, v) =>
 					k === "image" ? undefined : v,
@@ -119,16 +156,11 @@ export function useBasket(slug: string) {
 			[{ time, lines, delivery: form.delivery }, ...drafts].slice(0, 20),
 		);
 		select(time);
+		clear();
+	}
+	function clear() {
 		replace([]);
-		setForm({
-			name: "",
-			phone: "",
-			delivery: false,
-			address: "",
-			other: false,
-			recipient: "",
-			recipientPhone: "",
-		});
+		setForm(emptyForm);
 	}
 	return {
 		lines,
@@ -142,6 +174,7 @@ export function useBasket(slug: string) {
 		checked,
 		setChecked,
 		save,
+		clear,
 		volatile,
 	};
 }
@@ -245,22 +278,17 @@ function Review({ basket, slug, ru, go }: Props) {
 	const { lines, form } = basket;
 	const [result, setResult] = useState<{ line: Line; price?: string }[]>();
 	const [failed, setFailed] = useState(false);
+	const [attempt, setAttempt] = useState(0);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new attempt repeats the check
 	useEffect(() => {
 		const controller = new AbortController();
 		async function verify() {
 			const changes = [];
 			for (const line of lines) {
-				const res = await fetch(
+				const item: Product | null = await load(
 					"/api/v1/shop/" + slug + "/products/" + encodeURIComponent(line.id),
-					{
-						credentials: "omit",
-						redirect: "error",
-						signal: controller.signal,
-						cache: "no-store",
-					},
+					{ signal: controller.signal, cache: "no-store" },
 				);
-				if (!res.ok && res.status !== 404) throw new Error();
-				const item: Product | null = res.ok ? await res.json() : null;
 				const price =
 					item?.variants?.find((v) => v.id === line.variant)?.price_minor ??
 					undefined;
@@ -272,15 +300,27 @@ function Review({ basket, slug, ru, go }: Props) {
 			if (!controller.signal.aborted) setFailed(true);
 		});
 		return () => controller.abort();
-	}, [lines, slug]);
+	}, [lines, slug, attempt]);
 	return (
 		<>
 			{failed ? (
-				<p role="alert" className="rounded-md bg-danger-soft p-4 text-danger">
+				<div
+					role="alert"
+					className="grid gap-3 rounded-md bg-danger-soft p-4 text-danger"
+				>
 					{ru
-						? "Не удалось проверить цены. Вернитесь в корзину."
-						: "Narxlar tekshirilmadi. Savatchaga qaytib, yana urinib ko‘ring."}
-				</p>
+						? "Не удалось проверить цены. Проверьте интернет."
+						: "Narxlar tekshirilmadi. Internetni tekshiring."}
+					<Button
+						variant="secondary"
+						onClick={() => {
+							setFailed(false);
+							setAttempt((n) => n + 1);
+						}}
+					>
+						{ru ? "Повторить" : "Qayta urinish"}
+					</Button>
+				</div>
 			) : !result ? (
 				<output>{ru ? "Проверка цен…" : "Narxlar tekshirilmoqda…"}</output>
 			) : (
@@ -343,25 +383,37 @@ function Review({ basket, slug, ru, go }: Props) {
 				</div>
 				{form.delivery && <div>{form.address}</div>}
 			</section>
-			<Summary lines={lines} delivery={form.delivery} ru={ru} />
-			<p className="rounded-md bg-accent-soft p-4 type-small text-link">
-				{ru
-					? "Отправка заказов пока недоступна. Черновик останется в этой вкладке без контактных данных."
-					: "Do‘konga yuborish hali ulanmagan. Qoralama faqat shu oynada, kontakt va manzilsiz saqlanadi."}
-			</p>
-			<div className={bar}>
-				<Button
-					size="block"
-					disabled={!result || !!result.length}
-					onClick={() => {
-						basket.save();
-						go("/status");
-					}}
-				>
-					<FileText size={19} />
-					{ru ? "Сохранить черновик" : "Qoralamani saqlash"}
-				</Button>
-			</div>
+			{canOrder ? (
+				<Submit
+					basket={basket}
+					slug={slug}
+					ru={ru}
+					go={go}
+					ready={!!result && !result.length}
+				/>
+			) : (
+				<>
+					<Summary lines={lines} delivery={form.delivery} ru={ru} />
+					<p className="rounded-md bg-accent-soft p-4 type-small text-link">
+						{ru
+							? `Заказ можно отправить только в Telegram. Черновик останется ${place.ru} без контактных данных.`
+							: `Buyurtma faqat Telegram ichida yuboriladi. Qoralama ${place.uz}, kontakt va manzilsiz saqlanadi.`}
+					</p>
+					<div className={bar}>
+						<Button
+							size="block"
+							disabled={!result || !!result.length}
+							onClick={() => {
+								basket.save();
+								go("/status");
+							}}
+						>
+							<FileText size={19} />
+							{ru ? "Сохранить черновик" : "Qoralamani saqlash"}
+						</Button>
+					</div>
+				</>
+			)}
 		</>
 	);
 }
@@ -370,6 +422,8 @@ export function Flow(props: Props) {
 	const { lines, form, setForm, drafts } = basket;
 	const draft = drafts.find((d) => d.time === basket.selected) ?? drafts[0];
 	const [past, setPast] = useState(false);
+	const store = useShop(slug);
+	const zones = store?.delivery?.zones ?? [];
 	const catalog = slug ? "/?startapp=" + slug : "/";
 	const back = (path: string, label: string) => (
 		<button
@@ -391,6 +445,22 @@ export function Flow(props: Props) {
 			{shop}
 		</section>
 	);
+	if (canOrder && slug && (page === "history" || page === "status"))
+		return (
+			<div className="grid gap-4">
+				{page === "history" ? (
+					<>
+						{shop}
+						<OrderHistory slug={slug} ru={ru} go={go} />
+					</>
+				) : (
+					<>
+						{back("/history", ru ? "Мои заказы" : "Buyurtmalarim")}
+						<OrderStatus slug={slug} ru={ru} />
+					</>
+				)}
+			</div>
+		);
 	if (page === "history")
 		return (
 			<div className="grid gap-4">
@@ -419,9 +489,7 @@ export function Flow(props: Props) {
 					</p>
 				) : !drafts.length ? (
 					<p className={panel}>
-						{ru
-							? "В этой вкладке нет черновиков."
-							: "Bu oynada hali qoralama yo‘q."}
+						{ru ? "Черновиков пока нет." : "Hali qoralama yo‘q."}
 					</p>
 				) : (
 					drafts.map((d) => (
@@ -511,13 +579,14 @@ export function Flow(props: Props) {
 		key: "name" | "phone" | "address" | "recipient" | "recipientPhone",
 		label: string,
 		tel = false,
+		required = true,
 	) {
 		return (
 			<label className={fieldLabel}>
 				{label}
 				<input
 					type={tel ? "tel" : "text"}
-					required
+					required={required}
 					pattern={tel ? "[+]?(?:[0-9] *){7,15}" : ".*\\S.*"}
 					maxLength={tel ? 21 : 220}
 					className={controlClass + " scroll-mb-48"}
@@ -577,12 +646,14 @@ export function Flow(props: Props) {
 						))}
 					</section>
 					<Summary lines={lines} ru={ru} />
-					<p className="flex items-start gap-2 rounded-md bg-accent-soft p-3 type-small text-link">
-						<FileText size={18} className="shrink-0" />
-						{ru
-							? "Пока можно сохранить только черновик. Он не отправится в магазин."
-							: "Hozircha faqat qoralama saqlash mumkin. Buyurtma do‘konga yuborilmaydi."}
-					</p>
+					{!canOrder && (
+						<p className="flex items-start gap-2 rounded-md bg-accent-soft p-3 type-small text-link">
+							<FileText size={18} className="shrink-0" />
+							{ru
+								? "В браузере можно сохранить только черновик. Чтобы заказать, откройте ссылку в Telegram."
+								: "Brauzerda faqat qoralama saqlanadi. Buyurtma berish uchun havolani Telegramda oching."}
+						</p>
+					)}
 					<div className={bar}>
 						<Button size="block" onClick={() => go("/checkout")}>
 							{ru ? "Оформить" : "Rasmiylashtirish"}
@@ -599,13 +670,33 @@ export function Flow(props: Props) {
 						go("/confirm");
 					}}
 				>
+					{store?.open === false && (
+						<p
+							role="alert"
+							className="rounded-md bg-warning-soft p-4 text-warning"
+						>
+							{ru
+								? "Магазин сейчас не принимает заказы."
+								: "Do‘kon hozir buyurtma qabul qilmayapti."}
+						</p>
+					)}
 					<section className={panel}>
 						<strong className="flex items-center gap-2">
 							<UserRound size={19} />
 							{ru ? "Контакты" : "Kontakt"}
 						</strong>
-						{field("name", ru ? "Ваше имя" : "Ismingiz")}
-						{field("phone", ru ? "Телефон" : "Telefon", true)}
+						{field(
+							"name",
+							ru ? "Ваше имя" : "Ismingiz",
+							false,
+							store?.require_name,
+						)}
+						{field(
+							"phone",
+							ru ? "Телефон" : "Telefon",
+							true,
+							!store || store.require_phone || form.delivery,
+						)}
 						<label className="flex items-center gap-3 type-small font-semibold">
 							<input
 								className="size-5 accent-accent"
@@ -636,6 +727,7 @@ export function Flow(props: Props) {
 								<Button
 									key={String(delivery)}
 									variant="secondary"
+									disabled={delivery && store?.delivery === null}
 									aria-pressed={form.delivery === delivery}
 									className="min-h-16 flex-col whitespace-normal border-divider px-2 aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-link"
 									onClick={() => {
@@ -654,14 +746,46 @@ export function Flow(props: Props) {
 								</Button>
 							))}
 						</div>
+						{store?.delivery === null && (
+							<span className="type-small text-muted">
+								{ru
+									? "Магазин пока не указал цену доставки. Доступен самовывоз."
+									: "Do‘kon yetkazish narxini hali kiritmagan. Olib ketish mumkin."}
+							</span>
+						)}
+						{form.delivery && zones.length > 0 && (
+							<label className={fieldLabel} htmlFor="zone">
+								{ru ? "Район доставки" : "Yetkazish hududi"}
+								<Select
+									id="zone"
+									required
+									value={form.zone}
+									onChange={(e) => {
+										basket.setChecked(false);
+										setForm({ ...form, zone: e.target.value });
+									}}
+								>
+									<option value="">{ru ? "Выберите" : "Tanlang"}</option>
+									{zones.map((z) => (
+										<option key={z.zone} value={z.zone}>
+											{z.zone} · {money(BigInt(z.fee_minor), ru)}
+										</option>
+									))}
+								</Select>
+							</label>
+						)}
 						{form.delivery &&
 							field("address", ru ? "Адрес доставки" : "Yetkazish manzili")}
 					</section>
 					<section className="flex items-center gap-3 rounded-md bg-accent-soft p-3 type-small text-link">
 						<Wallet className="shrink-0" size={19} />
-						{ru
-							? "В черновике оплата не производится."
-							: "Qoralama uchun to‘lov olinmaydi."}
+						{canOrder
+							? ru
+								? "Оплату согласует магазин после заказа."
+								: "To‘lovni do‘kon buyurtmadan keyin kelishadi."
+							: ru
+								? "В черновике оплата не производится."
+								: "Qoralama uchun to‘lov olinmaydi."}
 					</section>
 					<div className={bar}>
 						<Button type="submit" size="block">

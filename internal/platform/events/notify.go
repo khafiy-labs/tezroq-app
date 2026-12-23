@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
 
 type target struct {
@@ -32,7 +33,7 @@ func (t target) deliver(ctx context.Context, bot string, email integrations.Send
 func (w *receiver) notify(ctx context.Context, org, store, id string) error {
 	scoped := func(run func(pgx.Tx) error) error {
 		return transaction.WithinRetryableTx(ctx, w.pool, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, `SELECT set_config('app.organization_id',$1,true),set_config('app.store_id',$2,true)`, org, store); err != nil {
+			if err := tenant.Scope(ctx, tx, org, store); err != nil {
 				return err
 			}
 			return run(tx)

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -205,6 +206,79 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 		if urls := pub["image_urls"].([]any); len(urls) != 1 || urls[0] != key || pub["currency"] != "UZS" {
 			t.Fatal(pub)
 		}
+		// The seller detail has the edit data. The storefront response does not.
+		detail := func() map[string]any {
+			t.Helper()
+			return api("GET", item, "", 200)
+		}
+		variant := func(sku string) map[string]any {
+			t.Helper()
+			for _, x := range detail()["variants"].([]any) {
+				if x := x.(map[string]any); x["sku"] == sku {
+					return x
+				}
+			}
+			t.Fatalf("no variant %s", sku)
+			return nil
+		}
+		link := detail()["product_images"].([]any)[0].(map[string]any)
+		image := api("GET", "images/"+link["id"].(string), "", 200)
+		if link["media_id"] != photo || link["version"] != image["version"] || detail()["images"].([]any)[0] != photo {
+			t.Fatal(link, image)
+		}
+		if pub["product_images"] != nil {
+			t.Fatal("private image links")
+		}
+		for _, x := range pub["variants"].([]any) {
+			for _, field := range []string{"sku", "barcode", "version"} {
+				if _, ok := x.(map[string]any)[field]; ok {
+					t.Fatalf("storefront shows variant %s", field)
+				}
+			}
+		}
+		// A missing barcode stays and an empty barcode is removed.
+		xl := "variants/" + variant("shirt-xl")["id"].(string)
+		for _, step := range []struct {
+			body string
+			want any
+		}{{`{"barcode":"478"}`, "478"}, {`{"price_minor":"600"}`, "478"}, {`{"barcode":""}`, nil}} {
+			match = variant("shirt-xl")["version"].(string)
+			api("PATCH", xl, step.body, 200)
+			if got, ok := variant("shirt-xl")["barcode"]; !ok || got != step.want {
+				t.Fatalf("%s: barcode %v", step.body, got)
+			}
+		}
+		// A stale version wins over a taken SKU.
+		stale := func(out map[string]any) {
+			t.Helper()
+			if e := out["error"].(map[string]any); e["code"] != "CONFLICT" || len(e["fields"].([]any)) != 0 {
+				t.Fatal(out)
+			}
+		}
+		match = variant("shirt-xl")["version"].(string)
+		api("PATCH", xl, `{"price_minor":"500"}`, 200)
+		stale(api("PATCH", xl, `{"sku":"shirt"}`, 409))
+		taken := func(sku string, out map[string]any) {
+			t.Helper()
+			e := out["error"].(map[string]any)
+			if fields := e["fields"].([]any); e["code"] != "SKU_TAKEN" || len(fields) != 1 || fields[0].(map[string]any)["path"] != "sku" || fields[0].(map[string]any)["value"] != sku {
+				t.Fatal(out)
+			}
+		}
+		taken("shirt", api("POST", "products", body, 409))
+		taken("shirt-xl", api("POST", "products", `{"category":"`+cat+`","name":"Two","unit":"pcs","variants":[{"sku":"free","options":{"size":"S"}},{"sku":"shirt-xl","options":{"size":"M"}}]}`, 409))
+		taken("shirt", api("POST", "variants", `{"product_id":"`+id+`","sku":"shirt","options":{"size":"S"}}`, 409))
+		stale(api("POST", "variants", `{"product_id":"`+id+`","sku":"free","options":{"size":"XL"}}`, 409))
+		match = variant("shirt-xl")["version"].(string)
+		taken("shirt", api("PATCH", xl, `{"sku":"shirt"}`, 409))
+		other := api("POST", "products", strings.Replace(body, `"sku":"shirt"`, `"sku":"copy-shirt"`, 1), 201)["id"].(string)
+		match = detail()["version"].(string)
+		taken("copy-shirt", api("POST", item+"/copy", `{"prefix":"copy-"}`, 409))
+		match = api("GET", "products/"+other, "", 200)["version"].(string)
+		if links := api("GET", "products/"+other, "", 200)["product_images"].([]any); len(links) != 0 {
+			t.Fatal(links)
+		}
+		api("DELETE", "products/"+other, "", 200)
 		exec("DELETE FROM tezroq.variants WHERE sku='shirt-xl' AND store_id=$1", alpha)
 		exec("DELETE FROM tezroq.product_media WHERE media_id=$1", photo)
 		exec("DELETE FROM tezroq.media WHERE id=$1", photo)
@@ -244,6 +318,37 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 	if dashboard["finance"] != true || dashboard["orders"] != true || dashboard["stock"] != true || dashboard["items"] == nil {
 		t.Fatal("missing owner dashboard")
 	}
+	// A low stock row names the product, and the warehouse only when there are several.
+	const lowID = "50000000-0000-4000-8000-00000000000"
+	exec(`INSERT INTO tezroq.categories(organization_id,store_id,id,name) VALUES ($1,$2,$3,'Low')`, orgOne, alpha, lowID+"1")
+	exec(`INSERT INTO tezroq.products(organization_id,store_id,id,category_id,name,unit) VALUES ($1,$2,$3,$4,'Ko‘ylak','dona')`, orgOne, alpha, lowID+"2", lowID+"1")
+	exec(`INSERT INTO tezroq.variants(organization_id,store_id,id,product_id,sku,combination) VALUES ($1,$2,$3,$4,'low-xl',ARRAY['size','XL','colour','Qora'])`, orgOne, alpha, lowID+"3", lowID+"2")
+	exec(`INSERT INTO tezroq.branches(organization_id,store_id,id,name) VALUES ($1,$2,$3,'Filial')`, orgOne, alpha, lowID+"4")
+	lowRow := func() map[string]any {
+		t.Helper()
+		for _, x := range call("GET", "/api/v1/stores/"+alpha+"/dashboard", cookieA, noOrigin, "", 200)["items"].([]any) {
+			if row := x.(map[string]any); row["ProductID"] == lowID+"2" {
+				return row
+			}
+		}
+		t.Fatal("missing low stock row")
+		return nil
+	}
+	for i, want := range []string{"", "Filial › Ombor"} {
+		exec(`INSERT INTO tezroq.warehouses(organization_id,store_id,branch_id,id,name) VALUES ($1,$2,$3,$4,$5)`, orgOne, alpha, lowID+"4", lowID+strconv.Itoa(5+i), []string{"Ombor", "Second"}[i])
+		if i == 0 {
+			exec(`INSERT INTO tezroq.stock_balances(organization_id,store_id,warehouse_id,variant_id,on_hand) VALUES ($1,$2,$3,$4,1)`, orgOne, alpha, lowID+"5", lowID+"3")
+		}
+		if row := lowRow(); row["Kind"] != "low" || row["Name"] != "Ko‘ylak · XL, Qora" || row["Unit"] != "dona" || row["OrderID"] != "" || row["Value"] != "1.000000" || row["Warehouse"] != want {
+			t.Fatal(row)
+		}
+	}
+	exec(`DELETE FROM tezroq.stock_balances WHERE variant_id=$1`, lowID+"3")
+	exec(`DELETE FROM tezroq.warehouses WHERE branch_id=$1`, lowID+"4")
+	exec(`DELETE FROM tezroq.branches WHERE id=$1`, lowID+"4")
+	exec(`DELETE FROM tezroq.variants WHERE id=$1`, lowID+"3")
+	exec(`DELETE FROM tezroq.products WHERE id=$1`, lowID+"2")
+	exec(`DELETE FROM tezroq.categories WHERE id=$1`, lowID+"1")
 	reportPath := "/api/v1/stores/" + alpha + "/reports/sales?day="
 	if got := call("GET", reportPath+"2026-03-01", cookieA, noOrigin, "", 200); got["journal_warning"] != false || got["sales_minor"] != "0" {
 		t.Fatal("empty daily report")
@@ -278,16 +383,20 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 
 	// Slugs are unique across stores and tenants; settings are validated.
 	for body, want := range map[string]string{
-		`{"slug":"beta"}`:              "SLUG_TAKEN/slug",
-		`{"slug":"gamma"}`:             "SLUG_TAKEN/slug",
-		`{"slug":"Bad Slug"}`:          "INVALID_SETTING/slug",
-		`{"slug":"a--b"}`:              "INVALID_SETTING/slug",
-		`{"time_zone":"Mars/Base"}`:    "INVALID_SETTING/time_zone",
-		`{"locale":"en"}`:              "INVALID_SETTING/locale",
-		`{"currency":"usd"}`:           "INVALID_SETTING/currency",
-		`{"store_id":"` + gamma + `"}`: "INVALID_JSON/",
+		`{"slug":"beta"}`:                                     "SLUG_TAKEN/slug",
+		`{"slug":"gamma"}`:                                    "SLUG_TAKEN/slug",
+		`{"slug":"Bad Slug"}`:                                 "INVALID_SETTING/slug",
+		`{"slug":"a--b"}`:                                     "INVALID_SETTING/slug",
+		`{"time_zone":"Mars/Base"}`:                           "INVALID_SETTING/time_zone",
+		`{"locale":"en"}`:                                     "INVALID_SETTING/locale",
+		`{"currency":"usd"}`:                                  "INVALID_SETTING/currency",
+		`{"store_id":"` + gamma + `"}`:                        "INVALID_JSON/",
+		`{"name":" "}`:                                        "INVALID_SETTING/name",
+		`{"name":"a\u0000b"}`:                                 "INVALID_SETTING/name",
+		`{"name":"` + strings.Repeat("o", 121) + `"}`:         "INVALID_SETTING/name",
+		`{"name":"Wrong","expected_store_id":"` + beta + `"}`: "STORE_NOT_SELECTED/",
 	} {
-		status := map[string]int{"SLUG_TAKEN/slug": 409, "INVALID_JSON/": 400}[want]
+		status := map[string]int{"SLUG_TAKEN/slug": 409, "STORE_NOT_SELECTED/": 409, "INVALID_JSON/": 400}[want]
 		if status == 0 {
 			status = 422
 		}
@@ -299,6 +408,21 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 	got = call("PATCH", "/api/v1/store", cookieA, origin, `{"slug":"alpha-shop","time_zone":"Europe/Moscow","locale":"ru","currency":"USD"}`, 200)
 	if got["slug"] != "alpha-shop" || got["time_zone"] != "Europe/Moscow" || got["locale"] != "ru" || got["currency"] != "USD" || got["store_id"] != alpha {
 		t.Fatalf("update: %v", got)
+	}
+
+	// A rename trims the name, keeps the other settings and reaches the audit log.
+	long := strings.Repeat("ў", 120)
+	for _, name := range []string{long, "Alpha"} {
+		got = call("PATCH", "/api/v1/store", cookieA, origin, `{"name":"  `+name+` ","expected_store_id":"`+alpha+`"}`, 200)
+		if got["name"] != name || got["slug"] != "alpha-shop" || got["currency"] != "USD" {
+			t.Fatalf("rename: %v", got)
+		}
+	}
+	var renamed int
+	if err := admin.QueryRow(ctx, `SELECT count(*) FROM tezroq.audit_log WHERE store_id=$1 AND actor_id=$2
+ AND resource='stores' AND diff->'name' IN (jsonb_build_object('before','Alpha','after',$3::text), jsonb_build_object('before',$3::text,'after','Alpha'))`,
+		alpha, sellerA, long).Scan(&renamed); err != nil || renamed != 2 {
+		t.Fatalf("rename audit: %d %v", renamed, err)
 	}
 
 	// After switching to Beta only Beta's data is visible; Alpha keeps its settings.

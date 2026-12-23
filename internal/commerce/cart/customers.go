@@ -32,7 +32,7 @@ func (s Service) customerHTTP(r *http.Request, t pgx.Tx, m access.Member, path, 
 		}
 		if id != "" {
 			contact, err := s.AssignedContact(ctx, t, m.UserID, id)
-			return result{"phone": contact.Phone, "address": contact.Address}, err
+			return result{"phone": contact.Phone, "address": contact.Address, "name": contact.Name}, err
 		}
 		return page(r, t, `SELECT o.id::text AS id,o.status FROM tezroq.orders o
  WHERE o.organization_id=$1 AND o.store_id=$2 AND o.recipient_phone IS NOT NULL AND o.status NOT IN ('completed','cancelled')
@@ -69,7 +69,7 @@ func (s Service) customerHTTP(r *http.Request, t pgx.Tx, m access.Member, path, 
 		if !decode(&b) || b.Granted == nil {
 			return nil, ErrScope
 		}
-		_, err := t.Exec(ctx, `INSERT INTO tezroq.consents(organization_id,customer_id,purpose,granted) VALUES($1,$2,'marketing',$3)`, org, id, *b.Granted)
+		err := customer.Consent(ctx, t, org, id, "marketing", *b.Granted)
 		return created{"granted": *b.Granted}, err
 	case "customers/{id}":
 		rows, err := t.Query(ctx, "SELECT c.id::text AS id,c.display_name,c.source,c.tags,"+channels+" AS contacts,coalesce("+marketing+",false) AS marketing"+purchasers+" AND c.id=$3", org, shop, id)

@@ -2,6 +2,7 @@ package cart
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
@@ -15,12 +16,12 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
@@ -30,17 +31,8 @@ type created result
 
 func (created) HTTPStatus() int { return 201 }
 
-type problem struct {
-	status  int
-	request string
-}
-
-func (p problem) Error() string { return http.StatusText(p.status) }
-func (p problem) WriteError(w http.ResponseWriter) {
-	code := strings.ReplaceAll(strings.ToUpper(p.Error()), " ", "_")
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(p.status)
-	json.NewEncoder(w).Encode(result{"error": result{"code": code, "message_key": "cart." + strings.ToLower(code), "request_id": p.request, "fields": []any{}}})
+func problem(r *http.Request, status int, code string) api.Problem {
+	return api.NewProblem(r, "cart", status, code)
 }
 func failure(r *http.Request, status int, err error) error {
 	if transaction.Retryable(err) {
@@ -63,21 +55,15 @@ func failure(r *http.Request, status int, err error) error {
 	default:
 		status = 500
 	}
-	return problem{status, middleware.GetReqID(r.Context())}
+	return problem(r, status, "")
 }
 
 func Register(router chi.Router, h store.Handler) {
-	slots := make(chan struct{}, 64)
+	registerBuyer(router, h)
+	slots := api.NewLimiter(64)
 	for _, route := range append(customerRoutes, "POST carts", "GET carts/{id}", "PUT carts/{id}/items/{line_id}", "POST checkout/preview", "POST checkout", "POST orders", "GET orders", "GET orders/{id}", "POST orders/{id}/transitions", "PATCH orders/{id}/address") {
 		method, path, _ := strings.Cut(route, " ")
-		router.MethodFunc(method, "/api/v1/stores/{store_id}/"+path, func(w http.ResponseWriter, r *http.Request) {
-			select {
-			case slots <- struct{}{}:
-				defer func() { <-slots }()
-			default:
-				problem{429, middleware.GetReqID(r.Context())}.WriteError(w)
-				return
-			}
+		router.MethodFunc(method, "/api/v1/stores/{store_id}/"+path, slots.Wrap("cart", "", func(w http.ResponseWriter, r *http.Request) {
 			h.SellerStatus(w, r, method != "GET", 200, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
 				ctx := r.Context()
 				if s.StoreID != chi.URLParam(r, "store_id") {
@@ -140,7 +126,7 @@ func Register(router chi.Router, h store.Handler) {
 				out, err := svc.basket(r, tx, user, route, b)
 				return out, failure(r, 0, err)
 			})
-		})
+		}))
 	}
 }
 
@@ -242,28 +228,8 @@ func (s Service) basket(r *http.Request, t pgx.Tx, user, route string, b basket)
 		for i, line := range items {
 			ids[i] = line.Item.VariantID
 		}
-		rows, e := t.Query(ctx, `SELECT v.id::text,p.unit,v.price_minor,v.extras FROM tezroq.variants v JOIN tezroq.products p
- ON (p.organization_id,p.store_id,p.id)=(v.organization_id,v.store_id,v.product_id)
- WHERE v.organization_id=$1 AND v.store_id=$2 AND v.id=ANY($3::uuid[]) AND v.price_minor IS NOT NULL AND p.status='published' ORDER BY v.id FOR SHARE OF v,p`, org, shop, ids)
-		if e != nil {
-			return nil, e
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var variant string
-			rate := pricing.Rate{Currency: s.Scope.Currency}
-			if e = rows.Scan(&variant, &rate.Unit, &rate.Minor, &rate.Extras); e != nil {
-				return nil, e
-			}
-			s.Book[variant] = rate
-		}
-		if rows.Err() != nil {
-			return nil, rows.Err()
-		}
-		for _, id := range ids {
-			if _, ok := s.Book[id]; !ok {
-				return nil, pgx.ErrNoRows
-			}
+		if err = s.loadBook(ctx, t, ids); err != nil {
+			return nil, err
 		}
 	}
 	var draft Draft
@@ -297,6 +263,35 @@ func (s Service) basket(r *http.Request, t pgx.Tx, user, route string, b basket)
 	}
 	order, err := s.Checkout(ctx, t, user, key, req)
 	return created{"order_id": order}, err
+}
+
+// loadBook reads the current prices of published variants into s.Book and locks
+// them. It returns pgx.ErrNoRows unless every variant is on sale.
+func (s Service) loadBook(ctx context.Context, t pgx.Tx, ids []string) error {
+	rows, err := t.Query(ctx, `SELECT v.id::text,p.unit,v.price_minor,v.extras FROM tezroq.variants v JOIN tezroq.products p
+ ON (p.organization_id,p.store_id,p.id)=(v.organization_id,v.store_id,v.product_id)
+ WHERE v.organization_id=$1 AND v.store_id=$2 AND v.id=ANY($3::uuid[]) AND v.price_minor IS NOT NULL AND p.status='published' ORDER BY v.id FOR SHARE OF v,p`, s.Scope.OrganizationID, s.Scope.StoreID, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var variant string
+		rate := pricing.Rate{Currency: s.Scope.Currency}
+		if err = rows.Scan(&variant, &rate.Unit, &rate.Minor, &rate.Extras); err != nil {
+			return err
+		}
+		s.Book[variant] = rate
+	}
+	if rows.Err() != nil {
+		return rows.Err()
+	}
+	for _, id := range ids {
+		if _, ok := s.Book[id]; !ok {
+			return pgx.ErrNoRows
+		}
+	}
+	return nil
 }
 
 // Lock before aggregating so a concurrent refund cannot invalidate the decision.
@@ -351,7 +346,7 @@ func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id strin
 		return result{"orders": items, "next_cursor": out["next_cursor"]}, nil
 	}
 	ctx := r.Context()
-	rows, err := t.Query(ctx, `SELECT o.id,o.branch_id,o.status,o.currency,o.total::text,h.version,coalesce(h.assignee::text,''),coalesce(h.address,''),o.delivery_minor::text
+	rows, err := t.Query(ctx, `SELECT o.id,o.branch_id,o.status,o.currency,o.total::text,h.version,coalesce(h.assignee::text,''),coalesce(h.address,''),o.delivery_minor::text,o.required_advance::text,o.contact,coalesce(o.recipient_name,''),coalesce(o.recipient_phone,'')
  FROM tezroq.orders o JOIN LATERAL (SELECT version,address,assignee FROM tezroq.order_history WHERE order_id=o.id ORDER BY version DESC LIMIT 1) h ON true
  WHERE o.branch_id IS NOT NULL AND o.id=$1 AND o.organization_id=$2 AND o.store_id=$3`, id, s.Scope.OrganizationID, s.Scope.StoreID)
 	if err != nil {
@@ -364,15 +359,18 @@ func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id strin
 		}
 		return nil, pgx.ErrNoRows
 	}
-	var order, branch, status, currency, total, assigned, address, delivery string
+	var order, branch, status, currency, total, assigned, address, delivery, advance, contact, recipient, phone string
 	var version int64
-	if err = rows.Scan(&order, &branch, &status, &currency, &total, &version, &assigned, &address, &delivery); err != nil {
+	if err = rows.Scan(&order, &branch, &status, &currency, &total, &version, &assigned, &address, &delivery, &advance, &contact, &recipient, &phone); err != nil {
 		return nil, err
 	}
 	if !m.Can(access.OrderRead, access.Target{BranchID: branch, AssigneeID: assigned}) {
 		return nil, pgx.ErrNoRows
 	}
-	item := result{"order_id": order, "status": status, "currency": currency, "total_minor": total, "version": version, "delivery_minor": delivery}
+	item := result{"order_id": order, "status": status, "currency": currency, "total_minor": total, "version": version, "delivery_minor": delivery, "required_advance_minor": advance}
+	if m.Allows(access.CustomerRead) {
+		item["contact"], item["recipient_name"], item["recipient_phone"] = contact, recipient, phone
+	}
 
 	rows.Close()
 	var lines json.RawMessage

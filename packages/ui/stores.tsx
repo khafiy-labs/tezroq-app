@@ -1,5 +1,4 @@
-import { CircleCheck, CircleMinus } from "lucide-react";
-import { Overview, type Snapshot } from "./admin";
+import { Menu, Overview, type Snapshot } from "./admin";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect } from "react";
 import { Button } from "./button";
@@ -9,18 +8,21 @@ import { Select, controlClass, fieldLabel } from "./components";
 const check = "size-4.5 accent-accent";
 const checkLabel = "flex items-center gap-2 type-small font-semibold text-ink";
 import { storePreviewStyle, storeTheme } from "./store-theme";
+import { NavIcon } from "./icons";
+import { mayLeave } from "./leave";
+import { useLoading } from "./loader";
 import { ErrorState } from "./states";
 import {
 	ApiError,
 	type Language,
-	rememberStore,
 	request,
 	type Store,
 	useStores,
+	type useSwitchStore,
 } from "./session";
 import { useDocumentScheme } from "./storefront";
 
-const errors: Record<number, [string, string]> = {
+export const errors: Record<number, [string, string]> = {
 	401: ["Qayta kiring", "Войдите снова"],
 	403: ["Ruxsat yo‘q", "Нет доступа"],
 	409: ["Ma’lumot o‘zgardi. Yangilang", "Данные изменились. Обновите страницу"],
@@ -28,7 +30,7 @@ const errors: Record<number, [string, string]> = {
 	429: ["So‘rovlar ko‘p. Biroz kuting", "Слишком много запросов. Подождите"],
 	0: ["Tarmoq ulanishini tekshiring", "Проверьте соединение"],
 };
-function Failure({
+export function Failure({
 	error,
 	lang,
 	retry,
@@ -52,183 +54,111 @@ function Failure({
 	);
 }
 
-function Settings({ store, lang }: { store: Store; lang: Language }) {
-	const [enabledOnly, setEnabledOnly] = useState(false);
-	const config = useQuery({
-		queryKey: [
-			"effective-config",
-			store.organization_id,
-			store.store_id,
-			lang,
-			{ enabledOnly },
-		],
-		queryFn: async ({ signal }) => {
-			const data = await request<{ capabilities: Record<string, boolean> }>(
-				`stores/${encodeURIComponent(store.store_id)}/effective-config`,
-				{ signal, headers: { "Accept-Language": lang } },
-			);
-			return Object.entries(data.capabilities).filter(
-				([, enabled]) => !enabledOnly || enabled,
-			);
-		},
-	});
+/** Shows the active store in the header. A seller with more stores can switch here. */
+export function StoreSwitch({
+	stores,
+	change,
+	lang,
+}: {
+	stores?: Store[];
+	change: ReturnType<typeof useSwitchStore>;
+	lang: Language;
+}) {
+	const label = lang === "ru" ? "Магазин" : "Do‘kon";
+	const box = "flex h-(--size-tap) min-w-0 items-center";
+	// On a narrow screen the store gives its room to the page name.
+	const wide = "min-w-20 max-w-60 flex-1 max-md:max-w-none";
+	if (!stores) return <span className={cn(box, wide)} />;
+	const [only] = stores;
+	if (!only) return null;
+	const active = stores.find((s) => s.active);
+	const icon = (
+		<span className="pointer-events-none text-link">
+			<NavIcon name="store" />
+		</span>
+	);
+	if (stores.length === 1 && only.active)
+		return (
+			<span
+				className={cn(
+					box,
+					"min-w-16 max-w-60 gap-2 type-small font-semibold text-ink shrink-[999]",
+				)}
+			>
+				{icon}
+				<span className="sr-only">{label}: </span>
+				<span className="truncate">{only.name}</span>
+			</span>
+		);
+	const selected = change.isPending
+		? change.variables.store_id
+		: active?.store_id;
 	return (
-		<div className="mt-5 rounded-md border border-divider bg-panel shadow-card p-4">
-			<strong className="mb-3 block type-heading">
-				{lang === "ru" ? "Доступные функции" : "Do‘kon imkoniyatlari"}
-			</strong>
-			<label className={cn(checkLabel, "mb-3")}>
-				<input
-					className={check}
-					type="checkbox"
-					checked={enabledOnly}
-					onChange={(e) => setEnabledOnly(e.target.checked)}
-				/>
-				{lang === "ru" ? "Только доступные" : "Faqat ruxsat etilganlar"}
-			</label>
-			{config.error ? (
-				<Failure
-					lang={lang}
-					error={config.error}
-					retry={() => config.refetch()}
-				/>
-			) : (
-				<ul
-					aria-busy={config.isPending}
-					className="mt-2 mb-0 list-none rounded-md border border-divider p-0 type-table empty:hidden"
+		<label htmlFor="active-store" className={cn(box, wide, "relative")}>
+			<span className="sr-only">{label}</span>
+			<span aria-hidden="true" className="absolute start-3 z-10 max-lg:hidden">
+				{icon}
+			</span>
+			<span className="min-w-0 flex-1">
+				<Select
+					id="active-store"
+					className="overflow-clip! h-(--size-tap) items-center rounded-full py-0 ps-10 pe-9 type-small font-semibold [overflow-clip-margin:content-box] hover:bg-accent-soft max-lg:ps-3 max-lg:pe-8"
+					disabled={change.isPending}
+					value={selected ?? ""}
+					onChange={(e) => {
+						const next = stores.find((s) => s.store_id === e.target.value);
+						if (!next) return;
+						void mayLeave().then((leave) => {
+							if (leave) change.mutate(next);
+						});
+					}}
 				>
-					{config.data?.map(([name, on]) => (
-						<li
-							key={name}
-							className="border-t border-divider px-3 py-2 first:border-t-0"
-						>
-							<span className="flex items-center gap-2">
-								{on ? (
-									<CircleCheck
-										className="shrink-0 text-success"
-										size={17}
-										strokeWidth={1.8}
-										role="img"
-										aria-label={lang === "ru" ? "Доступно" : "Ruxsat bor"}
-									/>
-								) : (
-									<CircleMinus
-										className="shrink-0 text-muted"
-										size={17}
-										strokeWidth={1.8}
-										role="img"
-										aria-label={lang === "ru" ? "Недоступно" : "Ruxsat yo‘q"}
-									/>
-								)}{" "}
-								{name}
-							</span>
-						</li>
+					<option disabled value="">
+						{lang === "ru" ? "Выберите магазин" : "Do‘konni tanlang"}
+					</option>
+					{stores.map((s) => (
+						<option key={s.store_id} value={s.store_id}>
+							{s.name}
+						</option>
 					))}
-				</ul>
-			)}
-		</div>
+				</Select>
+			</span>
+		</label>
 	);
 }
 
 export function StorePanel({
 	lang,
+	t,
 	create,
+	switching,
 }: {
 	lang: Language;
+	t: Record<string, string>;
 	create: boolean;
+	switching: boolean;
 }) {
-	const client = useQueryClient();
-	const list = useStores(lang);
-	const change = useMutation({
-		mutationFn: ({ organization_id, store_id }: Store) =>
-			request<Store>("session/store", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ organization_id, store_id }),
-			}),
-		onSuccess: (_, { store_id }) => {
-			rememberStore(store_id);
-			client.setQueriesData<{ stores: Store[] }>(
-				{ queryKey: ["my-stores"] },
-				(data) =>
-					data && {
-						stores: data.stores.map((s) => ({
-							...s,
-							active: s.store_id === store_id,
-						})),
-					},
-			);
-		},
-	});
-	const stores = list.data?.stores ?? [];
-	const selected = change.variables ?? stores.find((s) => s.active);
+	const list = useStores();
 	if (list.error)
 		return (
 			<Failure error={list.error} lang={lang} retry={() => list.refetch()} />
 		);
-	if (list.isPending)
+	if (list.isPending) return null;
+	const { stores } = list.data;
+	if (!stores.length) return <CreateStore lang={lang} />;
+	const store = stores.find((s) => s.active);
+	if (switching) return null;
+	if (!store)
 		return (
 			<p className="text-muted">
-				{lang === "ru" ? "Загрузка…" : "Yuklanmoqda…"}
+				{lang === "ru"
+					? "Выберите магазин вверху страницы."
+					: "Sahifa tepasida do‘konni tanlang."}
 			</p>
 		);
-	if (!stores.length) return <CreateStore lang={lang} />;
 	return (
-		<section className="mt-6">
-			<div className="relative max-w-md lg:absolute lg:top-6 lg:end-6 xl:top-8 xl:end-8 lg:w-80 rounded-lg border border-divider bg-panel shadow-card transition-colors hover:border-accent focus-within:border-focus">
-				<span
-					aria-hidden="true"
-					className="pointer-events-none absolute start-4 top-1/2 z-10 grid size-11 -translate-y-1/2 place-items-center rounded-md bg-accent-soft type-heading text-link"
-				>
-					{selected?.name.slice(0, 1).toUpperCase() ?? "–"}
-				</span>
-				<label htmlFor="active-store" className="block">
-					<span className="pointer-events-none absolute start-18 top-3 lg:top-1.5 z-10 type-caption font-semibold text-muted">
-						{lang === "ru" ? "Магазин" : "Do‘kon"}
-					</span>
-					<Select
-						id="active-store"
-						className="mt-0 h-19 lg:h-15 lg:pt-6 lg:pb-1 rounded-lg border-0 bg-transparent ps-18 pe-12 pt-7 pb-3 type-heading"
-						disabled={change.isPending}
-						value={selected?.store_id ?? ""}
-						onChange={(e) => {
-							const next = stores.find((s) => s.store_id === e.target.value);
-							if (next) change.mutate(next);
-						}}
-					>
-						<option disabled value="">
-							—
-						</option>
-						{stores.map((s) => (
-							<option key={s.store_id} value={s.store_id}>
-								{s.name}
-							</option>
-						))}
-					</Select>
-				</label>
-			</div>
-			{change.error ? (
-				<Failure
-					error={change.error}
-					lang={lang}
-					retry={() => change.mutate(change.variables)}
-				/>
-			) : (
-				selected &&
-				!change.isPending && (
-					<>
-						<Dashboard
-							key={selected.store_id}
-							store={selected}
-							lang={lang}
-							create={create}
-						/>
-						{!create && (
-							<Settings key={selected.store_id} store={selected} lang={lang} />
-						)}
-					</>
-				)
-			)}
+		<section key={store.store_id}>
+			<Dashboard store={store} lang={lang} t={t} create={create} />
 		</section>
 	);
 }
@@ -290,10 +220,12 @@ function CreateStore({ lang }: { lang: Language }) {
 function Dashboard({
 	store,
 	lang,
+	t,
 	create,
 }: {
 	store: Store;
 	lang: Language;
+	t: Record<string, string>;
 	create: boolean;
 }) {
 	const query = useQuery({
@@ -303,13 +235,10 @@ function Dashboard({
 				"stores/" + encodeURIComponent(store.store_id) + "/dashboard",
 				{ signal },
 			),
+		placeholderData: (old) => old,
 	});
-	if (query.isPending)
-		return (
-			<p className="mt-4 text-muted">
-				{lang === "ru" ? "Загрузка…" : "Yuklanmoqda…"}
-			</p>
-		);
+	useLoading(query.isPending);
+	if (query.isPending) return null;
 	if (query.error)
 		return (
 			<div>
@@ -320,7 +249,21 @@ function Dashboard({
 				/>
 			</div>
 		);
-	return <Overview create={create} ru={lang === "ru"} data={query.data} />;
+	const ru = lang === "ru";
+	const { orders, finance, stock } = query.data;
+	// Without any figures to show, the main page leads to the pages that open.
+	if (!create && !orders && !finance && !stock)
+		return (
+			<>
+				<p className="m-0 type-small text-muted">
+					{ru
+						? "Нет доступа к показателям магазина. Вам доступны эти разделы:"
+						: "Do‘kon ko‘rsatkichlarini ko‘rishga ruxsat yo‘q. Sizga ochiq bo‘limlar:"}
+				</p>
+				<Menu ru={ru} t={t} permissions={store.permissions} home={false} />
+			</>
+		);
+	return <Overview create={create} ru={ru} data={query.data} store={store} />;
 }
 
 const defaults = {
@@ -368,6 +311,7 @@ export function Design({ lang }: { lang: Language }) {
 		});
 		return () => controller.abort();
 	}, [loading]);
+	useLoading(!source && !error);
 	if (error)
 		return (
 			<Failure
@@ -380,12 +324,7 @@ export function Design({ lang }: { lang: Language }) {
 				}}
 			/>
 		);
-	if (!source)
-		return (
-			<p aria-busy="true" className="mt-4 text-muted">
-				…
-			</p>
-		);
+	if (!source) return null;
 	const { path, name, settings } = source;
 	const fields = [
 		["open", "Do‘kon ochiq", "Магазин открыт"],
@@ -428,7 +367,9 @@ export function Design({ lang }: { lang: Language }) {
 					disabled={busy}
 					className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0"
 				>
-					<legend className="mb-4 p-0 type-heading text-ink">{name}</legend>
+					<legend className="mb-4 p-0 type-heading text-ink">
+						{ru ? "Оформление витрины" : "Vitrina ko‘rinishi"}
+					</legend>
 					<p className="m-0">
 						<label className={checkLabel}>
 							{ru ? "Цвет" : "Rang"}{" "}

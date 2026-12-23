@@ -65,7 +65,7 @@ test("email login opens the admin panel under a base path", async ({
 	await expect(page.getByRole("alert")).toContainText("Hali kirilmagan");
 	signedIn = true;
 	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-	await expect(page.getByLabel("Do‘kon")).toHaveValue("a");
+	await expect(page.getByRole("banner")).toContainText("Atlas");
 
 	await page.getByRole("link", { name: "Buyurtmalar" }).first().click();
 	await expect(page).toHaveURL(`${origin}/admin/orders`);
@@ -140,7 +140,7 @@ test("a request that lost the renewal race runs again", async ({ page }) => {
 		return { status: 401 };
 	});
 	await page.goto(`${origin}/admin`);
-	await expect(page.getByLabel("Do‘kon")).toHaveValue("a");
+	await expect(page.getByRole("banner")).toContainText("Atlas");
 });
 
 test("an expired session opens login on every page", async ({ page }) => {
@@ -251,7 +251,7 @@ test("a failed provider login shows its reason", async ({ page }) => {
 	await page.goto(`${origin}/admin/sign-in?error=taken`);
 	await expect(page.getByRole("alert")).toContainText("boshqa foydalanuvchiga");
 	await page.getByRole("button", { name: "Adminkaga qaytish" }).click();
-	await expect(page.getByLabel("Do‘kon")).toHaveValue("a");
+	await expect(page.getByRole("banner")).toContainText("Atlas");
 });
 
 test("a seller links Telegram and returns to the same page", async ({
@@ -314,7 +314,7 @@ test("a new seller creates a store", async ({ page }) => {
 	await page.goto(`${origin}/admin`);
 	await page.getByLabel("Nomi").fill(" Atlas ");
 	await page.getByRole("button", { name: "Do‘kon yaratish" }).click();
-	await expect(page.getByLabel("Do‘kon")).toHaveValue("a");
+	await expect(page.getByRole("banner")).toContainText("Atlas");
 	expect(body).toEqual({ name: "Atlas" });
 });
 
@@ -346,7 +346,7 @@ test("an invited member signs in and accepts", async ({ page }) => {
 	await expect(page.getByRole("alert")).toContainText("Taklif yaroqsiz");
 	status = 200;
 	await accept.click();
-	await expect(page.getByLabel("Do‘kon")).toHaveValue("a");
+	await expect(page.getByRole("banner")).toContainText("Atlas");
 	expect(new URL(page.url()).hash).toBe("");
 	expect(body).toEqual({ token });
 });
@@ -382,8 +382,10 @@ test("an owner invites a seller and revokes the invitation", async ({
 	await page.goto(`${origin}/admin/staff`);
 	const invite = page.getByRole("button", { name: "Taklif qilish" });
 	await page.getByLabel("Email").fill("New@example.org");
-	await expect(invite).toBeDisabled();
-	await page.getByLabel("Asosiy filial").check();
+	// A store with one branch has nothing to choose.
+	await expect(invite).toBeEnabled();
+	await expect(page.getByRole("checkbox")).toHaveCount(0);
+	await expect(page.getByRole("main")).not.toContainText("ilial");
 	await invite.click();
 	await expect(page.getByLabel("Taklif havolasi")).toHaveValue(
 		`${origin}/admin/invite#secret`,
@@ -401,6 +403,38 @@ test("an owner invites a seller and revokes the invitation", async ({
 		0,
 	);
 	expect(calls).toContain("DELETE staff/invitations/i1");
+});
+
+test("an invitation asks for a branch when the store has two", async ({
+	page,
+}) => {
+	let body: unknown;
+	await serve(page, (path, route) => {
+		if (path === "stores") return { json: { stores: [atlas] } };
+		if (path === "branches")
+			return {
+				json: {
+					branches: [
+						{ id: "b1", name: "Asosiy filial" },
+						{ id: "b2", name: "Yunusobod" },
+					],
+				},
+			};
+		if (path === "staff") return { json: { members: [], invitations: [] } };
+		if (path === "staff/invitations") {
+			body = route.request().postDataJSON();
+			return { json: { id: "i1", email: "new@example.org", token: "secret" } };
+		}
+	});
+	await page.goto(`${origin}/admin/staff`);
+	const invite = page.getByRole("button", { name: "Taklif qilish" });
+	await page.getByLabel("Email").fill("new@example.org");
+	await expect(page.getByLabel("Asosiy filial")).toBeVisible();
+	await expect(invite).toBeDisabled();
+	await page.getByLabel("Yunusobod").check();
+	await invite.click();
+	await expect(page.getByLabel("Taklif havolasi")).toBeVisible();
+	expect(body).toMatchObject({ role: "seller", branch_ids: ["b2"] });
 });
 
 test("the menu follows the permissions of the role", async ({ page }) => {
@@ -425,6 +459,42 @@ test("the menu follows the permissions of the role", async ({ page }) => {
 	await expect(
 		nav.getByRole("link", { name: "Yetkazish vazifalari" }),
 	).toBeVisible();
+});
+
+test("the settings have the staff and the design as tabs", async ({ page }) => {
+	let permissions = ["staff.manage", "store.settings_update"];
+	await serve(page, (path) => {
+		if (path === "stores")
+			return { json: { stores: [{ ...atlas, permissions }] } };
+	});
+	await page.setViewportSize({ width: 360, height: 800 });
+	await page.goto(`${origin}/admin/menu`);
+	await expect(page.getByRole("link", { name: "Xodimlar" })).toHaveCount(0);
+	await page.getByRole("link", { name: "Sozlamalar" }).last().click();
+	const tabs = page.getByRole("navigation", { name: "Sozlamalar" });
+	await expect(tabs.getByRole("link")).toHaveText([
+		"Do‘konlar",
+		"Xodimlar",
+		"Do‘kon dizayni",
+	]);
+	for (const [name, path] of [
+		["Xodimlar", "staff"],
+		["Do‘kon dizayni", "design"],
+	]) {
+		await tabs.getByRole("link", { name }).click();
+		await expect(page).toHaveURL(`${origin}/admin/${path}`);
+		await expect(tabs.getByRole("link", { name })).toHaveAttribute(
+			"aria-current",
+			"page",
+		);
+		await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+	}
+	permissions = ["store.read"];
+	await page.goto(`${origin}/admin/settings`);
+	await expect(
+		page.getByRole("heading", { level: 1, name: "Sozlamalar" }),
+	).toBeVisible();
+	await expect(tabs).toHaveCount(0);
 });
 
 test("the admin keeps the language and theme after a reload", async ({
@@ -457,10 +527,10 @@ test("the menus hide screens without a working API", async ({ page }) => {
 	});
 	await page.goto(`${origin}/admin/menu`);
 	await expect(
-		page.getByRole("navigation").getByRole("link", { name: "Xodimlar" }),
+		page.getByRole("navigation").getByRole("link", { name: "Tranzaksiyalar" }),
 	).toBeVisible();
 	for (const name of [
-		"Mahsulotlar",
+		"Moliya",
 		"Manzillar",
 		"Refundlar",
 		"Integratsiyalar",
@@ -520,5 +590,5 @@ test("a refused store switch leaves the selector open", async ({ page }) => {
 	});
 	await page.goto(`${origin}/admin`);
 	await expect(page.getByLabel("Do‘kon")).toHaveValue("");
-	await expect(page.getByText("Yuklanmoqda…")).toHaveCount(0);
+	await expect(page.locator("[data-loader]")).toBeHidden();
 });

@@ -49,6 +49,12 @@ func Record(ctx context.Context, tx pgx.Tx, org, store, order, id, source, conta
 	return err
 }
 
+// Consent appends a decision. The newest row for a purpose is current.
+func Consent(ctx context.Context, tx pgx.Tx, org, id, purpose string, granted bool) error {
+	_, err := tx.Exec(ctx, `INSERT INTO tezroq.consents(organization_id,customer_id,purpose,granted) VALUES($1,$2,$3,$4)`, org, id, purpose, granted)
+	return err
+}
+
 // Create always allocates a fresh identity, including for shared phones.
 func Create(ctx context.Context, tx pgx.Tx, org, source, contact, address string, p *Profile) (string, error) {
 	var id string
@@ -90,7 +96,7 @@ func Create(ctx context.Context, tx pgx.Tx, org, source, contact, address string
 		}
 	}
 	for purpose, granted := range p.Consents {
-		if _, err := tx.Exec(ctx, `INSERT INTO tezroq.consents(organization_id,customer_id,purpose,granted) VALUES($1,$2,$3,$4)`, org, id, purpose, granted); err != nil {
+		if err := Consent(ctx, tx, org, id, purpose, granted); err != nil {
 			return "", err
 		}
 	}

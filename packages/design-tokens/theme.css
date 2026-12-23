@@ -7,6 +7,14 @@
 
 /* Page defaults only. Every screen styles itself with token utilities. */
 @layer base {
+	/* Every area still scrolls. Only the bar is hidden. */
+	* {
+		scrollbar-width: none;
+	}
+	/* Safari before 18.2 has no scrollbar-width. */
+	::-webkit-scrollbar {
+		display: none;
+	}
 	:root {
 		font: 470 100% / 1.5 var(--font-sans);
 		font-synthesis: none;
