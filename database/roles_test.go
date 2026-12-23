@@ -17,7 +17,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/khafiy-labs/tezroq-app/internal/commerce/catalog"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
@@ -148,7 +147,6 @@ func checkRoles(t *testing.T, p *pgxpool.Pool, url string) {
 	handler := store.Handler{DB: p, Origin: origin, Media: objects}
 	handler.Register(router)
 	inventory.Register(router, handler)
-	catalog.Register(router, handler)
 	call := func(method, path, user, body string) (int, map[string]any) {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -314,8 +312,6 @@ func checkRoles(t *testing.T, p *pgxpool.Pool, url string) {
 	if code, _ := call("GET", "/api/v1/store", "courier", ""); code != 200 {
 		t.Errorf("courier reads store: %d", code)
 	}
-
-	t.Run("catalog import", func(t *testing.T) { checkCatalogImport(t, admin, call) })
 
 	// RLS alone hides and protects another store's branch scopes.
 	err = pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error {

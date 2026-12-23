@@ -1,19 +1,28 @@
 package database
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/catalog"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 
 	"github.com/jackc/pgx/v5"
 )
 
 func checkCatalogImport(t *testing.T, admin *pgx.Conn, call func(method, path, user, body string) (int, map[string]any)) {
 	ctx := t.Context()
-	// The earlier quota acceptance test deliberately exhausts this same
-	// disposable store. Preserve those limits and exercise import rollback
-	// against a fresh, explicitly controlled fixture allowance.
+	// Exercise import rollback against an explicitly controlled quota in
+	// this isolated disposable database.
 	var productLimit, monthlyLimit *int64
 	if err := admin.QueryRow(ctx, "SELECT product_limit, monthly_product_limit FROM tezroq.stores WHERE id=$1", seedChil).Scan(&productLimit, &monthlyLimit); err != nil {
 		t.Fatal(err)
@@ -142,4 +151,90 @@ func checkCatalogImport(t *testing.T, admin *pgx.Conn, call func(method, path, u
 		t.Fatalf("foreign active shop %d", status)
 	}
 
+}
+
+// Import creates persistent catalog, quota, stock and outbox records. Use its
+// own disposable database, rather than contaminating the shared B17 suite.
+func TestCatalogImport(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set TEST_DATABASE_URL for a disposable PostgreSQL cluster")
+	}
+	ctx := t.Context()
+	cluster, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cluster.Close(ctx)
+	name := fmt.Sprintf("catalog_import_%d", time.Now().UnixNano())
+	if _, err = cluster.Exec(ctx, "CREATE DATABASE "+name+" OWNER tezroq_migrate"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, err := cluster.Exec(ctx, "DROP DATABASE "+name+" WITH (FORCE)"); err != nil {
+			t.Error(err)
+		}
+	}()
+	u, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Path = "/" + name
+	u.User = url.User(Migrator)
+	migrator, err := Open(ctx, u.String(), Migrator, "1", 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrator.Close()
+	if err = Migrate(ctx, migrator); err != nil {
+		t.Fatal(err)
+	}
+	u.User = url.User("postgres")
+	admin, err := pgx.Connect(ctx, u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close(ctx)
+	if _, err = admin.Exec(ctx, multistoreSeed); err != nil {
+		t.Fatal(err)
+	}
+	for _, user := range []string{"multi", "courier"} {
+		h := sha256.Sum256([]byte("import-" + user))
+		if _, err = admin.Exec(ctx, "INSERT INTO tezroq.sessions(digest,provider,external_id) VALUES ($1,'email',$2)", h[:], email(user)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	u.User = url.User(API)
+	runtime, err := Open(ctx, u.String(), API, "1", 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
+	router := chi.NewRouter()
+	handler := store.Handler{DB: runtime, Origin: origin}
+	handler.Register(router)
+	catalog.Register(router, handler)
+	call := func(method, path, user, body string) (int, map[string]any) {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Origin", origin)
+		contentType := "application/octet-stream"
+		if path == "/api/v1/session/store" {
+			contentType = "application/json"
+		}
+		req.Header.Set("Content-Type", contentType)
+		req.AddCookie(&http.Cookie{Name: "__Host-session", Value: "import-" + user})
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		out := map[string]any{}
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatalf("invalid JSON: %d %s", w.Code, w.Body)
+		}
+		return w.Code, out
+	}
+	for _, user := range []string{"multi", "courier"} {
+		if status, out := call("POST", "/api/v1/session/store", user, fmt.Sprintf(`{"organization_id":%q,"store_id":%q}`, seedAtlas, seedChil)); status != 200 {
+			t.Fatalf("%s switch %d: %v", user, status, out)
+		}
+	}
+	checkCatalogImport(t, admin, call)
 }
