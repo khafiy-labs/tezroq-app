@@ -11,11 +11,6 @@
 	overflow: hidden;
 	padding: 48px 24px;
 	background: #15161a;
-	color: #b9bdc6;
-	font:
-		500 17px / 1.5 "Onest Variable",
-		system-ui,
-		sans-serif;
 }
 .splash[hidden] {
 	display: none;
@@ -25,7 +20,7 @@
 	inset: 0;
 	overflow: hidden;
 	mask-image:
-		radial-gradient(circle at 50% 50%, transparent 150px, #000 330px),
+		radial-gradient(circle at 50% 50%, transparent 120px, #000 300px),
 		linear-gradient(to top, transparent 84px, #000 190px);
 	mask-composite: intersect;
 }
@@ -48,7 +43,7 @@
 .splash-mark {
 	position: relative;
 	flex: none;
-	width: clamp(190px, 30vmin, 270px);
+	width: clamp(130px, 20vmin, 180px);
 	aspect-ratio: 1;
 	animation: splash-spin 3.2s linear -0.6s infinite;
 }
@@ -411,9 +406,15 @@
 	);
 	background: #ff6a3a;
 }
+/* Only a screen reader gets the text. */
 .splash p {
-	position: relative;
-	margin: 20px 0 0;
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: 0;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
 }
 .splash-wordmark {
 	position: absolute;
