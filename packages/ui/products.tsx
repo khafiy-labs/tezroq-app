@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, Eye, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 import { Button, buttonVariants } from "./button";
+import { CatalogImport } from "./catalog-import";
 import { CatalogBar, categoryPaths, useCategories } from "./categories";
 import { DataTable, StatusBadge, toneOf } from "./components";
 import { formatMoney, type Money } from "./format";
@@ -127,6 +128,7 @@ export function Products({ store, ru }: { store: Store; ru: boolean }) {
 				busy={products.isFetching}
 				onRefresh={() => void products.refetch()}
 			>
+				{canWrite && <CatalogImport store={store} ru={ru} />}
 				{create}
 			</CatalogBar>
 			{products.isError ? (

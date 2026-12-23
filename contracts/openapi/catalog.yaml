@@ -3,6 +3,39 @@ info: {title: Tezroq catalog and prices, version: 1.0.0}
 servers: [{url: /api/v1}]
 security: [{session: []}]
 paths:
+  /stores/{store_id}/catalog-import/preview:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string}}
+      - {name: mode, in: query, required: true, schema: {type: string, enum: [create, update]}}
+      - {name: format, in: query, required: true, schema: {type: string, enum: [xlsx, csv]}}
+      - {name: category, in: query, schema: {type: string}, description: Existing category for create mode}
+      - {name: warehouse, in: query, schema: {type: string}, description: Existing warehouse when stock is supplied}
+    post:
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        '200': {description: Bounded preview with row issues and confirmation token only when valid; no writes}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/catalog-import/commit:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string}}
+      - {name: mode, in: query, required: true, schema: {type: string, enum: [create, update]}}
+      - {name: format, in: query, required: true, schema: {type: string, enum: [xlsx, csv]}}
+      - {name: category, in: query, schema: {type: string}}
+      - {name: warehouse, in: query, schema: {type: string}}
+      - {name: token, in: query, required: true, schema: {type: string}, description: Token from exact preview}
+    post:
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        '200': {description: All rows committed atomically; created products remain drafts}
+        default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/products:
     parameters:
       - {name: store_id, in: path, required: true, schema: {type: string}}
