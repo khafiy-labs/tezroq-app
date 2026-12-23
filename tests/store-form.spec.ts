@@ -74,7 +74,10 @@ for (const width of [360, 1440])
 		expect(bodies).toEqual([{ name: "Yangi Atlas", expected_store_id: "a" }]);
 		await expect(name).toHaveValue("Yangi Atlas");
 		await expect(page.locator("header")).toContainText("Yangi Atlas");
-		await expect(list(page)).toContainText("Yangi Atlas");
+		// One store has no list, no switch and no button for another store.
+		await expect(list(page)).toHaveCount(0);
+		await expect(page.locator("header #active-store")).toHaveCount(0);
+		await expect(page.getByRole("button", { name: /qo‘shish/ })).toHaveCount(0);
 		expect(
 			await page.evaluate(() => document.documentElement.scrollWidth),
 		).toBe(width);
@@ -126,9 +129,11 @@ test("another store in the session is not edited", async ({ page }) => {
 	await expect(page.getByLabel("Do‘kon nomi")).toHaveCount(0);
 });
 
-test("a role without the permission sees only the list", async ({ page }) => {
+test("a role without the permission sees only the store", async ({ page }) => {
 	await open(page, { permissions: ["store.read"] });
-	await expect(list(page)).toContainText("Atlas");
+	const main = page.locator("main");
+	await expect(main).toContainText("store-1234");
+	await expect(main.getByRole("button")).toHaveCount(0);
 	await expect(page.getByLabel("Do‘kon nomi")).toHaveCount(0);
 });
 
@@ -235,50 +240,51 @@ test("upload a logo and describe the store", async ({ page }) => {
 	await expect(logo).toHaveCount(1);
 });
 
-test("add a store and open it", async ({ page }) => {
-	await open(page);
-	await expect(page.getByLabel("Do‘kon nomi")).toHaveValue("Atlas");
-	const add = page.getByRole("button", { name: "Do‘kon qo‘shish" });
-	// Unsaved changes of the open store come first.
-	await page.getByLabel("Do‘kon nomi").fill("Atlas 2");
-	await expect(add).toBeDisabled();
-	await page.getByRole("button", { name: "Bekor qilish" }).click();
-	await add.click();
-	let body: unknown;
-	const row = (id: string, active: boolean) => ({
-		store_id: id,
-		organization_id: "org-" + id,
-		name: id === "n" ? "Yangi" : "Atlas",
-		slug: "store-" + id,
-		role: "owner",
-		active,
-		permissions: ["store.read", "store.settings_update"],
-	});
-	await page.route("**/api/v1/organizations", (route) => {
-		body = route.request().postDataJSON();
-		return route.fulfill({
-			status: 201,
-			json: { organization_id: "org-n", store_id: "n" },
+for (const width of [360, 1440])
+	test(`an account with two old stores can switch at ${width}`, async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width, height: 800 });
+		await open(page);
+		let current = "a";
+		const row = (id: string) => ({
+			store_id: id,
+			organization_id: "org-" + id,
+			name: id === "b" ? "Ikkinchi" : "Atlas",
+			slug: "store-" + id,
+			role: "owner",
+			active: id === current,
+			permissions: ["store.read", "store.settings_update"],
 		});
+		await page.route("**/api/v1/stores", (route) =>
+			route.fulfill({ json: { stores: [row("a"), row("b")] } }),
+		);
+		await page.route("**/api/v1/store", (route) =>
+			route.fulfill({ json: { ...row(current), time_zone: "Asia/Tashkent" } }),
+		);
+		await page.route("**/stores/b/settings", (route) =>
+			route.fulfill({ json: { version: 0, layers: {} } }),
+		);
+		await page.route("**/session/store", (route) => {
+			current = route.request().postDataJSON().store_id;
+			return route.fulfill({ json: row(current) });
+		});
+		await page.reload();
+		const name = page.getByLabel("Do‘kon nomi");
+		await expect(name).toHaveValue("Atlas");
+		await expect(page.getByRole("button", { name: /qo‘shish/ })).toHaveCount(0);
+		const second = list(page).getByRole("button", { name: /Ikkinchi/ });
+		// Unsaved changes of the open store come first.
+		await name.fill("Atlas 2");
+		await expect(second).toBeDisabled();
+		await page.getByRole("button", { name: "Bekor qilish" }).click();
+		await second.click();
+		await expect(name).toHaveValue("Ikkinchi");
+		const header = page.locator("header #active-store");
+		await expect(header).toHaveValue("b");
+		await header.selectOption("a");
+		await expect(name).toHaveValue("Atlas");
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth),
+		).toBe(width);
 	});
-	await page.route("**/api/v1/stores", (route) =>
-		route.fulfill({ json: { stores: [row("a", false), row("n", true)] } }),
-	);
-	await page.route("**/api/v1/store", (route) =>
-		route.fulfill({
-			json: { ...row("n", true), time_zone: "Asia/Tashkent" },
-		}),
-	);
-	await page.route("**/stores/n/settings", (route) =>
-		route.fulfill({ json: { version: 0, layers: {} } }),
-	);
-	await page.getByLabel("Yangi do‘kon nomi").fill(" Yangi ");
-	await page.getByRole("button", { name: "Yaratish", exact: true }).click();
-	await expect(
-		page.getByLabel("Do‘kon nomi", { exact: false }).first(),
-	).toHaveValue("Yangi");
-	expect(body).toEqual({ name: "Yangi" });
-	await expect(list(page).getByRole("button", { pressed: true })).toContainText(
-		"Yangi",
-	);
-});
