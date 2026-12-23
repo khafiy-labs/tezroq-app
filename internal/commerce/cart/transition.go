@@ -99,7 +99,7 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 		if err != nil {
 			return 0, err
 		}
-		if !a.Can(access.OrderRead, target) {
+		if a.Support || !a.Can(access.OrderRead, target) {
 			return 422, nil
 		}
 	}

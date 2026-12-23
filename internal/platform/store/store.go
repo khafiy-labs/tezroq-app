@@ -32,7 +32,7 @@ import (
 var ErrNotMember = errors.New("store membership not found")
 
 // Scope sets the RLS tenant context for the rest of tx after checking that
-// userID is a member of the store.
+// userID is a member of the store or a platform admin with open access to it.
 func Scope(ctx context.Context, tx pgx.Tx, userID, organizationID, storeID string) error {
 	if err := tenant.User(ctx, tx, userID); err != nil {
 		return err
@@ -41,6 +41,9 @@ func Scope(ctx context.Context, tx pgx.Tx, userID, organizationID, storeID strin
 	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM tezroq.memberships
  WHERE organization_id = $1::uuid AND store_id = $2::uuid AND user_id = $3::uuid
  AND blocked_at IS NULL)`, organizationID, storeID, userID).Scan(&member)
+	if err == nil && !member {
+		member, err = access.Supports(ctx, tx, organizationID, storeID, userID)
+	}
 	if err != nil {
 		return err
 	}

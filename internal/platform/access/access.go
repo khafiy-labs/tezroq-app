@@ -66,6 +66,9 @@ type Member struct {
 	Permissions map[Action]Scope
 	// Branches lists explicit assignments. Use BranchList for filtering.
 	Branches map[string]bool
+	// Support marks a platform admin with temporary owner access. Such a user
+	// has no membership row, so no foreign key to memberships can name it.
+	Support bool
 }
 
 // ErrNotMember means the user has no active membership in the scoped store.
@@ -145,6 +148,13 @@ func Branched(ctx context.Context, tx pgx.Tx, role string) (bool, error) {
 // invitation that has it, also needs RoleManage.
 func Privileged(role string) bool { return role == "owner" || role == "admin" }
 
+// Supports reports whether the user is a platform admin with open access to the store.
+func Supports(ctx context.Context, tx pgx.Tx, organizationID, storeID, userID string) (bool, error) {
+	var ok bool
+	err := tx.QueryRow(ctx, "SELECT tezroq.support_until($1::uuid,$2::uuid,$3::uuid) IS NOT NULL", organizationID, storeID, userID).Scan(&ok)
+	return ok, err
+}
+
 // Load reads the member from a transaction that already carries the tenant
 // context of organizationID and storeID (store.Scope). The WHERE clauses
 // repeat what RLS enforces.
@@ -154,7 +164,11 @@ func Load(ctx context.Context, tx pgx.Tx, organizationID, storeID, userID string
  WHERE organization_id = $1::uuid AND store_id = $2::uuid AND user_id = $3::uuid
  AND blocked_at IS NULL`, organizationID, storeID, userID).Scan(&m.Role)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return m, ErrNotMember
+		m.Support, err = Supports(ctx, tx, organizationID, storeID, userID)
+		if err == nil && !m.Support {
+			err = ErrNotMember
+		}
+		m.Role = "owner"
 	}
 	if err != nil {
 		return m, err
