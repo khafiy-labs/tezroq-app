@@ -218,4 +218,3 @@ func (h handler) close(w http.ResponseWriter, r *http.Request) {
 		return map[string]string{"status": "closed"}, err
 	})
 }
-
