@@ -3,6 +3,41 @@ info: {title: Tezroq payments and journal, version: 1.0.0}
 servers: [{url: /api/v1}]
 security: [{session: []}]
 paths:
+  /stores/{store_id}/payment-methods:
+    get:
+      description: finance.read. Every method in a fixed order. A method without saved settings has version 0. Accounts are masked for every role.
+      parameters:
+        - {$ref: '#/components/parameters/Store'}
+      responses:
+        '200':
+          description: Payment methods of the store
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [methods]
+                properties:
+                  methods: {type: array, items: {$ref: '#/components/schemas/Method'}}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/payment-methods/{method}:
+    patch:
+      description: >
+        finance.settings (owner and finance). An absent field keeps its value. A method that cannot work is refused
+        with 422 INCOMPLETE_DETAILS, DETAILS_NOT_CONFIRMED or PROVIDER_UNAVAILABLE. Other codes are STALE_CONFIG (409),
+        INVALID_FIELD, ACCOUNT_IN_TEXT and SECRET_REQUEST (422). Orders keep the terms of their checkout.
+      parameters:
+        - {$ref: '#/components/parameters/Store'}
+        - {name: method, in: path, required: true, schema: {type: string, enum: [cash, transfer, click]}}
+        - {$ref: '#/components/parameters/Origin'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MethodChange'}
+            example: {expected_version: 0, enabled: true, confirmed: true, instruction: Izohga buyurtma raqamini yozing, details: {kind: card, holder: ALI VALIYEV, account: '0000111122223333'}}
+      responses:
+        '200': {description: Saved method, content: {application/json: {schema: {$ref: '#/components/schemas/Method'}}}}
+        default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/orders/{id}/payments:
     post:
       description: finance.record. Confirm cash or bank receipt.
@@ -127,6 +162,59 @@ components:
         application/json:
           example: {error: {code: CONFLICT, message_key: payment.conflict, request_id: example, fields: []}}
   schemas:
+    Method:
+      type: object
+      required: [method, version, enabled, instruction, details, confirmed_at, test, issue]
+      properties:
+        method: {type: string, enum: [cash, transfer, click]}
+        version: {type: integer}
+        enabled: {type: boolean}
+        instruction: {type: string}
+        details:
+          type: [object, 'null']
+          required: [kind, holder]
+          properties:
+            kind: {type: string, enum: [card, bank]}
+            holder: {type: string}
+            account_mask: {type: string, example: •••• 3333}
+            bank: {type: string}
+            bank_code: {type: string}
+        confirmed_at: {type: [string, 'null'], format: date-time, description: When a member confirmed the current details}
+        test:
+          type: [object, 'null']
+          description: Public CLICK test identifiers. There is no field for a secret
+          properties:
+            merchant_id: {type: string}
+            service_id: {type: string}
+        issue: {type: string, description: Why the method cannot be on. Empty when it can}
+    MethodChange:
+      type: object
+      additionalProperties: false
+      required: [expected_version]
+      properties:
+        expected_version: {type: integer}
+        enabled: {type: boolean}
+        instruction: {type: string, maxLength: 500, description: 'Text for the buyer. Numbers of cards and accounts, CVV, PIN and SMS codes are refused'}
+        confirmed: {type: boolean, description: The member confirms that the details belong to the store. Needed after every change of the details}
+        details:
+          type: object
+          description: Only for transfer. Replaces all details, but an absent account keeps the saved one of the same kind
+          additionalProperties: false
+          required: [kind, holder]
+          properties:
+            kind: {type: string, enum: [card, bank]}
+            holder: {type: string, maxLength: 120}
+            account: {type: string, description: 16 digits of a card or 20 digits of a bank account. Spaces and hyphens are ignored}
+            bank: {type: string, maxLength: 120, description: Required for a bank account}
+            bank_code: {type: string, description: MFO. Required for a bank account, pattern: '^[0-9]{5}$'}
+        test:
+          type: object
+          description: Only for click
+          additionalProperties: false
+          required: [merchant_id, service_id]
+          properties:
+            merchant_id: {type: string, pattern: '^[0-9]{1,20}$'}
+            service_id: {type: string, pattern: '^[0-9]{1,20}$'}
     Receipt:
       type: object
       additionalProperties: false

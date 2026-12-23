@@ -7,6 +7,7 @@ import {
 	type BuyerError,
 	buyerRequest,
 	canOrder,
+	type PaymentChoice,
 	placeOrder,
 } from "./buyer";
 import { delivers, deliveryFee } from "./checkout";
@@ -33,6 +34,8 @@ type Quote = {
 	delivery_minor: string;
 	total_minor: string;
 	advance_minor: string;
+	/** Methods that the store takes for this order. */
+	payment_methods?: PaymentChoice[];
 };
 type Alert = {
 	title: string;

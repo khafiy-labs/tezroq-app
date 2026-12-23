@@ -32,6 +32,7 @@ const (
 	DeliveryUpdate      Action = "delivery.update"
 	FinanceRead         Action = "finance.read"
 	FinanceRecord       Action = "finance.record"
+	FinanceSettings     Action = "finance.settings"
 	ReportRead          Action = "report.read"
 	ReportExport        Action = "report.export"
 	PlanManage          Action = "plan.manage"

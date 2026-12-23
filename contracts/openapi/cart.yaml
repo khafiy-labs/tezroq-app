@@ -70,7 +70,7 @@ paths:
       - {name: id, in: path, required: true, schema: {type: string}}
     get:
       responses:
-        '200': {description: 'Order with frozen lines, current address, required_advance_minor and paid_minor (receipts without refunds). Contact, recipient_name, recipient_phone and comment need customer.read'}
+        '200': {description: 'Order with frozen lines, current address, required_advance_minor and paid_minor (receipts without refunds). payment has method, status (unpaid, pending_review, partial, paid, rejected, refunded), due_minor, paid_minor and refunded_minor, without the account. Contact, recipient_name, recipient_phone and comment need customer.read'}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/orders/{id}/address:
     parameters:
@@ -117,6 +117,7 @@ components:
         media: {type: array, items: {type: string, format: uuid}}
         pricing_revision: {type: string}
         settings_version: {type: integer}
+        payment_method: {type: string, enum: [cash, transfer, click], description: Optional. A method that the store does not take gets 409 PAYMENT_METHOD_UNAVAILABLE}
         lines:
           type: array
           maxItems: 100

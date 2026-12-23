@@ -501,10 +501,14 @@ test("the menu follows the permissions of the role", async ({ page }) => {
 	).toBeVisible();
 });
 
-test("the settings have the staff, the design and the bot as tabs", async ({
+test("the settings have the staff, the payments, the design and the bot as tabs", async ({
 	page,
 }) => {
-	let permissions = ["staff.manage", "store.settings_update"];
+	let permissions = [
+		"staff.manage",
+		"store.settings_update",
+		"finance.settings",
+	];
 	await serve(page, (path) => {
 		if (path === "stores")
 			return { json: { stores: [{ ...atlas, permissions }] } };
@@ -517,11 +521,13 @@ test("the settings have the staff, the design and the bot as tabs", async ({
 	await expect(tabs.getByRole("link")).toHaveText([
 		"Do‘konlar",
 		"Xodimlar",
+		"To‘lov usullari",
 		"Do‘kon dizayni",
 		"Telegram bot",
 	]);
 	for (const [name, path] of [
 		["Xodimlar", "staff"],
+		["To‘lov usullari", "payments"],
 		["Do‘kon dizayni", "design"],
 		["Telegram bot", "bot"],
 	]) {
