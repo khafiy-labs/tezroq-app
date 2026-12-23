@@ -54,6 +54,7 @@ var tableOwners = map[string]string{
 	"platform/organization": "organizations stores branches warehouses memberships",
 	// The store package manages what the organization package provisions.
 	"platform/store":       "stores memberships member_scopes invitations settings_versions quota_usage media sales_exports",
+	"platform/bot":         "store_bots",
 	"platform/events":      "outbox inbox deliveries_log",
 	"commerce/catalog":     "categories products variants attributes option_values product_media",
 	"commerce/inventory":   "stock_balances stock_movements reservations reservation_items calendar_slots",

@@ -29,7 +29,7 @@ import { isTelegram } from "@tezroq/ui/telegram";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { asError, canOrder, enter, type Shop, useShop } from "./buyer";
+import { asError, bot, canOrder, enter, type Shop, useShop } from "./buyer";
 import { Flow, type Line, load, useBasket } from "./purchase";
 import "./storefront.css";
 
@@ -48,22 +48,40 @@ const parseCode = (code: string | null) =>
 	code?.match(
 		/^([a-z0-9][a-z0-9-]{1,61}[a-z0-9])(?:_([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}))?$/,
 	);
+const slugPattern = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
+/** Slug of the store of a bot, or the status of the failure. */
+async function shopOfBot(id: string) {
+	if (!/^\d{1,19}$/.test(id)) return 404;
+	try {
+		const data = await load("/api/v1/shop-bots/" + id, { cache: "no-store" });
+		const found = String(data?.slug ?? "");
+		return slugPattern.test(found) && !found.includes("--") ? found : 404;
+	} catch (e) {
+		return asError(e).status;
+	}
+}
 const code = startCode(location.search, location.hash);
 const target = parseCode(code);
 function restoredShop() {
 	if (code !== null) return;
 	// Going back to the catalogue drops the start parameter, and Telegram can reload that page.
 	try {
-		return sessionStorage
-			.getItem("tezroq:shop")
-			?.match(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/)?.[0];
+		return sessionStorage.getItem("tezroq:shop")?.match(slugPattern)?.[0];
 	} catch {
 		return;
 	}
 }
-const slug = target?.[1] ?? restoredShop();
+// The page keeps its splash until the bot names its store.
+const botShop =
+	bot !== undefined && isTelegram() ? await shopOfBot(bot) : undefined;
+const slug =
+	bot === undefined
+		? (target?.[1] ?? restoredShop())
+		: typeof botShop === "string"
+			? botShop
+			: undefined;
 const valid = !!slug && !slug.includes("--");
-if (valid) {
+if (valid && bot === undefined) {
 	try {
 		sessionStorage.setItem("tezroq:shop", slug);
 	} catch {
@@ -71,8 +89,11 @@ if (valid) {
 	}
 }
 /** The product in the address. Moves inside the app change it without a page load. */
-const productIn = (search: string, hash: string) =>
-	valid ? parseCode(startCode(search, hash))?.[2] : undefined;
+function productIn(search: string, hash: string) {
+	const found = valid ? parseCode(startCode(search, hash)) : undefined;
+	// A bot shows only its own store, so a product of another store does not open.
+	return found?.[1] === slug ? found?.[2] : undefined;
+}
 
 type Variant = {
 	id: string;
@@ -965,6 +986,37 @@ function TelegramOnly({ ru }: { ru: boolean }) {
 		/>
 	);
 }
+function BotFailed({ ru, failure }: { ru: boolean; failure: number }) {
+	const [status, setStatus] = useState<number | undefined>(failure);
+	async function retry() {
+		setStatus(undefined);
+		const found = await shopOfBot(bot ?? "");
+		if (typeof found === "number") setStatus(found);
+		// The start of the page reads the store.
+		else location.reload();
+	}
+	if (status === undefined)
+		return (
+			<output className="m-auto text-muted">
+				{ru ? "Загрузка…" : "Yuklanmoqda…"}
+			</output>
+		);
+	if (status !== 404)
+		return <LoadFailed status={status} ru={ru} retry={retry} />;
+	return (
+		<Message
+			dead
+			problem
+			icon={LinkIcon}
+			title={ru ? "Магазин не найден" : "Do‘kon topilmadi"}
+			text={
+				ru
+					? "Этот бот не подключён к магазину. Попросите у продавца новую ссылку."
+					: "Bu bot do‘konga ulanmagan. Sotuvchidan yangi havola so‘rang."
+			}
+		/>
+	);
+}
 function Buyer({
 	ru,
 	page,
@@ -1078,7 +1130,9 @@ mount(
 		"/history": "history",
 	},
 	(ru, page, product) =>
-		isTelegram() ? (
+		typeof botShop === "number" ? (
+			<BotFailed ru={ru} failure={botShop} />
+		) : isTelegram() ? (
 			<Buyer ru={ru} page={page} product={product} />
 		) : (
 			<TelegramOnly ru={ru} />

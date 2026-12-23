@@ -501,7 +501,9 @@ test("the menu follows the permissions of the role", async ({ page }) => {
 	).toBeVisible();
 });
 
-test("the settings have the staff and the design as tabs", async ({ page }) => {
+test("the settings have the staff, the design and the bot as tabs", async ({
+	page,
+}) => {
 	let permissions = ["staff.manage", "store.settings_update"];
 	await serve(page, (path) => {
 		if (path === "stores")
@@ -516,10 +518,12 @@ test("the settings have the staff and the design as tabs", async ({ page }) => {
 		"Do‘konlar",
 		"Xodimlar",
 		"Do‘kon dizayni",
+		"Telegram bot",
 	]);
 	for (const [name, path] of [
 		["Xodimlar", "staff"],
 		["Do‘kon dizayni", "design"],
+		["Telegram bot", "bot"],
 	]) {
 		await tabs.getByRole("link", { name }).click();
 		await expect(page).toHaveURL(`${origin}/admin/${path}`);

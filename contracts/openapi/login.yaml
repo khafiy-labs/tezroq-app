@@ -127,6 +127,7 @@ paths:
               required: [initData]
               properties:
                 initData: {type: string, example: invalid}
+                bot: {type: string, pattern: '^([1-9][0-9]{0,15})?$', description: Bot ID from the bot parameter of the Mini App address. Empty or missing means the shared bot. The session works only in the store of this bot, example: '7123456789'}
       responses:
         '204':
           description: Session created

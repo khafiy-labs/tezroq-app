@@ -1,0 +1,409 @@
+import { expect, type Page, test } from "@playwright/test";
+import { button, origin, serve, shirt } from "./product-api";
+
+const saved = {
+	bot_id: "7123456789",
+	username: "atlas_bot",
+	app_url: "https://app.example.org/?bot=7123456789",
+	has_main_app: false,
+	version: 3,
+	name_uz: "Atlas",
+	name_ru: "",
+	short_uz: "Bolalar kiyimi",
+	short_ru: "",
+	description_uz: "",
+	description_ru: "",
+	welcome_uz: "",
+	welcome_ru: "",
+	menu_text: "Do‘kon",
+	photo_media: "",
+	photo_url: "",
+	synced_at: "2026-12-23T10:00:00Z" as string | null,
+	sync_error: "",
+	retry_at: null as string | null,
+	pending: [] as string[],
+};
+type Bot = typeof saved;
+type Refusal = { status: number; error: object };
+const owner = ["store.read", "store.settings_update", "media.write"];
+const oldLink = "https://t.me/demo_bot/shop?startapp=atlas";
+
+async function open(
+	page: Page,
+	{
+		path = "/bot",
+		bot = saved,
+		permissions = owner,
+		status,
+		settle = () => ({}),
+	}: {
+		path?: string;
+		bot?: Bot | null;
+		permissions?: string[];
+		/** Refuses to read the bot. */
+		status?: number;
+		/** What Telegram did with a write: a change of the bot, or a refusal. */
+		settle?: (body: Record<string, unknown>) => Partial<Bot> | Refusal;
+	} = {},
+) {
+	const state = { bot, reads: 0, status };
+	const bodies: Record<string, unknown>[] = [];
+	const settings: unknown[] = [];
+	const errors: string[] = [];
+	page.on("pageerror", (error) => errors.push(error.message));
+	const shop = {
+		store_id: "a",
+		organization_id: "org",
+		name: "Atlas",
+		slug: "atlas",
+		time_zone: "Asia/Tashkent",
+	};
+	await page.route(origin + "/**", (route) => {
+		const request = route.request();
+		const { pathname } = new URL(request.url());
+		if (!pathname.startsWith("/api/"))
+			return route.fulfill({
+				path: `apps/admin/dist${
+					pathname.startsWith("/assets/") ? pathname : "/index.html"
+				}`,
+			});
+		if (pathname === "/api/v1/stores")
+			return route.fulfill({
+				json: {
+					stores: [{ ...shop, role: "owner", active: true, permissions }],
+				},
+			});
+		if (pathname === "/api/v1/store") return route.fulfill({ json: shop });
+		if (pathname === "/api/v1/stores/a/settings") {
+			if (request.method() === "PATCH") settings.push(request.postDataJSON());
+			return route.fulfill({
+				json: {
+					version: 1,
+					layers: { storefront: { product_link: oldLink } },
+				},
+			});
+		}
+		if (pathname === "/api/v1/stores/a/media/uploads")
+			return route.fulfill({ status: 201, json: { id: "media-1" } });
+		if (pathname === "/api/v1/stores/a/media/media-1/complete")
+			return route.fulfill({ json: { id: "media-1" } });
+		if (pathname !== "/api/v1/stores/a/bot") return route.fulfill({ json: {} });
+		if (request.method() === "GET") {
+			state.reads++;
+			if (state.status)
+				return route.fulfill({
+					status: state.status,
+					json: { error: { code: "NOT_FOUND" } },
+				});
+			return route.fulfill({ json: { bot: state.bot } });
+		}
+		const body = request.postDataJSON();
+		bodies.push(body);
+		const result = settle(body);
+		if ("error" in result)
+			return route.fulfill({
+				status: result.status,
+				json: { error: result.error },
+			});
+		const { expected_version: _, ...change } = body;
+		state.bot = {
+			...(state.bot ?? saved),
+			...change,
+			version: (state.bot?.version ?? 0) + 1,
+			...result,
+		};
+		return route.fulfill({ json: { bot: state.bot } });
+	});
+	await page.goto(`${origin}${path}`);
+	return { state, bodies, settings, errors };
+}
+
+const tab = (page: Page) =>
+	page.locator("main").getByRole("link", { name: "Telegram bot" });
+const width = (page: Page) =>
+	page.evaluate(() => document.documentElement.scrollWidth);
+
+for (const size of [390, 1440])
+	test(`the seller changes the texts of the bot ${size}`, async ({ page }) => {
+		await page.setViewportSize({ width: size, height: 900 });
+		const { bodies, errors } = await open(page);
+		await expect(tab(page)).toHaveAttribute("aria-current", "page");
+		await expect(page.getByText("@atlas_bot")).toBeVisible();
+		await expect(
+			page.getByRole("link", { name: "Botni ochish" }),
+		).toHaveAttribute("href", "https://t.me/atlas_bot");
+		const save = button(page, "Saqlash");
+		await expect(save).toBeDisabled();
+		await page.getByLabel("Bot nomi (o‘zbekcha)").fill("  Atlas kiyim ");
+		await page.getByLabel("/start xabari (ruscha)").fill("Привет 👋");
+		await expect(page.getByText("8/1000")).toBeVisible();
+		await save.click();
+		await expect(page.getByText("Saqlandi")).toBeVisible();
+		// Only the changed fields are sent.
+		expect(bodies).toEqual([
+			{
+				expected_version: 3,
+				name_uz: "Atlas kiyim",
+				welcome_ru: "Привет 👋",
+			},
+		]);
+		await expect(page.getByLabel("Bot nomi (o‘zbekcha)")).toHaveValue(
+			"Atlas kiyim",
+		);
+		await expect(save).toBeDisabled();
+		await expect(page.getByRole("alert")).toHaveCount(0);
+		expect(await width(page)).toBe(size);
+		expect(errors).toEqual([]);
+	});
+
+test("a store without a bot explains how to get one", async ({ page }) => {
+	await open(page, { bot: null });
+	const main = page.locator("main");
+	await expect(main).toContainText("Do‘koningizga bot ulanmagan");
+	await expect(main).toContainText("Ulash uchun Tezroq bilan bog‘laning.");
+	await expect(main.getByRole("textbox")).toHaveCount(0);
+	await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("an employee without the permission sees no tab and no error", async ({
+	page,
+}) => {
+	const { state } = await open(page, {
+		permissions: ["store.read"],
+		status: 403,
+	});
+	await expect(page.locator("main")).toContainText(
+		"Bu sahifani do‘kon sozlamalarini o‘zgartira oladigan xodimlar ochadi.",
+	);
+	await expect(tab(page)).toHaveCount(0);
+	await expect(page.getByRole("alert")).toHaveCount(0);
+	expect(state.reads).toBe(0);
+	await page.goto(`${origin}/settings`);
+	await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+	await expect(tab(page)).toHaveCount(0);
+	await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("the limits count characters and stop the save", async ({ page }) => {
+	const { bodies } = await open(page);
+	const save = button(page, "Saqlash");
+	const name = page.getByLabel("Bot nomi (o‘zbekcha)");
+	const menu = page.getByLabel("Menyu tugmasi matni");
+	for (const [input, limit] of [
+		[name, 64],
+		[page.getByLabel("Qisqa tavsif (ruscha)"), 120],
+		[page.locator("[name=description_uz]"), 512],
+		[page.getByLabel("/start xabari (o‘zbekcha)"), 1000],
+		[menu, 32],
+	] as const) {
+		// An emoji has two UTF-16 units, and the server counts it as one character.
+		await input.fill("😀".repeat(limit));
+		await expect(input).not.toHaveAttribute("aria-invalid", "true");
+		await expect(page.getByText(`${limit}/${limit}`)).toBeVisible();
+		await expect(save).toBeEnabled();
+		await input.fill("я".repeat(limit + 1));
+		await expect(input).toHaveAttribute("aria-invalid", "true");
+		await expect(page.getByText(`Ko‘pi bilan ${limit} ta belgi`)).toBeVisible();
+		// The long text stays for the employee to shorten.
+		await expect(input).toHaveValue("я".repeat(limit + 1));
+		await expect(save).toBeDisabled();
+		await button(page, "Bekor qilish").click();
+	}
+	for (const input of [name, menu]) {
+		await input.fill("  ");
+		await expect(page.getByText("Maydonni to‘ldiring")).toBeVisible();
+		await expect(save).toBeDisabled();
+		await button(page, "Bekor qilish").click();
+	}
+	expect(bodies).toEqual([]);
+});
+
+test("a partial failure names the items and sends them again", async ({
+	page,
+}) => {
+	let limited = true;
+	const { bodies } = await open(page, {
+		settle: () =>
+			limited
+				? {
+						pending: ["name_ru", "photo"],
+						sync_error: "BOT_RATE_LIMITED",
+						retry_at: "2026-12-23T12:30:00Z",
+					}
+				: { pending: [], sync_error: "", retry_at: null },
+	});
+	const russian = page.getByLabel("Bot nomi (ruscha)");
+	await russian.fill("Атлас");
+	await button(page, "Saqlash").click();
+	const alert = page.getByRole("alert");
+	await expect(alert).toContainText("Saqlangan, lekin hammasi Telegramga");
+	await expect(alert.getByRole("listitem")).toHaveText([
+		"Bot nomi (ruscha)",
+		"Bot rasmi",
+	]);
+	await expect(alert).toContainText("vaqtincha chekladi");
+	const time = await page.evaluate(() =>
+		new Date("2026-12-23T12:30:00Z").toLocaleString("uz", {
+			dateStyle: "short",
+			timeStyle: "short",
+		}),
+	);
+	await expect(alert).toContainText(time);
+	await expect(alert).toBeFocused();
+	await expect(russian).toHaveValue("Атлас");
+	// A text that is not saved yet stays after the items are sent again.
+	const short = page.getByLabel("Qisqa tavsif (ruscha)");
+	await short.fill("Одежда");
+	limited = false;
+	await button(page, "Qayta yuborish").click();
+	await expect(alert).toHaveCount(0);
+	expect(bodies).toEqual([
+		{ expected_version: 3, name_ru: "Атлас" },
+		{ expected_version: 4 },
+	]);
+	await expect(short).toHaveValue("Одежда");
+	await expect(button(page, "Saqlash")).toBeEnabled();
+});
+
+test("a revoked token sends the seller to Tezroq", async ({ page }) => {
+	await open(page, {
+		bot: { ...saved, sync_error: "BOT_TOKEN_REVOKED", pending: ["menu"] },
+	});
+	const alert = page.getByRole("alert");
+	await expect(alert).toContainText("Bot tokeni ishlamayapti");
+	await expect(alert.getByRole("listitem")).toHaveText(["Menyu tugmasi"]);
+	await expect(button(page, "Qayta yuborish")).toHaveCount(0);
+});
+
+test("a stale version keeps the text and offers the new data", async ({
+	page,
+}) => {
+	const { state, bodies } = await open(page, {
+		settle: ({ expected_version }): Partial<Bot> | Refusal =>
+			expected_version === 7
+				? {}
+				: { status: 409, error: { code: "STALE_BOT" } },
+	});
+	const name = page.getByLabel("Bot nomi (o‘zbekcha)");
+	await name.fill("Mening nomim");
+	state.bot = { ...saved, version: 7, name_uz: "Boshqa", menu_text: "Ochish" };
+	await button(page, "Saqlash").click();
+	const alert = page.getByRole("alert");
+	await expect(alert).toContainText("boshqa joyda o‘zgardi");
+	await expect(name).toHaveValue("Mening nomim");
+	await alert.getByRole("button", { name: "Yangilash" }).click();
+	await expect(alert).toHaveCount(0);
+	await expect(name).toHaveValue("Mening nomim");
+	await expect(page.getByLabel("Menyu tugmasi matni")).toHaveValue("Ochish");
+	await button(page, "Saqlash").click();
+	await expect(page.getByText("Saqlandi")).toBeVisible();
+	expect(bodies.at(-1)).toEqual({
+		expected_version: 7,
+		name_uz: "Mening nomim",
+	});
+});
+
+test("a refused field is marked", async ({ page }) => {
+	await open(page, {
+		settle: () => ({
+			status: 422,
+			error: { code: "INVALID_BOT", field: "short_ru" },
+		}),
+	});
+	const short = page.getByLabel("Qisqa tavsif (ruscha)");
+	await short.fill("Одежда");
+	await button(page, "Saqlash").click();
+	await expect(page.getByText("Bu qiymat mos emas")).toBeVisible();
+	await expect(short).toHaveAttribute("aria-invalid", "true");
+	await expect(short).toHaveValue("Одежда");
+	await short.fill("Обувь");
+	await expect(short).not.toHaveAttribute("aria-invalid", "true");
+	await expect(button(page, "Saqlash")).toBeEnabled();
+});
+
+test("upload a photo of the bot", async ({ page }) => {
+	const { bodies } = await open(page, {
+		settle: () => ({ photo_url: "https://cdn.test/bot.png" }),
+	});
+	await page.route("https://cdn.test/**", (route) =>
+		route.fulfill({ contentType: "image/svg+xml", body: "<svg/>" }),
+	);
+	await expect(page.locator("form img")).toHaveCount(0);
+	await expect(page.getByText(/BotFather’da qo‘yilgan rasm/)).toBeVisible();
+	await page.getByLabel("Bot rasmi fayli").setInputFiles({
+		name: "bot.png",
+		mimeType: "image/png",
+		buffer: Buffer.from("png"),
+	});
+	await button(page, "Saqlash").click();
+	await expect(page.getByText("Saqlandi")).toBeVisible();
+	expect(bodies).toEqual([{ expected_version: 3, photo_media: "media-1" }]);
+	await expect(page.locator("form img")).toHaveAttribute(
+		"src",
+		"https://cdn.test/bot.png",
+	);
+	// Telegram has no empty bot photo here.
+	await expect(button(page, "O‘chirish")).toHaveCount(0);
+});
+
+test("the page is in Russian too", async ({ page }) => {
+	await page.addInitScript(() => localStorage.setItem("tezroq:lang", "ru"));
+	await open(page, {
+		bot: { ...saved, sync_error: "BOT_UNAVAILABLE", pending: ["short_ru"] },
+	});
+	const alert = page.getByRole("alert");
+	await expect(alert).toContainText("не всё дошло до Telegram");
+	await expect(alert.getByRole("listitem")).toHaveText([
+		"Краткое описание (на русском)",
+	]);
+	await expect(page.getByLabel("Имя бота (на узбекском)")).toHaveValue("Atlas");
+	await expect(button(page, "Отправить ещё раз")).toBeVisible();
+});
+
+const ready = { ...saved, has_main_app: true };
+const cases = [
+	{ name: "a ready bot", bot: ready, link: "https://t.me/atlas_bot?startapp=" },
+	{ name: "a bot without the main app", bot: saved, link: "" },
+	{ name: "no bot", bot: null, link: "" },
+	{ name: "an API without bots", bot: 404, link: "" },
+] as const;
+
+for (const { name, bot, link } of cases) {
+	test(`the store link with ${name}`, async ({ page }) => {
+		const { settings } = await open(page, {
+			path: "/settings",
+			...(typeof bot === "number" ? { status: bot } : { bot }),
+		});
+		const manual = page.getByLabel("Mini ilova havolasi");
+		const own = page.getByLabel("Do‘kon havolasi");
+		const href = link ? `${link}atlas` : oldLink;
+		await expect(link ? own : manual).toHaveValue(href);
+		await expect(link ? manual : own).toHaveCount(0);
+		await expect(
+			page.getByRole("link", { name: "Ochib ko‘rish" }),
+		).toHaveAttribute("href", href);
+		await expect(page.getByRole("alert")).toHaveCount(0);
+		await page.getByLabel("Qisqa tavsif").fill("Kiyimlar");
+		await button(page, "Saqlash").click();
+		await expect.poll(() => settings.length).toBe(1);
+		// The saved link stays for a store that loses its bot.
+		expect(settings[0]).toMatchObject({
+			layers: {
+				storefront: { product_link: oldLink, description: "Kiyimlar" },
+			},
+		});
+	});
+
+	test(`the product link with ${name}`, async ({ page }) => {
+		await serve(page, { products: [shirt()], bot });
+		await page.goto(`${origin}/products/shirt`);
+		await page.getByLabel("Nomi").fill("Yangi ko‘ylak");
+		await button(page, "O‘zgarishlarni saqlash").click();
+		await expect(
+			page.getByRole("link", { name: "Vitrinada ochish" }),
+		).toHaveAttribute(
+			"href",
+			`${link || "https://t.me/demo_bot/shop?startapp="}atlas-chilonzor_shirt`,
+		);
+	});
+}

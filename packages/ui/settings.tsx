@@ -1,8 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, Copy, ExternalLink } from "lucide-react";
+import { useState } from "react";
 import { PageTabs, settingsPages } from "./admin";
-import { Button } from "./button";
+import { Button, buttonVariants } from "./button";
+import { cn } from "./cn";
 import { useLoading } from "./loader";
 import { ApiError, request, type Store } from "./session";
+import { botLink, useStoreBot } from "./store-bot";
 import { errors } from "./stores";
 
 export const canEditStore = (permissions?: string[]) =>
@@ -26,6 +30,12 @@ const headings: Record<string, [string, string, string, string]> = {
 		"Дизайн магазина",
 		"Xaridor Telegramda ko‘radigan vitrinani shu yerda sozlaysiz.",
 		"Настройте витрину, которую покупатель видит в Telegram.",
+	],
+	bot: [
+		"Telegram bot",
+		"Telegram-бот",
+		"Do‘kon botining nomi, rasmi va matnlarini shu yerda o‘zgartirasiz.",
+		"Здесь меняются имя, фото и тексты бота магазина.",
 	],
 };
 
@@ -75,7 +85,8 @@ export function SaveBar({
 	dirty: boolean;
 	valid: boolean;
 	saved: boolean;
-	error?: Error | null;
+	/** A failure, or its text for the seller. */
+	error?: Error | string | null;
 	/** Why the form cannot be saved yet, for example an upload. */
 	wait?: string;
 	onReset: () => void;
@@ -98,7 +109,8 @@ export function SaveBar({
 			</div>
 			{error ? (
 				<p role="alert" className="m-0 type-small text-danger">
-					{(error instanceof ApiError && errors[error.status]?.[ru ? 1 : 0]) ||
+					{(typeof error === "string" && error) ||
+						(error instanceof ApiError && errors[error.status]?.[ru ? 1 : 0]) ||
 						(ru ? "Не сохранено" : "Saqlanmadi")}
 				</p>
 			) : saved && !dirty ? (
@@ -121,6 +133,65 @@ export function SaveBar({
 				)
 			)}
 		</div>
+	);
+}
+
+/** Copies the link and opens it. */
+export function LinkActions({
+	href,
+	open,
+	disabled,
+	ru,
+}: {
+	href: string;
+	/** Text of the link. */
+	open?: string;
+	disabled?: boolean;
+	ru: boolean;
+}) {
+	const [copied, setCopied] = useState("");
+	const done = !!href && copied === href;
+	return (
+		<>
+			<Button
+				variant="secondary"
+				className="min-h-(--size-tap)"
+				disabled={disabled}
+				onClick={() =>
+					void navigator.clipboard.writeText(href).then(
+						() => setCopied(href),
+						() => setCopied(""),
+					)
+				}
+			>
+				{done ? (
+					<Check aria-hidden="true" size={16} />
+				) : (
+					<Copy aria-hidden="true" size={16} />
+				)}
+				{done
+					? ru
+						? "Скопировано"
+						: "Nusxalandi"
+					: ru
+						? "Копировать"
+						: "Nusxalash"}
+			</Button>
+			{!disabled && (
+				<a
+					className={cn(
+						buttonVariants({ variant: "secondary" }),
+						"min-h-(--size-tap) no-underline",
+					)}
+					href={href}
+					target="_blank"
+					rel="noreferrer"
+				>
+					<ExternalLink aria-hidden="true" size={16} />
+					{open ?? (ru ? "Открыть" : "Ochib ko‘rish")}
+				</a>
+			)}
+		</>
 	);
 }
 
@@ -181,8 +252,10 @@ export function useStorefront(store: Store) {
 	return { query, values, logo: query.data?.logo_url || values.logo, save };
 }
 
-/** Mini App link of one product, or empty while the store has no Mini App link. */
+/** Link of one product in the store bot, else in the saved Mini App link. Empty without both. */
 export function useProductLink(store: Store, product: string) {
+	const enabled = !!product && !!store.slug;
+	const bot = useStoreBot(store, enabled);
 	const { data } = useQuery({
 		queryKey: ["store-settings", store.store_id],
 		queryFn: ({ signal }) =>
@@ -190,10 +263,13 @@ export function useProductLink(store: Store, product: string) {
 				`stores/${encodeURIComponent(store.store_id)}/settings`,
 				{ signal },
 			),
-		enabled: !!product && !!store.slug,
+		enabled,
 	});
+	if (!enabled || bot.isPending) return "";
+	const own = botLink(bot.data?.bot, store.slug, product);
+	if (own) return own;
 	const link = data?.layers?.storefront?.product_link ?? "";
-	if (!product || !store.slug || !linkPattern.test(link)) return "";
+	if (!linkPattern.test(link)) return "";
 	return link.replace(/=.*/, `=${store.slug}_${product}`);
 }
 

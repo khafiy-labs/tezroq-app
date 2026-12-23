@@ -126,7 +126,41 @@ components:
                   email: {type: string}
                   opened_at: {type: string, format: date-time}
                   ended_at: {type: string, format: date-time, description: In the future while the access is open}
+    Bot:
+      type: object
+      description: The token is never part of a response
+      required: [bot_id, username, app_url, has_main_app, version, menu_text, pending, sync_error, synced_at, retry_at]
+      properties:
+        bot_id: {type: string, example: '7123456789'}
+        username: {type: string, example: atlas_bot}
+        app_url: {type: string, format: uri, description: Address for the Main Mini App in BotFather}
+        has_main_app: {type: boolean, description: Links with startapp work only with a Main Mini App}
+        version: {type: integer}
+        name_uz: {type: string}
+        name_ru: {type: string}
+        short_uz: {type: string}
+        short_ru: {type: string}
+        description_uz: {type: string}
+        description_ru: {type: string}
+        welcome_uz: {type: string}
+        welcome_ru: {type: string}
+        menu_text: {type: string}
+        photo_media: {type: string}
+        photo_url: {type: string}
+        synced_at: {type: [string, 'null'], format: date-time}
+        sync_error: {type: string, enum: ['', BOT_TOKEN_REVOKED, BOT_RATE_LIMITED, BOT_REJECTED, BOT_UNAVAILABLE]}
+        retry_at: {type: [string, 'null'], format: date-time}
+        pending: {type: array, items: {type: string}, description: Items that Telegram does not have yet}
   responses:
+    Bot:
+      description: Bot of the store. Null without a bot
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [bot]
+            properties:
+              bot: {oneOf: [{$ref: '#/components/schemas/Bot'}, {type: 'null'}]}
     Detail:
       description: State of the store
       content: {application/json: {schema: {$ref: '#/components/schemas/Detail'}}}
@@ -260,6 +294,68 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Origin'}
         '404': {$ref: '#/components/responses/NotFound'}
+  /stores/{id}/bot:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    get:
+      operationId: storeBot
+      responses:
+        '200': {$ref: '#/components/responses/Bot'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    put:
+      operationId: connectStoreBot
+      summary: Connect a bot or replace the current one
+      description: It replaces the webhook of the bot. If Telegram refuses a part, the response is 200 with pending and sync_error.
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, additionalProperties: false, required: [token], properties: {token: {type: string, writeOnly: true}}}}}
+      responses:
+        '200': {$ref: '#/components/responses/Bot'}
+        '400': {description: INVALID_JSON}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Origin'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: BOT_TAKEN
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: {type: object, properties: {code: {type: string}}}
+                  store: {type: string, description: Name of the store that has the bot. Empty for the shared bot}
+        '422': {description: BOT_TOKEN_INVALID}
+        '429': {description: BOT_RATE_LIMITED}
+        '503': {description: BOTS_DISABLED or BOT_UNAVAILABLE}
+    delete:
+      operationId: disconnectStoreBot
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      responses:
+        '200':
+          description: The store has no bot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [bot, cleaned]
+                properties:
+                  bot: {type: 'null'}
+                  cleaned: {type: boolean, description: False if Telegram did not confirm the removal of the webhook and the menu button}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Origin'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /stores/{id}/bot/sync:
+    post:
+      operationId: syncStoreBot
+      summary: Send the webhook, the menu button and all pending items again
+      parameters: [{$ref: '#/components/parameters/ID'}, {$ref: '#/components/parameters/Origin'}]
+      responses:
+        '200': {$ref: '#/components/responses/Bot'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Origin'}
+        '404': {description: NOT_FOUND or BOT_NOT_FOUND}
+        '503': {description: BOTS_DISABLED}
   /access:
     delete:
       operationId: closeStoreAccess

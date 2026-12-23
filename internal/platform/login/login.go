@@ -29,7 +29,9 @@ type Service struct {
 	Send    func(string, string) error
 	Address func(string) bool
 	Buyer   func(string, time.Time) (string, []byte)
-	Origin  string
+	// BotBuyer is Buyer for the bot of a store.
+	BotBuyer func(context.Context, string, string, time.Time) (string, []byte, error)
+	Origin   string
 	// Admin is the path of the admin panel on Origin.
 	Admin string
 	// Proxies lists reverse proxies besides loopback.
@@ -135,7 +137,7 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) in
 	if status := s.admit(r, path == "refresh" || path == "logout" || path == "logout-all"); status != 0 {
 		return status
 	}
-	var input struct{ Email, Token, InitData string }
+	var input struct{ Email, Token, InitData, Bot string }
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16384))
 	if err != nil || json.Unmarshal(data, &input) != nil {
 		return 400
@@ -170,9 +172,9 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) in
 		case "logout-all":
 			// Preserve proof uniqueness after revocation. Lock the authorizing session before revoking siblings.
 			tag, err = s.DB.Exec(ctx, `WITH active AS (
- SELECT provider,external_id FROM tezroq.sessions WHERE digest=$1 AND expires_at>now() FOR UPDATE
+ SELECT provider,external_id,bot_id FROM tezroq.sessions WHERE digest=$1 AND expires_at>now() FOR UPDATE
  ) UPDATE tezroq.sessions s SET expires_at=now() FROM active a
- WHERE s.provider=a.provider AND s.external_id=a.external_id AND s.expires_at>now()`, current)
+ WHERE s.provider=a.provider AND s.external_id=a.external_id AND s.bot_id IS NOT DISTINCT FROM a.bot_id AND s.expires_at>now()`, current)
 		}
 		if path != "refresh" {
 			secret = ""
@@ -200,18 +202,26 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) in
  ) INSERT INTO tezroq.sessions(digest,provider,external_id,expires_at)
  SELECT $2,'email',lower(email),now()+make_interval(secs=>$3) FROM used`, digest(input.Token), digest(secret), sellerIdle)
 	case "telegram":
-		if s.Buyer == nil {
-			return 401
+		// Never try a second token. The owner of a store bot can sign data for
+		// any Telegram user, so the session must keep the bot that signed it.
+		var id string
+		var proof []byte
+		switch {
+		case input.Bot != "" && s.BotBuyer != nil:
+			if id, proof, err = s.BotBuyer(ctx, input.Bot, input.InitData, time.Now()); err != nil {
+				return 503
+			}
+		case input.Bot == "" && s.Buyer != nil:
+			id, proof = s.Buyer(input.InitData, time.Now())
 		}
-		id, proof := s.Buyer(input.InitData, time.Now())
 		if id == "" || len(proof) != sha256.Size {
 			return 401
 		}
-		if !s.allow("telegram:"+id, 10) {
+		if !s.allow("telegram:"+input.Bot+":"+id, 10) {
 			return 429
 		}
-		tag, err = s.DB.Exec(ctx, `INSERT INTO tezroq.sessions(digest,provider,external_id,telegram_proof)
- VALUES ($1,'telegram',$2,$3) ON CONFLICT(telegram_proof) DO NOTHING`, digest(secret), id, proof)
+		tag, err = s.DB.Exec(ctx, `INSERT INTO tezroq.sessions(digest,provider,external_id,telegram_proof,bot_id)
+ VALUES ($1,'telegram',$2,$3,nullif($4,'')::bigint) ON CONFLICT(telegram_proof) DO NOTHING`, digest(secret), id, proof, input.Bot)
 	}
 	if err != nil {
 		return 503

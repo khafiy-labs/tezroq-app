@@ -21,6 +21,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
@@ -225,10 +226,10 @@ func buyerRequest(r *http.Request, h store.Handler, route string, b buyerOrder) 
 	}
 	var out any
 	err = transaction.WithinRetryableTx(ctx, h.DB, func(tx pgx.Tx) error {
-		telegram, err := login.ActiveBuyer(ctx, tx, cookie.Value)
+		session, err := login.ActiveBuyer(ctx, tx, cookie.Value)
 		// Telegram accounts on one phone share cookies. The header can only
 		// refuse a session of another account. It never identifies the buyer.
-		if errors.Is(err, pgx.ErrNoRows) || err == nil && r.Header.Get("X-Telegram-User") != telegram {
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && r.Header.Get("X-Telegram-User") != session.Telegram {
 			return unauthorized
 		}
 		if err != nil {
@@ -238,6 +239,16 @@ func buyerRequest(r *http.Request, h store.Handler, route string, b buyerOrder) 
 		if err != nil {
 			return err
 		}
+		if session.Bot != 0 {
+			ok, err := bot.Admits(ctx, tx, shop.OrganizationID, shop.StoreID, session.Bot, session.Opened)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return unauthorized
+			}
+		}
+		telegram := session.Telegram
 		s := Service{Scope: Scope{OrganizationID: shop.OrganizationID, StoreID: shop.StoreID, Currency: shop.Currency}, Book: pricing.Book{}}
 		switch route {
 		case "GET me/orders":

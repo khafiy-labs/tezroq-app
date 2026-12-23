@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Telegram seller callbacks
+  title: Telegram webhooks
   version: 1.0.0
 servers:
   - url: /api/v1
@@ -13,7 +13,7 @@ components:
 paths:
   /webhooks/telegram/{bot_ref}:
     post:
-      summary: Start processing a confirmed order with current order.update permission
+      summary: Process an order from the shared bot, or answer /start in the bot of a store
       security:
         - webhookSecret: []
       parameters:
@@ -43,12 +43,28 @@ paths:
                     data:
                       type: string
                       example: process:00000000-0000-4000-8000-000000000001:4
+                message:
+                  type: object
+                  description: Only the bot of a store reads it
+                  properties:
+                    text: { type: string, example: /start }
+                    chat:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        type: { type: string, example: private }
+                    from:
+                      type: object
+                      properties:
+                        language_code: { type: string, example: uz }
       description: >
         Telegram resends every update that gets no 2xx answer, so every outcome
         a retry cannot change returns 200. Other update types and unsupported
         callback data are ignored. For a callback, the body asks Telegram to
         answer it, and the seller sees the outcome (processed, no seller link,
-        no permission, order not found, order already changed).
+        no permission, order not found, order already changed). The bot of a
+        store has its own secret. It answers /start in a private chat with
+        sendMessage and a button that opens the store.
       responses:
         '200':
           description: Handled, ignored or previously processed for this bot

@@ -537,7 +537,7 @@ func checkCheckout(t *testing.T, dsn string) {
 	contact(true)
 	step("confirm", "confirmed", 3, 200)
 	router := chi.NewRouter()
-	router.Post("/{bot_ref}", webhook.Telegram(pool, "42", "fixture"))
+	router.Post("/{bot_ref}", webhook.Telegram(pool, "42", "fixture", nil))
 	// send posts a callback and checks the status and the callback answer text
 	// ("" means no answer body).
 	send := func(secret string, want int, text string, fresh ...bool) {

@@ -288,6 +288,20 @@ func (h Handler) switchStore(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// SellerTx runs fn like SellerStatus and leaves the response to the caller.
+func (h Handler) SellerTx(r *http.Request, write bool, fn func(pgx.Tx, string, *login.Seller) (any, error)) (any, error) {
+	return h.sellerTx(r, write, false, fn)
+}
+
+// Fail writes the response of a failed store operation.
+func Fail(w http.ResponseWriter, err error) { fail(w, err) }
+
+// Active authorizes action in the session's store and scopes tx to it.
+func Active(ctx context.Context, tx pgx.Tx, userID string, s *login.Seller, action access.Action) error {
+	_, err := active(ctx, tx, userID, s, action)
+	return err
+}
+
 // active scopes tx to the session's store, loads the member and checks that
 // it holds action somewhere in the store.
 func active(ctx context.Context, tx pgx.Tx, userID string, s *login.Seller, action access.Action) (access.Member, error) {

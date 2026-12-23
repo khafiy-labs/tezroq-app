@@ -38,6 +38,10 @@ The reason is mandatory, and the employees of the store see it.
 
 A suspension deletes no data. **Qayta ochish** removes it.
 
+## Connect a Telegram bot
+
+The **Telegram bot** card connects the bot of a store. See [store bots](bots.md).
+
 ## Limits
 
 An empty field means no limit. The limit counts all created products.
