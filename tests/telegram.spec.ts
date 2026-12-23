@@ -96,7 +96,7 @@ test("a product opened by link goes back to the store catalogue", async ({
 	await expect(page).toHaveURL(`${origin}/?startapp=atlas`);
 });
 
-test("outside Telegram nothing changes", async ({ page }) => {
+test("a browser shows only the way to Telegram", async ({ page }) => {
 	// The real telegram-web-app.js also defines WebApp in a plain browser.
 	await page.addInitScript(() => {
 		Object.assign(window, {
@@ -114,11 +114,29 @@ test("outside Telegram nothing changes", async ({ page }) => {
 	});
 	const errors: string[] = [];
 	page.on("pageerror", (e) => errors.push(e.message));
-	await page.goto(`${origin}/?startapp=atlas`);
-	await expect(
-		page.getByRole("button", { name: "Qorong‘i rejim" }),
-	).toBeVisible();
-	await expect(page.getByRole("button", { name: "Til" })).toBeVisible();
-	await expect(page.getByRole("img", { name: "Tijoratchi" })).toBeVisible();
+	const requests: string[] = [];
+	page.on("request", (request) => {
+		const { pathname } = new URL(request.url());
+		if (pathname.startsWith("/api/")) requests.push(pathname);
+	});
+	const id = "11111111-2222-3333-4444-555555555555";
+	for (const path of [
+		"/",
+		"/?startapp=atlas",
+		`/?startapp=atlas_${id}`,
+		"/cart",
+		"/checkout",
+		"/history",
+	]) {
+		await page.goto(origin + path);
+		await expect(page.getByRole("heading")).toHaveText("Telegramda oching");
+		await expect(page.getByRole("navigation")).toBeHidden();
+	}
+	await page.getByRole("button", { name: "Til" }).click();
+	await page.getByRole("button", { name: "Русский" }).click();
+	await page.keyboard.press("Escape");
+	await expect(page.getByRole("dialog")).toHaveCount(0);
+	await expect(page.getByRole("heading")).toHaveText("Откройте в Telegram");
+	expect(requests).toEqual([]);
 	expect(errors).toEqual([]);
 });

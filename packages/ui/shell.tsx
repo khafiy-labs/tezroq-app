@@ -15,6 +15,7 @@ import {
 	useSwitching,
 	useSwitchStore,
 } from "./session";
+import { Landing } from "./landing";
 import { SignInPage } from "./sign-in";
 import { SettingsHead } from "./settings";
 import { ShopShell } from "./shop-shell";
@@ -118,6 +119,10 @@ export function mount(
 		const [settings, setSettings] = useState(false);
 		const navigate = useNavigate();
 		const { history } = useRouter();
+		const admin = app === "admin";
+		const signedOut = useSignedOut();
+		/** A visitor without a session gets the public page at the home address. */
+		const landing = admin && signedOut && page === "home";
 		/** The buyer opened this product from the catalog. */
 		const fromCatalog = useRef(false);
 		useEffect(() => {
@@ -132,10 +137,8 @@ export function mount(
 		}, [remember, kept, lang, dark, telegram]);
 		useEffect(() => startTelegram((scheme) => setDark(scheme === "dark")), []);
 		function home() {
-			// A browser needs the store in the address, so it can open the page again.
 			if (opened && fromCatalog.current) history.back();
-			else if (options.home && (opened || !telegram))
-				history.push(options.home);
+			else if (opened && options.home) history.push(options.home);
 			else void navigate({ to: "/" });
 		}
 		function back() {
@@ -175,17 +178,19 @@ export function mount(
 		useLayoutEffect(() => {
 			document.documentElement.lang = lang;
 			document.documentElement.dataset.theme = dark ? "dark" : "light";
-			document.title = `${title} · ${messages[lang][app]} · Tijoratchi`;
+			document.title = landing
+				? lang === "ru"
+					? "Tijoratchi: ваш магазин в Telegram"
+					: "Tijoratchi: Telegramdagi do‘koningiz"
+				: `${title} · ${messages[lang][app]} · Tijoratchi`;
 			if (previous.current !== place) {
 				window.scrollTo(0, atCatalog ? catalogScroll.current : 0);
 				main.current?.focus({ preventScroll: true });
 				fromCatalog.current = !!opened && previous.current === "/";
 			}
 			previous.current = place;
-		}, [lang, dark, place, opened, atCatalog, title, app]);
-		const admin = app === "admin";
+		}, [lang, dark, place, opened, atCatalog, title, app, landing]);
 		const client = useQueryClient();
-		const signedOut = useSignedOut();
 		const stores = useStores(admin && !signedOut);
 		const known = admin && !signedOut ? stores.data?.stores : undefined;
 		// A new session has no store. Open the last store of this browser or the first one.
@@ -209,7 +214,8 @@ export function mount(
 				() => setMissed(pickStore),
 			);
 		}, [pickOrg, pickStore, client]);
-		const leave = admin && signedOut && !!page && page !== "sign-in";
+		const leave =
+			admin && signedOut && !!page && page !== "sign-in" && !landing;
 		useEffect(() => {
 			if (!leave) return;
 			rememberPage();
@@ -301,17 +307,16 @@ export function mount(
 					settings={settings}
 					setSettings={setSettings}
 					missing={!page}
-					homeHref={options.home}
 					product={!!opened}
 					home={home}
 					open={history.push}
-					back={back}
 					t={t}
 					main={main}
 				>
 					{page && catalog?.(lang === "ru", page, opened)}
 				</ShopShell>
 			);
+		if (landing) return <Landing ru={lang === "ru"} setLang={setLang} />;
 		if (page === "sign-in")
 			return (
 				<SignInPage

@@ -9,6 +9,7 @@ export {
 	Package,
 	ReceiptText,
 	Search,
+	Send,
 	ShoppingCart,
 	Store,
 	Trash2,

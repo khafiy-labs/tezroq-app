@@ -4,6 +4,7 @@ import {
 	Package,
 	Quantity,
 	Search,
+	Send,
 	Store,
 	WifiOff,
 } from "@tezroq/ui/buyer-controls";
@@ -32,7 +33,7 @@ import { asError, canOrder, enter, type Shop, useShop } from "./buyer";
 import { Flow, type Line, load, useBasket } from "./purchase";
 import "./storefront.css";
 
-/** Start parameter of a Mini App link or of a browser link. */
+/** Start parameter of a Mini App link or of an address inside the app. */
 function startCode(search: string, hash: string) {
 	const params = new URLSearchParams(search);
 	return (
@@ -51,9 +52,7 @@ const code = startCode(location.search, location.hash);
 const target = parseCode(code);
 function restoredShop() {
 	if (code !== null) return;
-	// Going back to the catalogue drops the start parameter. Telegram can reload that
-	// page, while a browser that opens "/" has not chosen a store.
-	if (location.pathname === "/" && !isTelegram()) return;
+	// Going back to the catalogue drops the start parameter, and Telegram can reload that page.
 	try {
 		return sessionStorage
 			.getItem("tezroq:shop")
@@ -951,6 +950,21 @@ function Catalog({
 		</>
 	);
 }
+/** The store opens only in Telegram, so a browser gets no data of the store. */
+function TelegramOnly({ ru }: { ru: boolean }) {
+	return (
+		<Message
+			dead
+			icon={Send}
+			title={ru ? "Откройте в Telegram" : "Telegramda oching"}
+			text={
+				ru
+					? "Магазин работает только в Telegram. Нажмите в Telegram на ссылку от продавца."
+					: "Do‘kon faqat Telegramda ishlaydi. Sotuvchi yuborgan havolani Telegramda bosing."
+			}
+		/>
+	);
+}
 function Buyer({
 	ru,
 	page,
@@ -1036,7 +1050,7 @@ function Buyer({
 				go={go}
 				basket={basket}
 				slug={slug ?? ""}
-				// A browser keeps only drafts, so the rules of the store do not apply.
+				// Without a Telegram account there are only drafts, so the rules of the store do not apply.
 				store={(canOrder && shop) || undefined}
 				shopName={shop?.name}
 			/>
@@ -1063,6 +1077,11 @@ mount(
 		"/status": "status",
 		"/history": "history",
 	},
-	(ru, page, product) => <Buyer ru={ru} page={page} product={product} />,
+	(ru, page, product) =>
+		isTelegram() ? (
+			<Buyer ru={ru} page={page} product={product} />
+		) : (
+			<TelegramOnly ru={ru} />
+		),
 	{ home: valid ? "/?startapp=" + slug : undefined, product: productIn },
 );

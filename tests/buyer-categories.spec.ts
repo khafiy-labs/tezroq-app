@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { mockTelegram } from "./telegram-mock";
 
 const origin = "https://buyer.test";
 const categories = [
@@ -56,6 +57,7 @@ for (const width of [360, 1440])
 					(pathname.startsWith("/assets/") ? pathname : "/index.html"),
 			});
 		});
+		await page.addInitScript(mockTelegram, { scheme: "light" });
 		await page.goto(origin + "/?startapp=atlas");
 		const row = page.getByRole("group", { name: "Kategoriyalar" });
 		const inside = page.getByRole("group", { name: "Erkaklar" });
@@ -125,6 +127,7 @@ test("the catalogue works without the categories", async ({ page }) => {
 				(pathname.startsWith("/assets/") ? pathname : "/index.html"),
 		});
 	});
+	await page.addInitScript(mockTelegram, { scheme: "light" });
 	await page.goto(origin + "/?startapp=atlas");
 	await expect(page.getByRole("link", { name: /Atlas/ })).toBeVisible();
 	await expect(page.getByRole("group", { name: "Kategoriyalar" })).toHaveCount(

@@ -58,7 +58,7 @@ async function compare(slug: string, lines: Line[], signal: AbortSignal) {
 	return changes;
 }
 
-/** Checks the prices, shows the server total and sends the order. A browser keeps a draft instead. */
+/** Checks the prices, shows the server total and sends the order. Without a Telegram account it keeps a draft. */
 export function Confirm({ basket, slug, ru, go, store }: Props) {
 	const { lines, form } = basket;
 	const [changes, setChanges] = useState<Change[]>();
@@ -397,8 +397,8 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 						? "В приложении оплата не принимается. Способ оплаты магазин согласует с вами."
 						: "Ilovada to‘lov olinmaydi. To‘lov usulini do‘kon siz bilan kelishadi."
 					: ru
-						? `Заказ можно отправить только в Telegram. Черновик останется ${place.ru} без контактных данных.`
-						: `Buyurtma faqat Telegram ichida yuboriladi. Qoralama ${place.uz}, kontakt va manzilsiz saqlanadi.`}
+						? `Аккаунт Telegram не определён, поэтому заказ отправить нельзя. Черновик останется ${place.ru} без контактных данных.`
+						: `Telegram akkauntingiz aniqlanmadi, shuning uchun buyurtma yuborilmaydi. Qoralama ${place.uz}, kontakt va manzilsiz saqlanadi.`}
 			</p>
 			<BottomBar>
 				{retry ? (

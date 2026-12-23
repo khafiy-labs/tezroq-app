@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { back, mockTelegram } from "./telegram-mock";
 
 const origin = "https://instant.test";
 const uuid = (n: number) =>
@@ -46,6 +47,7 @@ test("a product of the list opens complete, without a skeleton", async ({
 			path: `apps/storefront/dist${pathname.startsWith("/assets/") ? pathname : "/index.html"}`,
 		});
 	});
+	await page.addInitScript(mockTelegram, { scheme: "light" });
 	await page.goto(`${origin}/?startapp=atlas`);
 	const card = page.getByRole("link", { name: "Mahsulot 0" });
 	await card.click();
@@ -66,12 +68,12 @@ test("a product of the list opens complete, without a skeleton", async ({
 
 	// The refresh brings the changes of the seller.
 	answer = { status: 200, json: { ...full, description: "Yangi matn" } };
-	await page.getByRole("link", { name: "Do‘konga qaytish" }).click();
+	await back(page);
 	await card.click();
 	await expect(page.getByText("Yangi matn")).toBeVisible();
 });
 
-for (const theme of ["light", "dark"])
+for (const theme of ["light", "dark"] as const)
 	test(`a product opens without a page load: ${theme}`, async ({ page }) => {
 		let documents = 0;
 		let release = () => {};
@@ -119,9 +121,8 @@ for (const theme of ["light", "dark"])
 				path: `apps/storefront/dist${pathname.startsWith("/assets/") ? pathname : "/index.html"}`,
 			});
 		});
+		await page.addInitScript(mockTelegram, { scheme: theme });
 		await page.goto(`${origin}/?startapp=atlas`);
-		if (theme === "dark")
-			await page.getByRole("button", { name: "Qorong‘i rejim" }).click();
 		const listed = page.waitForResponse(/category_id=a/);
 		await page.getByRole("button", { name: "Kiyim" }).click();
 		await (await listed).finished();
@@ -156,7 +157,7 @@ for (const theme of ["light", "dark"])
 		});
 
 		// The catalogue comes back in the same place and with the same category.
-		await page.getByRole("link", { name: "Do‘konga qaytish" }).click();
+		await back(page);
 		await expect(card).toBeInViewport();
 		expect(await page.evaluate(() => window.scrollY)).toBe(top);
 		await expect(page.getByRole("button", { name: "Kiyim" })).toHaveAttribute(
@@ -183,7 +184,7 @@ for (const theme of ["light", "dark"])
 		// The address still opens the product after a reload.
 		await page.reload();
 		await expect(page.getByText("XL")).toBeVisible();
-		await page.getByRole("link", { name: "Do‘konga qaytish" }).click();
+		await back(page);
 		await expect(page).toHaveURL(`${origin}/?startapp=atlas`);
 		await expect(page.getByRole("link", { name: "Mahsulot 0" })).toBeVisible();
 	});

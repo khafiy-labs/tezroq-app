@@ -1,6 +1,6 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { Link, useLocation } from "@tanstack/react-router";
-import { Check, ChevronLeft, X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import {
 	createContext,
 	type ReactNode,
@@ -122,11 +122,9 @@ export function ShopShell({
 	settings,
 	setSettings,
 	missing,
-	homeHref,
 	product,
 	home,
 	open,
-	back,
 	t,
 	main,
 	children,
@@ -139,13 +137,10 @@ export function ShopShell({
 	settings: boolean;
 	setSettings: (open: boolean) => void;
 	missing: boolean;
-	/** Address of the store catalog. */
-	homeHref?: string;
 	/** The start page shows one product instead of the catalog. */
 	product: boolean;
 	home: () => void;
 	open: (href: string) => void;
-	back: () => void;
 	t: Record<string, string>;
 	main: Ref<HTMLElement>;
 	children: ReactNode;
@@ -175,33 +170,6 @@ export function ShopShell({
 	}, [place]);
 	const tab = tabs.findIndex(([, to]) => to === path);
 	const step = steps[path];
-	const backText = missing
-		? undefined
-		: product && path === "/"
-			? ru
-				? "Вернуться в магазин"
-				: "Do‘konga qaytish"
-			: {
-					"/cart": ru ? "В магазин" : "Do‘konga",
-					"/history": ru ? "В магазин" : "Do‘konga",
-					"/checkout": t.cart,
-					"/confirm": t.checkout,
-					"/status": t.history,
-				}[path];
-	const toHome = ["/", "/cart", "/history"].includes(path);
-	const backClass =
-		"flex min-h-(--size-tap) cursor-pointer items-center gap-1.5 pe-3 font-semibold text-ink no-underline";
-	const backContent = (
-		<>
-			<ChevronLeft aria-hidden="true" size={20} strokeWidth={2.2} />
-			{backText}
-		</>
-	);
-	const stepText = step && (
-		<span className="shrink-0 font-semibold text-muted tabular-nums">
-			{step} / 3
-		</span>
-	);
 	const square =
 		"flex h-(--size-tap) min-w-(--size-tap) cursor-pointer items-center justify-center rounded-[14px] bg-panel text-[15px] font-semibold text-ink";
 	return (
@@ -245,51 +213,22 @@ export function ShopShell({
 						</button>
 					</header>
 				)}
-				{((!telegram && backText) || step) && (
-					<div className="mb-3 grid shrink-0 gap-2">
-						{!telegram && backText && (
-							<div className="flex items-center justify-between gap-4">
-								{toHome && homeHref ? (
-									<a
-										href={homeHref}
-										className={backClass}
-										onClick={(event) => {
-											if (!plainClick(event)) return;
-											event.preventDefault();
-											home();
-										}}
-									>
-										{backContent}
-									</a>
-								) : (
-									<button type="button" onClick={back} className={backClass}>
-										{backContent}
-									</button>
-								)}
-								<span className="group-has-[[data-message]]/shop:hidden">
-									{stepText}
-								</span>
-							</div>
-						)}
-						{step && (
-							<div className="flex items-center gap-3 group-has-[[data-message]]/shop:hidden">
-								<div
-									aria-hidden="true"
-									className="grid flex-1 grid-cols-3 gap-1.5"
-								>
-									{[1, 2, 3].map((n) => (
-										<span
-											key={n}
-											className={cn(
-												"h-1.25 rounded-full transition-colors duration-300",
-												n <= step ? "bg-accent" : "bg-panel",
-											)}
-										/>
-									))}
-								</div>
-								{telegram && stepText}
-							</div>
-						)}
+				{step && (
+					<div className="mb-3 flex shrink-0 items-center gap-3 group-has-[[data-message]]/shop:hidden">
+						<div aria-hidden="true" className="grid flex-1 grid-cols-3 gap-1.5">
+							{[1, 2, 3].map((n) => (
+								<span
+									key={n}
+									className={cn(
+										"h-1.25 rounded-full transition-colors duration-300",
+										n <= step ? "bg-accent" : "bg-panel",
+									)}
+								/>
+							))}
+						</div>
+						<span className="font-semibold text-muted tabular-nums">
+							{step} / 3
+						</span>
 					</div>
 				)}
 				<main

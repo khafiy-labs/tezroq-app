@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { mockTelegram } from "./telegram-mock";
 
 const origin = "https://color.test";
 const accent = (page: Page) =>
@@ -40,6 +41,7 @@ test("no other color shows before the color of the store", async ({ page }) => {
 	const menu = page.getByRole("navigation");
 
 	hold();
+	await page.addInitScript(mockTelegram, { scheme: "light" });
 	await page.goto(`${origin}/?startapp=atlas`);
 	await expect(menu).toBeVisible();
 	expect(await accent(page)).toBe(neutral);

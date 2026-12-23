@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { back, mockTelegram } from "./telegram-mock";
 const id = "11111111-2222-3333-4444-555555555555";
 for (const width of [360, 390, 768, 1440]) {
 	test("buyer draft and price recheck " + width, async ({ page }) => {
@@ -34,6 +35,7 @@ for (const width of [360, 390, 768, 1440]) {
 			expect(
 				await page.evaluate(() => document.documentElement.scrollWidth),
 			).toBe(width);
+		await page.addInitScript(mockTelegram, { scheme: "light" });
 		await page.goto(origin + "/?startapp=atlas");
 		await page.getByRole("link", { name: /Atlas/ }).click();
 		await page.getByText("XL").click();
@@ -62,9 +64,12 @@ for (const width of [360, 390, 768, 1440]) {
 		await expect(page.getByRole("heading", { name: "Qoralama" })).toBeVisible();
 		await fits();
 		expect(
-			await page.evaluate(() => JSON.stringify(sessionStorage)),
+			await page.evaluate(() =>
+				JSON.stringify([{ ...sessionStorage }, { ...localStorage }]),
+			),
 		).not.toContain("Test manzil");
-		await page.getByRole("button", { name: "Buyurtmalarim" }).click();
+		await back(page);
+		await expect(page).toHaveURL(origin + "/history");
 		await page.reload();
 		await page.getByRole("button", { name: /Qoralama .*Atlas/ }).click();
 		await page.getByText("Savatchaga qaytarish").click();

@@ -135,7 +135,7 @@ test("controls stay inside the safe area", async ({ page }) => {
 	await inside(page.getByText("1 / 3").filter({ visible: true }));
 	// The last line of the page can be scrolled clear of the fixed bar.
 	await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-	const note = await page.getByText(/^Brauzerda faqat/).boundingBox();
+	const note = await page.getByText(/^Telegram akkauntingiz/).boundingBox();
 	expect((note?.y ?? 0) + (note?.height ?? 0)).toBeLessThanOrEqual(next.y);
 	await page.screenshot({
 		path: test.info().outputPath(`cart-${platform}.png`),

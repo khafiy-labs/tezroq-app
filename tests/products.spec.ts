@@ -200,9 +200,28 @@ test("a cake in kg is saved with price, extras and stock and then published", as
 	expect(products[0].status).toBe("published");
 	await expect(
 		page.getByRole("link", { name: "Vitrinada ochish" }),
-	).toHaveAttribute("href", "/?startapp=atlas-chilonzor_product-1");
+	).toHaveAttribute(
+		"href",
+		"https://t.me/demo_bot/shop?startapp=atlas-chilonzor_product-1",
+	);
 	await expect(button(page, "O‘zgarishlarni saqlash")).toBeDisabled();
 	expect(await overflow(page)).toBe(0);
+});
+
+test("a store without a Mini App link gets no link to the product", async ({
+	page,
+}) => {
+	await serve(page, { link: "" });
+	await open(page);
+	await fillRequired(page);
+	await page.getByLabel("Sotuv narxi").fill("189 000");
+	const settings = page.waitForResponse(/\/settings$/);
+	await button(page, "E’lon qilish").click();
+	await (await settings).finished();
+	await expect(page.getByText("Mahsulot e’lon qilindi")).toBeVisible();
+	await expect(
+		page.getByRole("link", { name: "Vitrinada ochish" }),
+	).toHaveCount(0);
 });
 
 test("two fast clicks create one product and one receipt", async ({ page }) => {
