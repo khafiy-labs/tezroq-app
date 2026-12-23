@@ -2,12 +2,12 @@ import type { ComponentProps } from "react";
 import { cn } from "./cn";
 
 const SCALE = 1_000_000n;
-function toMicro(value: string) {
+export function toMicro(value: string) {
 	if (!/^\d+([.,]\d{1,6})?$/.test(value)) return undefined;
 	const [whole, fraction = ""] = value.replace(",", ".").split(".");
 	return BigInt(whole) * SCALE + BigInt(fraction.padEnd(6, "0"));
 }
-function fromMicro(micro: bigint) {
+export function fromMicro(micro: bigint) {
 	const whole = micro / SCALE;
 	const fraction = (micro % SCALE)
 		.toString()

@@ -140,6 +140,22 @@ func list(r *http.Request, tx pgx.Tx, user string, s *login.Seller, path string)
 			query += ` AND variant_id IN (SELECT id FROM tezroq.variants WHERE organization_id=$1 AND store_id=$2 AND product_id=$6::text::uuid)`
 			extra = append(extra, product)
 		}
+		if q.Get("all") == "true" {
+			// A variant without a movement has no balance row, but it can get its first receipt.
+			query = `SELECT lower(p.name)||'/'||p.id||'/'||v.sku||'/'||v.id AS k,v.id AS variant_id,p.id AS product_id,p.name AS product_name,p.unit,v.sku,v.combination,
+ coalesce(b.on_hand,0)::text AS on_hand,coalesce(b.reserved,0)::text AS reserved,(coalesce(b.on_hand,0)-coalesce(b.reserved,0))::text AS available
+ FROM tezroq.variants v JOIN tezroq.products p ON (p.organization_id,p.store_id,p.id)=(v.organization_id,v.store_id,v.product_id)
+ LEFT JOIN tezroq.stock_balances b ON (b.organization_id,b.store_id,b.warehouse_id,b.variant_id)=(v.organization_id,v.store_id,$3,v.id)
+ WHERE v.organization_id=$1 AND v.store_id=$2 AND (p.status<>'archived' OR b.on_hand>0)`
+			if len(extra) > 0 {
+				query += ` AND p.id=$6::text::uuid`
+			}
+			if text := strings.TrimSpace(q.Get("q")); text != "" {
+				extra = append(extra, text)
+				at := "lower($" + strconv.Itoa(5+len(extra)) + "::text)"
+				query += ` AND (strpos(lower(p.name),` + at + `)>0 OR strpos(lower(v.sku),` + at + `)>0 OR lower(v.barcode)=` + at + `)`
+			}
+		}
 	case "/movements":
 		var at time.Time
 		var id pgtype.UUID
@@ -152,9 +168,16 @@ func list(r *http.Request, tx pgx.Tx, user string, s *login.Seller, path string)
 		} else {
 			id.Valid = true
 		}
+		compare, direction := ">", "ASC"
+		if q.Get("order") == "desc" {
+			compare, direction = "<", "DESC"
+			if q.Get("cursor") == "" {
+				at = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+			}
+		}
 		rows, err := tx.Query(ctx, `SELECT created_at,id::text,json_build_object('id',id,'variant_id',variant_id,'kind',kind,'hand_delta',hand_delta::text,'reserved_delta',reserved_delta::text,'created_at',created_at)
  FROM tezroq.stock_movements WHERE organization_id=$1 AND store_id=$2 AND warehouse_id=$3
- AND (created_at,id)>($4,$5) ORDER BY created_at,id LIMIT $6`, org, shop, warehouse, at, id, limit+1)
+ AND ($7='' OR variant_id=nullif($7,'')::uuid) AND (created_at,id)`+compare+`($4,$5) ORDER BY created_at `+direction+`,id `+direction+` LIMIT $6`, org, shop, warehouse, at, id, limit+1, q.Get("variant_id"))
 		if err != nil {
 			return nil, err
 		}

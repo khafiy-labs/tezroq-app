@@ -1440,7 +1440,12 @@ export function ProductForm({
 						</Card>
 
 						{product && (
-							<StockCard stock={onHand} unit={unitShort} ru={russian} />
+							<StockCard
+								stock={onHand}
+								name={product.name}
+								unit={unitShort}
+								ru={russian}
+							/>
 						)}
 
 						<ProductVariants

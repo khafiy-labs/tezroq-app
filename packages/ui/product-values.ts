@@ -67,6 +67,11 @@ function rank(list: string[], value: string) {
 	const at = list.indexOf(value);
 	return at < 0 ? list.length : at;
 }
+export function attributesInOrder(names: string[]) {
+	return [...names].sort(
+		(a, b) => rank(attributeOrder, a) - rank(attributeOrder, b),
+	);
+}
 /** The server gives the variants without an order. */
 function inOrder(values: Iterable<string>) {
 	return [...new Set(values)].sort(
@@ -89,9 +94,7 @@ function variantValues(
 	variants: SavedVariant[],
 ): Pick<Values, "sku" | "price" | "variants"> | undefined {
 	const options = variants.map(savedOptions);
-	const names = Object.keys(options[0]).sort(
-		(a, b) => rank(attributeOrder, a) - rank(attributeOrder, b),
-	);
+	const names = attributesInOrder(Object.keys(options[0]));
 	const attributes = names.map((name) => ({
 		key: name,
 		name,

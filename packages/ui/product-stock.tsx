@@ -68,13 +68,16 @@ export function useStock(store: Store, product = "") {
 	};
 }
 
-/** Total stock with a link to the warehouse. The product page never changes it. */
+/** Total stock with a link to the product in the warehouse. This page never changes it. */
 export function StockCard({
 	stock,
+	name,
 	unit,
 	ru,
 }: {
 	stock: ReturnType<typeof useStock>;
+	/** The warehouse page searches for it. */
+	name: string;
 	unit: string;
 	ru: boolean;
 }) {
@@ -122,7 +125,7 @@ export function StockCard({
 			{open && !stock.failed && (
 				<Link
 					to="/inventory"
-					search={{ warehouse: open.warehouse.id } as never}
+					search={{ warehouse: open.warehouse.id, q: name } as never}
 					className={buttonVariants({
 						variant: "secondary",
 						className: "min-h-(--size-tap)",
