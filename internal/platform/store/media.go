@@ -5,7 +5,7 @@ import (
 	"context"
 	"errors"
 	"image"
-	_ "image/jpeg"
+	"image/jpeg"
 	"image/png"
 	"io"
 	"mime"
@@ -30,6 +30,9 @@ type Objects interface {
 
 const maxUpload = 10 << 20
 
+// previewSide is the longest side of a preview, in pixels.
+const previewSide = 480
+
 var invalidImage = &api.Error{Status: 422, Code: "INVALID_IMAGE", Field: "image"}
 var unavailable = &api.Error{Status: 503, Code: "MEDIA_UNAVAILABLE"}
 
@@ -43,11 +46,16 @@ func preview(data []byte, content string) ([]byte, image.Config, error) {
 	if e != nil || f != format || src.Bounds().Size() != image.Pt(cfg.Width, cfg.Height) {
 		return nil, cfg, invalidImage
 	}
-	scale := max(320, cfg.Width, cfg.Height)
-	dst := image.NewRGBA(image.Rect(0, 0, max(1, cfg.Width*320/scale), max(1, cfg.Height*320/scale)))
+	scale := max(previewSide, cfg.Width, cfg.Height)
+	dst := image.NewRGBA(image.Rect(0, 0, max(1, cfg.Width*previewSide/scale), max(1, cfg.Height*previewSide/scale)))
 	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
 	var buf bytes.Buffer
-	e = png.Encode(&buf, dst)
+	// A photo is much smaller as JPEG, but JPEG has no transparency.
+	if dst.Opaque() {
+		e = jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 82})
+	} else {
+		e = png.Encode(&buf, dst)
+	}
 	return buf.Bytes(), cfg, e
 }
 
@@ -260,7 +268,8 @@ func (h Handler) complete(w http.ResponseWriter, r *http.Request, id string) {
 	typ, _, _ = mime.ParseMediaType(r.Header.Get("Content-Type"))
 	ctx, cancel := context.WithDeadline(r.Context(), uploadDeadline(lease.Add(-time.Second)))
 	defer cancel()
-	if h.Media.Put(ctx, key, typ, data) != nil || h.Media.Put(ctx, key+".png", "image/png", thumb) != nil {
+	// The preview key always ends in .png. The stored content type gives the real format.
+	if h.Media.Put(ctx, key, typ, data) != nil || h.Media.Put(ctx, key+".png", http.DetectContentType(thumb), thumb) != nil {
 		fail(w, unavailable)
 		return
 	}

@@ -9,7 +9,7 @@ export {
 	Package,
 	ReceiptText,
 	Search,
-	ShoppingBag,
+	ShoppingCart,
 	Store,
 	Trash2,
 	Truck,

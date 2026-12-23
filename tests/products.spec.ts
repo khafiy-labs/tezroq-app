@@ -906,3 +906,58 @@ test("an employee without media.write sees no upload", async ({ page }) => {
 	await expect(page.getByRole("heading", { name: "Rasmlar" })).toHaveCount(0);
 	await expect(files(page)).toHaveCount(0);
 });
+
+test("a large photo is made smaller before the upload", async ({ page }) => {
+	await page.addInitScript(() => {
+		const sent: Blob[] = [];
+		Object.assign(window, { sent });
+		const { send } = XMLHttpRequest.prototype;
+		XMLHttpRequest.prototype.send = function (body) {
+			if (body instanceof Blob) sent.push(body);
+			return send.call(this, body);
+		};
+	});
+	await serve(page, { permissions: uploader });
+	await open(page, 390);
+	const draw = (type: string) =>
+		page.evaluate(async (format) => {
+			const canvas = document.createElement("canvas");
+			canvas.width = 3000;
+			canvas.height = 2000;
+			const context = canvas.getContext("2d") as CanvasRenderingContext2D;
+			for (let i = 0; i < 6000; i++) {
+				context.fillStyle = `hsl(${(i * 37) % 360} 60% ${30 + (i % 50)}%)`;
+				context.fillRect((i * 97) % 2900, (i * 61) % 2000, 90, 70);
+			}
+			// Noise makes the file as heavy as a real photo.
+			const noise = context.createImageData(1000, 800);
+			for (let i = 0; i < noise.data.length; i++)
+				noise.data[i] = i % 4 === 3 ? 255 : Math.random() * 255;
+			context.putImageData(noise, 500, 500);
+			context.clearRect(0, 0, 200, 200);
+			return canvas.toDataURL(format, 1).split(",")[1];
+		}, type);
+	const photos = [
+		{ name: "foto.jpg", mimeType: "image/jpeg" },
+		{ name: "shaffof.png", mimeType: "image/png" },
+	];
+	for (const photo of photos) {
+		const buffer = Buffer.from(await draw(photo.mimeType), "base64");
+		expect(buffer.length).toBeGreaterThan(300 * 1024);
+		await files(page).setInputFiles({ ...photo, buffer });
+		await expect(item(page, photo.name)).toContainText("Tayyor");
+	}
+	const sent = await page.evaluate(() =>
+		Promise.all(
+			(window as unknown as { sent: Blob[] }).sent.map(async (blob) => {
+				const { width, height } = await createImageBitmap(blob);
+				const bytes = new Uint8Array(await blob.arrayBuffer());
+				return { type: blob.type, width, height, bytes: [...bytes] };
+			}),
+		),
+	);
+	expect(sent.map(({ bytes: _, ...rest }) => rest)).toEqual([
+		{ type: "image/jpeg", width: 1600, height: 1067 },
+		{ type: "image/webp", width: 1600, height: 1067 },
+	]);
+});

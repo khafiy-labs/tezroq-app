@@ -1,4 +1,5 @@
 import { imageTypes } from "./components";
+import { shrinkImage } from "./image-shrink";
 import { ApiError, request, sendFile } from "./session";
 
 export type ImageProblem =
@@ -179,6 +180,7 @@ export class ImageQueue {
 		}
 	}
 	private async upload(key: string, file: File, signal: AbortSignal) {
+		const small = await shrinkImage(file);
 		for (let tries = 1; ; tries++) {
 			let id = this.reserved.get(key);
 			if (!id) {
@@ -191,7 +193,7 @@ export class ImageQueue {
 				if (!signal.aborted) this.reserved.set(key, id);
 			}
 			try {
-				await sendFile(`${this.root}${id}/complete`, file, signal, (percent) =>
+				await sendFile(`${this.root}${id}/complete`, small, signal, (percent) =>
 					// The server still checks the image after the last byte.
 					this.update(key, { percent: Math.min(percent, 99) }),
 				);

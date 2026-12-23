@@ -34,6 +34,11 @@ test("links only read public products without credentials", async ({
 					: { items: path.includes("/bahor/") ? [] : [product] },
 			});
 		}
+		if (path.startsWith("/photo"))
+			return route.fulfill({
+				contentType: "image/svg+xml",
+				body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"/>',
+			});
 		return route.fulfill({
 			path:
 				"apps/storefront/dist" +

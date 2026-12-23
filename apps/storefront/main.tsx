@@ -9,7 +9,7 @@ import {
 } from "@tezroq/ui/buyer-controls";
 import { formatMoney, type Money } from "@tezroq/ui/format";
 import { mount } from "@tezroq/ui/shell";
-import { BottomBar } from "@tezroq/ui/shop-shell";
+import { BottomBar, CartBadge } from "@tezroq/ui/shop-shell";
 import { Skeleton } from "@tezroq/ui/states";
 import { applyStoreTheme } from "@tezroq/ui/store-theme";
 import {
@@ -18,6 +18,7 @@ import {
 	ProductCard,
 	ProductImage,
 	quietAction,
+	SmoothImage,
 	useDocumentScheme,
 	VariantPicker,
 } from "@tezroq/ui/storefront";
@@ -26,7 +27,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { asError, canOrder, enter, type Shop, useShop } from "./buyer";
-import { Flow, type Line, load, money, total, useBasket } from "./purchase";
+import { Flow, type Line, load, useBasket } from "./purchase";
 import "./storefront.css";
 
 const params = new URLSearchParams(location.search);
@@ -408,12 +409,7 @@ function Categories({
 							className="grid size-17 place-items-center overflow-hidden rounded-lg bg-panel font-display text-2xl text-muted group-aria-pressed:bg-accent group-aria-pressed:text-on-accent group-aria-pressed:ring-2 group-aria-pressed:ring-accent"
 						>
 							{c.image_url ? (
-								<img
-									src={c.image_url}
-									alt=""
-									loading="lazy"
-									className="size-full object-cover"
-								/>
+								<SmoothImage src={c.image_url} />
 							) : c.id ? (
 								[...c.name.trim()][0]?.toUpperCase()
 							) : (
@@ -446,17 +442,14 @@ function Categories({
 function Catalog({
 	ru,
 	add,
-	lines,
 	openCart,
 	shop,
 }: {
 	shop: Shop | null | undefined;
 	ru: boolean;
 	add: Add;
-	lines: Line[];
 	openCart: () => void;
 }) {
-	const [mode, setMode] = useState(0);
 	const [cursor, setCursor] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState(false);
@@ -599,10 +592,8 @@ function Catalog({
 		);
 	const rows = shop?.layout === "list";
 	const narrowed = !!items?.length || !!category;
-	const visible = items?.filter(
-		(p) =>
-			p.name.toLowerCase().includes(query.trim().toLowerCase()) &&
-			(mode === 0 || (mode === 1 ? !!p.price : !!p.price_varies)),
+	const visible = items?.filter((p) =>
+		p.name.toLowerCase().includes(query.trim().toLowerCase()),
 	);
 	const cards = visible?.map((p) => (
 		<ProductCard
@@ -631,7 +622,7 @@ function Catalog({
 					onChange={(e) => setQuery(e.target.value)}
 					aria-label={ru ? "Поиск товара" : "Mahsulot qidirish"}
 					placeholder={ru ? "Поиск товара" : "Mahsulot qidirish"}
-					className="block h-13 w-full rounded-md border-[1.5px] border-transparent bg-panel ps-11.5 pe-4 text-base text-ink outline-none placeholder:text-muted focus:border-ink"
+					className="block h-13 w-full rounded-md border-[1.5px] border-transparent bg-panel ps-11.5 pe-4 text-base text-ink outline-none placeholder:text-muted focus:border-ink/35"
 				/>
 			</label>
 			{categories === undefined ? (
@@ -656,22 +647,6 @@ function Catalog({
 					/>
 				)
 			)}
-			<fieldset aria-label={ru ? "Фильтры" : "Filtrlar"} className={scroller}>
-				{(ru
-					? ["Все", "С ценой", "Разные цены"]
-					: ["Barchasi", "Narxi bor", "Turli narxlar"]
-				).map((label, i) => (
-					<button
-						key={label}
-						type="button"
-						aria-pressed={mode === i}
-						className={chip}
-						onClick={() => setMode(i)}
-					>
-						{label}
-					</button>
-				))}
-			</fieldset>
 			{/* The list waits for the settings, so the layout does not jump. */}
 			{!cards || shop === undefined ? (
 				<div className={grid}>
@@ -703,8 +678,8 @@ function Catalog({
 					<p className="m-0 max-w-70 text-muted">
 						{narrowed
 							? ru
-								? "Введите другое слово или сбросьте фильтр."
-								: "Boshqa so‘z yozing yoki filtrni olib tashlang."
+								? "Введите другое слово или посмотрите все товары."
+								: "Boshqa so‘z yozing yoki hamma mahsulotlarni ko‘ring."
 							: ru
 								? "Магазин ещё не добавил товары. Загляните позже."
 								: "Do‘kon hali mahsulot qo‘shmagan. Keyinroq kirib ko‘ring."}
@@ -714,11 +689,10 @@ function Catalog({
 							className={quietAction}
 							onClick={() => {
 								setQuery("");
-								setMode(0);
-								if (!items?.length) setCategory("");
+								setCategory("");
 							}}
 						>
-							{ru ? "Сбросить фильтр" : "Filtrni tozalash"}
+							{ru ? "Показать все" : "Hammasini ko‘rsatish"}
 						</Action>
 					)}
 				</div>
@@ -764,17 +738,6 @@ function Catalog({
 							: "Yana ko‘rsatish"}
 				</Action>
 			)}
-			{!!lines.length && (items || categories) && (
-				<BottomBar>
-					<Action className="justify-between" onClick={openCart}>
-						<span>
-							{ru ? "Корзина" : "Savatcha"} ·{" "}
-							{lines.reduce((n, l) => n + l.qty, 0)}
-						</span>
-						<span className="tabular-nums">{money(total(lines), ru)}</span>
-					</Action>
-				</BottomBar>
-			)}
 		</>
 	);
 }
@@ -794,6 +757,7 @@ function Buyer({ ru, page }: { ru: boolean; page: string }) {
 		void navigate({ to, replace });
 	};
 	const basket = useBasket(slug ?? "");
+	const inCart = basket.lines.reduce((n, l) => n + l.qty, 0);
 	const shop = useShop(valid ? slug : "");
 	const scheme = useDocumentScheme();
 	const color = shop?.color;
@@ -809,7 +773,6 @@ function Buyer({ ru, page }: { ru: boolean; page: string }) {
 			<Catalog
 				ru={ru}
 				shop={shop}
-				lines={basket.lines}
 				openCart={() => go("/cart")}
 				add={(line) => {
 					basket.add(line);
@@ -831,6 +794,7 @@ function Buyer({ ru, page }: { ru: boolean; page: string }) {
 	return (
 		<>
 			{step}
+			<CartBadge count={inCart} label={countLabel(inCart, false, ru)} />
 			{covered > 0 &&
 				createPortal(
 					<div aria-hidden="true" className="fixed inset-0 z-50" />,

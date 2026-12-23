@@ -85,6 +85,35 @@ export function Message({
 }
 
 /** Product image, or a box when the product has none. The parent sets the size. */
+/** Shows an image only when all of it is here, so it does not appear in strips. */
+export function SmoothImage({ src, alt = "" }: { src: string; alt?: string }) {
+	const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+	if (state === "failed")
+		return (
+			<Package
+				role={alt ? "img" : undefined}
+				aria-label={alt || undefined}
+				aria-hidden={!alt}
+				strokeWidth={1}
+				className="size-[42%] max-h-24 max-w-24"
+			/>
+		);
+	return (
+		<img
+			src={src}
+			alt={alt}
+			loading="lazy"
+			decoding="async"
+			onLoad={() => setState("ready")}
+			onError={() => setState("failed")}
+			className={cn(
+				"size-full object-cover transition-opacity duration-300 motion-reduce:transition-none",
+				state === "loading" && "opacity-0",
+			)}
+		/>
+	);
+}
+
 export function ProductImage({
 	src,
 	alt = "",
@@ -102,12 +131,7 @@ export function ProductImage({
 			)}
 		>
 			{src ? (
-				<img
-					src={src}
-					alt={alt}
-					loading="lazy"
-					className="size-full object-cover"
-				/>
+				<SmoothImage key={src} src={src} alt={alt} />
 			) : (
 				<Package
 					aria-hidden="true"
