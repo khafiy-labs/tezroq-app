@@ -2,6 +2,7 @@ import { NavIcon } from "./icons";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { buttonVariants } from "./button";
+import { cn } from "./cn";
 import { KpiCard } from "./order";
 
 const grid = "my-6 grid gap-4 sm:grid-cols-2 2xl:grid-cols-4";
@@ -12,16 +13,17 @@ export const groups = [
 		["home", "orders", "products", "inventory", "reservations"],
 	],
 	["Xaridor", "Покупатель", ["customers", "addresses", "delivery"]],
-	["Hisob", "Учёт", ["finance", "transactions", "refunds", "reports"]],
-	["Biznes", "Бизнес", ["design", "staff", "integrations", "settings", "plan"]],
+	["Hisob", "Учёт", ["transactions", "refunds", "reports"]],
+	["Biznes", "Бизнес", ["integrations", "settings", "plan"]],
 ] as const;
+/** Pages with tabs of their own under "Sozlamalar". The menus show only the first one. */
+export const settingsPages = ["settings", "staff", "design"];
 export const extra = {
 	inventory: ["Ombor", "Склад"],
 	reservations: ["Bronlar", "Брони"],
 	customers: ["Mijozlar", "Клиенты"],
 	addresses: ["Manzillar", "Адреса"],
 	delivery: ["Yetkazish vazifalari", "Доставка"],
-	finance: ["Moliya", "Финансы"],
 	transactions: ["Tranzaksiyalar", "Транзакции"],
 	refunds: ["Refundlar", "Возвраты"],
 	reports: ["Hisobotlar", "Отчёты"],
@@ -43,7 +45,6 @@ const needs: Record<string, string> = {
 	customers: "customer.read",
 	addresses: "delivery.read",
 	delivery: "delivery.read",
-	finance: "finance.read",
 	transactions: "finance.read",
 	refunds: "finance.read",
 	reports: "report.read",
@@ -64,6 +65,44 @@ export function canOpen(key: string, permissions?: string[]) {
 				!unfinished.has(path) && permissions.includes(permission),
 		);
 	return !needs[key] || permissions.includes(needs[key]);
+}
+export function SettingsTabs({
+	ru,
+	permissions,
+	waiting,
+}: {
+	ru: boolean;
+	permissions?: string[];
+	/** Hides the tabs until the permissions are known, so they do not move. */
+	waiting: boolean;
+}) {
+	const tabs = settingsPages.filter((key) => canOpen(key, permissions));
+	// An employee without the other pages needs no tabs.
+	if (tabs.length < 2) return null;
+	const [uz, rus] = extra.settings;
+	return (
+		<nav
+			aria-label={ru ? rus : uz}
+			className={cn(
+				"mb-4 flex gap-1 overflow-x-auto border-b border-divider",
+				waiting && "invisible",
+			)}
+		>
+			{tabs.map((key) => (
+				<Link
+					key={key}
+					to={"/" + key}
+					className="flex min-h-(--size-tap) shrink-0 items-center border-b-2 border-transparent px-3 type-small font-semibold text-muted no-underline hover:text-ink aria-[current=page]:border-link aria-[current=page]:text-link"
+				>
+					{key === "settings"
+						? ru
+							? "Магазины"
+							: "Do‘konlar"
+						: extra[key as keyof typeof extra][ru ? 1 : 0]}
+				</Link>
+			))}
+		</nav>
+	);
 }
 export function Menu({
 	ru,
@@ -128,7 +167,7 @@ const actions = [
 	["catalog.write", "products", "Mahsulot", "Товар"],
 	["order.create", "customers", "Mijoz", "Клиент"],
 	["finance.record", "transactions", "Kirim", "Приход"],
-	["finance.record", "finance", "Xarajat", "Расход"],
+	["finance.record", "transactions", "Xarajat", "Расход"],
 ] as const;
 export function Overview({
 	data,

@@ -1,10 +1,18 @@
-import { ChevronLeft, ChevronRight, Plus, RefreshCw } from "lucide-react";
+import {
+	ChevronLeft,
+	ChevronRight,
+	Eye,
+	Pencil,
+	Plus,
+	RefreshCw,
+} from "lucide-react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button, buttonVariants } from "./button";
 import { DataTable, StatusBadge, toneOf } from "./components";
 import { formatMoney, type Money } from "./format";
+import { categoryPaths, unitName, useCategories } from "./product-form";
 import { ApiError, request, type Store } from "./session";
 import { useLoading } from "./loader";
 import { EmptyState, ErrorState } from "./states";
@@ -14,6 +22,8 @@ type Row = {
 	id: string;
 	name: string;
 	status: ProductStatus;
+	category_id?: string;
+	unit?: string;
 	price?: Money | null;
 	price_varies?: boolean;
 };
@@ -84,7 +94,13 @@ export function Products({ store, ru }: { store: Store; ru: boolean }) {
 	});
 	useLoading(products.isPending);
 	const next = products.data?.next_cursor ?? "";
-	const create = store.permissions?.includes("catalog.write") && (
+	const canWrite = !!store.permissions?.includes("catalog.write");
+	// The list does not wait for the category names.
+	const categories = useCategories(store, true);
+	const paths = new Map(
+		categoryPaths(categories.data ?? []).map(({ id, label }) => [id, label]),
+	);
+	const create = canWrite && (
 		<Link
 			to="/products/new"
 			className={buttonVariants({
@@ -159,25 +175,79 @@ export function Products({ store, ru }: { store: Store; ru: boolean }) {
 						{
 							label: ru ? "Название" : "Nomi",
 							cell: (row) => (
-								<Link
-									to={"/products/" + encodeURIComponent(row.id)}
-									className="flex min-h-(--size-tap) items-center font-semibold text-link no-underline hover:underline"
-								>
-									{row.name}
-								</Link>
+								<>
+									<Link
+										id={"product-" + row.id}
+										to={"/products/" + encodeURIComponent(row.id)}
+										className="flex min-h-(--size-tap) items-center font-semibold text-link no-underline hover:underline"
+									>
+										{row.name}
+									</Link>
+									{/* A phone has no room for these columns. */}
+									<div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-1 md:hidden">
+										<ProductBadge status={row.status} ru={ru} />
+										<span className="tabular-nums whitespace-nowrap">
+											{price(row)}
+										</span>
+									</div>
+								</>
 							),
 						},
 						{
+							label: ru ? "Категория" : "Kategoriya",
+							className: "max-lg:hidden",
+							cell: (row) => paths.get(row.category_id ?? "") ?? "—",
+						},
+						{
 							label: ru ? "Статус" : "Holat",
+							className: "max-md:hidden",
 							cell: (row) => <ProductBadge status={row.status} ru={ru} />,
 						},
 						{
 							label: ru ? "Цена" : "Narx",
+							className: "max-md:hidden",
 							cell: (row) => (
 								<span className="tabular-nums whitespace-nowrap">
 									{price(row)}
 								</span>
 							),
+						},
+						{
+							label: ru ? "Ед. изм." : "Birlik",
+							className: "max-lg:hidden",
+							cell: (row) => (row.unit ? unitName(row.unit, ru) : "—"),
+						},
+						{
+							label: ru ? "Действие" : "Amal",
+							className: "text-end",
+							cell: (row) => {
+								// An archived product opens without the form.
+								const edit = canWrite && row.status !== "archived";
+								const Icon = edit ? Pencil : Eye;
+								return (
+									<Link
+										to={"/products/" + encodeURIComponent(row.id)}
+										aria-describedby={"product-" + row.id}
+										className={buttonVariants({
+											variant: "secondary",
+											size: "sm",
+											className:
+												"min-h-(--size-tap) max-lg:w-(--size-tap) max-lg:p-0",
+										})}
+									>
+										<Icon aria-hidden="true" size={16} strokeWidth={1.8} />
+										<span className="max-lg:sr-only">
+											{edit
+												? ru
+													? "Изменить"
+													: "Tahrirlash"
+												: ru
+													? "Открыть"
+													: "Ko‘rish"}
+										</span>
+									</Link>
+								);
+							},
 						},
 					]}
 				/>

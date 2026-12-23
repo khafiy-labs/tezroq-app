@@ -91,6 +91,11 @@ test("built admin applies tokens in both themes", async ({ page }) => {
 		document.documentElement.dataset.theme = "dark";
 	});
 	expect(await accent()).toBe(hex("accent", "dark"));
+	await expect(page.locator("html")).toHaveCSS("scrollbar-width", "none");
+	await expect(page.locator("nav > div").first()).toHaveCSS(
+		"scrollbar-width",
+		"none",
+	);
 });
 
 for (const app of ["admin", "storefront"]) {
