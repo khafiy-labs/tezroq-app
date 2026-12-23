@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -317,6 +318,37 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 	if dashboard["finance"] != true || dashboard["orders"] != true || dashboard["stock"] != true || dashboard["items"] == nil {
 		t.Fatal("missing owner dashboard")
 	}
+	// A low stock row names the product, and the warehouse only when there are several.
+	const lowID = "50000000-0000-4000-8000-00000000000"
+	exec(`INSERT INTO tezroq.categories(organization_id,store_id,id,name) VALUES ($1,$2,$3,'Low')`, orgOne, alpha, lowID+"1")
+	exec(`INSERT INTO tezroq.products(organization_id,store_id,id,category_id,name,unit) VALUES ($1,$2,$3,$4,'Ko‘ylak','dona')`, orgOne, alpha, lowID+"2", lowID+"1")
+	exec(`INSERT INTO tezroq.variants(organization_id,store_id,id,product_id,sku,combination) VALUES ($1,$2,$3,$4,'low-xl',ARRAY['size','XL','colour','Qora'])`, orgOne, alpha, lowID+"3", lowID+"2")
+	exec(`INSERT INTO tezroq.branches(organization_id,store_id,id,name) VALUES ($1,$2,$3,'Filial')`, orgOne, alpha, lowID+"4")
+	lowRow := func() map[string]any {
+		t.Helper()
+		for _, x := range call("GET", "/api/v1/stores/"+alpha+"/dashboard", cookieA, noOrigin, "", 200)["items"].([]any) {
+			if row := x.(map[string]any); row["ProductID"] == lowID+"2" {
+				return row
+			}
+		}
+		t.Fatal("missing low stock row")
+		return nil
+	}
+	for i, want := range []string{"", "Filial › Ombor"} {
+		exec(`INSERT INTO tezroq.warehouses(organization_id,store_id,branch_id,id,name) VALUES ($1,$2,$3,$4,$5)`, orgOne, alpha, lowID+"4", lowID+strconv.Itoa(5+i), []string{"Ombor", "Second"}[i])
+		if i == 0 {
+			exec(`INSERT INTO tezroq.stock_balances(organization_id,store_id,warehouse_id,variant_id,on_hand) VALUES ($1,$2,$3,$4,1)`, orgOne, alpha, lowID+"5", lowID+"3")
+		}
+		if row := lowRow(); row["Kind"] != "low" || row["Name"] != "Ko‘ylak · XL, Qora" || row["Unit"] != "dona" || row["OrderID"] != "" || row["Value"] != "1.000000" || row["Warehouse"] != want {
+			t.Fatal(row)
+		}
+	}
+	exec(`DELETE FROM tezroq.stock_balances WHERE variant_id=$1`, lowID+"3")
+	exec(`DELETE FROM tezroq.warehouses WHERE branch_id=$1`, lowID+"4")
+	exec(`DELETE FROM tezroq.branches WHERE id=$1`, lowID+"4")
+	exec(`DELETE FROM tezroq.variants WHERE id=$1`, lowID+"3")
+	exec(`DELETE FROM tezroq.products WHERE id=$1`, lowID+"2")
+	exec(`DELETE FROM tezroq.categories WHERE id=$1`, lowID+"1")
 	reportPath := "/api/v1/stores/" + alpha + "/reports/sales?day="
 	if got := call("GET", reportPath+"2026-03-01", cookieA, noOrigin, "", 200); got["journal_warning"] != false || got["sales_minor"] != "0" {
 		t.Fatal("empty daily report")

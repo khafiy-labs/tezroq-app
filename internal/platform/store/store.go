@@ -432,22 +432,36 @@ items AS (
 ), balances AS (
  SELECT order_id,sum(CASE WHEN kind='refund' THEN -amount_minor ELSE amount_minor END) paid
  FROM journal WHERE kind IN ('receipt','refund','reversal') GROUP BY order_id
-)
-SELECT kind,source_id::text,sum(amount_minor)::text,today-day FROM journal CROSS JOIN dates
- WHERE kind IN ('handover','receipt') AND day BETWEEN today-1 AND today GROUP BY kind,source_id,today,day
-UNION ALL SELECT 'new',order_id::text,'1',today-(created_at AT TIME ZONE $3::text)::date FROM tezroq.order_history CROSS JOIN dates
+), facts(kind,id,value,day,order_id,warehouse_id,variant_id) AS (
+SELECT kind,source_id::text,sum(amount_minor)::text,today-day,order_id,NULL::uuid,NULL::uuid FROM journal CROSS JOIN dates
+ WHERE kind IN ('handover','receipt') AND day BETWEEN today-1 AND today GROUP BY kind,source_id,order_id,today,day
+UNION ALL SELECT 'new',order_id::text,'1',today-(created_at AT TIME ZONE $3::text)::date,order_id,NULL,NULL FROM tezroq.order_history CROSS JOIN dates
  WHERE organization_id=$1 AND store_id=$2 AND $5 AND version=1 AND (created_at AT TIME ZONE $3::text)::date BETWEEN today-1 AND today
-UNION ALL SELECT 'tasks',id::text,status,0 FROM items WHERE status IN ('pending','ready')
-UNION ALL SELECT 'due',id::text,(total-coalesce(paid,0))::text,0 FROM items LEFT JOIN balances ON order_id=id WHERE $6 AND total>coalesce(paid,0)
-UNION ALL SELECT 'low',warehouse_id::text||' / '||variant_id::text,(on_hand-reserved)::text,0 FROM tezroq.stock_balances
+UNION ALL SELECT 'tasks',id::text,status,0,id,NULL,NULL FROM items WHERE status IN ('pending','ready')
+UNION ALL SELECT 'due',id::text,(total-coalesce(paid,0))::text,0,id,NULL,NULL FROM items LEFT JOIN balances ON order_id=id WHERE $6 AND total>coalesce(paid,0)
+UNION ALL SELECT 'low',warehouse_id::text||' / '||variant_id::text,(on_hand-reserved)::text,0,NULL,warehouse_id,variant_id FROM tezroq.stock_balances
  WHERE organization_id=$1 AND store_id=$2 AND $7 AND on_hand-reserved<=1
-ORDER BY 1,4,2`, s.OrganizationID, s.StoreID, settings.TimeZone, settings.Currency, orders, finance, stock)
+)
+SELECT f.kind,f.id,f.value,f.day,coalesce(f.order_id::text,''),coalesce(p.id::text,''),
+ concat_ws(' · ',p.name,(SELECT string_agg(o,', ' ORDER BY n) FROM unnest(v.combination) WITH ORDINALITY c(o,n) WHERE n%2=0)),
+ coalesce(p.unit,''),
+ CASE WHEN (SELECT count(*) FROM tezroq.warehouses WHERE organization_id=$1 AND store_id=$2)>1 THEN coalesce(b.name||' › '||w.name,'') ELSE '' END
+FROM facts f
+LEFT JOIN tezroq.variants v ON (v.organization_id,v.store_id,v.id)=($1,$2,f.variant_id)
+LEFT JOIN tezroq.products p ON (p.organization_id,p.store_id,p.id)=(v.organization_id,v.store_id,v.product_id)
+LEFT JOIN tezroq.warehouses w ON (w.organization_id,w.store_id,w.id)=($1,$2,f.warehouse_id)
+LEFT JOIN tezroq.branches b ON (b.organization_id,b.store_id,b.id)=(w.organization_id,w.store_id,w.branch_id)
+ORDER BY f.kind,f.day,p.name,f.id`, s.OrganizationID, s.StoreID, settings.TimeZone, settings.Currency, orders, finance, stock)
 		if err != nil {
 			return nil, err
 		}
 		type item struct {
 			Kind, ID, Value string
 			Day             int
+			// The order or the product behind the row. Empty when the row has none.
+			OrderID, ProductID, Name, Unit string
+			// Warehouse is set only when the store has several.
+			Warehouse string
 		}
 		items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[item])
 		if err != nil {

@@ -263,7 +263,7 @@ function Dashboard({
 				<Menu ru={ru} t={t} permissions={store.permissions} home={false} />
 			</>
 		);
-	return <Overview create={create} ru={ru} data={query.data} />;
+	return <Overview create={create} ru={ru} data={query.data} store={store} />;
 }
 
 const defaults = {

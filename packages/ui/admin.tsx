@@ -3,7 +3,11 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { buttonVariants } from "./button";
 import { cn } from "./cn";
+import { formatQuantity, moneyText } from "./format";
 import { KpiCard } from "./order";
+import { unitAfter } from "./product-form";
+import type { Store } from "./session";
+import { localized, OrderLink } from "./workspace";
 
 const grid = "my-6 grid gap-4 sm:grid-cols-2 2xl:grid-cols-4";
 export const groups = [
@@ -164,7 +168,17 @@ const metrics = {
 };
 type Key = keyof typeof metrics;
 export type Snapshot = {
-	items: { Kind: Key; ID: string; Value: string; Day: number }[];
+	items: {
+		Kind: Key;
+		ID: string;
+		Value: string;
+		Day: number;
+		OrderID?: string;
+		ProductID?: string;
+		Name?: string;
+		Unit?: string;
+		Warehouse?: string;
+	}[];
 	orders: boolean;
 	finance: boolean;
 	stock: boolean;
@@ -181,10 +195,12 @@ const actions = [
 export function Overview({
 	data,
 	ru,
+	store,
 	create,
 }: {
 	data: Snapshot;
 	ru: boolean;
+	store: Store;
 	create: boolean;
 }) {
 	const [filter, setFilter] = useState<Key>(
@@ -241,35 +257,74 @@ export function Overview({
 	function metric(key: Key, day = 0) {
 		return isCount(key)
 			? rows(key, day).length
-			: amount(key, day)
-					.toLocaleString(ru ? "ru" : "uz")
-					.replaceAll(",", " ");
+			: moneyText(String(amount(key, day)));
 	}
+	const currency =
+		data.currency === "UZS" ? (ru ? "сум" : "so‘m") : data.currency;
 	function total(key: Key, day = 0) {
-		return isCount(key)
-			? metric(key, day)
-			: metric(key, day) + " " + data.currency;
+		return isCount(key) ? metric(key, day) : metric(key, day) + " " + currency;
 	}
 	const sales = data.finance
 		? [amount("handover", 0), amount("handover", 1)]
 		: [];
 	const peak = sales.reduce((max, value) => (value > max ? value : max), 0n);
 	const i = ru ? 1 : 0;
+	function subject(row: Snapshot["items"][number]) {
+		if (row.Kind === "low") {
+			const name = row.Name || (ru ? "Товар" : "Mahsulot");
+			return (
+				<span className="grid min-w-0 gap-0.5">
+					{row.ProductID && data.actions["catalog.read"] ? (
+						<Link
+							to={"/products/" + encodeURIComponent(row.ProductID)}
+							className="font-semibold break-words text-link underline-offset-4 hover:underline"
+						>
+							{name}
+						</Link>
+					) : (
+						<span className="font-semibold break-words">{name}</span>
+					)}
+					{row.Warehouse && (
+						<span className="type-small text-muted">{row.Warehouse}</span>
+					)}
+				</span>
+			);
+		}
+		if (!row.OrderID) return <span>{metrics[row.Kind][i]}</span>;
+		return (
+			<span>
+				{ru ? "Заказ" : "Buyurtma"}{" "}
+				{data.orders ? (
+					<OrderLink
+						id={row.OrderID}
+						path={`stores/${encodeURIComponent(store.store_id)}/orders`}
+						ru={ru}
+						status={row.Kind === "tasks" ? row.Value : undefined}
+						editable={!!data.actions["order.update"]}
+					/>
+				) : (
+					<strong>#{row.OrderID.slice(-8)}</strong>
+				)}
+			</span>
+		);
+	}
+	function detail(row: Snapshot["items"][number]) {
+		if (row.Kind === "low")
+			return `${formatQuantity(row.Value)} ${unitAfter(row.Unit ?? "", ru)}`.trim();
+		if (row.Kind === "tasks") return localized(row.Value, ru);
+		// Each row of the new orders is one order, so a figure says nothing.
+		return row.Kind === "new" ? "" : `${moneyText(row.Value)} ${currency}`;
+	}
 	return (
 		<section>
-			<p className="mt-2 mb-0 type-small text-muted">
-				{ru
-					? "Сегодня и вчера · текущие задачи, долг и склад"
-					: "Bugun va kecha · joriy vazifalar, qarz va ombor"}
-			</p>
-			<div className="my-4 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:gap-4">
+			<div className="mt-2 mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:gap-4">
 				{keys.map((key) => (
 					<KpiCard
 						key={key}
 						icon={<NavIcon name={key} />}
 						label={metrics[key][i]}
 						value={metric(key)}
-						unit={isCount(key) ? undefined : data.currency}
+						unit={isCount(key) ? undefined : currency}
 						pressed={filter === key}
 						onOpen={() => setFilter(key)}
 						delta={
@@ -337,10 +392,10 @@ export function Overview({
 								{rows(filter).map((row) => (
 									<li
 										key={row.ID}
-										className="border-t border-divider py-2 first:border-t-0"
+										className="flex items-center justify-between gap-4 border-t border-divider py-3 first:border-t-0"
 									>
-										<span className="font-semibold">{row.ID}</span> ·{" "}
-										<span className="tabular-nums">{row.Value}</span>
+										{subject(row)}
+										<span className="shrink-0 tabular-nums">{detail(row)}</span>
 									</li>
 								))}
 							</ul>

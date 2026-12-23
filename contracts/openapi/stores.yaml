@@ -360,7 +360,7 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [Kind, ID, Value, Day]
+                      required: [Kind, ID, Value, Day, OrderID, ProductID, Name, Unit, Warehouse]
                       properties:
                         Kind:
                           type: string
@@ -373,6 +373,11 @@ paths:
                         ID: {type: string, description: 'Journal source or order ID. For low, warehouse and variant IDs joined with " / "'}
                         Value: {type: string, description: 'Minor units for handover, receipt and due; 1 for new; the order status for tasks; the available quantity for low'}
                         Day: {type: integer, minimum: 0, maximum: 1, description: 0 is today and 1 is yesterday in the store time zone}
+                        OrderID: {type: string, description: 'The order of the row. Empty for low'}
+                        ProductID: {type: string, description: 'The product of a low row. Empty for the others'}
+                        Name: {type: string, description: 'Product name and variant options of a low row. Empty for the others'}
+                        Unit: {type: string, description: 'Product unit of a low row. Empty for the others'}
+                        Warehouse: {type: string, description: 'Branch and warehouse names of a low row when the store has several warehouses'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {description: STORE_NOT_FOUND (not the active store)}

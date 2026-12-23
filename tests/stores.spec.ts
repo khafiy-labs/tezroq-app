@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 const origin = "https://admin.test";
 const tasks = (id: string) => ({
-	items: [{ Kind: "tasks", ID: id, Value: "1", Day: 0 }],
+	items: [{ Kind: "tasks", ID: id, OrderID: id, Value: "pending", Day: 0 }],
 	orders: true,
 	finance: false,
 	stock: false,
@@ -149,24 +149,94 @@ test("dashboard separates handovers, advances and yesterday", async ({
 				currency: "UZS",
 				actions: {},
 				items: [
-					{ Kind: "handover", ID: "sale", Value: "900", Day: 0 },
-					{ Kind: "receipt", ID: "advance", Value: "200", Day: 0 },
-					{ Kind: "handover", ID: "old", Value: "400", Day: 1 },
+					{
+						Kind: "handover",
+						ID: "sale",
+						OrderID: "order-00000001",
+						Value: "90000000",
+						Day: 0,
+					},
+					{
+						Kind: "receipt",
+						ID: "advance",
+						OrderID: "order-00000002",
+						Value: "20050",
+						Day: 0,
+					},
+					{ Kind: "handover", ID: "old", Value: "40000", Day: 1 },
 				],
 			},
 		}),
 	);
 	await page.goto(origin);
 	const sales = page.getByRole("button", { name: /Savdo/ });
-	await expect(sales).toContainText("900 UZS");
-	await expect(sales).toContainText("400 UZS");
-	await expect(page.locator("figure")).toContainText("900 UZS");
-	await expect(page.locator("figure")).toContainText("400 UZS");
+	await expect(sales).toContainText("900 000");
+	await expect(sales).toContainText("400 so‘m");
+	await expect(page.locator("figure")).toContainText("900 000 so‘m");
+	await expect(page.locator("figure")).toContainText("400 so‘m");
 	await sales.click();
-	await expect(page.locator("li")).toHaveText("sale · 900");
+	await expect(page.locator("li")).toHaveText("Buyurtma #00000001900 000 so‘m");
 	await page.getByRole("button", { name: /Tushum/ }).click();
-	await expect(page.locator("li")).toHaveText("advance · 200");
+	await expect(page.locator("li")).toHaveText("Buyurtma #00000002200,50 so‘m");
 	await expect(page.getByText(/Kam qoldiq/)).toHaveCount(0);
+});
+
+test("dashboard rows name the product and open it or the order", async ({
+	page,
+}) => {
+	const product = "7675b0eb-04e7-4a49-b198-5bf467c443f5";
+	const order = "c09c2e07-85b9-4924-ac5e-3d084a7b66ac";
+	const low = {
+		Kind: "low",
+		ID: "warehouse / variant",
+		Value: "1.000000",
+		Day: 0,
+		ProductID: product,
+		Name: "Ko‘ylak · XL",
+		Unit: "dona",
+	};
+	const data = {
+		orders: true,
+		finance: false,
+		stock: true,
+		currency: "UZS",
+		actions: { "catalog.read": "store" } as Record<string, string>,
+		items: [
+			low,
+			{ Kind: "tasks", ID: order, OrderID: order, Value: "pending", Day: 0 },
+		],
+	};
+	await page.route("**/dashboard", (route) => route.fulfill({ json: data }));
+	await page.route("**/stores/a/orders/" + order, (route) =>
+		route.fulfill({
+			json: {
+				lines: [],
+				currency: "UZS",
+				total_minor: "1000",
+				status: "pending",
+				version: 1,
+			},
+		}),
+	);
+	await page.setViewportSize({ width: 360, height: 800 });
+	await page.goto(origin);
+	await expect(page.locator("li")).toHaveText("Buyurtma #4a7b66acKutilmoqda");
+	await page.getByRole("button", { name: "#4a7b66ac" }).click();
+	await expect(page.getByRole("dialog")).toContainText("Jami · 10");
+	await page.getByRole("button", { name: "Yopish" }).click();
+	await page.getByRole("button", { name: /Kam qoldiq/ }).click();
+	await expect(page.locator("li")).toHaveText("Ko‘ylak · XL1 dona");
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+		360,
+	);
+	await page.getByRole("link", { name: "Ko‘ylak · XL" }).click();
+	await expect(page).toHaveURL(origin + "/products/" + product);
+	// Without access to the catalogue the name is not a link.
+	data.actions = {};
+	await page.goto(origin);
+	await page.getByRole("button", { name: /Kam qoldiq/ }).click();
+	await expect(page.locator("li")).toHaveText("Ko‘ylak · XL1 dona");
+	await expect(page.locator("li a")).toHaveCount(0);
 });
 
 test("seller storefront preview and versioned save", async ({ page }) => {

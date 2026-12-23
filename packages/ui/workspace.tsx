@@ -150,7 +150,7 @@ const labels = new Map<string, [string, string]>([
 	["finance", ["Moliya", "Финансы"]],
 	["warehouse", ["Ombor", "Склад"]],
 ]);
-function localized(value: string, ru: boolean) {
+export function localized(value: string, ru: boolean) {
 	return labels.get(value)?.[ru ? 1 : 0] ?? value;
 }
 // Completion also needs a full payment and a handover, which this screen does not record.
@@ -296,7 +296,8 @@ function OrderActions({
 		</div>
 	);
 }
-function OrderLink({
+/** The order number. It opens the order beside the page. */
+export function OrderLink({
 	id,
 	path,
 	ru,
@@ -306,11 +307,12 @@ function OrderLink({
 	id: string;
 	path: string;
 	ru: boolean;
-	/** The status that the list shows. */
-	status: string;
+	/** The status that the list shows, if it shows one. */
+	status?: string;
 	editable: boolean;
 }) {
 	const [open, setOpen] = useState(false);
+	const moved = useRef(false);
 	const client = useQueryClient();
 	const detail = useQuery({
 		queryKey: [path, id],
@@ -326,8 +328,15 @@ function OrderLink({
 			onOpenChange={(next) => {
 				setOpen(next);
 				// Show a changed status in the list. Refreshing it earlier would close this window.
-				if (!next && detail.data && detail.data.status !== status)
+				if (
+					!next &&
+					(moved.current ||
+						(status && detail.data && detail.data.status !== status))
+				) {
+					moved.current = false;
 					void client.invalidateQueries({ queryKey: ["orders"] });
+					void client.invalidateQueries({ queryKey: ["dashboard"] });
+				}
 			}}
 		>
 			<Dialog.Trigger
@@ -400,7 +409,10 @@ function OrderLink({
 									order={detail.data}
 									path={path + "/" + encodeURIComponent(id)}
 									ru={ru}
-									done={() => detail.refetch()}
+									done={() => {
+										moved.current = true;
+										return detail.refetch();
+									}}
 								/>
 							)}
 						</>
