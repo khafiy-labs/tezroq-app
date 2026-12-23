@@ -43,6 +43,7 @@ import {
 	savedOptions,
 	versionConflict,
 } from "./product-save";
+import { ProductShare } from "./product-share";
 import { StockCard, useStock, useWarehouses } from "./product-stock";
 import {
 	type CharacteristicRow,
@@ -895,6 +896,9 @@ export function ProductForm({
 				title={product || isLive ? saved?.name : undefined}
 				status={canWrite ? save.status : undefined}
 			>
+				{shopLink && (
+					<ProductShare href={shopLink} ru={russian} name={saved?.name ?? ""} />
+				)}
 				{canWrite && save.base && (
 					<ProductActions
 						store={store}

@@ -175,22 +175,8 @@ func (a Writer) previewImport(ctx context.Context, m access.Member, data []byte,
 			if (state.Unit == "dona" || state.Unit == "piece" || state.Unit == "pcs") && !wholeQuantity(*row.Stock) {
 				p.Issues = append(p.Issues, issue(row.Line, "STOCK"))
 			}
-			if commit {
-				// Ensure the row exists before locking; a conflicting inserted balance is read next.
-				_, err = a.tx.Exec(ctx, `INSERT INTO tezroq.stock_balances(organization_id,store_id,warehouse_id,variant_id)
- VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`, a.org, a.shop, warehouse, state.Variant)
-				if err != nil {
-					return p, err
-				}
-			}
-			balance := "SELECT on_hand::text,reserved::text FROM tezroq.stock_balances WHERE organization_id=$1 AND store_id=$2 AND warehouse_id=$3 AND variant_id=$4"
-			if commit {
-				balance += " FOR UPDATE"
-			}
-			err = a.tx.QueryRow(ctx, balance, a.org, a.shop, warehouse, state.Variant).Scan(&state.CurrentStock, &state.Reserved)
-			if errors.Is(err, pgx.ErrNoRows) {
-				state.CurrentStock, state.Reserved = "0.000000", "0.000000"
-			} else if err != nil {
+			state.CurrentStock, state.Reserved, err = inventory.CountSnapshot(ctx, a.tx, a.actor, a.org, a.shop, warehouse, state.Variant, commit)
+			if err != nil {
 				return p, err
 			}
 			target, _ := new(big.Rat).SetString(*row.Stock)
