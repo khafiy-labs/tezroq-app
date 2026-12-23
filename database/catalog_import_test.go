@@ -3,6 +3,7 @@ package database
 import (
 	"fmt"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -10,6 +11,25 @@ import (
 
 func checkCatalogImport(t *testing.T, admin *pgx.Conn, call func(method, path, user, body string) (int, map[string]any)) {
 	ctx := t.Context()
+	// The earlier quota acceptance test deliberately exhausts this same
+	// disposable store. Preserve those limits and exercise import rollback
+	// against a fresh, explicitly controlled fixture allowance.
+	var productLimit, monthlyLimit *int64
+	if err := admin.QueryRow(ctx, "SELECT product_limit, monthly_product_limit FROM tezroq.stores WHERE id=$1", seedChil).Scan(&productLimit, &monthlyLimit); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, err := admin.Exec(ctx, "UPDATE tezroq.stores SET product_limit=$2,monthly_product_limit=$3 WHERE id=$1", seedChil, productLimit, monthlyLimit); err != nil {
+			t.Error(err)
+		}
+	}()
+	var used int64
+	if err := admin.QueryRow(ctx, "SELECT coalesce(sum(products),0) FROM tezroq.quota_usage WHERE store_id=$1", seedChil).Scan(&used); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admin.Exec(ctx, "UPDATE tezroq.stores SET product_limit=$2, monthly_product_limit=NULL WHERE id=$1", seedChil, used+1); err != nil {
+		t.Fatal(err)
+	}
 	var category string
 	if err := admin.QueryRow(ctx, "INSERT INTO tezroq.categories(organization_id,store_id,name) VALUES($1,$2,'Import fixture') RETURNING id", seedAtlas, seedChil).Scan(&category); err != nil {
 		t.Fatal(err)
@@ -37,6 +57,24 @@ func checkCatalogImport(t *testing.T, admin *pgx.Conn, call func(method, path, u
 		}
 	}
 	check(0)
+	// Two product groups exceed the allowance of one. The first insert and
+	// quota charge must roll back with the second group's failure.
+	twoGroups := strings.Replace(body, "\nshirt,Imported,dona,IMPORT-2", "\nsecond,Imported second,dona,IMPORT-2", 1)
+	status, out = callImport("preview", "multi", twoGroups)
+	limitToken, ok := out["token"].(string)
+	if status != 200 || !ok {
+		t.Fatalf("quota preview %d %v", status, out)
+	}
+	q.Set("token", limitToken)
+	if status, out = callImport("commit", "multi", twoGroups); status != 422 {
+		t.Fatalf("quota commit %d %v", status, out)
+	}
+	check(0)
+	var after int64
+	if err := admin.QueryRow(ctx, "SELECT coalesce(sum(products),0) FROM tezroq.quota_usage WHERE store_id=$1", seedChil).Scan(&after); err != nil || after != used {
+		t.Fatalf("quota rollback %d want %d %v", after, used, err)
+	}
+	// One grouped product with two variants now fits precisely.
 	q.Set("token", token)
 	if status, _ := callImport("commit", "multi", body+"\n"); status != 409 {
 		t.Fatalf("modified preview %d", status)

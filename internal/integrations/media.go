@@ -78,3 +78,13 @@ func (b *Bucket) urlAt(ctx context.Context, key string, now time.Time) (string, 
 func (b *Bucket) Delete(ctx context.Context, key string) error {
 	return b.client.RemoveObject(ctx, b.name, key, minio.RemoveObjectOptions{})
 }
+
+// SensitiveURL signs a receipt without browser caching or the product-photo
+// URL cache. Each access must be authorized before this method is called.
+func (b *Bucket) SensitiveURL(ctx context.Context, key string) (string, error) {
+	u, err := b.client.PresignedGetObject(ctx, b.name, key, 2*time.Minute, url.Values{"response-cache-control": {"private, no-store, max-age=0"}})
+	if err != nil {
+		return "", err
+	}
+	return u.String(), nil
+}

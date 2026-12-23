@@ -120,3 +120,25 @@ func MediaLinks(ctx context.Context, media Objects, org, storeID, id string) (Li
 	}
 	return l, nil
 }
+
+// SensitiveMediaLinks is for payment receipts and other private documents,
+// not the publicly cacheable product-image signing path. Fail closed when
+// a storage adapter cannot provide the short-lived no-store signing policy.
+func SensitiveMediaLinks(ctx context.Context, media Objects, org, storeID, id string) (Links, error) {
+	signer, ok := media.(interface {
+		SensitiveURL(context.Context, string) (string, error)
+	})
+	if !ok {
+		return Links{}, unavailable
+	}
+	key := org + "/" + storeID + "/" + id
+	original, err := signer.SensitiveURL(ctx, key)
+	if err != nil {
+		return Links{}, unavailable
+	}
+	preview, err := signer.SensitiveURL(ctx, key+".png")
+	if err != nil {
+		return Links{}, unavailable
+	}
+	return Links{URL: original, Preview: preview}, nil
+}

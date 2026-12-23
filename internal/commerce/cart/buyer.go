@@ -357,7 +357,10 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, telegram, key stri
 			err = t.QueryRow(ctx, "SELECT id::text,request_hash FROM tezroq.orders WHERE organization_id=$1 AND store_id=$2 AND actor_id=$3 AND request_key=$4", org, shopID, buyer.UserID, key).Scan(&id, &prior)
 			if err == nil {
 				if !bytes.Equal(prior, hash[:]) {
-					return nil, ErrConflict
+					// This is the verified buyer's own earlier order in this store.
+					// Do not create another order when a lost response is followed
+					// by an edited basket or contact form.
+					return nil, buyerError{409, "IDEMPOTENCY_KEY_REUSED", []any{result{"path": "order_id", "order_id": id}}}
 				}
 				return result{"order_id": id}, nil
 			}
