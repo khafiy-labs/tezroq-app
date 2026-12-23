@@ -77,6 +77,7 @@ paths:
       responses:
         '200': {description: Same order_id for a repeated key and body, content: {application/json: {schema: {$ref: '#/components/schemas/OrderID'}}}}
         '201': {description: Order created, content: {application/json: {schema: {$ref: '#/components/schemas/OrderID'}}}}
+        '409': {description: 'If the same idempotency key has an existing order with a different request, IDEMPOTENCY_KEY_REUSED includes its order_id in error.fields for this authenticated buyer and store only.'}
         default: {$ref: '#/components/responses/Error'}
   /shop/{slug}/me/orders:
     parameters:

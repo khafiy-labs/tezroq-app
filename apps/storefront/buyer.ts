@@ -39,7 +39,11 @@ export class BuyerError extends Error {
 		/** Zero means that no answer came. */
 		readonly status: number,
 		readonly code = "",
-		readonly fields: { variant_id?: string; available?: string }[] = [],
+		readonly fields: {
+			variant_id?: string;
+			available?: string;
+			order_id?: string;
+		}[] = [],
 	) {
 		super(code);
 	}
@@ -107,8 +111,29 @@ async function open() {
 	}
 }
 let opening: Promise<void> | undefined;
+let recovering: Promise<void> | undefined;
+function rememberEntry(at: number) {
+	entered = { proof, at };
+	try {
+		sessionStorage.setItem(enteredKey, JSON.stringify(entered));
+	} catch {
+		/* memory only */
+	}
+}
+function recoverSession() {
+	recovering ??= (async () => {
+		rememberEntry(0);
+		const status = (await post("refresh", {})).status;
+		if (status !== 204) throw new BuyerError(status);
+		rememberEntry(Date.now());
+	})().finally(() => {
+		recovering = undefined;
+	});
+	return recovering;
+}
 /** Opens the session once for all callers. Call it when the Mini App starts. */
 export function enter() {
+	if (recovering) return recovering;
 	opening ??= open().finally(() => {
 		opening = undefined;
 	});
@@ -124,12 +149,24 @@ export async function buyerRequest<T>(
 	const file = order?.body instanceof File ? order.body : undefined;
 	if (order) headers["Content-Type"] = file?.type ?? "application/json";
 	if (order?.key) headers["Idempotency-Key"] = order.key;
-	const { status, body } = await send(
-		path,
-		{ method: order ? "POST" : "GET", headers, body: order?.body },
-		// The server stops reading a file after 35 seconds.
-		file && 45_000,
-	);
+	const run = () =>
+		send(
+			path,
+			{ method: order ? "POST" : "GET", headers, body: order?.body },
+			// The server stops reading a file after 35 seconds.
+			file && 45_000,
+		);
+	const started = lastEntry()?.at;
+	let answer = await run();
+	if (answer.status === 401) {
+		// A 401 was rejected before business logic. Refresh once, preserving
+		// the exact body, account header and idempotency key.
+		if (recovering || lastEntry()?.at === started || !lastEntry()?.at)
+			await recoverSession();
+		answer = await run();
+		if (answer.status === 401) rememberEntry(0);
+	}
+	const { status, body } = answer;
 	if (status >= 400)
 		throw new BuyerError(status, body?.error?.code, body?.error?.fields);
 	return body;
@@ -175,43 +212,64 @@ export function useShop(slug: string) {
 	return shop;
 }
 
-// One key per basket and content. The same tap or a retry after a lost answer
-// repeats the key, so the server returns the first order. The basket stays on
-// the device when the Mini App closes, so its ID stays there too.
+// One durable identifier for a basket, including across a changed form,
+// changed price, a dropped response or reopening Telegram. It contains no
+// contact data. The server rejects changed payloads for the same key and
+// returns only the authenticated buyer's previous order ID.
 const attempts: Record<string, string> = {};
-const basketKey = (slug: string) => `tezroq:attempt:${slug}:${account}`;
+const basketKey = (slug: string) => `tezroq:checkout-v2:${slug}:${account}`;
 function basketID(slug: string) {
 	try {
-		attempts[slug] ||= localStorage.getItem(basketKey(slug)) ?? "";
+		const previous =
+			attempts[slug] ||
+			localStorage.getItem(basketKey(slug)) ||
+			crypto.randomUUID();
+		localStorage.setItem(basketKey(slug), previous);
+		attempts[slug] = previous;
+		return previous;
 	} catch {
-		/* Keep it in memory. */
+		// Without durable storage the same attempt cannot be recovered safely.
+		throw new BuyerError(422, "CHECKOUT_STORAGE");
 	}
-	return attempts[slug] || newBasket(slug);
 }
-function newBasket(slug: string) {
-	const id = crypto.randomUUID();
-	attempts[slug] = id;
+/** Only rotate after the order is known and the empty basket has been persisted. */
+export function finishCheckout(slug: string, cleared: boolean) {
+	if (!cleared) return;
 	try {
-		localStorage.setItem(basketKey(slug), id);
+		if (localStorage.getItem(basketKey(slug)) !== attempts[slug]) return;
+		const next = crypto.randomUUID();
+		localStorage.setItem(basketKey(slug), next);
+		attempts[slug] = next;
 	} catch {
-		/* Keep it in memory. */
+		/* keep old key rather than risk creating a second order */
 	}
-	return id;
 }
 export async function placeOrder(slug: string, body: string) {
 	const digest = await crypto.subtle.digest(
 		"SHA-256",
-		new TextEncoder().encode(basketID(slug) + slug + body),
+		new TextEncoder().encode(slug + ":" + basketID(slug)),
 	);
-	const key = [...new Uint8Array(digest)]
-		.map((b) => b.toString(16).padStart(2, "0"))
-		.join("");
-	const { order_id } = await buyerRequest<{ order_id: string }>(
-		"shop/" + slug + "/checkout",
-		{ body, key },
-	);
-	newBasket(slug);
-	openOrder(order_id);
+	const key = Array.from(new Uint8Array(digest), (b) =>
+		b.toString(16).padStart(2, "0"),
+	).join("");
+	try {
+		const { order_id } = await buyerRequest<{ order_id: string }>(
+			"shop/" + slug + "/checkout",
+			{ body, key },
+		);
+		openOrder(order_id);
+	} catch (e) {
+		// A changed body after an ambiguous first response must not silently
+		// become another order. The server has already scoped the existing ID.
+		if (e instanceof BuyerError && e.code === "IDEMPOTENCY_KEY_REUSED") {
+			const id = e.fields.find((field) => field.order_id)?.order_id;
+			if (id && /^[a-zA-Z0-9-]+$/.test(id)) {
+				openOrder(id);
+				throw new BuyerError(409, "PREVIOUS_ORDER_FOUND");
+			}
+		}
+		throw e;
+	}
 }
 
 /** Where a transfer goes. */

@@ -164,9 +164,21 @@ export function useBasket(slug: string) {
 		select(time);
 		clear();
 	}
-	function clear() {
+	function clear(ordered = false) {
+		// The checkout ID can advance only after the empty persisted basket
+		// exists. Avoid a crash window between clearing the key and the basket.
+		let persisted = false;
+		if (ordered) {
+			try {
+				window[kept].setItem(key, JSON.stringify({ lines: [], drafts }));
+				persisted = true;
+			} catch {
+				setVolatile(true);
+			}
+		}
 		replace([]);
 		setForm(emptyForm);
+		return persisted;
 	}
 	return {
 		lines,

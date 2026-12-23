@@ -207,7 +207,7 @@ func checkBuyer(t *testing.T, dsn string) {
 	if made != 1 {
 		t.Fatalf("%d orders created", made)
 	}
-	expect(first, "POST", checkout, "tap", order("2", delivery, "x"), 409, "IDEMPOTENCY_KEY_REUSED")
+	expect(first, "POST", checkout, "tap", order("2", delivery, "x"), 409, "IDEMPOTENCY_KEY_REUSED", `"order_id":"`+id+`"`)
 	expect(second, "POST", preview, "", order("2", "", ""), 409, `"available":"1"`)
 	expect(second, "POST", checkout, "too-many", order("2", "", "x"), 409, "PRICE_CHANGED")
 

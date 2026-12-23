@@ -123,5 +123,5 @@ func readReceipt(r *http.Request, h store.Handler) (any, error) {
 	}); err != nil {
 		return nil, err
 	}
-	return store.MediaLinks(r.Context(), h.Media, target.Organization, target.Store, media)
+	return store.SensitiveMediaLinks(r.Context(), h.Media, target.Organization, target.Store, media)
 }
