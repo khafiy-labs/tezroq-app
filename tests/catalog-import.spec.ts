@@ -142,13 +142,11 @@ test("update preview shows before and after, failed commit requires a new review
 	const dialog = page.getByRole("dialog");
 	await dialog.getByLabel("Rejim").selectOption("update");
 	await dialog.getByLabel("Ombor (qoldiq bo‘lsa)").selectOption("wh-1");
-	await dialog
-		.locator("input[type=file]")
-		.setInputFiles({
-			name: "update.csv",
-			mimeType: "text/csv",
-			buffer: Buffer.from("sku,price,stock\nSHIRT-S,60000,7"),
-		});
+	await dialog.locator("input[type=file]").setInputFiles({
+		name: "update.csv",
+		mimeType: "text/csv",
+		buffer: Buffer.from("sku,price,stock\nSHIRT-S,60000,7"),
+	});
 	await dialog.getByRole("button", { name: "Tekshirish", exact: true }).click();
 	await expect(dialog.getByText(/5\.000000.*→.*7/)).toBeVisible();
 	await dialog.getByRole("button", { name: "Tasdiqlab saqlash" }).click();
