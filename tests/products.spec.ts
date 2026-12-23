@@ -111,7 +111,7 @@ test("an employee without the write permission opens a product to read it", asyn
 	await page.getByRole("link", { name: "Ko‘rish" }).click();
 	await expect(page).toHaveURL(`${origin}/products/shirt`);
 	await expect(
-		page.getByRole("heading", { level: 1, name: "Paxta ko‘ylak" }),
+		page.getByRole("heading", { level: 2, name: "Paxta ko‘ylak" }),
 	).toBeVisible();
 });
 
