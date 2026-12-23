@@ -3,8 +3,11 @@ import {
 	type ComponentProps,
 	type ReactNode,
 	useEffect,
+	useLayoutEffect,
+	useRef,
 	useState,
 } from "react";
+import { plainClick } from "./shop-shell";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { formatMoney, type Locale, type Money } from "./format";
@@ -88,6 +91,12 @@ export function Message({
 /** Shows an image only when all of it is here, so it does not appear in strips. */
 export function SmoothImage({ src, alt = "" }: { src: string; alt?: string }) {
 	const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+	const image = useRef<HTMLImageElement>(null);
+	// An image that the browser already has appears at once.
+	useLayoutEffect(() => {
+		if (image.current?.complete && image.current.naturalWidth)
+			setState("ready");
+	}, []);
 	if (state === "failed")
 		return (
 			<Package
@@ -100,6 +109,7 @@ export function SmoothImage({ src, alt = "" }: { src: string; alt?: string }) {
 		);
 	return (
 		<img
+			ref={image}
 			src={src}
 			alt={alt}
 			loading="lazy"
@@ -116,17 +126,25 @@ export function SmoothImage({ src, alt = "" }: { src: string; alt?: string }) {
 
 export function ProductImage({
 	src,
+	preview,
 	alt = "",
 	className,
 }: {
 	src?: string;
+	/** A small copy that shows until `src` is here. */
+	preview?: string;
 	alt?: string;
 	className?: string;
 }) {
 	return (
 		<span
+			style={
+				preview
+					? { backgroundImage: `url(${JSON.stringify(preview)})` }
+					: undefined
+			}
 			className={cn(
-				"grid shrink-0 place-items-center overflow-hidden bg-(--placeholder,var(--panel-sunken)) text-muted",
+				"grid shrink-0 place-items-center overflow-hidden bg-cover bg-center bg-(--placeholder,var(--panel-sunken)) text-muted",
 				className,
 			)}
 		>
@@ -150,7 +168,10 @@ export function ProductCard({
 	priceText,
 	image,
 	row,
+	onOpen,
 }: {
+	/** Replaces the page load of a plain click. */
+	onOpen: () => void;
 	href: string;
 	name: string;
 	/** Price, or a text such as "Narx so‘rov bo‘yicha". */
@@ -161,6 +182,11 @@ export function ProductCard({
 	return (
 		<a
 			href={href}
+			onClick={(event) => {
+				if (!plainClick(event)) return;
+				event.preventDefault();
+				onOpen();
+			}}
 			className={cn(
 				"flex min-w-0 text-ink no-underline motion-safe:transition-[scale] motion-safe:duration-200 motion-safe:active:scale-96",
 				row

@@ -83,7 +83,7 @@ test("links only read public products without credentials", async ({
 	]);
 	expect(
 		calls.filter((call) => !call.includes("/products") && !listed(call)),
-	).toEqual(["/api/v1/shop/bahor", shop, shop, shop]);
+	).toEqual(["/api/v1/shop/bahor", shop, shop]);
 	expect(calls.filter((call) => call.includes("/products"))).toEqual([
 		"/api/v1/shop/bahor/products",
 		path,

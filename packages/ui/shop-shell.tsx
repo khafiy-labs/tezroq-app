@@ -23,8 +23,27 @@ const Shop = createContext<{
 	/** Place for the count on the cart icon. */
 	badge: HTMLElement | null;
 	home: () => void;
-}>({ telegram: false, slot: null, badge: null, home: () => {} });
+	/** Opens an address of the app without a page load. */
+	open: (href: string) => void;
+}>({
+	telegram: false,
+	slot: null,
+	badge: null,
+	home: () => {},
+	open: () => {},
+});
 export const useShopShell = () => useContext(Shop);
+
+/** True for a click that must not open a new tab or window. */
+export function plainClick(event: React.MouseEvent) {
+	return (
+		event.button === 0 &&
+		!event.metaKey &&
+		!event.ctrlKey &&
+		!event.shiftKey &&
+		!event.altKey
+	);
+}
 
 /** Puts the main action of a page into the floating panel above the menu. */
 export function BottomBar({ children }: { children: ReactNode }) {
@@ -79,7 +98,15 @@ const tabs = [
 	["history", "/history"],
 ] as const;
 /** Pages from the left to the right. A move to the left slides back. */
-const order = ["/", "/cart", "/checkout", "/confirm", "/history", "/status"];
+const order = [
+	"/",
+	"product",
+	"/cart",
+	"/checkout",
+	"/confirm",
+	"/history",
+	"/status",
+];
 const steps: Record<string, number> = {
 	"/cart": 1,
 	"/checkout": 2,
@@ -98,6 +125,7 @@ export function ShopShell({
 	homeHref,
 	product,
 	home,
+	open,
 	back,
 	t,
 	main,
@@ -116,6 +144,7 @@ export function ShopShell({
 	/** The start page shows one product instead of the catalog. */
 	product: boolean;
 	home: () => void;
+	open: (href: string) => void;
 	back: () => void;
 	t: Record<string, string>;
 	main: Ref<HTMLElement>;
@@ -126,11 +155,12 @@ export function ShopShell({
 	const [badge, setBadge] = useState<HTMLElement | null>(null);
 	const content = useRef<HTMLElement>(null);
 	useImperativeHandle(main, () => content.current as HTMLElement);
-	const previous = useRef(path);
+	const place = product && path === "/" ? "product" : path;
+	const previous = useRef(place);
 	useLayoutEffect(() => {
 		const from = order.indexOf(previous.current);
-		previous.current = path;
-		const to = order.indexOf(path);
+		previous.current = place;
+		const to = order.indexOf(place);
 		if (from === to || matchMedia("(prefers-reduced-motion: reduce)").matches)
 			return;
 		const moved = content.current?.animate(
@@ -141,7 +171,7 @@ export function ShopShell({
 			{ duration: 320, easing: "cubic-bezier(.2,.8,.3,1)" },
 		);
 		return () => moved?.cancel();
-	}, [path]);
+	}, [place]);
 	const tab = tabs.findIndex(([, to]) => to === path);
 	const step = steps[path];
 	const backText = missing
@@ -174,7 +204,7 @@ export function ShopShell({
 	const square =
 		"flex h-(--size-tap) min-w-(--size-tap) cursor-pointer items-center justify-center rounded-[14px] bg-panel text-[15px] font-semibold text-ink";
 	return (
-		<Shop.Provider value={{ telegram, slot, badge, home }}>
+		<Shop.Provider value={{ telegram, slot, badge, home, open }}>
 			<div className="group/shop isolate mx-auto flex min-h-dvh max-w-4xl flex-col overflow-x-clip pt-[calc(var(--tg-safe-top,0px)+0.75rem)] pr-[calc(var(--tg-safe-right,0px)+1rem)] pl-[calc(var(--tg-safe-left,0px)+1rem)]">
 				<a
 					className="fixed -top-40 start-4 z-50 rounded-sm border border-border bg-panel px-3 py-2 text-ink focus:top-4"
@@ -219,7 +249,15 @@ export function ShopShell({
 						{!telegram && backText && (
 							<div className="flex items-center justify-between gap-4">
 								{toHome && homeHref ? (
-									<a href={homeHref} className={backClass}>
+									<a
+										href={homeHref}
+										className={backClass}
+										onClick={(event) => {
+											if (!plainClick(event)) return;
+											event.preventDefault();
+											home();
+										}}
+									>
 										{backContent}
 									</a>
 								) : (
@@ -289,12 +327,7 @@ export function ShopShell({
 										{key === "cart" && <span ref={setBadge} />}
 									</>
 								);
-								// A product link is the start page here, so only its address opens the catalog.
-								return key === "catalog" && product && homeHref ? (
-									<a key={key} href={homeHref} className={className}>
-										{icon}
-									</a>
-								) : (
+								return (
 									<Link
 										key={key}
 										to={to}
