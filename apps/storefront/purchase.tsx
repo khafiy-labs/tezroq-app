@@ -362,6 +362,7 @@ const chips = {
 export function OrderCard({
 	tone,
 	status,
+	extra,
 	names,
 	date,
 	sum,
@@ -369,6 +370,8 @@ export function OrderCard({
 }: {
 	tone: keyof typeof chips;
 	status: string;
+	/** Second state, for example of the payment. */
+	extra?: { tone: keyof typeof chips; text: string };
 	names: string;
 	date: string;
 	sum: string;
@@ -381,12 +384,18 @@ export function OrderCard({
 			onClick={onOpen}
 		>
 			<span className="grid min-w-0 flex-1 justify-items-start gap-2">
-				<span
-					className={
-						"rounded-[10px] px-2.5 py-1 text-sm font-semibold " + chips[tone]
-					}
-				>
-					{status}
+				<span className="flex flex-wrap gap-1.5">
+					{[{ tone, text: status }, ...(extra ? [extra] : [])].map((chip) => (
+						<span
+							key={chip.text}
+							className={
+								"rounded-[10px] px-2.5 py-1 text-sm font-semibold " +
+								chips[chip.tone]
+							}
+						>
+							{chip.text}
+						</span>
+					))}
 				</span>
 				<span className="line-clamp-2 leading-snug">{names}</span>
 				<span className="flex w-full flex-wrap items-baseline justify-between gap-x-4">

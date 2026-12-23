@@ -303,8 +303,8 @@ export function Checkout({ basket, ru, go, store }: Props) {
 			<p className="m-0 px-1 text-[15px]/5.5 text-muted">
 				{canOrder
 					? ru
-						? "Об оплате магазин договорится с вами после заказа."
-						: "To‘lovni do‘kon buyurtmadan keyin kelishadi."
+						? "Способ оплаты и сумму вы увидите на следующем шаге."
+						: "To‘lov usuli va aniq summa keyingi bosqichda ko‘rinadi."
 					: ru
 						? "В черновике оплата не производится."
 						: "Qoralama uchun to‘lov olinmaydi."}

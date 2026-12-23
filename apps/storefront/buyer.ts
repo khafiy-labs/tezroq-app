@@ -49,9 +49,9 @@ export const asError = (e: unknown) =>
 	e instanceof BuyerError ? e : new BuyerError(500);
 
 /** A stalled connection fails after 20 seconds, so the buyer can retry. */
-async function send(path: string, init: RequestInit) {
+async function send(path: string, init: RequestInit, wait = 20_000) {
 	const limit = new AbortController();
-	const timer = setTimeout(() => limit.abort(), 20_000);
+	const timer = setTimeout(() => limit.abort(), wait);
 	try {
 		const response = await fetch("/api/v1/" + path, {
 			cache: "no-store",
@@ -117,17 +117,19 @@ export function enter() {
 
 export async function buyerRequest<T>(
 	path: string,
-	order?: { body: string; key?: string },
+	order?: { body: string | File; key?: string },
 ): Promise<T> {
 	await enter();
 	const headers: Record<string, string> = { "X-Telegram-User": account };
-	if (order) headers["Content-Type"] = "application/json";
+	const file = order?.body instanceof File ? order.body : undefined;
+	if (order) headers["Content-Type"] = file?.type ?? "application/json";
 	if (order?.key) headers["Idempotency-Key"] = order.key;
-	const { status, body } = await send(path, {
-		method: order ? "POST" : "GET",
-		headers,
-		body: order?.body,
-	});
+	const { status, body } = await send(
+		path,
+		{ method: order ? "POST" : "GET", headers, body: order?.body },
+		// The server stops reading a file after 35 seconds.
+		file && 45_000,
+	);
 	if (status >= 400)
 		throw new BuyerError(status, body?.error?.code, body?.error?.fields);
 	return body;
@@ -235,6 +237,9 @@ export type PaymentAttempt = {
 	status: "open" | "pending_review" | "accepted" | "rejected";
 	amount_minor: string;
 	currency: string;
+	/** Why the store refused the receipt. */
+	reason?: string;
+	submitted_at?: string | null;
 };
 /** `payment` of an own order. */
 export type OrderPayment = {
@@ -259,6 +264,23 @@ export const startPayment = (slug: string, order: string, key: string) =>
 	buyerRequest<PaymentAttempt>(
 		`shop/${slug}/me/orders/${encodeURIComponent(order)}/payment-attempts`,
 		{ body: "{}", key },
+	);
+const receiptPath = (slug: string, order: string, attempt: string) =>
+	`shop/${slug}/me/orders/${encodeURIComponent(order)}/payment-attempts/${encodeURIComponent(attempt)}/receipt`;
+/** Sends the proof of a transfer. The same file again returns the same attempt. */
+export const sendReceipt = (
+	slug: string,
+	order: string,
+	attempt: string,
+	file: File,
+) =>
+	buyerRequest<PaymentAttempt>(receiptPath(slug, order, attempt), {
+		body: file,
+	});
+/** Temporary private addresses of the receipt that the buyer sent. */
+export const receiptLinks = (slug: string, order: string, attempt: string) =>
+	buyerRequest<{ url: string; preview_url: string }>(
+		receiptPath(slug, order, attempt),
 	);
 
 const orderKey = "tezroq:order";

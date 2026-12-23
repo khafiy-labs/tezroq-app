@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -31,6 +32,8 @@ type facts struct {
 	Terms                    *terms
 	AttemptID, AttemptStatus string
 	AttemptMinor             int64
+	AttemptReason            string
+	Submitted                *time.Time
 }
 
 func (f facts) closed() bool { return f.Order == "completed" || f.Order == "cancelled" }
@@ -69,22 +72,51 @@ func (f facts) due() int64 {
 // load reads the facts. The caller has the tenant context and has checked that
 // the actor may read the order.
 func load(ctx context.Context, tx pgx.Tx, org, shop, order string) (facts, error) {
-	var f facts
-	var snapshot []byte
-	err := tx.QueryRow(ctx, `SELECT o.status,coalesce(o.payment_method,''),o.currency,o.total,o.required_advance,o.payment_snapshot,
+	all, err := loadAll(ctx, tx, org, shop, []string{order})
+	if err != nil {
+		return facts{}, err
+	}
+	for _, f := range all {
+		return f, nil
+	}
+	return facts{}, pgx.ErrNoRows
+}
+
+// loadAll reads the facts of several orders by order ID.
+func loadAll(ctx context.Context, tx pgx.Tx, org, shop string, orders []string) (map[string]facts, error) {
+	rows, err := tx.Query(ctx, `SELECT o.id::text,o.status,coalesce(o.payment_method,''),o.currency,o.total,o.required_advance,o.payment_snapshot,
  coalesce((SELECT sum(p.amount_minor) FROM tezroq.payments p WHERE (p.organization_id,p.store_id,p.order_id)=(o.organization_id,o.store_id,o.id)),0)::bigint,
  coalesce((SELECT sum(CASE d.kind WHEN 'refund' THEN d.amount_minor WHEN 'reversal' THEN -d.amount_minor ELSE 0 END)
  FROM tezroq.disbursements d JOIN tezroq.payments p ON (p.organization_id,p.store_id,p.id)=(d.organization_id,d.store_id,d.payment_id)
  WHERE (p.organization_id,p.store_id,p.order_id)=(o.organization_id,o.store_id,o.id)),0)::bigint,
- coalesce(a.id::text,''),coalesce(a.status,''),coalesce(a.amount_minor,0)
- FROM tezroq.orders o LEFT JOIN LATERAL (SELECT id,status,amount_minor FROM tezroq.payment_attempts x
+ coalesce(a.id::text,''),coalesce(a.status,''),coalesce(a.amount_minor,0),coalesce(a.reason,''),a.submitted_at
+ FROM tezroq.orders o LEFT JOIN LATERAL (SELECT id,status,amount_minor,reason,submitted_at FROM tezroq.payment_attempts x
  WHERE (x.organization_id,x.store_id,x.order_id)=(o.organization_id,o.store_id,o.id) AND x.status<>'cancelled' ORDER BY x.created_at DESC LIMIT 1) a ON true
- WHERE o.organization_id=$1 AND o.store_id=$2 AND o.id=$3`, org, shop, order).
-		Scan(&f.Order, &f.Method, &f.Currency, &f.Total, &f.Advance, &snapshot, &f.Received, &f.Refunded, &f.AttemptID, &f.AttemptStatus, &f.AttemptMinor)
-	if err == nil && snapshot != nil {
-		err = json.Unmarshal(snapshot, &f.Terms)
+ WHERE o.organization_id=$1 AND o.store_id=$2 AND o.id=ANY($3::uuid[])`, org, shop, orders)
+	if err != nil {
+		return nil, err
 	}
-	return f, err
+	defer rows.Close()
+	out := map[string]facts{}
+	for rows.Next() {
+		var id string
+		var f facts
+		var snapshot []byte
+		if err = rows.Scan(&id, &f.Order, &f.Method, &f.Currency, &f.Total, &f.Advance, &snapshot, &f.Received, &f.Refunded, &f.AttemptID, &f.AttemptStatus, &f.AttemptMinor, &f.AttemptReason, &f.Submitted); err != nil {
+			return nil, err
+		}
+		if snapshot != nil {
+			if err = json.Unmarshal(snapshot, &f.Terms); err != nil {
+				return nil, err
+			}
+		}
+		out[id] = f
+	}
+	return out, rows.Err()
+}
+
+func (f facts) attempt() Attempt {
+	return Attempt{f.AttemptID, f.AttemptStatus, f.AttemptMinor, f.Currency, f.AttemptReason, f.Submitted}
 }
 
 // Summary is the payment state of an order. It has no account number.
@@ -110,6 +142,16 @@ func OrderSummary(ctx context.Context, tx pgx.Tx, org, shop, order string) (Summ
 	return f.summary(), err
 }
 
+// Summaries is OrderSummary for a list of orders by order ID.
+func Summaries(ctx context.Context, tx pgx.Tx, org, shop string, orders []string) (map[string]Summary, error) {
+	all, err := loadAll(ctx, tx, org, shop, orders)
+	out := make(map[string]Summary, len(all))
+	for id, f := range all {
+		out[id] = f.summary()
+	}
+	return out, err
+}
+
 // BuyerSummary is Summary with the terms that the order was placed under.
 type BuyerSummary struct {
 	Summary
@@ -127,7 +169,8 @@ func BuyerOrder(ctx context.Context, tx pgx.Tx, org, shop, order string) (BuyerS
 	}
 	out := BuyerSummary{Summary: f.summary()}
 	if f.AttemptID != "" {
-		out.Attempt = &Attempt{f.AttemptID, f.AttemptStatus, f.AttemptMinor, f.Currency}
+		attempt := f.attempt()
+		out.Attempt = &attempt
 	}
 	if f.Terms != nil {
 		out.Instruction = f.Terms.Instruction
@@ -144,6 +187,9 @@ type Attempt struct {
 	Status   string `json:"status"`
 	Minor    int64  `json:"amount_minor,string"`
 	Currency string `json:"currency"`
+	// Reason is why the store refused the receipt.
+	Reason    string     `json:"reason"`
+	Submitted *time.Time `json:"submitted_at"`
 }
 
 // StartAttempt opens an attempt for the amount that the server calculates. An
@@ -184,13 +230,13 @@ func StartAttempt(ctx context.Context, tx pgx.Tx, org, shop, actor, order, key s
 		return a, false, ErrMethod
 	case f.AttemptStatus == PendingReview:
 		// The seller must decide first. A second payment could be a duplicate.
-		return Attempt{f.AttemptID, f.AttemptStatus, f.AttemptMinor, f.Currency}, false, nil
+		return f.attempt(), false, nil
 	case f.due() == 0:
 		return a, false, ErrNothingDue
 	}
 	if f.AttemptStatus == "open" {
 		if f.AttemptMinor == f.due() {
-			return Attempt{f.AttemptID, f.AttemptStatus, f.AttemptMinor, f.Currency}, false, nil
+			return f.attempt(), false, nil
 		}
 		// A receipt or a refund changed the amount.
 		if _, err = tx.Exec(ctx, `UPDATE tezroq.payment_attempts SET status='cancelled' WHERE organization_id=$1 AND store_id=$2 AND id=$3`, org, shop, f.AttemptID); err != nil {

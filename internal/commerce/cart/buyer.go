@@ -46,10 +46,13 @@ func buyerInvalid(path string) error {
 // buyerFailure hides everything that is not a known buyer answer.
 func buyerFailure(err error) buyerError {
 	var known buyerError
+	var refused *api.Error
 	var db *pgconn.PgError
 	switch {
 	case errors.As(err, &known):
 		return known
+	case errors.As(err, &refused):
+		return buyerError{status: refused.Status, code: refused.Code}
 	case errors.Is(err, pgx.ErrNoRows):
 		return buyerError{status: 404, code: "NOT_FOUND"}
 	case errors.Is(err, ErrConflict), errors.Is(err, payment.ErrConflict):
@@ -64,6 +67,14 @@ func buyerFailure(err error) buyerError {
 		return buyerError{status: 409, code: "ORDER_CLOSED"}
 	case errors.Is(err, payment.ErrNothingDue):
 		return buyerError{status: 409, code: "NOTHING_DUE"}
+	case errors.Is(err, payment.ErrSubmitted):
+		return buyerError{status: 409, code: "RECEIPT_ALREADY_SENT"}
+	case errors.Is(err, payment.ErrAttempt):
+		return buyerError{status: 409, code: "ATTEMPT_CLOSED"}
+	case errors.Is(err, payment.ErrAmount):
+		return buyerError{status: 409, code: "AMOUNT_CHANGED"}
+	case errors.Is(err, store.ErrMediaUnavailable):
+		return buyerError{status: 503, code: "MEDIA_UNAVAILABLE"}
 	case errors.Is(err, inventory.ErrStock):
 		return buyerError{status: 409, code: "INSUFFICIENT_STOCK"}
 	case errors.Is(err, ErrPending), errors.Is(err, inventory.ErrPending), transaction.Retryable(err):
@@ -233,17 +244,19 @@ func registerBuyer(router chi.Router, h store.Handler) {
 			return buyerRequest(r, h, route, b)
 		}))
 	}
+	registerReceipt(router, h)
 }
 
-func buyerRequest(r *http.Request, h store.Handler, route string, b buyerOrder) (any, error) {
+// withBuyer runs next for the Telegram account of the session in the tenant
+// context of the store. The caller limits next to the own rows of the buyer.
+func withBuyer(r *http.Request, h store.Handler, next func(tx pgx.Tx, s Service, shop store.Shop, telegram string) error) error {
 	ctx := r.Context()
 	unauthorized := buyerError{status: 401, code: "UNAUTHORIZED"}
 	cookie, err := r.Cookie("__Host-session")
 	if err != nil || cookie.Value == "" {
-		return nil, unauthorized
+		return unauthorized
 	}
-	var out any
-	err = transaction.WithinRetryableTx(ctx, h.DB, func(tx pgx.Tx) error {
+	return transaction.WithinRetryableTx(ctx, h.DB, func(tx pgx.Tx) error {
 		session, err := login.ActiveBuyer(ctx, tx, cookie.Value)
 		// Telegram accounts on one phone share cookies. The header can only
 		// refuse a session of another account. It never identifies the buyer.
@@ -266,8 +279,15 @@ func buyerRequest(r *http.Request, h store.Handler, route string, b buyerOrder) 
 				return unauthorized
 			}
 		}
-		telegram := session.Telegram
 		s := Service{Scope: Scope{OrganizationID: shop.OrganizationID, StoreID: shop.StoreID, Currency: shop.Currency}, Book: pricing.Book{}}
+		return next(tx, s, shop, session.Telegram)
+	})
+}
+
+func buyerRequest(r *http.Request, h store.Handler, route string, b buyerOrder) (any, error) {
+	ctx := r.Context()
+	var out any
+	err := withBuyer(r, h, func(tx pgx.Tx, s Service, shop store.Shop, telegram string) (err error) {
 		switch route {
 		case "GET me/orders":
 			out, err = s.buyerOrders(r, tx, telegram)
@@ -497,6 +517,17 @@ func (s Service) buyerOrders(r *http.Request, t pgx.Tx, telegram string) (any, e
 		items = items[:limit]
 		next = items[limit-1]["order_id"]
 	}
+	ids := make([]string, len(items))
+	for i, item := range items {
+		ids[i] = item["order_id"].(string)
+	}
+	payments, err := payment.Summaries(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i, id := range ids {
+		items[i]["payment"] = payments[id]
+	}
 	return result{"items": items, "next_cursor": next}, nil
 }
 
@@ -533,7 +564,7 @@ func (s Service) buyerAttempt(ctx context.Context, t pgx.Tx, telegram, id, key s
 		return nil, err
 	}
 	attempt, fresh, err := payment.StartAttempt(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, buyer.UserID, id, key)
-	out := result{"attempt_id": attempt.ID, "status": attempt.Status, "amount_minor": strconv.FormatInt(attempt.Minor, 10), "currency": attempt.Currency}
+	out := result{"attempt_id": attempt.ID, "status": attempt.Status, "amount_minor": minorText(attempt.Minor), "currency": attempt.Currency}
 	if fresh {
 		return created(out), err
 	}
