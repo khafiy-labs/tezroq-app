@@ -259,8 +259,8 @@ export function useStorefront(store: Store) {
 }
 
 /** Link of one product in the store bot, else in the saved Mini App link. Empty without both. */
-export function useProductLink(store: Store, product: string) {
-	const enabled = !!product && !!store.slug;
+export function useProductLinks(store: Store, active: boolean) {
+	const enabled = active && !!store.slug;
 	const bot = useStoreBot(store, enabled);
 	const { data } = useQuery({
 		queryKey: ["store-settings", store.store_id],
@@ -271,12 +271,19 @@ export function useProductLink(store: Store, product: string) {
 			),
 		enabled,
 	});
-	if (!enabled || bot.isPending) return "";
-	const own = botLink(bot.data?.bot, store.slug, product);
-	if (own) return own;
-	const link = data?.layers?.storefront?.product_link ?? "";
-	if (!linkPattern.test(link)) return "";
-	return link.replace(/=.*/, `=${store.slug}_${product}`);
+	return (product: string) => {
+		if (!enabled || bot.isPending || !/^[a-zA-Z0-9-]+$/.test(product))
+			return "";
+		const own = botLink(bot.data?.bot, store.slug, product);
+		if (own && linkPattern.test(own)) return own;
+		const link = data?.layers?.storefront?.product_link ?? "";
+		if (!linkPattern.test(link)) return "";
+		const result = link.replace(/=.*/, `=${store.slug}_${product}`);
+		return linkPattern.test(result) ? result : "";
+	};
+}
+export function useProductLink(store: Store, product: string) {
+	return useProductLinks(store, !!product)(product);
 }
 
 /** The part of the draft that differs from the saved values. */
