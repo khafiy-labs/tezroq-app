@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -53,6 +54,14 @@ func Scope(ctx context.Context, tx pgx.Tx, userID, organizationID, storeID strin
 	return tenant.Scope(ctx, tx, organizationID, storeID)
 }
 
+// Frozen reports whether a suspension refuses changes in the store. It does not
+// refuse a platform admin with open access.
+func Frozen(ctx context.Context, tx pgx.Tx, organizationID, storeID string) (bool, error) {
+	var frozen bool
+	err := tx.QueryRow(ctx, "SELECT tezroq.store_frozen($1::uuid,$2::uuid)", organizationID, storeID).Scan(&frozen)
+	return frozen, err
+}
+
 // Settings is the active store as returned by the API.
 type Settings struct {
 	OrganizationID string `json:"organization_id"`
@@ -74,6 +83,10 @@ type Summary struct {
 	Active         bool   `json:"active"`
 	// Permissions lists the actions of Role. It helps a client hide screens.
 	Permissions []string `json:"permissions"`
+	// SuspendedReason is set while a platform admin keeps the store suspended.
+	SuspendedReason string `json:"suspended_reason,omitempty"`
+	// SupportUntil is the end of the temporary access of a platform admin.
+	SupportUntil *time.Time `json:"support_until,omitempty"`
 }
 
 var (
@@ -112,6 +125,7 @@ var (
 	errNotFound     = &api.Error{Status: 404, Code: "STORE_NOT_FOUND"}
 	errNoStore      = &api.Error{Status: 409, Code: "STORE_NOT_SELECTED"}
 	errForbidden    = &api.Error{Status: 403, Code: "FORBIDDEN"}
+	errSuspended    = &api.Error{Status: 403, Code: "STORE_SUSPENDED"}
 )
 
 // Handler serves the store endpoints for sellers.
@@ -123,6 +137,16 @@ type Handler struct {
 	Invite func(to, token string) error
 	// EventInterval is how often the dashboard stream polls; zero means 1s.
 	EventInterval time.Duration
+	// Platform is the path of the panel for platform admins.
+	Platform string
+	// anyStore permits writes while the active store is suspended.
+	anyStore bool
+}
+
+// AnyStore returns a handler for writes that do not change the active store.
+func (h Handler) AnyStore() Handler {
+	h.anyStore = true
+	return h
 }
 
 // Register mounts the store routes.
@@ -186,7 +210,7 @@ func (h Handler) list(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		rows, err := tx.Query(ctx, `SELECT s.organization_id::text, s.id::text, s.name, s.slug, m.role,
- array(SELECT permission FROM tezroq.role_permissions p WHERE p.role = m.role ORDER BY permission)
+ array(SELECT permission FROM tezroq.role_permissions p WHERE p.role = m.role ORDER BY permission), coalesce(s.suspended_reason,'')
  FROM tezroq.memberships m
  JOIN tezroq.stores s ON s.organization_id = m.organization_id AND s.id = m.store_id
  WHERE m.user_id = $1::uuid AND m.blocked_at IS NULL ORDER BY s.name, s.id LIMIT 200`, userID)
@@ -195,13 +219,34 @@ func (h Handler) list(w http.ResponseWriter, r *http.Request) {
 		}
 		for rows.Next() {
 			var x Summary
-			if err := rows.Scan(&x.OrganizationID, &x.StoreID, &x.Name, &x.Slug, &x.Role, &x.Permissions); err != nil {
+			if err := rows.Scan(&x.OrganizationID, &x.StoreID, &x.Name, &x.Slug, &x.Role, &x.Permissions, &x.SuspendedReason); err != nil {
 				return nil, err
 			}
 			x.Active = x.OrganizationID == s.OrganizationID && x.StoreID == s.StoreID
 			stores = append(stores, x)
 		}
-		return map[string]any{"stores": stores}, rows.Err()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		out := map[string]any{"stores": stores}
+		var platform bool
+		if err := tx.QueryRow(ctx, "SELECT tezroq.platform_actor()").Scan(&platform); err != nil || !platform {
+			return out, err
+		}
+		out["platform_path"] = h.Platform
+		x := Summary{Role: "owner"}
+		err = tx.QueryRow(ctx, `SELECT organization_id::text, store_id::text, name, slug, until, coalesce(suspended_reason,''),
+ array(SELECT permission FROM tezroq.role_permissions WHERE role = 'owner' ORDER BY permission) FROM tezroq.support_store()`).
+			Scan(&x.OrganizationID, &x.StoreID, &x.Name, &x.Slug, &x.SupportUntil, &x.SuspendedReason, &x.Permissions)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return out, nil
+		}
+		x.Active = x.OrganizationID == s.OrganizationID && x.StoreID == s.StoreID
+		// A membership has priority over the temporary access.
+		if !slices.ContainsFunc(stores, func(own Summary) bool { return own.StoreID == x.StoreID }) {
+			out["stores"] = append(stores, x)
+		}
+		return out, err
 	})
 }
 
@@ -227,7 +272,7 @@ func (h Handler) switchStore(w http.ResponseWriter, r *http.Request) {
 		fail(w, errNotFound)
 		return
 	}
-	h.seller(w, r, true, func(tx pgx.Tx, userID string, s *login.Seller) (any, error) {
+	h.AnyStore().seller(w, r, true, func(tx pgx.Tx, userID string, s *login.Seller) (any, error) {
 		if userID == "" {
 			return nil, errNotFound
 		}
@@ -592,6 +637,15 @@ func (h Handler) sellerTx(r *http.Request, write, reserve bool, fn func(pgx.Tx, 
 		}
 		if err := tenant.Audit(r.Context(), tx, userID, middleware.GetReqID(r.Context())); err != nil {
 			return err
+		}
+		if write && !h.anyStore && s.StoreID != "" {
+			frozen, err := Frozen(r.Context(), tx, s.OrganizationID, s.StoreID)
+			if err != nil {
+				return err
+			}
+			if frozen {
+				return errSuspended
+			}
 		}
 		selected := s
 		if write && original != nil {

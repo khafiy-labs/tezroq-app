@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/operator"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
@@ -93,7 +95,9 @@ func checkSupport(t *testing.T, p *pgxpool.Pool, url string) {
 	}
 
 	router := chi.NewRouter()
-	store.Handler{DB: p, Origin: platOrigin}.Register(router)
+	stores := store.Handler{DB: p, Origin: platOrigin, Platform: "/platform/"}
+	stores.Register(router)
+	operator.Register(router, stores, "/admin/")
 	call := func(cookie, method, path, body string, want int) map[string]any {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -175,4 +179,98 @@ func checkSupport(t *testing.T, p *pgxpool.Pool, url string) {
 	}
 	exec("SELECT tezroq.add_platform_admin('plat-root@example.org')")
 	call(platSeller, "POST", "/api/v1/session/store", `{"organization_id":"`+platOrg+`","store_id":"`+platShop+`"}`, 200)
+
+	const base = "/api/v1/platform/"
+	target := base + "stores/" + platShop
+	for _, route := range [][2]string{
+		{"GET", base + "overview?period=30d"}, {"GET", base + "stores"}, {"GET", target}, {"PATCH", target + "/limits"},
+		{"POST", target + "/suspend"}, {"POST", target + "/resume"}, {"POST", target + "/access"}, {"DELETE", base + "access"},
+	} {
+		call(platSeller, route[0], route[1], "{}", 404)
+	}
+	for _, sql := range []string{
+		"SELECT tezroq.platform_overview(30)", "SELECT tezroq.platform_stores('','','name',NULL,10)",
+		"SELECT tezroq.platform_store('" + platShop + "')", "SELECT tezroq.platform_change('" + platShop + "','{}')",
+	} {
+		if err := asActor(ctx, p, platOwner, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, sql)
+			return err
+		}); !denied(err) {
+			t.Fatalf("%s for a seller: %v", sql, err)
+		}
+	}
+	if _, err := p.Exec(ctx, "SELECT FROM tezroq.platform_store_rows"); !denied(err) {
+		t.Fatalf("the API reads all stores: %v", err)
+	}
+
+	exec(`INSERT INTO tezroq.store_days SELECT $1,$2,(now() AT TIME ZONE 'Asia/Tashkent')::date-back,'UZS',amount,amount,0,1
+ FROM (VALUES (0,1000),(40,400)) v(back,amount)`, platOrg, platShop)
+	overview := call(platRoot, "GET", base+"overview?period=30d", "", 200)
+	total := overview["totals"].([]any)[0].(map[string]any)
+	if total["sales_minor"] != "1000" || total["previous_sales_minor"] != "400" || total["orders"] != 1.0 {
+		t.Fatalf("overview %v", overview)
+	}
+	call(platRoot, "GET", base+"overview?period=year", "", 422)
+
+	// Pages of one store each return both stores, in order.
+	cursor, found := "", []string{}
+	for range 3 {
+		page := call(platRoot, "GET", base+"stores?q=PLAT-&sort=sales&limit=1"+cursor, "", 200)
+		for _, item := range page["items"].([]any) {
+			found = append(found, item.(map[string]any)["slug"].(string))
+		}
+		next, ok := page["next_cursor"].(string)
+		if !ok {
+			break
+		}
+		cursor = "&cursor=" + next
+	}
+	if strings.Join(found, ",") != "plat-one,plat-two" {
+		t.Fatalf("store pages %v", found)
+	}
+	call(platRoot, "GET", base+"stores/"+platBranch, "", 404)
+	call(platRoot, "GET", base+"stores/bad", "", 404)
+
+	call(platRoot, "PATCH", target+"/limits", `{"product_limit":5}`, 422)
+	call(platRoot, "PATCH", target+"/limits", `{"product_limit":-1,"monthly_product_limit":null}`, 422)
+	if got := call(platRoot, "PATCH", target+"/limits", `{"product_limit":5,"monthly_product_limit":null}`, 200); got["product_limit"] != 5.0 || got["monthly_product_limit"] != nil {
+		t.Fatalf("limits %v", got)
+	}
+
+	// A suspension stops the seller, but not a platform admin with open access.
+	const rename = `{"name":"Plat again"}`
+	call(platRoot, "POST", target+"/suspend", `{"reason":" "}`, 422)
+	call(platRoot, "POST", target+"/suspend", `{"reason":"Tarif to‘lanmagan"}`, 200)
+	if got := call(platSeller, "PATCH", "/api/v1/store", rename, 403)["error"].(map[string]any)["code"]; got != "STORE_SUSPENDED" {
+		t.Fatal(got)
+	}
+	call(platSeller, "GET", "/api/v1/store", "", 200)
+	if out := call(platSeller, "GET", "/api/v1/stores", "", 200); !strings.Contains(fmt.Sprint(out), "Tarif to‘lanmagan") || out["platform_path"] != nil {
+		t.Fatalf("seller stores %v", out)
+	}
+	granted := call(platRoot, "POST", target+"/access", "", 200)
+	if granted["admin_path"] != "/admin/" || granted["until"] == nil {
+		t.Fatalf("access %v", granted)
+	}
+	call(platRoot, "PATCH", "/api/v1/store", rename, 200)
+	out := call(platRoot, "GET", "/api/v1/stores", "", 200)
+	opens := out["stores"].([]any)
+	if len(opens) != 1 || opens[0].(map[string]any)["support_until"] == nil || opens[0].(map[string]any)["active"] != true || out["platform_path"] != "/platform/" {
+		t.Fatalf("admin stores %v", out)
+	}
+	call(platRoot, "DELETE", base+"access", "", 200)
+	call(platRoot, "DELETE", base+"access", "", 200)
+	call(platRoot, "GET", "/api/v1/store", "", 409)
+	call(platSeller, "POST", "/api/v1/session/store", `{"organization_id":"`+platOrg+`","store_id":"`+platOther+`"}`, 200)
+	call(platSeller, "PATCH", "/api/v1/store", `{"name":"Plat two"}`, 200)
+	call(platSeller, "POST", "/api/v1/session/store", `{"organization_id":"`+platOrg+`","store_id":"`+platShop+`"}`, 200)
+	call(platRoot, "POST", target+"/resume", "", 200)
+	call(platSeller, "PATCH", "/api/v1/store", rename, 200)
+	var limited, suspended bool
+	if err := admin.QueryRow(ctx, `SELECT
+ EXISTS(SELECT FROM tezroq.audit_log WHERE store_id=$1 AND actor_id=$2 AND diff->'product_limit' @> '{"before":null,"after":5}'),
+ EXISTS(SELECT FROM tezroq.audit_log WHERE store_id=$1 AND actor_id=$2 AND diff->'suspended_reason'->>'before'='Tarif to‘lanmagan')`,
+		platShop, platStaff).Scan(&limited, &suspended); err != nil || !limited || !suspended {
+		t.Fatalf("audit limits=%v suspension=%v: %v", limited, suspended, err)
+	}
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/integrations/webhook"
 	"github.com/khafiy-labs/tezroq-app/internal/modules/quote"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/operator"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/organization"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 	"github.com/khafiy-labs/tezroq-app/internal/startup"
@@ -107,7 +108,7 @@ func main() {
 	}
 	origin := api.origin
 	svc := login.Service{DB: pool, Origin: origin, Admin: api.admin, Proxies: api.proxies, Providers: api.providers, Address: integrations.Address, Buyer: func(raw string, now time.Time) (string, []byte) { return integrations.Telegram(cfg.Token, raw, now) }}
-	stores := store.Handler{DB: pool, Origin: origin}
+	stores := store.Handler{DB: pool, Origin: origin, Platform: api.platform}
 	if cfg.Send != nil {
 		svc.Send = func(to, link string) error {
 			return cfg.Send(to, integrations.LoginSubject, integrations.LoginText(link))
@@ -165,6 +166,7 @@ func routes(r chi.Router, svc *login.Service, stores store.Handler, api apiConfi
 	quote.Register(r, stores)
 	inventory.Register(r, stores)
 	payment.Register(r, stores, api.sandbox)
+	operator.Register(r, stores, api.admin)
 }
 
 func newServer(ctx context.Context, h http.Handler) *http.Server {
@@ -174,11 +176,11 @@ func newServer(ctx context.Context, h http.Handler) *http.Server {
 var adminPath = regexp.MustCompile(`^/([a-z0-9-]+/)*$`)
 
 type apiConfig struct {
-	origin, admin, bot, secret string
-	proxies                    []netip.Prefix
-	providers                  map[string]login.Provider
-	bucket                     *integrations.Bucket
-	sandbox                    payment.Sandbox
+	origin, admin, platform, bot, secret string
+	proxies                              []netip.Prefix
+	providers                            map[string]login.Provider
+	bucket                               *integrations.Bucket
+	sandbox                              payment.Sandbox
 }
 
 func loadAPI(ctx context.Context, c startup.Config) (apiConfig, error) {
@@ -192,6 +194,12 @@ func loadAPI(ctx context.Context, c startup.Config) (apiConfig, error) {
 	}
 	if !adminPath.MatchString(a.admin) {
 		return a, errors.New("invalid ADMIN_PATH")
+	}
+	if a.platform = os.Getenv("PLATFORM_PATH"); a.platform == "" {
+		a.platform = "/platform/"
+	}
+	if !adminPath.MatchString(a.platform) || a.platform == a.admin {
+		return a, errors.New("invalid PLATFORM_PATH")
 	}
 	for _, raw := range strings.Fields(os.Getenv("TRUSTED_PROXIES")) {
 		prefix, err := netip.ParsePrefix(raw)

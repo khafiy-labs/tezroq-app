@@ -444,7 +444,7 @@ func (h Handler) accept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sum := sha256.Sum256([]byte(input.Token))
-	h.seller(w, r, true, func(tx pgx.Tx, _ string, s *login.Seller) (any, error) {
+	h.AnyStore().seller(w, r, true, func(tx pgx.Tx, _ string, s *login.Seller) (any, error) {
 		ctx := r.Context()
 		var org, store, id string
 		err := tx.QueryRow(ctx, "SELECT * FROM tezroq.find_invitation($1,$2)", sum[:], s.Email).Scan(&org, &store, &id)

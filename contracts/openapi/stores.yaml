@@ -124,7 +124,7 @@ components:
       description: UNAUTHORIZED (active seller session required)
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
     Forbidden:
-      description: FORBIDDEN (the member's role lacks the permission; see migration 007)
+      description: FORBIDDEN (the member's role lacks the permission; see migration 007). Every change also returns STORE_SUSPENDED while the active store is suspended
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
     NotSelected:
       description: STORE_NOT_SELECTED (no active store or membership removed)
@@ -158,6 +158,9 @@ paths:
                         role: {type: string, example: owner}
                         active: {type: boolean}
                         permissions: {type: array, items: {type: string}, description: Actions of the role. The API still checks every request., example: [store.read]}
+                        suspended_reason: {type: string, description: Present while the store is suspended. Changes then return 403 STORE_SUSPENDED}
+                        support_until: {type: string, format: date-time, description: End of the temporary access of a platform admin}
+                  platform_path: {type: string, description: Path of the platform panel. Only a platform admin gets it, example: /platform/}
         '401': {$ref: '#/components/responses/Unauthorized'}
   /session/store:
     post:
