@@ -60,10 +60,19 @@ export function StoresPage({ search }: { search: StoresSearch }) {
 		placeholderData: keepPreviousData,
 	});
 	const items = query.data?.pages.flatMap((page) => page.items);
-	const cell = "px-3 py-3 max-md:p-0";
+	const cell = "px-3 py-2.5 max-md:p-0";
 	return (
 		<>
-			<div className="mb-4 flex flex-wrap gap-3">
+			<div className="mb-4">
+				<h1 className="m-0 type-title-lg">{t("Do‘konlar", "Магазины")}</h1>
+				<p className="m-0 mt-1 type-small text-muted">
+					{t(
+						"Do‘konlar holati, savdosi va boshqaruvi",
+						"Статус, продажи и управление магазинами",
+					)}
+				</p>
+			</div>
+			<div className="mb-3 flex flex-wrap gap-2 rounded-md border border-divider bg-panel p-3">
 				<input
 					type="search"
 					aria-label={t("Do‘kon yoki egasini qidirish", "Поиск магазина")}
@@ -117,13 +126,13 @@ export function StoresPage({ search }: { search: StoresSearch }) {
 			) : (
 				<div
 					className={cn(
-						"rounded-md border border-divider bg-panel shadow-card",
+						"rounded-md border border-divider bg-panel",
 						query.isPlaceholderData && "opacity-60",
 					)}
 				>
 					<table className="w-full border-collapse type-table max-md:block">
 						<thead className="max-md:hidden">
-							<tr className="text-start text-muted">
+							<tr className="bg-panel-sunken text-start text-muted">
 								{[
 									t("Do‘kon", "Магазин"),
 									t("Holat", "Статус"),

@@ -123,7 +123,12 @@ for (const width of [360, 1440]) {
 		await expect(page.getByText("09.03 · 2 ta buyurtma")).toBeVisible();
 		await fits(page, width);
 
+		if (width < 1024) {
+			await page.getByRole("button", { name: "Menyuni ochish" }).click();
+			await expect(page.getByRole("dialog")).toBeVisible();
+		}
 		await page.getByRole("link", { name: "Do‘konlar" }).click();
+		if (width < 1024) await expect(page.getByRole("dialog")).toBeHidden();
 		const search = page.getByRole("searchbox");
 		await search.fill("none");
 		await expect(page.getByText("Do‘kon topilmadi")).toBeVisible();
@@ -223,6 +228,9 @@ test("a seller who is not a platform admin sees no panel", async ({ page }) => {
 	);
 	await page.goto(origin + "/platform/");
 	await expect(page.getByText("Sahifa topilmadi")).toBeVisible();
+	await expect(page.getByRole("navigation", { name: "Bo‘limlar" })).toHaveCount(
+		0,
+	);
 });
 
 test("without a session the panel opens the seller login", async ({ page }) => {
@@ -231,4 +239,49 @@ test("without a session the panel opens the seller login", async ({ page }) => {
 	);
 	await page.goto(origin + "/platform/");
 	await expect(page).toHaveURL(origin + "/sign-in");
+});
+
+test("dashboard sidebar preferences and keyboard navigation survive reload", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1440, height: 800 });
+	await serve(page, (route, path) => {
+		if (path === "platform/overview") return route.fulfill({ json: overview });
+		if (path === "platform/stores")
+			return route.fulfill({ json: { items: [row], next_cursor: null } });
+	});
+	await page.goto(`${origin}/platform/`);
+	await expect(page.getByRole("link", { name: "Umumiy" })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+	await page.getByRole("button", { name: "Menyuni ixchamlashtirish" }).click();
+	await expect(
+		page.getByRole("button", { name: "Menyuni kengaytirish" }),
+	).toBeVisible();
+	await page.getByRole("link", { name: "Do‘konlar" }).click();
+	await expect(page.getByRole("link", { name: "Do‘konlar" })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+	await page.getByRole("button", { name: "Tungi rejim" }).click();
+	await page.getByRole("button", { name: "Русский" }).click();
+	await page.reload();
+	await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+	await expect(page.locator("html")).toHaveAttribute("lang", "ru");
+	await expect(
+		page.getByRole("button", { name: "Развернуть меню" }),
+	).toBeVisible();
+	await page.getByRole("button", { name: "O‘zbekcha" }).click();
+	await page.setViewportSize({ width: 390, height: 844 });
+	const menu = page.getByRole("button", { name: "Menyuni ochish" });
+	await menu.click();
+	await expect(page.getByRole("dialog")).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(page.getByRole("dialog")).toBeHidden();
+	await expect(menu).toBeFocused();
+	await menu.click();
+	await page.setViewportSize({ width: 1440, height: 800 });
+	await expect(page.getByRole("dialog")).toBeHidden();
+	await fits(page, 1440);
 });

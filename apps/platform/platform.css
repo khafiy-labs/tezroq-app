@@ -1,0 +1,30 @@
+.platform-drawer {
+	overflow: hidden;
+}
+.platform-drawer::backdrop {
+	background: var(--scrim);
+}
+@media (prefers-reduced-motion: no-preference) {
+	.platform-drawer[open] {
+		animation: platform-drawer-in 180ms ease-out;
+	}
+	.platform-drawer[open]::backdrop {
+		animation: platform-backdrop-in 180ms ease-out;
+	}
+}
+@keyframes platform-drawer-in {
+	from {
+		transform: translateX(-100%);
+	}
+	to {
+		transform: translateX(0);
+	}
+}
+@keyframes platform-backdrop-in {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}

@@ -16,7 +16,7 @@ export function Card({
 	return (
 		<section
 			className={cn(
-				"min-w-0 rounded-md border border-divider bg-panel p-4 shadow-card sm:p-5",
+				"min-w-0 rounded-md border border-divider bg-panel p-4",
 				className,
 			)}
 		>
@@ -53,7 +53,7 @@ export function Tile({
 			? Math.round(((current - previous) / Math.abs(previous)) * 100)
 			: undefined;
 	return (
-		<div className="flex min-w-0 flex-col gap-1 rounded-md border border-divider bg-panel p-3.5 shadow-card sm:p-5">
+		<div className="flex min-w-0 flex-col gap-1 rounded-md border border-divider bg-panel p-3.5 sm:p-4">
 			<dt className="type-small text-muted">{label}</dt>
 			<dd className="m-0 type-body-strong text-ink sm:type-amount-lg">
 				{value}

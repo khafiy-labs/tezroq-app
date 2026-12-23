@@ -5,14 +5,14 @@
 @source "../ui";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
-/* The seller dashboard has a compact work surface. Keep the storefront's geometry unchanged. */
-:root[data-app="admin"] {
+/* Both dashboards use compact geometry; storefront stays unchanged. */
+:root:is([data-app="admin"], [data-app="platform"]) {
 	--radius-xs: 4px;
 	--radius-sm: 6px;
 	--radius-md: 8px;
 	--radius-lg: 12px;
 }
-:root[data-app="admin"] .status-badge {
+:root:is([data-app="admin"], [data-app="platform"]) .status-badge {
 	border-radius: var(--radius-xs);
 }
 :root[data-app="admin"] .admin-kpi {
@@ -20,14 +20,14 @@
 }
 /* The admin panel is dense on a desktop. Phones and tablets keep the 44px targets. */
 @media (min-width: 48rem) and (pointer: fine) {
-	:root[data-app="admin"] {
+	:root:is([data-app="admin"], [data-app="platform"]) {
 		--size-tap: 36px;
 		--size-control: 36px;
 		--button-text: 14px;
 	}
 }
 /* The full accent is too bright for a button on the dark canvas. The contrast stays above 4.5:1. */
-:root[data-app="admin"][data-theme="dark"] {
+:root:is([data-app="admin"], [data-app="platform"])[data-theme="dark"] {
 	--button-primary: #d65f3a;
 	--button-primary-hover: #e06a45;
 	--button-primary-active: #d25d38;
