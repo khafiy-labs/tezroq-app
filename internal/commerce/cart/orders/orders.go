@@ -23,6 +23,10 @@ type Order struct {
 	Recipient string
 	// Comment is a wish of the buyer.
 	Comment string
+	// PaymentMethod is empty when nobody selected one. PaymentSnapshot is the
+	// JSON of its terms and is set together with it.
+	PaymentMethod   string
+	PaymentSnapshot []byte
 	// Reason and Address belong to the first history entry.
 	Reason  string
 	Address *string
@@ -32,9 +36,9 @@ type Order struct {
 // order.created.v1.
 func Place(ctx context.Context, tx pgx.Tx, org, shop string, o Order) (string, error) {
 	var id string
-	err := tx.QueryRow(ctx, `INSERT INTO tezroq.orders(organization_id,store_id,id,actor_id,request_key,request_hash,contact,currency,total,reservation_id,media_ids,source,policy_version,pricing_revision,branch_id,recipient_phone,delivery_zone,delivery_minor,required_advance,recipient_name,buyer_comment)
- VALUES($1,$2,coalesce(nullif($3,'')::uuid,gen_random_uuid()),$4,$5,$6,$7,$8,$9,$10,coalesce($11::text[]::uuid[],'{}'),$12,$13,$14,$15,nullif($16,''),nullif($17,''),$18,$19,nullif($20,''),nullif($21,'')) RETURNING id::text`,
-		org, shop, o.ID, o.Actor, o.Key, o.Hash, o.Contact, o.Currency, o.Total, o.Reservation, o.Media, o.Source, o.PolicyVersion, o.PricingRevision, o.Branch, o.Phone, o.Zone, o.Delivery, o.Advance, o.Recipient, o.Comment).Scan(&id)
+	err := tx.QueryRow(ctx, `INSERT INTO tezroq.orders(organization_id,store_id,id,actor_id,request_key,request_hash,contact,currency,total,reservation_id,media_ids,source,policy_version,pricing_revision,branch_id,recipient_phone,delivery_zone,delivery_minor,required_advance,recipient_name,buyer_comment,payment_method,payment_snapshot)
+ VALUES($1,$2,coalesce(nullif($3,'')::uuid,gen_random_uuid()),$4,$5,$6,$7,$8,$9,$10,coalesce($11::text[]::uuid[],'{}'),$12,$13,$14,$15,nullif($16,''),nullif($17,''),$18,$19,nullif($20,''),nullif($21,''),nullif($22,''),$23::jsonb) RETURNING id::text`,
+		org, shop, o.ID, o.Actor, o.Key, o.Hash, o.Contact, o.Currency, o.Total, o.Reservation, o.Media, o.Source, o.PolicyVersion, o.PricingRevision, o.Branch, o.Phone, o.Zone, o.Delivery, o.Advance, o.Recipient, o.Comment, o.PaymentMethod, o.PaymentSnapshot).Scan(&id)
 	if err != nil {
 		return "", err
 	}

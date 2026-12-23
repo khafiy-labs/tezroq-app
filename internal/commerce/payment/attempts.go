@@ -1,0 +1,208 @@
+package payment
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Payment status of an order. It is derived from the receipts, the refunds and
+// the last attempt, so it cannot disagree with the journal. It is independent
+// of the order status.
+const (
+	Unpaid        = "unpaid"
+	PendingReview = "pending_review"
+	Partial       = "partial"
+	Paid          = "paid"
+	Rejected      = "rejected"
+	Refunded      = "refunded"
+)
+
+// ErrNothingDue means that the order needs no payment now.
+var ErrNothingDue = errors.New("nothing is due")
+
+// facts is everything that decides the payment status of one order.
+type facts struct {
+	Order, Method, Currency  string
+	Total, Advance           int64
+	Received, Refunded       int64
+	Terms                    *terms
+	AttemptID, AttemptStatus string
+	AttemptMinor             int64
+}
+
+func (f facts) closed() bool { return f.Order == "completed" || f.Order == "cancelled" }
+
+func (f facts) status() string {
+	net := f.Received - f.Refunded
+	switch {
+	case f.Received > 0 && net <= 0:
+		return Refunded
+	// An order completes only after the full payment. A later partial refund
+	// does not make it unpaid.
+	case net >= f.Total || f.Order == "completed":
+		return Paid
+	case f.AttemptStatus == PendingReview:
+		return PendingReview
+	case f.AttemptStatus == Rejected:
+		return Rejected
+	case net > 0:
+		return Partial
+	}
+	return Unpaid
+}
+
+// due is the next payment: the rest of the advance, then the rest of the total.
+func (f facts) due() int64 {
+	if f.closed() {
+		return 0
+	}
+	net := f.Received - f.Refunded
+	if f.Order == "pending" && net < f.Advance {
+		return f.Advance - net
+	}
+	return max(0, f.Total-net)
+}
+
+// load reads the facts. The caller has the tenant context and has checked that
+// the actor may read the order.
+func load(ctx context.Context, tx pgx.Tx, org, shop, order string) (facts, error) {
+	var f facts
+	var snapshot []byte
+	err := tx.QueryRow(ctx, `SELECT o.status,coalesce(o.payment_method,''),o.currency,o.total,o.required_advance,o.payment_snapshot,
+ coalesce((SELECT sum(p.amount_minor) FROM tezroq.payments p WHERE (p.organization_id,p.store_id,p.order_id)=(o.organization_id,o.store_id,o.id)),0)::bigint,
+ coalesce((SELECT sum(CASE d.kind WHEN 'refund' THEN d.amount_minor WHEN 'reversal' THEN -d.amount_minor ELSE 0 END)
+ FROM tezroq.disbursements d JOIN tezroq.payments p ON (p.organization_id,p.store_id,p.id)=(d.organization_id,d.store_id,d.payment_id)
+ WHERE (p.organization_id,p.store_id,p.order_id)=(o.organization_id,o.store_id,o.id)),0)::bigint,
+ coalesce(a.id::text,''),coalesce(a.status,''),coalesce(a.amount_minor,0)
+ FROM tezroq.orders o LEFT JOIN LATERAL (SELECT id,status,amount_minor FROM tezroq.payment_attempts x
+ WHERE (x.organization_id,x.store_id,x.order_id)=(o.organization_id,o.store_id,o.id) AND x.status<>'cancelled' ORDER BY x.created_at DESC LIMIT 1) a ON true
+ WHERE o.organization_id=$1 AND o.store_id=$2 AND o.id=$3`, org, shop, order).
+		Scan(&f.Order, &f.Method, &f.Currency, &f.Total, &f.Advance, &snapshot, &f.Received, &f.Refunded, &f.AttemptID, &f.AttemptStatus, &f.AttemptMinor)
+	if err == nil && snapshot != nil {
+		err = json.Unmarshal(snapshot, &f.Terms)
+	}
+	return f, err
+}
+
+// Summary is the payment state of an order. It has no account number.
+type Summary struct {
+	Method   *string `json:"method"`
+	Status   string  `json:"status"`
+	Due      int64   `json:"due_minor,string"`
+	Paid     int64   `json:"paid_minor,string"`
+	Refunded int64   `json:"refunded_minor,string"`
+}
+
+func (f facts) summary() Summary {
+	s := Summary{Status: f.status(), Due: f.due(), Paid: f.Received - f.Refunded, Refunded: f.Refunded}
+	if f.Method != "" {
+		s.Method = &f.Method
+	}
+	return s
+}
+
+// OrderSummary describes the payment of an order for a member who may read it.
+func OrderSummary(ctx context.Context, tx pgx.Tx, org, shop, order string) (Summary, error) {
+	f, err := load(ctx, tx, org, shop, order)
+	return f.summary(), err
+}
+
+// BuyerSummary is Summary with the terms that the order was placed under.
+type BuyerSummary struct {
+	Summary
+	Instruction string   `json:"instruction"`
+	Details     *Details `json:"details"`
+	Attempt     *Attempt `json:"attempt"`
+}
+
+// BuyerOrder describes the payment for the buyer of the order. The account is
+// complete only while the buyer has to pay to it.
+func BuyerOrder(ctx context.Context, tx pgx.Tx, org, shop, order string) (BuyerSummary, error) {
+	f, err := load(ctx, tx, org, shop, order)
+	if err != nil {
+		return BuyerSummary{}, err
+	}
+	out := BuyerSummary{Summary: f.summary()}
+	if f.AttemptID != "" {
+		out.Attempt = &Attempt{f.AttemptID, f.AttemptStatus, f.AttemptMinor, f.Currency}
+	}
+	if f.Terms != nil {
+		out.Instruction = f.Terms.Instruction
+		if out.Details = f.Terms.Details; out.Details != nil && out.Due == 0 {
+			out.Details = out.Details.masked()
+		}
+	}
+	return out, nil
+}
+
+// Attempt is one try of the buyer to pay. It never means that money came.
+type Attempt struct {
+	ID       string `json:"attempt_id"`
+	Status   string `json:"status"`
+	Minor    int64  `json:"amount_minor,string"`
+	Currency string `json:"currency"`
+}
+
+// StartAttempt opens an attempt for the amount that the server calculates. An
+// order has at most one live attempt: a repeated or a parallel request gets the
+// same one. The order keeps its method and details even if the store changed
+// them later. The caller has checked that actor is the buyer.
+func StartAttempt(ctx context.Context, tx pgx.Tx, org, shop, actor, order, key string) (Attempt, bool, error) {
+	var a Attempt
+	if !validRef(key) {
+		return a, false, ErrInvalid
+	}
+	// The order lock also orders this with receipts, refunds and transitions.
+	var id string
+	err := tx.QueryRow(ctx, `SELECT id::text FROM tezroq.orders WHERE organization_id=$1 AND store_id=$2 AND id::text=$3 AND actor_id=$4 FOR UPDATE`, org, shop, order, actor).Scan(&id)
+	if err != nil {
+		return a, false, err
+	}
+	var prior string
+	err = tx.QueryRow(ctx, `SELECT id::text,status,amount_minor,currency,order_id::text FROM tezroq.payment_attempts
+ WHERE organization_id=$1 AND store_id=$2 AND actor_id=$3 AND request_key=$4`, org, shop, actor, key).Scan(&a.ID, &a.Status, &a.Minor, &a.Currency, &prior)
+	if err == nil {
+		if prior != id {
+			return Attempt{}, false, ErrConflict
+		}
+		return a, false, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return a, false, err
+	}
+	f, err := load(ctx, tx, org, shop, id)
+	if err != nil {
+		return a, false, err
+	}
+	switch {
+	case f.closed():
+		return a, false, ErrClosed
+	case f.Method != Transfer && f.Method != Click:
+		return a, false, ErrMethod
+	case f.AttemptStatus == PendingReview:
+		// The seller must decide first. A second payment could be a duplicate.
+		return Attempt{f.AttemptID, f.AttemptStatus, f.AttemptMinor, f.Currency}, false, nil
+	case f.due() == 0:
+		return a, false, ErrNothingDue
+	}
+	if f.AttemptStatus == "open" {
+		if f.AttemptMinor == f.due() {
+			return Attempt{f.AttemptID, f.AttemptStatus, f.AttemptMinor, f.Currency}, false, nil
+		}
+		// A receipt or a refund changed the amount.
+		if _, err = tx.Exec(ctx, `UPDATE tezroq.payment_attempts SET status='cancelled' WHERE organization_id=$1 AND store_id=$2 AND id=$3`, org, shop, f.AttemptID); err != nil {
+			return a, false, err
+		}
+	}
+	a = Attempt{Status: "open", Minor: f.due(), Currency: f.Currency}
+	err = tx.QueryRow(ctx, `INSERT INTO tezroq.payment_attempts(organization_id,store_id,order_id,actor_id,request_key,method,currency,amount_minor)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING RETURNING id::text`, org, shop, id, actor, key, f.Method, a.Currency, a.Minor).Scan(&a.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// The same key ran in parallel for another order.
+		return Attempt{}, false, ErrConflict
+	}
+	return a, err == nil, err
+}

@@ -174,9 +174,11 @@ func checkBuyer(t *testing.T, dsn string) {
 	expect(caller{}, "GET", "shop/mini", "", "", 200, `"flat_minor":"1500000"`)
 	quote := func(c caller, quantity, extra string) string {
 		t.Helper()
-		var out map[string]string
+		var out struct {
+			Revision string `json:"pricing_revision"`
+		}
 		must(json.Unmarshal([]byte(expect(c, "POST", preview, "", order(quantity, extra, ""), 200)), &out))
-		return out["pricing_revision"]
+		return out.Revision
 	}
 	expect(first, "POST", preview, "", order("1", delivery, ""), 200, `"total_minor":"26400000"`, `"delivery_minor":"1500000"`)
 	expect(first, "POST", preview, "", order("3", "", ""), 409, "INSUFFICIENT_STOCK", `"available":"2"`)

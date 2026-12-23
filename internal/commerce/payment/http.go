@@ -77,6 +77,7 @@ func Register(router chi.Router, h store.Handler, s Sandbox) {
 	limited := func(next http.HandlerFunc) http.HandlerFunc {
 		return slots.Wrap("payment", "", next)
 	}
+	registerMethods(router, h, limited)
 	if len(s.Secret) >= 32 {
 		router.Post("/api/v1/webhooks/payments/sandbox/{merchant_ref}", limited(func(w http.ResponseWriter, r *http.Request) {
 			sig, err := hex.DecodeString(r.Header.Get("X-Signature"))

@@ -60,6 +60,10 @@ paths:
                   delivery_minor: {type: string, example: '1500000'}
                   total_minor: {type: string, example: '26400000'}
                   advance_minor: {type: string, description: Payment that the seller needs before confirming, example: '0'}
+                  payment_methods:
+                    type: array
+                    description: Methods that the store takes for this order. Empty when every method is off
+                    items: {$ref: '#/components/schemas/PaymentChoice'}
         default: {$ref: '#/components/responses/Error'}
   /shop/{slug}/checkout:
     parameters:
@@ -132,6 +136,24 @@ paths:
                     type: array
                     items: {type: object, properties: {status: {$ref: '#/components/schemas/Status'}, at: {type: string, format: date-time}}}
                   lines: {$ref: '#/components/schemas/Lines'}
+                  payment: {$ref: '#/components/schemas/OrderPayment'}
+        default: {$ref: '#/components/responses/Error'}
+  /shop/{slug}/me/orders/{id}/payment-attempts:
+    parameters:
+      - {$ref: '#/components/parameters/Slug'}
+      - {$ref: '#/components/parameters/TelegramUser'}
+      - {$ref: '#/components/parameters/Origin'}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Start the payment of an own transfer order. It records no money
+      description: >
+        The server sets the method and the amount from the order. An order has at most one live attempt, so a repeated
+        or a parallel request returns the same one. A changed amount replaces an open attempt.
+      parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 128}}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, additionalProperties: false}, example: {}}}}
+      responses:
+        '200': {description: The attempt that exists already, content: {application/json: {schema: {$ref: '#/components/schemas/PaymentAttempt'}}}}
+        '201': {description: New attempt, content: {application/json: {schema: {$ref: '#/components/schemas/PaymentAttempt'}}}}
         default: {$ref: '#/components/responses/Error'}
 components:
   securitySchemes:
@@ -149,7 +171,8 @@ components:
     Error:
       description: >
         INVALID_JSON (400), UNAUTHORIZED (401), INVALID_ORIGIN (403), NOT_FOUND (404), PRICE_CHANGED, INSUFFICIENT_STOCK,
-        PRODUCT_UNAVAILABLE, STORE_CLOSED, IDEMPOTENCY_KEY_REUSED or REQUEST_IN_PROGRESS (409), INVALID_FIELD or
+        PRODUCT_UNAVAILABLE, STORE_CLOSED, PAYMENT_METHOD_UNAVAILABLE, PAYMENT_METHOD_CHANGED, ORDER_CLOSED, NOTHING_DUE,
+        IDEMPOTENCY_KEY_REUSED or REQUEST_IN_PROGRESS (409), INVALID_FIELD or
         INVALID_REQUEST (422), TOO_MANY_ORDERS or RATE_LIMITED (429)
       content:
         application/json:
@@ -167,6 +190,53 @@ components:
                     items: {type: object, properties: {path: {type: string, example: 'lines[0].quantity'}, variant_id: {type: string}, available: {type: string, example: '1'}}}
   schemas:
     Status: {type: string, enum: [pending, confirmed, processing, ready, completed, cancelled]}
+    PaymentMethod: {type: string, enum: [cash, transfer, click]}
+    PaymentDetails:
+      type: [object, 'null']
+      description: Where a transfer goes. The API never asks for a CVV, a PIN or an SMS code
+      required: [kind, holder]
+      properties:
+        kind: {type: string, enum: [card, bank]}
+        holder: {type: string, example: ALI VALIYEV}
+        account: {type: string, description: Full number. Only an own order with a payment due has it, example: '0000111122223333'}
+        account_mask: {type: string, example: •••• 3333}
+        bank: {type: string}
+        bank_code: {type: string, description: MFO of a bank account, example: '00001'}
+    PaymentChoice:
+      type: object
+      required: [method, version, instruction, due_minor, details]
+      properties:
+        method: {$ref: '#/components/schemas/PaymentMethod'}
+        version: {type: integer, description: Send it back as payment_version, example: 1}
+        instruction: {type: string}
+        due_minor: {type: string, description: Payment needed before the seller confirms. A transfer without an advance needs the whole total, example: '45000000'}
+        details: {$ref: '#/components/schemas/PaymentDetails'}
+    PaymentAttempt:
+      type: object
+      required: [attempt_id, status, amount_minor, currency]
+      properties:
+        attempt_id: {type: string, format: uuid}
+        status: {type: string, enum: [open, pending_review, accepted, rejected, cancelled]}
+        amount_minor: {type: string, example: '45000000'}
+        currency: {type: string, example: UZS}
+    OrderPayment:
+      type: object
+      description: Independent of the order status. The terms are those of the checkout, also after the store changes its settings
+      required: [method, status, due_minor, paid_minor, refunded_minor, instruction, details, attempt]
+      properties:
+        method: {type: [string, 'null'], description: 'cash, transfer or click. Null for an order without a known method'}
+        status:
+          type: string
+          description: partial means that a part of the total came, for example the advance
+          enum: [unpaid, pending_review, partial, paid, rejected, refunded]
+        due_minor: {type: string}
+        paid_minor: {type: string, description: Receipts without refunds}
+        refunded_minor: {type: string}
+        instruction: {type: string}
+        details: {$ref: '#/components/schemas/PaymentDetails'}
+        attempt:
+          description: Last attempt that is not cancelled
+          oneOf: [{$ref: '#/components/schemas/PaymentAttempt'}, {type: 'null'}]
     OrderID: {type: object, required: [order_id], properties: {order_id: {type: string, format: uuid}}}
     Lines:
       type: array
@@ -215,4 +285,6 @@ components:
             name: {type: string}
             phone: {type: string}
         comment: {type: string, description: Optional wish of the buyer. At most 1000 bytes}
+        payment_method: {type: string, enum: [cash, transfer, click], description: From payment_methods of the preview. Cash when omitted}
+        payment_version: {type: integer, description: Version of the method in the preview. A newer version gets PAYMENT_METHOD_CHANGED}
         pricing_revision: {type: string, description: From the preview. Required at checkout}

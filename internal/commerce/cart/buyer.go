@@ -19,6 +19,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
@@ -51,10 +52,18 @@ func buyerFailure(err error) buyerError {
 		return known
 	case errors.Is(err, pgx.ErrNoRows):
 		return buyerError{status: 404, code: "NOT_FOUND"}
-	case errors.Is(err, ErrConflict):
+	case errors.Is(err, ErrConflict), errors.Is(err, payment.ErrConflict):
 		return buyerError{status: 409, code: "IDEMPOTENCY_KEY_REUSED"}
 	case errors.Is(err, ErrConfig), errors.Is(err, pricing.ErrPriceChanged):
 		return buyerError{status: 409, code: "PRICE_CHANGED"}
+	case errors.Is(err, payment.ErrMethod):
+		return buyerError{status: 409, code: "PAYMENT_METHOD_UNAVAILABLE"}
+	case errors.Is(err, payment.ErrMethodChanged):
+		return buyerError{status: 409, code: "PAYMENT_METHOD_CHANGED"}
+	case errors.Is(err, payment.ErrClosed):
+		return buyerError{status: 409, code: "ORDER_CLOSED"}
+	case errors.Is(err, payment.ErrNothingDue):
+		return buyerError{status: 409, code: "NOTHING_DUE"}
 	case errors.Is(err, inventory.ErrStock):
 		return buyerError{status: 409, code: "INSUFFICIENT_STOCK"}
 	case errors.Is(err, ErrPending), errors.Is(err, inventory.ErrPending), transaction.Retryable(err):
@@ -104,8 +113,12 @@ type buyerOrder struct {
 		Phone string `json:"phone"`
 	} `json:"recipient"`
 	// Comment is omitted when empty, so the hash of an order without it is stable.
-	Comment  string `json:"comment,omitempty"`
-	Revision string `json:"pricing_revision"`
+	Comment string `json:"comment,omitempty"`
+	// Payment is empty for a client that does not know the methods. It means
+	// cash. Both fields are omitted when empty, like Comment.
+	Payment        string `json:"payment_method,omitempty"`
+	PaymentVersion *int64 `json:"payment_version,omitempty"`
+	Revision       string `json:"pricing_revision"`
 }
 
 // check trims the input and normalizes phones.
@@ -198,7 +211,7 @@ func registerBuyer(router chi.Router, h store.Handler) {
 		return out, nil
 	}))
 	slots := api.NewLimiter(64)
-	for _, route := range []string{"POST checkout/preview", "POST checkout", "GET me/orders", "GET me/orders/{id}"} {
+	for _, route := range []string{"POST checkout/preview", "POST checkout", "GET me/orders", "GET me/orders/{id}", "POST me/orders/{id}/payment-attempts"} {
 		method, path, _ := strings.Cut(route, " ")
 		router.MethodFunc(method, "/api/v1/shop/{slug}/"+path, limited(slots, func(r *http.Request) (any, error) {
 			var b buyerOrder
@@ -208,7 +221,12 @@ func registerBuyer(router chi.Router, h store.Handler) {
 				}
 				d := json.NewDecoder(io.LimitReader(r.Body, 1<<16))
 				d.DisallowUnknownFields()
-				if d.Decode(&b) != nil || d.Decode(new(any)) != io.EOF {
+				var body any = &b
+				if strings.HasSuffix(path, "payment-attempts") {
+					// The server knows the order, the method and the amount.
+					body = new(struct{})
+				}
+				if d.Decode(body) != nil || d.Decode(new(any)) != io.EOF {
 					return nil, buyerError{status: 400, code: "INVALID_JSON"}
 				}
 			}
@@ -255,6 +273,8 @@ func buyerRequest(r *http.Request, h store.Handler, route string, b buyerOrder) 
 			out, err = s.buyerOrders(r, tx, telegram)
 		case "GET me/orders/{id}":
 			out, err = s.buyerOrder(ctx, tx, telegram, chi.URLParam(r, "id"))
+		case "POST me/orders/{id}/payment-attempts":
+			out, err = s.buyerAttempt(ctx, tx, telegram, chi.URLParam(r, "id"), r.Header.Get("Idempotency-Key"))
 		default:
 			out, err = s.buyerCheckout(ctx, tx, telegram, r.Header.Get("Idempotency-Key"), route == "POST checkout", shop, b)
 		}
@@ -363,7 +383,10 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, telegram, key stri
 	if err != nil {
 		return nil, buyerInvalid("lines")
 	}
-	req := CheckoutRequest{Draft: draft, Warehouse: shop.Warehouse, Contact: b.contact(), PricingRevision: b.Revision, SettingsVersion: shop.Settings, Comment: b.Comment, httpHash: &hash, buyer: true}
+	req := CheckoutRequest{Draft: draft, Warehouse: shop.Warehouse, Contact: b.contact(), PricingRevision: b.Revision, SettingsVersion: shop.Settings, Comment: b.Comment, PaymentMethod: b.Payment, PaymentVersion: b.PaymentVersion, httpHash: &hash, buyer: true}
+	if req.PaymentMethod == "" {
+		req.PaymentMethod = payment.Cash
+	}
 	if d := b.Delivery; d != nil {
 		req.Address, req.Delivery = d.Address, &Delivery{Zone: d.Zone, Phone: b.Phone}
 	}
@@ -383,7 +406,11 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, telegram, key stri
 		if err = s.shortage(ctx, t, shop.Warehouse, variants, quantities); err != nil {
 			return nil, err
 		}
-		return result{"pricing_revision": quote.Version, "currency": s.Scope.Currency, "merchandise_minor": strconv.FormatInt(quote.Merchandise.Total, 10),
+		choices, err := payment.Choices(ctx, t, org, shopID, quote.Total, quote.Advance)
+		if err != nil {
+			return nil, err
+		}
+		return result{"payment_methods": choices, "pricing_revision": quote.Version, "currency": s.Scope.Currency, "merchandise_minor": strconv.FormatInt(quote.Merchandise.Total, 10),
 			"delivery_minor": strconv.FormatInt(quote.Delivery, 10), "total_minor": strconv.FormatInt(quote.Total, 10), "advance_minor": strconv.FormatInt(quote.Advance, 10)}, nil
 	}
 	if quote.Version != b.Revision {
@@ -488,5 +515,27 @@ func (s Service) buyerOrder(ctx context.Context, t pgx.Tx, telegram, id string) 
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectExactlyOneRow(rows, pgx.RowToMap)
+	out, err := pgx.CollectExactlyOneRow(rows, pgx.RowToMap)
+	if err != nil {
+		return nil, err
+	}
+	out["payment"], err = payment.BuyerOrder(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
+	return out, err
+}
+
+// buyerAttempt starts the payment of an own order.
+func (s Service) buyerAttempt(ctx context.Context, t pgx.Tx, telegram, id, key string) (any, error) {
+	if strings.TrimSpace(key) != key || key == "" || len(key) > 128 {
+		return nil, buyerInvalid("Idempotency-Key")
+	}
+	buyer, err := customer.FindBuyer(ctx, t, s.Scope.OrganizationID, telegram)
+	if err != nil {
+		return nil, err
+	}
+	attempt, fresh, err := payment.StartAttempt(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, buyer.UserID, id, key)
+	out := result{"attempt_id": attempt.ID, "status": attempt.Status, "amount_minor": strconv.FormatInt(attempt.Minor, 10), "currency": attempt.Currency}
+	if fresh {
+		return created(out), err
+	}
+	return out, err
 }

@@ -212,6 +212,55 @@ export async function placeOrder(slug: string, body: string) {
 	openOrder(order_id);
 }
 
+/** Where a transfer goes. */
+export type PaymentDetails = {
+	kind: "card" | "bank";
+	holder: string;
+	/** Full number. Only an own order that waits for a transfer has it. */
+	account?: string;
+	account_mask?: string;
+	bank?: string;
+	bank_code?: string;
+};
+/** A payment method of the checkout preview. Send `method` and `version` back at checkout. */
+export type PaymentChoice = {
+	method: "cash" | "transfer" | "click";
+	version: number;
+	instruction: string;
+	due_minor: string;
+	details: PaymentDetails | null;
+};
+export type PaymentAttempt = {
+	attempt_id: string;
+	status: "open" | "pending_review" | "accepted" | "rejected";
+	amount_minor: string;
+	currency: string;
+};
+/** `payment` of an own order. */
+export type OrderPayment = {
+	/** Null for an order without a known method. */
+	method: PaymentChoice["method"] | null;
+	status:
+		| "unpaid"
+		| "pending_review"
+		| "partial"
+		| "paid"
+		| "rejected"
+		| "refunded";
+	due_minor: string;
+	paid_minor: string;
+	refunded_minor: string;
+	instruction: string;
+	details: PaymentDetails | null;
+	attempt: PaymentAttempt | null;
+};
+/** Starts the payment of an own order. The server sets the amount. A repeat returns the same attempt. */
+export const startPayment = (slug: string, order: string, key: string) =>
+	buyerRequest<PaymentAttempt>(
+		`shop/${slug}/me/orders/${encodeURIComponent(order)}/payment-attempts`,
+		{ body: "{}", key },
+	);
+
 const orderKey = "tezroq:order";
 let shown = "";
 export function openOrder(id: string) {

@@ -21,6 +21,7 @@ import { SettingsHead } from "./settings";
 import { ShopShell } from "./shop-shell";
 import { StoreBotPage } from "./store-bot";
 import { Design } from "./store-design";
+import { PaymentMethodsPage } from "./payment-methods";
 import { StorePage } from "./store-form";
 import { StorePanel, StoreSwitch, Failure } from "./stores";
 import { SupportBar, SuspendedNotice } from "./support";
@@ -554,6 +555,14 @@ export function mount(
 							) : page === "design" && store ? (
 								waiting ? null : (
 									<Design key={store.store_id} store={store} lang={lang} />
+								)
+							) : page === "payments" && store ? (
+								waiting ? null : (
+									<PaymentMethodsPage
+										key={store.store_id}
+										store={store}
+										ru={lang === "ru"}
+									/>
 								)
 							) : page === "bot" && store ? (
 								waiting ? null : (
