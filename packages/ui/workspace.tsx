@@ -15,6 +15,7 @@ import { formatMoney } from "./format";
 import { NavIcon } from "./icons";
 import { useLoading } from "./loader";
 import { type Invitation, Invitations } from "./invitations";
+import { StoreForm } from "./store-form";
 import { ApiError, request, type Store } from "./session";
 
 type Row = Record<string, unknown>;
@@ -454,17 +455,31 @@ export function Workspace({ page, t, ru, store, waiting }: Props) {
 				</Link>
 			</section>
 		);
+	const editable =
+		page === "settings" &&
+		!waiting &&
+		(store?.permissions?.includes("store.settings_update") ?? true);
 	return (
-		<QueryClientProvider client={client}>
-			<Records
-				page={page}
-				ru={ru}
-				t={t}
-				source={sources[page]}
-				store={store}
-				waiting={waiting}
-			/>
-		</QueryClientProvider>
+		<div className="grid min-w-0 gap-4">
+			{/* Outside of the provider: a save changes the store list of the shell. */}
+			{editable && store && (
+				<StoreForm
+					store={store}
+					ru={ru}
+					onSaved={() => void client.invalidateQueries()}
+				/>
+			)}
+			<QueryClientProvider client={client}>
+				<Records
+					page={page}
+					ru={ru}
+					t={t}
+					source={sources[page]}
+					store={store}
+					waiting={waiting}
+				/>
+			</QueryClientProvider>
+		</div>
 	);
 }
 function Records({
