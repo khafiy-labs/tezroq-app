@@ -131,18 +131,36 @@ function Loading({ ru, count }: { ru: boolean; count: number }) {
 	);
 }
 
+type List = { items: Order[]; next: string | null };
+// The next visit shows these at once and refreshes them. They stay in memory only,
+// because orders are private.
+const keptLists = new Map<string, List>();
+const keptOrders = new Map<string, Detail>();
+
+/** Puts the new first page before the older orders that the buyer already loaded. */
+function withFirstPage(old: List | undefined, page: List): List {
+	const ids = new Set(page.items.map((o) => o.order_id));
+	const last = (old?.items ?? [])
+		.map((o) => ids.has(o.order_id))
+		.lastIndexOf(true);
+	const older = last < 0 ? [] : (old?.items.slice(last + 1) ?? []);
+	return older.length && old
+		? { items: [...page.items, ...older], next: old.next }
+		: page;
+}
+
 export function OrderHistory({
 	slug,
 	ru,
 	go,
 	home,
 }: Common & { home: ReactNode }) {
-	const [orders, setOrders] = useState<Order[]>();
-	const [next, setNext] = useState<string | null>(null);
+	const [list, setList] = useState(() => keptLists.get(slug));
+	const { items: orders, next } = list ?? {};
 	const [error, setError] = useState<BuyerError>();
 	const [busy, setBusy] = useState(false);
 	async function read(cursor: string | null) {
-		setBusy(true);
+		setBusy(!!cursor);
 		setError(undefined);
 		try {
 			const page = await buyerRequest<{
@@ -154,12 +172,19 @@ export function OrderHistory({
 					"/me/orders" +
 					(cursor ? "?cursor=" + encodeURIComponent(cursor) : ""),
 			);
-			setOrders((old) => [...((cursor && old) || []), ...page.items]);
-			setNext(page.next_cursor);
+			const got = { items: page.items, next: page.next_cursor };
+			const old = keptLists.get(slug);
+			const now =
+				cursor && old
+					? { ...got, items: [...old.items, ...got.items] }
+					: withFirstPage(old, got);
+			// An empty list must not show for a moment after the first order.
+			if (now.items.length) keptLists.set(slug, now);
+			setList(now);
 		} catch (e) {
 			setError(asError(e));
 		} finally {
-			setBusy(false);
+			if (cursor) setBusy(false);
 		}
 	}
 	// biome-ignore lint/correctness/useExhaustiveDependencies: read the first page once for the store
@@ -325,7 +350,7 @@ export function OrderStatus({
 	shopName,
 }: Common & { shopName?: string }) {
 	const [id] = useState(openedOrder);
-	const [order, setOrder] = useState<Detail>();
+	const [order, setOrder] = useState(() => keptOrders.get(id));
 	const [error, setError] = useState<BuyerError>();
 	const [attempt, setAttempt] = useState(0);
 	const done = order && ["completed", "cancelled"].includes(order.status);
@@ -336,6 +361,7 @@ export function OrderStatus({
 		const read = () =>
 			buyerRequest<Detail>("shop/" + slug + "/me/orders/" + id)
 				.then((o) => {
+					keptOrders.set(id, o);
 					if (!live) return;
 					setOrder(o);
 					setError(undefined);

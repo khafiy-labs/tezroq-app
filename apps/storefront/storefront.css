@@ -44,3 +44,12 @@
 	--glass: rgba(36, 38, 44, 0.82);
 	--elevation-pop: 0 10px 30px rgba(0, 0, 0, 0.5);
 }
+/* The store color is not known yet, so no other brand color shows before it. */
+:root:root:root[data-accent-pending] {
+	--accent: var(--placeholder);
+	--accent-hover: var(--placeholder);
+	--accent-active: var(--placeholder);
+	--accent-soft: var(--placeholder);
+	--on-accent: var(--ink);
+	--link: var(--ink);
+}
