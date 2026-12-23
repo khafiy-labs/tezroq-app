@@ -7,14 +7,16 @@ import {
 	quietAction,
 	TextSkeleton,
 } from "@tezroq/ui/storefront";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
 	asError,
 	type BuyerError,
 	buyerRequest,
+	type OrderPayment,
 	openedOrder,
 	openOrder,
 } from "./buyer";
+import { paymentChip, TransferPayment } from "./payment";
 import { problemText } from "./problems";
 import {
 	amount,
@@ -41,8 +43,10 @@ type Order = {
 	total_minor: string;
 	created_at: string;
 	lines: Line[] | null;
+	payment?: Pick<OrderPayment, "method" | "status">;
 };
-type Detail = Omit<Order, "created_at"> & {
+type Detail = Omit<Order, "created_at" | "payment"> & {
+	payment?: OrderPayment;
 	delivery: boolean;
 	delivery_minor: string;
 	advance_minor: string;
@@ -235,6 +239,7 @@ export function OrderHistory({
 					key={order.order_id}
 					tone={tones[order.status] ?? "success"}
 					status={statusText(order.status, ru)}
+					extra={paymentChip(order.payment, order.status, ru)}
 					names={namesOf(order.lines ?? [])}
 					date={time(order.created_at)}
 					sum={money(BigInt(order.total_minor), ru)}
@@ -353,6 +358,7 @@ export function OrderStatus({
 	const [order, setOrder] = useState(() => keptOrders.get(id));
 	const [error, setError] = useState<BuyerError>();
 	const [attempt, setAttempt] = useState(0);
+	const refresh = useRef<() => Promise<unknown>>(async () => {});
 	const done = order && ["completed", "cancelled"].includes(order.status);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a new attempt repeats the request
 	useEffect(() => {
@@ -367,6 +373,7 @@ export function OrderStatus({
 					setError(undefined);
 				})
 				.catch((e) => live && setError(asError(e)));
+		refresh.current = read;
 		void read();
 		// The seller confirms while this page is open. Do not poll in the background.
 		const timer = setInterval(() => {
@@ -408,6 +415,8 @@ export function OrderStatus({
 		) : (
 			<Loading ru={ru} count={2} />
 		);
+	const transfer =
+		order.payment?.method === "transfer" ? order.payment : undefined;
 	const place = order.delivery ? order.address : shopName;
 	return (
 		<>
@@ -432,20 +441,46 @@ export function OrderStatus({
 							? ru
 								? "Магазин доставит заказ по вашему адресу."
 								: "Do‘kon buyurtmani manzilingizga yetkazadi."
-							: hints[order.status]?.[ru ? 1 : 0]}
+							: transfer && order.status === "pending"
+								? ru
+									? "Магазин подтвердит заказ, когда проверит оплату."
+									: "Do‘kon to‘lovni tekshirgach, buyurtmani tasdiqlaydi."
+								: hints[order.status]?.[ru ? 1 : 0]}
 					</p>
 				</div>
 				<Timeline order={order} ru={ru} />
-				{order.status === "pending" && order.advance_minor !== "0" && (
-					<p className="m-0 rounded-[14px] bg-warning-soft px-3.5 py-3 text-[15px]/5.5 text-warning">
-						{ru ? "Аванс: " : "Avans: "}
-						{money(BigInt(order.advance_minor), ru)}
-						{ru
-							? ". Как его внести, сообщит магазин."
-							: ". To‘lash tartibini do‘kon aytadi."}
-					</p>
-				)}
+				{!transfer &&
+					order.status === "pending" &&
+					order.advance_minor !== "0" && (
+						<p className="m-0 rounded-[14px] bg-warning-soft px-3.5 py-3 text-[15px]/5.5 text-warning">
+							{ru ? "Аванс: " : "Avans: "}
+							{money(BigInt(order.advance_minor), ru)}
+							{ru
+								? ". Как его внести, сообщит магазин."
+								: ". To‘lash tartibini do‘kon aytadi."}
+						</p>
+					)}
 			</section>
+			{transfer && (
+				<TransferPayment
+					slug={slug}
+					order={order.order_id}
+					status={order.status}
+					total={BigInt(order.total_minor)}
+					payment={transfer}
+					ru={ru}
+					reload={() => refresh.current()}
+					onSent={(attempt) => {
+						const sent: Detail = {
+							...order,
+							payment: { ...transfer, status: "pending_review", attempt },
+						};
+						keptOrders.set(id, sent);
+						setOrder(sent);
+						void refresh.current();
+					}}
+				/>
+			)}
 			<section className={panel + " gap-3"}>
 				<h2 className={heading}>{ru ? "Состав заказа" : "Tarkib"}</h2>
 				{order.lines?.map((l) => (

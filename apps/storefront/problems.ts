@@ -29,6 +29,27 @@ const problems: Record<string, [string, string]> = {
 		"To‘lov ma’lumotlari o‘zgardi. Yangi ma’lumotni tekshiring.",
 		"Данные для оплаты изменились. Проверьте новые данные.",
 	],
+	AMOUNT_CHANGED: [
+		"To‘lov summasi o‘zgardi. Yangi summani tekshiring.",
+		"Сумма оплаты изменилась. Проверьте новую сумму.",
+	],
+	ATTEMPT_CLOSED: [
+		"To‘lov holati o‘zgardi. Yangi holatni tekshiring.",
+		"Состояние оплаты изменилось. Проверьте его.",
+	],
+	NOTHING_DUE: [
+		"Bu buyurtma uchun hozir to‘lov kerak emas.",
+		"Этот заказ сейчас не нужно оплачивать.",
+	],
+	ORDER_CLOSED: ["Buyurtma yopilgan.", "Заказ уже закрыт."],
+	RECEIPT_ALREADY_SENT: [
+		"Bu to‘lov uchun chek avval yuborilgan. Do‘kon uni tekshiradi.",
+		"Чек для этого платежа уже отправлен. Магазин его проверит.",
+	],
+	INVALID_IMAGE: [
+		"Rasm o‘qilmadi. Boshqa rasm tanlang.",
+		"Не удалось прочитать фото. Выберите другое.",
+	],
 	TOO_MANY_ORDERS: [
 		"Tasdiqlanmagan buyurtmalaringiz ko‘p. Do‘kon javobini kuting.",
 		"У вас много неподтверждённых заказов. Дождитесь ответа магазина.",

@@ -1,10 +1,17 @@
 import { Minus, Plus } from "lucide-react";
 import { cn } from "./cn";
 
+export { imageTypes } from "./components";
 export {
+	Banknote,
 	Check,
 	ChevronRight,
+	Copy,
+	CopyCheck,
+	CreditCard,
 	Expand,
+	Hourglass,
+	ImagePlus,
 	LayoutGrid,
 	Link as LinkIcon,
 	Package,
@@ -17,6 +24,7 @@ export {
 	Truck,
 	WifiOff,
 } from "lucide-react";
+
 export function Quantity({
 	value,
 	onChange,

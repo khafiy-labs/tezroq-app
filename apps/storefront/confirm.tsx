@@ -12,6 +12,7 @@ import {
 } from "./buyer";
 import { delivers, deliveryFee } from "./checkout";
 import type { Product } from "./main";
+import { MethodPicker } from "./payment";
 import { problemText } from "./problems";
 import {
 	amount,
@@ -69,6 +70,7 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 	const [error, setError] = useState<BuyerError>();
 	const [attempt, setAttempt] = useState(0);
 	const [busy, setBusy] = useState(false);
+	const [method, setMethod] = useState<PaymentChoice["method"]>();
 	const sending = useRef(false);
 	const delivery = delivers(form, store);
 	const order = useMemo(
@@ -112,6 +114,9 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 		});
 		return () => controller.abort();
 	}, [order, slug, attempt]);
+	// An older server sends no list, and then the order is in cash as before.
+	const methods = quote?.payment_methods?.filter((m) => m.method !== "click");
+	const choice = methods?.find((m) => m.method === method) ?? methods?.[0];
 	const ready = canOrder ? !!quote : changes?.length === 0;
 	const checking = !ready && !error && !changes?.length;
 	const again = () => setAttempt((n) => n + 1);
@@ -125,7 +130,12 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 		try {
 			await placeOrder(
 				slug,
-				JSON.stringify({ ...order, pricing_revision: quote.pricing_revision }),
+				JSON.stringify({
+					...order,
+					payment_method: choice?.method,
+					payment_version: choice?.version,
+					pricing_revision: quote.pricing_revision,
+				}),
 			);
 			haptic.success();
 			basket.clear();
@@ -171,7 +181,17 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 						}),
 					),
 			};
-		if (!error) return;
+		if (!error)
+			return methods?.length === 0
+				? {
+						title: ru ? "Оплата недоступна" : "To‘lov usuli yo‘q",
+						text: ru
+							? "Магазин сейчас не принимает оплату. Корзина сохранится."
+							: "Do‘kon hozir to‘lov qabul qilmayapti. Savatcha saqlanib turadi.",
+						button: ru ? "Проверить снова" : "Qayta tekshirish",
+						act: again,
+					}
+				: undefined;
 		if (error.code === "INSUFFICIENT_STOCK") {
 			const short = error.fields.flatMap((f) => {
 				const line = lines.find((l) => l.variant === f.variant_id);
@@ -227,7 +247,13 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 				button: repeat,
 				act: again,
 			};
-		if (error.code === "PRICE_CHANGED")
+		if (
+			[
+				"PRICE_CHANGED",
+				"PAYMENT_METHOD_CHANGED",
+				"PAYMENT_METHOD_UNAVAILABLE",
+			].includes(error.code)
+		)
 			return {
 				title: ru ? "Условия изменились" : "Shartlar o‘zgardi",
 				text: problemText(error, ru),
@@ -385,7 +411,7 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 						{money(quote ? BigInt(quote.total_minor) : goods + fee, ru)}
 					</span>
 				</div>
-				{advance > 0n && (
+				{advance > 0n && !choice && (
 					<div className={row}>
 						{ru ? "Аванс" : "Avans"}
 						<span className={amount + " font-semibold"}>
@@ -394,15 +420,24 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 					</div>
 				)}
 			</section>
-			<p className="m-0 px-1 text-[15px]/5.5 text-muted">
-				{canOrder
-					? ru
-						? "В приложении оплата не принимается. Способ оплаты магазин согласует с вами."
-						: "Ilovada to‘lov olinmaydi. To‘lov usulini do‘kon siz bilan kelishadi."
-					: ru
+			{quote && methods && choice && (
+				<MethodPicker
+					methods={methods}
+					value={choice}
+					total={BigInt(quote.total_minor)}
+					// Another method after a lost answer would send a second order.
+					locked={busy || error?.status === 0}
+					ru={ru}
+					onChange={setMethod}
+				/>
+			)}
+			{!canOrder && (
+				<p className="m-0 px-1 text-[15px]/5.5 text-muted">
+					{ru
 						? `Аккаунт Telegram не определён, поэтому заказ отправить нельзя. Черновик останется ${place.ru} без контактных данных.`
 						: `Telegram akkauntingiz aniqlanmadi, shuning uchun buyurtma yuborilmaydi. Qoralama ${place.uz}, kontakt va manzilsiz saqlanadi.`}
-			</p>
+				</p>
+			)}
 			<BottomBar>
 				{retry ? (
 					<Action onClick={quote ? () => void submit() : again}>

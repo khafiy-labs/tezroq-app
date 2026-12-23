@@ -336,7 +336,7 @@ API bazasi `/api/v1`. Quyida `S` sotuvchi uchun `/stores/{store_id}`, `P` xarido
 | Sotuvchi | GET/POST S/orders, GET S/orders/{id}, POST S/orders/{id}/transitions | orders.read, orders.create yoki orders.transition |
 | Xaridor | GET P/me/orders, GET P/me/orders/{id} | O‘z buyurtmasi |
 | To‘lov | POST S/orders/{id}/payments, POST S/payments/{id}/refunds | payments.record yoki refunds.create |
-| To‘lov usuli ([tartib](payments.md)) | GET S/payment-methods, PATCH S/payment-methods/{method}, POST P/me/orders/{id}/payment-attempts | finance.read, finance.settings yoki o‘z buyurtmasi |
+| To‘lov usuli ([tartib](payments.md)) | GET S/payment-methods, PATCH S/payment-methods/{method}, POST P/me/orders/{id}/payment-attempts, GET/POST P/me/orders/{id}/payment-attempts/{attempt}/receipt | finance.read, finance.settings yoki o‘z buyurtmasi |
 | Integratsiya | POST /webhooks/payments/{provider}/{merchant_ref}, /webhooks/telegram/{bot_ref} | Provider bo‘yicha tekshirilgan so‘rov |
 | Mijoz, moliya | GET S/customers, GET S/journal, POST S/expenses | Resurs bo‘yicha ruxsat |
 | Hisobot | GET S/reports/sales, POST S/exports, GET S/jobs/{id} | reports.read yoki exports.create |

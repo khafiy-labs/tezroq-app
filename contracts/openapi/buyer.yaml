@@ -106,6 +106,7 @@ paths:
                         total_minor: {type: string}
                         created_at: {type: string, format: date-time}
                         lines: {$ref: '#/components/schemas/Lines'}
+                        payment: {$ref: '#/components/schemas/PaymentSummary'}
                   next_cursor: {type: [string, 'null']}
         default: {$ref: '#/components/responses/Error'}
   /shop/{slug}/me/orders/{id}:
@@ -155,6 +156,43 @@ paths:
         '200': {description: The attempt that exists already, content: {application/json: {schema: {$ref: '#/components/schemas/PaymentAttempt'}}}}
         '201': {description: New attempt, content: {application/json: {schema: {$ref: '#/components/schemas/PaymentAttempt'}}}}
         default: {$ref: '#/components/responses/Error'}
+  /shop/{slug}/me/orders/{id}/payment-attempts/{attempt}/receipt:
+    parameters:
+      - {$ref: '#/components/parameters/Slug'}
+      - {$ref: '#/components/parameters/TelegramUser'}
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {name: attempt, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Send the receipt of an own transfer. The seller must still check that the money came
+      description: >
+        Raw image up to 10 MiB, 8192 per side and 16 million pixels. The attempt becomes pending_review and takes no
+        other image. The same image again gets 200, another one gets RECEIPT_ALREADY_SENT. AMOUNT_CHANGED, ATTEMPT_CLOSED and
+        NOTHING_DUE mean that the client must read the order again. An unfinished upload is deleted.
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          image/jpeg: {}
+          image/png: {}
+          image/webp: {}
+      responses:
+        '200': {description: The attempt already has this image, content: {application/json: {schema: {$ref: '#/components/schemas/PaymentAttempt'}}}}
+        '201': {description: Receipt saved for the review, content: {application/json: {schema: {$ref: '#/components/schemas/PaymentAttempt'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    get:
+      summary: Temporary private links to the own receipt
+      responses:
+        '200':
+          description: The links expire after 30 minutes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, preview_url]
+                properties:
+                  url: {type: string, format: uri}
+                  preview_url: {type: string, format: uri}
+        default: {$ref: '#/components/responses/Error'}
 components:
   securitySchemes:
     session: {type: apiKey, in: cookie, name: __Host-session, description: Cookie from /auth/telegram. A seller session is refused}
@@ -172,8 +210,9 @@ components:
       description: >
         INVALID_JSON (400), UNAUTHORIZED (401), INVALID_ORIGIN (403), NOT_FOUND (404), PRICE_CHANGED, INSUFFICIENT_STOCK,
         PRODUCT_UNAVAILABLE, STORE_CLOSED, PAYMENT_METHOD_UNAVAILABLE, PAYMENT_METHOD_CHANGED, ORDER_CLOSED, NOTHING_DUE,
-        IDEMPOTENCY_KEY_REUSED or REQUEST_IN_PROGRESS (409), INVALID_FIELD or
-        INVALID_REQUEST (422), TOO_MANY_ORDERS or RATE_LIMITED (429)
+        RECEIPT_ALREADY_SENT, ATTEMPT_CLOSED, AMOUNT_CHANGED,
+        IDEMPOTENCY_KEY_REUSED or REQUEST_IN_PROGRESS (409), INVALID_FIELD, INVALID_IMAGE or
+        INVALID_REQUEST (422), TOO_MANY_ORDERS, UPLOAD_LIMIT or RATE_LIMITED (429), MEDIA_UNAVAILABLE (503)
       content:
         application/json:
           schema:
@@ -219,6 +258,18 @@ components:
         status: {type: string, enum: [open, pending_review, accepted, rejected, cancelled]}
         amount_minor: {type: string, example: '45000000'}
         currency: {type: string, example: UZS}
+        reason: {type: string, description: Why the store refused the receipt. Empty otherwise}
+        submitted_at: {type: [string, 'null'], format: date-time, description: When the buyer sent the receipt}
+    PaymentSummary:
+      type: object
+      description: The first five fields of OrderPayment
+      required: [method, status, due_minor, paid_minor, refunded_minor]
+      properties:
+        method: {type: [string, 'null']}
+        status: {type: string, enum: [unpaid, pending_review, partial, paid, rejected, refunded]}
+        due_minor: {type: string}
+        paid_minor: {type: string}
+        refunded_minor: {type: string}
     OrderPayment:
       type: object
       description: Independent of the order status. The terms are those of the checkout, also after the store changes its settings

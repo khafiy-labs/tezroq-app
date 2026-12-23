@@ -31,8 +31,26 @@ the buyer of the order reads the full account, and only while a payment is due.
 `payment_attempts` holds the tries of a buyer. An attempt is not a receipt and
 never makes an order paid. Money is recorded only in `payments`, with the
 method `bank` for a transfer. The server sets the amount. An order has at most
-one attempt that is `open` or `pending_review`. This release only opens and
-cancels attempts. The upload of a receipt and its review set the other states.
+one attempt that is `open` or `pending_review`. The upload of a receipt moves
+`open` to `pending_review`. The review of the store sets the other states.
+
+## Receipts
+
+`POST .../payment-attempts/{attempt}/receipt` takes one raw JPEG, PNG or WebP
+image, up to 10 MiB. The server decodes it, so a wrong type is refused. The image
+goes to the private media bucket, and `payment_attempts` keeps its ID and hash.
+Only the buyer of the order can send it or get its temporary links.
+
+The amount is that of the attempt. When another payment changed it, the server
+answers `AMOUNT_CHANGED`, and the buyer sees the new amount first. The same image
+sent again finds the same attempt, so a lost answer is safe to repeat. A sent
+receipt cannot be replaced. After a refusal the buyer opens a new attempt.
+
+An upload has a lease of two minutes. A failed one expires at once, a lost one
+after an hour, and then the media cleanup deletes its objects.
+
+A receipt does not extend the stock hold of the order. If the hold ends during
+the review, the recorded payment asks the store to check the stock again.
 
 ## Payment status
 
@@ -53,6 +71,6 @@ rest of the total. A closed order has nothing due.
 ## Rollback
 
 Turn a method off to stop new orders with it. The previous API works with
-migrations 060 and 061 applied, so go back to its image and keep the schema.
+migrations 060 to 062 applied, so go back to its image and keep the schema.
 Down removes the settings, the attempts and the terms of the orders. Take a
 backup before it.

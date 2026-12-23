@@ -11,6 +11,7 @@
 		"./components": "./components.tsx",
 		"./form-schema": "./form-schema.ts",
 		"./format": "./format.ts",
+		"./image-shrink": "./image-shrink.ts",
 		"./inputs": "./inputs.tsx",
 		"./icons": "./icons.tsx",
 		"./order": "./order.tsx",
