@@ -1,8 +1,11 @@
 import { useRouter } from "@tanstack/react-router";
+import { ArrowRight, Check, Mail, MailCheck } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import logo from "./assets/tijoratchi-wordmark-reverse.svg";
 import pattern from "./assets/tijoratchi-pattern.svg";
+import symbol from "./assets/tijoratchi-symbol.svg";
 import { Button } from "./button";
+import { cn } from "./cn";
 import { controlClass, fieldLabel } from "./components";
 import { ProviderButtons, useProviders } from "./providers";
 import { request, takePage } from "./session";
@@ -39,15 +42,7 @@ const providerFailures: Record<string, [string, string]> = {
  * Email login. The link opens the API page /login, which sets the session
  * cookie, so this screen checks the session again when its window gets focus.
  */
-function EmailSignIn({
-	ru,
-	secondary,
-	onReady,
-}: {
-	ru: boolean;
-	secondary: boolean;
-	onReady: () => void;
-}) {
+function EmailSignIn({ ru, onReady }: { ru: boolean; onReady: () => void }) {
 	const [email, setEmail] = useState("");
 	const [sent, setSent] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -88,8 +83,11 @@ function EmailSignIn({
 
 	if (sent)
 		return (
-			<div>
-				<output className="mb-3 block text-muted">
+			<div className="grid justify-items-start gap-4">
+				<span className="grid size-12 place-items-center rounded-full bg-success-soft text-success">
+					<MailCheck aria-hidden="true" strokeWidth={1.8} className="size-6" />
+				</span>
+				<output className="block text-ink">
 					{ru
 						? `Ссылка отправлена на ${sent}. Откройте её в этом браузере, нажмите «Kirish» и вернитесь сюда. Ссылка действует 10 минут.`
 						: `Havola ${sent} manziliga yuborildi. Uni shu brauzerda oching, «Kirish» ni bosing va shu oynaga qayting. Havola 10 daqiqa ishlaydi.`}
@@ -108,7 +106,7 @@ function EmailSignIn({
 					</Button>
 				</div>
 				{waiting && (
-					<p role="alert" className="type-small text-danger">
+					<p role="alert" className="m-0 type-small text-danger">
 						{ru
 							? "Вход ещё не выполнен. Сначала откройте ссылку из письма."
 							: "Hali kirilmagan. Avval xatdagi havolani oching."}
@@ -126,25 +124,34 @@ function EmailSignIn({
 		>
 			<label className={fieldLabel}>
 				<span className="text-ink">{ru ? "Электронная почта" : "Email"}</span>
-				<input
-					className={controlClass}
-					type="email"
-					name="email"
-					autoComplete="email"
-					maxLength={254}
-					required
-					value={email}
-					onChange={(e) => setEmail(e.target.value)}
-				/>
+				<span className="relative mt-1.5 block">
+					<Mail
+						aria-hidden="true"
+						strokeWidth={1.8}
+						className="pointer-events-none absolute start-3.5 top-1/2 size-5 -translate-y-1/2 text-muted"
+					/>
+					<input
+						className={cn(controlClass, "mt-0 min-h-12 ps-11")}
+						placeholder={ru ? "name@example.com" : "ism@example.com"}
+						type="email"
+						name="email"
+						autoComplete="email"
+						maxLength={254}
+						required
+						value={email}
+						onChange={(e) => setEmail(e.target.value)}
+					/>
+				</span>
 			</label>
 			<Button
 				type="submit"
-				variant={secondary ? "secondary" : "primary"}
 				size="block"
+				className="min-h-12"
 				disabled={busy}
 				aria-busy={busy}
 			>
 				{ru ? "Получить ссылку" : "Havola olish"}
+				<ArrowRight aria-hidden="true" className="size-5" />
 			</Button>
 			{failure !== undefined && (
 				<p role="alert" className="m-0 type-small text-danger">
@@ -154,6 +161,11 @@ function EmailSignIn({
 							: "Xat yuborilmadi. Keyinroq urinib ko‘ring")}
 				</p>
 			)}
+			<p className="m-0 type-small text-muted">
+				{ru
+					? "Пароль не нужен. Мы отправим ссылку для входа, она действует 10 минут."
+					: "Parol kerak emas. Kirish havolasini yuboramiz, u 10 daqiqa ishlaydi."}
+			</p>
 		</form>
 	);
 }
@@ -213,52 +225,84 @@ export function SignInPage({
 					</p>
 				</div>
 			</aside>
-			<main className="grid min-w-0 grid-rows-[auto_1fr] gap-6 px-4 pt-4 pb-10 lg:px-6">
+			<main className="relative isolate grid min-w-0 grid-rows-[auto_1fr] gap-6 overflow-hidden px-4 pt-4 pb-10 lg:px-6">
+				<div
+					aria-hidden="true"
+					className="absolute inset-0 -z-10 bg-radial-[at_100%_100%] from-accent-soft to-transparent to-60%"
+				/>
+				<div
+					aria-hidden="true"
+					className="absolute inset-0 -z-10 bg-ink opacity-40"
+					style={{
+						maskImage: `url("${pattern}"), radial-gradient(circle at 50% 50%, transparent 20rem, #000 42rem)`,
+						maskComposite: "intersect",
+					}}
+				/>
 				<div className="flex justify-end gap-3">{children}</div>
-				<div className="mx-auto grid w-full max-w-95 content-start gap-5 lg:content-center lg:pb-15">
-					<h1 className="m-0 type-title-lg text-ink">
-						{ru ? "Вход" : "Kirish"}
-					</h1>
-					{failure && (
-						<p
-							role="alert"
-							className="m-0 rounded-sm bg-danger-soft px-3.5 py-2.5 type-small text-danger"
-						>
-							{failure}
-						</p>
-					)}
-					{ready ? (
-						failure && (
-							<Button size="block" onClick={leave}>
-								{ru ? "Вернуться в панель" : "Adminkaga qaytish"}
-							</Button>
-						)
-					) : checking || providers.isPending ? (
-						<output className="text-muted">
-							{ru ? "Проверяем вход…" : "Kirish tekshirilmoqda…"}
-						</output>
-					) : (
-						<>
-							{!!items.length && (
-								<>
-									<ProviderButtons items={items} ru={ru} />
-									<div className="flex items-center gap-3 type-small text-muted before:h-px before:flex-1 before:bg-divider after:h-px after:flex-1 after:bg-divider">
-										{ru
-											? "или по ссылке из письма"
-											: "yoki email havolasi bilan"}
-									</div>
-								</>
-							)}
-							<EmailSignIn
-								ru={ru}
-								secondary={!!items.length}
-								onReady={() => {
-									setCode(null);
-									onSignedIn();
-								}}
-							/>
-						</>
-					)}
+				<div className="mx-auto grid w-full max-w-110 content-start gap-6 lg:content-center">
+					<div className="grid gap-5 rounded-lg border border-divider bg-panel p-5 shadow-pop sm:p-8">
+						<img src={symbol} alt="" className="hidden size-11 lg:block" />
+						<div>
+							<h1 className="m-0 type-title-lg text-ink">
+								{ru ? "Добро пожаловать" : "Xush kelibsiz"}
+							</h1>
+							<p className="mt-1.5 mb-0 text-muted">
+								{ru
+									? "Войдите, чтобы управлять магазином. При первом входе аккаунт создаётся сам."
+									: "Do‘konni boshqarish uchun kiring. Birinchi kirishda hisob o‘zi ochiladi."}
+							</p>
+						</div>
+						{failure && (
+							<p
+								role="alert"
+								className="m-0 rounded-sm bg-danger-soft px-3.5 py-2.5 type-small text-danger"
+							>
+								{failure}
+							</p>
+						)}
+						{ready ? (
+							failure && (
+								<Button size="block" onClick={leave}>
+									{ru ? "Вернуться в панель" : "Adminkaga qaytish"}
+								</Button>
+							)
+						) : checking || providers.isPending ? (
+							<output className="text-muted">
+								{ru ? "Проверяем вход…" : "Kirish tekshirilmoqda…"}
+							</output>
+						) : (
+							<>
+								{!!items.length && (
+									<>
+										<ProviderButtons items={items} ru={ru} />
+										<div className="flex items-center gap-3 type-small text-muted before:h-px before:flex-1 before:bg-divider after:h-px after:flex-1 after:bg-divider">
+											{ru
+												? "или по ссылке из письма"
+												: "yoki email havolasi bilan"}
+										</div>
+									</>
+								)}
+								<EmailSignIn
+									ru={ru}
+									onReady={() => {
+										setCode(null);
+										onSignedIn();
+									}}
+								/>
+							</>
+						)}
+					</div>
+					<ul className="m-0 flex list-none flex-wrap justify-center gap-x-4 gap-y-2 p-0 type-small text-muted">
+						{(ru
+							? ["Без пароля", "Несколько магазинов", "Работает в Telegram"]
+							: ["Parolsiz kirish", "Bir nechta do‘kon", "Telegramda ishlaydi"]
+						).map((text) => (
+							<li key={text} className="flex items-center gap-1.5">
+								<Check aria-hidden="true" className="size-4 text-link" />
+								{text}
+							</li>
+						))}
+					</ul>
 				</div>
 			</main>
 		</div>
