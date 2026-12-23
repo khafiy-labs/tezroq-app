@@ -80,6 +80,13 @@ for (const width of [1440, 768, 390, 360])
 		);
 		for (const middle of middles)
 			expect(Math.abs(middle - middles[0])).toBeLessThanOrEqual(1);
+		// Phones keep the 44px targets.
+		for (const item of [
+			button(page, "Yangilash"),
+			page.getByRole("link", { name: "Yangi mahsulot" }),
+		])
+			expect((await item.boundingBox())?.height).toBe(width < 768 ? 44 : 36);
+		await shot(page, `mahsulotlar-${width}`);
 		// The last column opens the product without a scroll of the table.
 		const edit = rows.nth(1).getByRole("link", { name: "Tahrirlash" });
 		await expect(edit).toHaveAttribute("href", "/products/2");

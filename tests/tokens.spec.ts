@@ -91,6 +91,17 @@ test("built admin applies tokens in both themes", async ({ page }) => {
 		document.documentElement.dataset.theme = "dark";
 	});
 	expect(await accent()).toBe(hex("accent", "dark"));
+	const fills = await page.evaluate(() =>
+		["", "-hover", "-active"].map((state) =>
+			getComputedStyle(document.documentElement)
+				.getPropertyValue(`--button-primary${state}`)
+				.trim(),
+		),
+	);
+	for (const fill of fills)
+		expect(contrast(fill, hex("on-accent", "dark"))).toBeGreaterThanOrEqual(
+			4.5,
+		);
 	await expect(page.locator("html")).toHaveCSS("scrollbar-width", "none");
 	await expect(page.locator("nav > div").first()).toHaveCSS(
 		"scrollbar-width",

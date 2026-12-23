@@ -371,7 +371,7 @@ export function mount(
 							showStore ? "shrink-0" : "me-auto",
 							compact
 								? "md:justify-center"
-								: "md:justify-between md:ps-6 md:pe-3",
+								: "md:justify-between md:ps-4 md:pe-3",
 						)}
 					>
 						{/* The wordmark must not be narrower than 90px, so tight places show the symbol. */}
