@@ -18,7 +18,7 @@
 
 P0 da qo‘lda tasdiqlanadigan naqd va bank to‘lovi, sinov provayderi hamda takroriy callback testi ishlaydi. Haqiqiy pul yechish, fiskal chek, soliq hisoboti va tijoriy tarif narxlari bu relizga kirmaydi. Sotuvchining mijozdan olgan puli va Tezroq obunasi alohida hisoblanadi.
 
-Dastlabki qarorlar — alohida Git monorepo, bitta PostgreSQL klasteri, umumiy Telegram bot, UZS, uz-Latn va ru, do‘kon uchun standart vaqt zonasi `Asia/Tashkent`. Valyuta, til va vaqt zonasi konfiguratsiyada saqlanadi. Bu qiymatlar va quyidagi ishlash ko‘rsatkichlari loyiha taklifidir. Ular sinov natijasi hisoblanmaydi.
+Dastlabki qarorlar — alohida Git monorepo, bitta PostgreSQL klasteri, umumiy Telegram bot va ixtiyoriy do‘kon boti ([bots.md](bots.md)), UZS, uz-Latn va ru, do‘kon uchun standart vaqt zonasi `Asia/Tashkent`. Valyuta, til va vaqt zonasi konfiguratsiyada saqlanadi. Bu qiymatlar va quyidagi ishlash ko‘rsatkichlari loyiha taklifidir. Ular sinov natijasi hisoblanmaydi.
 
 ## 2. Arxitektura va texnologiyalar
 

@@ -94,6 +94,7 @@ func checkRegression(t *testing.T, url, shop string, run func(*testing.T, string
 			t.Run("login providers", func(t *testing.T) { checkProviders(t, runtime, u.String()) })
 			t.Run("stream", func(t *testing.T) { checkStream(t, runtime, u.String()) })
 			t.Run("support", func(t *testing.T) { checkSupport(t, runtime, u.String()) })
+			t.Run("bots", func(t *testing.T) { checkBots(t, runtime, u.String()) })
 		}
 		if role == Worker {
 			u.User = urlpkg.User("postgres")

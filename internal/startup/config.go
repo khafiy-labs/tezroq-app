@@ -1,6 +1,7 @@
 package startup
 
 import (
+	"encoding/base64"
 	"errors"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
 	"log"
@@ -9,7 +10,9 @@ import (
 
 type Config struct {
 	Env, Database, Replicas, Token string
-	Send                           integrations.Send
+	// BotKey encrypts the tokens of the store bots. Nil disables them.
+	BotKey []byte
+	Send   integrations.Send
 }
 
 func Load() (Config, error) {
@@ -24,6 +27,13 @@ func Load() (Config, error) {
 	}
 	if c.Token == "" {
 		log.Print("Telegram delivery and login disabled")
+	}
+	if raw := os.Getenv("BOT_TOKEN_KEY"); raw == "" {
+		log.Print("store bots disabled")
+	} else if key, err := base64.StdEncoding.DecodeString(raw); err != nil || len(key) != 32 {
+		return c, errors.New("BOT_TOKEN_KEY must be 32 bytes in base64")
+	} else {
+		c.BotKey = key
 	}
 	switch os.Getenv("LOGIN_MAIL") {
 	case "":

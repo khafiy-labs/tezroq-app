@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
@@ -35,11 +36,12 @@ type handler struct {
 	stores store.Handler
 	// admin is the path of the admin panel, where an opened store continues.
 	admin string
+	bots  *bot.Service
 }
 
 // Register mounts the routes of platform admins. Everyone else gets 404.
-func Register(r chi.Router, stores store.Handler, admin string) {
-	h := handler{stores.AnyStore(), admin}
+func Register(r chi.Router, stores store.Handler, admin string, bots *bot.Service) {
+	h := handler{stores.AnyStore(), admin, bots}
 	r.Route("/api/v1/platform", func(r chi.Router) {
 		r.Get("/overview", h.overview)
 		r.Get("/stores", h.list)
@@ -49,13 +51,26 @@ func Register(r chi.Router, stores store.Handler, admin string) {
 		r.Post("/stores/{id}/resume", h.resume)
 		r.Post("/stores/{id}/access", h.open)
 		r.Delete("/access", h.close)
+		r.Get("/stores/{id}/bot", h.bot)
+		r.Put("/stores/{id}/bot", h.connect)
+		r.Post("/stores/{id}/bot/sync", h.sync)
+		r.Delete("/stores/{id}/bot", h.disconnect)
 	})
 }
 
 // run answers 404 before fn for a user who is not a platform admin. The
 // database functions repeat this check.
 func (h handler) run(w http.ResponseWriter, r *http.Request, write bool, fn func(pgx.Tx, *login.Seller) (any, error)) {
-	h.stores.SellerStatus(w, r, write, http.StatusOK, func(tx pgx.Tx, _ string, s *login.Seller) (any, error) {
+	out, err := h.tx(r, write, fn)
+	if err != nil {
+		store.Fail(w, err)
+		return
+	}
+	api.JSON(w, http.StatusOK, out)
+}
+
+func (h handler) tx(r *http.Request, write bool, fn func(pgx.Tx, *login.Seller) (any, error)) (any, error) {
+	return h.stores.SellerTx(r, write, func(tx pgx.Tx, _ string, s *login.Seller) (any, error) {
 		var ok bool
 		if err := tx.QueryRow(r.Context(), "SELECT tezroq.platform_actor()").Scan(&ok); err != nil {
 			return nil, err

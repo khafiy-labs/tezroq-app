@@ -1,0 +1,143 @@
+openapi: 3.1.0
+info:
+  title: Tezroq store bots
+  description: >
+    Each store can have its own Telegram bot. A platform admin connects it with platform.yaml.
+    A seller edits its public texts here. No response contains the token.
+  version: 1.0.0
+servers: [{url: /api/v1}]
+security: [{seller: []}]
+paths:
+  /shop-bots/{bot_id}:
+    get:
+      operationId: shopOfBot
+      summary: Find the store that a bot opens in the Mini App (public, no pagination)
+      security: []
+      parameters:
+        - {name: bot_id, in: path, required: true, schema: {type: string, pattern: '^[1-9][0-9]{0,15}$', example: '7123456789'}}
+      responses:
+        '200':
+          description: Public slug of the store
+          content: {application/json: {schema: {type: object, required: [slug], properties: {slug: {type: string, example: atlas}}}}}
+        '404':
+          description: BOT_NOT_FOUND (no store has this bot)
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '503':
+          description: BOTS_BUSY
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+  /stores/{store_id}/bot:
+    parameters:
+      - {name: store_id, in: path, required: true, description: The active store of the session, schema: {type: string, format: uuid}}
+    get:
+      operationId: getStoreBot
+      summary: Bot of the active store (store.read, no pagination)
+      responses:
+        '200': {$ref: '#/components/responses/Bot'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+    patch:
+      operationId: updateStoreBot
+      summary: Change the public texts and the photo of the bot (store.settings_update)
+      description: >
+        A missing field keeps its value. The API saves the change first and then sends it to Telegram.
+        If Telegram refuses a part, the response is 200 with pending and sync_error.
+        A request with only expected_version sends the pending items again.
+      parameters:
+        - {name: Origin, in: header, required: true, description: Must equal LOGIN_ORIGIN (CSRF check for writes), schema: {type: string, format: uri}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_version]
+              properties:
+                expected_version: {type: integer, format: int64, minimum: 1}
+                name_uz: {type: string, minLength: 1, maxLength: 64, description: Name for every language without its own text}
+                name_ru: {type: string, maxLength: 64}
+                short_uz: {type: string, maxLength: 120, description: Text in the profile of the bot}
+                short_ru: {type: string, maxLength: 120}
+                description_uz: {type: string, maxLength: 512, description: Text in an empty chat}
+                description_ru: {type: string, maxLength: 512}
+                welcome_uz: {type: string, maxLength: 1000, description: Answer to /start. Empty gives the standard text}
+                welcome_ru: {type: string, maxLength: 1000}
+                menu_text: {type: string, minLength: 1, maxLength: 32, description: Text of the menu button}
+                photo_media: {type: string, format: uuid, description: 'Finished upload of the caller, or the current photo'}
+      responses:
+        '200': {$ref: '#/components/responses/Bot'}
+        '400':
+          description: INVALID_JSON
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422':
+          description: INVALID_BOT with the field
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '503':
+          description: BOTS_DISABLED (the API has no BOT_TOKEN_KEY)
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+components:
+  securitySchemes:
+    seller: {type: apiKey, in: cookie, name: __Host-session}
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code]
+          properties:
+            code: {type: string}
+            field: {type: string}
+    Bot:
+      type: object
+      required: [bot_id, username, app_url, has_main_app, version, menu_text, pending, sync_error, synced_at, retry_at]
+      properties:
+        bot_id: {type: string, example: '7123456789'}
+        username: {type: string, example: atlas_bot}
+        app_url: {type: string, format: uri, description: Address for the Main Mini App in BotFather}
+        has_main_app: {type: boolean, description: Links with startapp work only with a Main Mini App}
+        version: {type: integer, format: int64}
+        name_uz: {type: string}
+        name_ru: {type: string}
+        short_uz: {type: string}
+        short_ru: {type: string}
+        description_uz: {type: string}
+        description_ru: {type: string}
+        welcome_uz: {type: string}
+        welcome_ru: {type: string}
+        menu_text: {type: string}
+        photo_media: {type: string, description: Empty without a photo from Tezroq}
+        photo_url: {type: string, description: Valid for five minutes. Empty without a photo}
+        synced_at: {type: [string, 'null'], format: date-time}
+        sync_error: {type: string, enum: ['', BOT_TOKEN_REVOKED, BOT_RATE_LIMITED, BOT_REJECTED, BOT_UNAVAILABLE]}
+        retry_at: {type: [string, 'null'], format: date-time}
+        pending: {type: array, items: {type: string}, description: Items that Telegram does not have yet}
+  responses:
+    Bot:
+      description: Bot of the store. Null without a bot
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [bot]
+            properties:
+              bot: {oneOf: [{$ref: '#/components/schemas/Bot'}, {type: 'null'}]}
+    Unauthorized:
+      description: UNAUTHORIZED (active seller session required)
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    Forbidden:
+      description: FORBIDDEN, STORE_SUSPENDED for a change, or a wrong Origin
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    NotFound:
+      description: STORE_NOT_FOUND (not the active store), or BOT_NOT_FOUND for a change without a bot
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    Conflict:
+      description: STORE_NOT_SELECTED, or STALE_BOT after a parallel change
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}

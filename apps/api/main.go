@@ -11,6 +11,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations/webhook"
 	"github.com/khafiy-labs/tezroq-app/internal/modules/quote"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/operator"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/organization"
@@ -136,7 +137,11 @@ func main() {
 			}
 		})
 	}
-	routes(handler, &svc, stores, api)
+	bots := &bot.Service{DB: pool, Key: cfg.BotKey, Origin: origin, Shared: sharedBot(cfg.Token), Media: stores.Media}
+	svc.BotBuyer = func(ctx context.Context, id, raw string, now time.Time) (string, []byte, error) {
+		return bots.Buyer(ctx, bot.ParseID(id), raw, now)
+	}
+	routes(handler, &svc, stores, bots, api)
 	server := newServer(ctx, handler)
 
 	startup.Go(&tasks, stop, func() {
@@ -156,17 +161,25 @@ func main() {
 
 // routes mounts every API route. contract_test.go compares them with
 // contracts/openapi.
-func routes(r chi.Router, svc *login.Service, stores store.Handler, api apiConfig) {
+func routes(r chi.Router, svc *login.Service, stores store.Handler, bots *bot.Service, api apiConfig) {
 	svc.Register(r)
-	r.Post("/api/v1/webhooks/telegram/{bot_ref}", webhook.Telegram(stores.DB, api.bot, api.secret))
+	r.Post("/api/v1/webhooks/telegram/{bot_ref}", webhook.Telegram(stores.DB, api.bot, api.secret, bots))
 	r.Post("/api/v1/organizations", organization.Create(stores.DB, stores.Origin))
 	stores.Register(r)
+	bot.Register(r, stores, bots)
 	catalog.Register(r, stores)
 	cart.Register(r, stores)
 	quote.Register(r, stores)
 	inventory.Register(r, stores)
 	payment.Register(r, stores, api.sandbox)
-	operator.Register(r, stores, api.admin)
+	operator.Register(r, stores, api.admin, bots)
+}
+
+// sharedBot reads the bot ID, which is the first part of every token.
+func sharedBot(token string) int64 {
+	id, _, _ := strings.Cut(token, ":")
+	n, _ := strconv.ParseInt(id, 10, 64)
+	return n
 }
 
 func newServer(ctx context.Context, h http.Handler) *http.Server {

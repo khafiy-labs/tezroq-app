@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
 
@@ -28,6 +29,12 @@ type update struct {
 		From struct{ ID int64 }
 		Data string
 	} `json:"callback_query"`
+	Message *message `json:"message"`
+}
+
+func read(w http.ResponseWriter, r *http.Request) (u update, ok bool) {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	return u, err == nil && json.Unmarshal(raw, &u) == nil && u.ID != nil && *u.ID >= 0
 }
 
 // Telegram resends every update that does not get a 2xx answer, so anything
@@ -53,17 +60,21 @@ func answer(w http.ResponseWriter, callback, text string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"method": "answerCallbackQuery", "callback_query_id": callback, "text": text})
 }
 
-func Telegram(pool *pgxpool.Pool, ref, secret string) http.HandlerFunc {
-	bot, parseErr := strconv.ParseInt(ref, 10, 64)
+// Telegram serves the shared bot with the ID ref. Every other ID is the bot of a store.
+func Telegram(pool *pgxpool.Pool, ref, secret string, bots *bot.Service) http.HandlerFunc {
+	shared, parseErr := strconv.ParseInt(ref, 10, 64)
 	return func(w http.ResponseWriter, r *http.Request) {
 		keys := r.Header.Values("X-Telegram-Bot-Api-Secret-Token")
-		if parseErr != nil || bot <= 0 || chi.URLParam(r, "bot_ref") != ref || secret == "" || len(keys) != 1 || subtle.ConstantTimeCompare([]byte(keys[0]), []byte(secret)) != 1 {
+		if id := bot.ParseID(chi.URLParam(r, "bot_ref")); id != 0 && len(keys) == 1 && chi.URLParam(r, "bot_ref") != ref && bots.Enabled() {
+			welcome(bots, w, r, id, keys[0])
+			return
+		}
+		if parseErr != nil || shared <= 0 || chi.URLParam(r, "bot_ref") != ref || secret == "" || len(keys) != 1 || subtle.ConstantTimeCompare([]byte(keys[0]), []byte(secret)) != 1 {
 			w.WriteHeader(401)
 			return
 		}
-		var u update
-		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-		if err != nil || json.Unmarshal(raw, &u) != nil || u.ID == nil || *u.ID < 0 {
+		u, ok := read(w, r)
+		if !ok {
 			w.WriteHeader(400)
 			return
 		}
@@ -88,10 +99,10 @@ func Telegram(pool *pgxpool.Pool, ref, secret string) http.HandlerFunc {
 		err = transaction.WithinRetryableTx(ctx, pool, func(tx pgx.Tx) error {
 			// Row level security exposes only this bot and sender.
 			if _, e := tx.Exec(ctx, `SELECT set_config('app.telegram_bot',$1,true),set_config('app.telegram_sender',$2,true)`,
-				strconv.FormatInt(bot, 10), strconv.FormatInt(c.From.ID, 10)); e != nil {
+				strconv.FormatInt(shared, 10), strconv.FormatInt(c.From.ID, 10)); e != nil {
 				return e
 			}
-			tag, e := tx.Exec(ctx, `INSERT INTO tezroq.telegram_updates(bot_id,update_id) VALUES($1,$2) ON CONFLICT DO NOTHING`, bot, *u.ID)
+			tag, e := tx.Exec(ctx, `INSERT INTO tezroq.telegram_updates(bot_id,update_id) VALUES($1,$2) ON CONFLICT DO NOTHING`, shared, *u.ID)
 			if e != nil {
 				return e
 			}
@@ -101,7 +112,7 @@ func Telegram(pool *pgxpool.Pool, ref, secret string) http.HandlerFunc {
 			}
 			var s cart.Service
 			var actor string
-			e = tx.QueryRow(ctx, `SELECT organization_id,store_id,user_id FROM tezroq.telegram_sellers WHERE bot_id=$1 AND sender_id=$2`, bot, c.From.ID).Scan(&s.Scope.OrganizationID, &s.Scope.StoreID, &actor)
+			e = tx.QueryRow(ctx, `SELECT organization_id,store_id,user_id FROM tezroq.telegram_sellers WHERE bot_id=$1 AND sender_id=$2`, shared, c.From.ID).Scan(&s.Scope.OrganizationID, &s.Scope.StoreID, &actor)
 			if errors.Is(e, pgx.ErrNoRows) {
 				return errUnlinked
 			}
@@ -115,7 +126,7 @@ func Telegram(pool *pgxpool.Pool, ref, secret string) http.HandlerFunc {
 			if frozen {
 				return errSuspended
 			}
-			key := fmt.Sprintf("telegram/%d/%d", bot, *u.ID)
+			key := fmt.Sprintf("telegram/%d/%d", shared, *u.ID)
 			status, e = s.TransitionOrder(ctx, tx, actor, key, cart.Transition{OrderID: match[1], ExpectedVersion: version, Status: "processing", Reason: "Telegram"}, cart.OrderFacts{})
 			if e != nil {
 				return e

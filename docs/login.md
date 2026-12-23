@@ -22,6 +22,8 @@ When the API answers 401, the admin panel opens the login page. After the login,
 
 The Mini App posts the raw `WebApp.initData` string in the `initData` field to
 `/api/v1/auth/telegram` within five minutes. The cookie ends after one idle hour.
+The Mini App of a store bot also sends the bot ID in the `bot` field. Its session works only in that store.
+See [store bots](bots.md).
 A Mini App identity gives no seller access. The seller login with Telegram is a separate flow.
 
 Telegram accounts on one phone share the cookies of the Mini App. Each buyer request therefore sends the

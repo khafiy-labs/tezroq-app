@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/operator"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
@@ -97,7 +98,7 @@ func checkSupport(t *testing.T, p *pgxpool.Pool, url string) {
 	router := chi.NewRouter()
 	stores := store.Handler{DB: p, Origin: platOrigin, Platform: "/platform/"}
 	stores.Register(router)
-	operator.Register(router, stores, "/admin/")
+	operator.Register(router, stores, "/admin/", &bot.Service{})
 	call := func(cookie, method, path, body string, want int) map[string]any {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
