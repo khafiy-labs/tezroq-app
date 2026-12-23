@@ -36,10 +36,15 @@ func checkCatalog(t *testing.T, p *pgxpool.Pool) {
 	}
 	var image string
 	must(tx.QueryRow(ctx, `INSERT INTO tezroq.media(organization_id,store_id,owner_id,mime,expires_at)
- VALUES($1,$2,$3,'image/png',NULL) RETURNING id`, seedAtlas, seedChil, seedMulti).Scan(&image))
+ VALUES($1,$2,$3,'image/png',now()+interval '1 hour') RETURNING id`, seedAtlas, seedChil, seedMulti).Scan(&image))
 	product.Images = []string{image}
 	full, err := w.Create(ctx, product)
 	must(err)
+	var permanent bool
+	must(tx.QueryRow(ctx, "SELECT expires_at IS NULL FROM tezroq.media WHERE id=$1", image).Scan(&permanent))
+	if !permanent {
+		t.Fatal("product media not promoted")
+	}
 	count := func(id string, want int) {
 		t.Helper()
 		var n int

@@ -97,7 +97,7 @@ func sellerRequest(w http.ResponseWriter, r *http.Request, tx pgx.Tx, user strin
 	if read && !m.Allows(access.CatalogRead) || !read && !m.Allows(access.CatalogWrite) {
 		return nil, forbidden
 	}
-	a := Writer{tx, s.OrganizationID, s.StoreID}
+	a := Writer{tx, s.OrganizationID, s.StoreID, user}
 	if method == "GET" {
 		return a.read(r, kind, false, m.Allows(access.ProductCostRead))
 	}
@@ -134,10 +134,13 @@ func sellerRequest(w http.ResponseWriter, r *http.Request, tx pgx.Tx, user strin
 	if kind == "images" && method != "DELETE" && b.Media == nil {
 		return nil, invalid
 	}
-	if kind == "categories" && b.Media != nil && *b.Media != "" {
+	if (kind == "categories" || kind == "images") && b.Media != nil && *b.Media != "" {
 		// Only the owner of an upload can choose it.
 		err := store.AttachMedia(ctx, tx, a.org, a.shop, user, []string{*b.Media})
 		if errors.Is(err, store.ErrMediaUnavailable) {
+			if kind == "images" {
+				return nil, pgx.ErrNoRows
+			}
 			return nil, invalid
 		}
 		if err != nil {
@@ -173,7 +176,7 @@ func Register(router chi.Router, h store.Handler) {
 				h.SellerStatus(w, r, method != "GET", status, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
 					out, err := sellerRequest(w, r, tx, user, s, kind)
 					if err == nil && kind == "categories" && method == "GET" {
-						Writer{tx, s.OrganizationID, s.StoreID}.signCategories(r.Context(), h.Media, out)
+						Writer{tx, s.OrganizationID, s.StoreID, user}.signCategories(r.Context(), h.Media, out)
 					}
 					return out, failure(r, out, err)
 				})

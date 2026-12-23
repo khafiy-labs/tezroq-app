@@ -29,6 +29,7 @@ type Objects interface {
 }
 
 const maxUpload = 10 << 20
+const maxTemporaryUploads = 100
 
 // previewSide is the longest side of a preview, in pixels.
 const previewSide = 480
@@ -94,6 +95,18 @@ func (h Handler) media(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		if upload {
+			// A new login must not bypass the pending-upload quota. Scope is
+			// already checked and RLS restricts this count to this owner.
+			if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", "media/"+s.OrganizationID+"/"+s.StoreID+"/"+user); err != nil {
+				return nil, err
+			}
+			var pending int
+			if err := tx.QueryRow(ctx, "SELECT count(*) FROM tezroq.media WHERE organization_id=$1 AND store_id=$2 AND owner_id=$3 AND expires_at>clock_timestamp()", s.OrganizationID, s.StoreID, user).Scan(&pending); err != nil {
+				return nil, err
+			}
+			if pending >= maxTemporaryUploads {
+				return nil, &api.Error{Status: 429, Code: "UPLOAD_LIMIT"}
+			}
 			cookie, _ := r.Cookie("__Host-session")
 			ok, err := login.ReserveMedia(ctx, tx, cookie.Value)
 			if err != nil {
@@ -109,7 +122,7 @@ func (h Handler) media(w http.ResponseWriter, r *http.Request) {
 			return nil, errNotFound
 		}
 		var ready bool
-		err := tx.QueryRow(ctx, "SELECT expires_at IS NULL FROM tezroq.media WHERE id=$1 AND (expires_at IS NULL OR expires_at>clock_timestamp()) FOR UPDATE", id).Scan(&ready)
+		err := tx.QueryRow(ctx, "SELECT mime IS NOT NULL FROM tezroq.media WHERE id=$1 AND (expires_at IS NULL OR expires_at>clock_timestamp()) FOR UPDATE", id).Scan(&ready)
 		if err == pgx.ErrNoRows {
 			return nil, errNotFound
 		}
@@ -175,6 +188,8 @@ func (h Handler) Cleanup(ctx context.Context) error {
 	})
 }
 
+// Completion keeps an unreferenced upload temporary; AttachMedia makes it
+// durable when its business record is committed.
 // Claim the reservation before external I/O. Recheck the session, tenant,
 // permission and lease on commit. A crashed uploader cannot block it forever.
 func (h Handler) complete(w http.ResponseWriter, r *http.Request, id string) {
@@ -206,7 +221,7 @@ func (h Handler) complete(w http.ResponseWriter, r *http.Request, id string) {
 			if owner != user || key != k {
 				return nil, errForbidden
 			}
-			tag, err := tx.Exec(ctx, "UPDATE tezroq.media SET expires_at=NULL,mime=$2,width=$3,height=$4,uploading_until=NULL WHERE id=$1 AND uploading_until=$5 AND uploading_until>clock_timestamp() AND expires_at>clock_timestamp()", id, typ, cfg.Width, cfg.Height, lease)
+			tag, err := tx.Exec(ctx, "UPDATE tezroq.media SET expires_at=clock_timestamp()+interval '1 day',mime=$2,width=$3,height=$4,uploading_until=NULL WHERE id=$1 AND uploading_until=$5 AND uploading_until>clock_timestamp() AND expires_at>clock_timestamp()", id, typ, cfg.Width, cfg.Height, lease)
 			if err != nil {
 				return nil, err
 			}
@@ -217,7 +232,7 @@ func (h Handler) complete(w http.ResponseWriter, r *http.Request, id string) {
 		}
 		owner, key = user, k
 		var ready, busy bool
-		err := tx.QueryRow(ctx, "SELECT expires_at IS NULL,coalesce(uploading_until>clock_timestamp(),false) FROM tezroq.media WHERE id=$1 AND (expires_at IS NULL OR expires_at>clock_timestamp()) FOR UPDATE", id).Scan(&ready, &busy)
+		err := tx.QueryRow(ctx, "SELECT mime IS NOT NULL,coalesce(uploading_until>clock_timestamp(),false) FROM tezroq.media WHERE id=$1 AND (expires_at IS NULL OR expires_at>clock_timestamp()) FOR UPDATE", id).Scan(&ready, &busy)
 		if err == pgx.ErrNoRows {
 			return nil, errNotFound
 		}

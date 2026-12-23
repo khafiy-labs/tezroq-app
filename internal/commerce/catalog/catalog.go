@@ -19,6 +19,7 @@ import (
 type Writer struct {
 	tx        pgx.Tx
 	org, shop string
+	actor     string
 }
 
 func Open(ctx context.Context, tx pgx.Tx, actor, org, shop string) (Writer, error) {
@@ -32,7 +33,7 @@ func Open(ctx context.Context, tx pgx.Tx, actor, org, shop string) (Writer, erro
 	if !m.Allows(access.CatalogWrite) {
 		return Writer{}, errors.New("catalog.write required")
 	}
-	return Writer{tx, org, shop}, tenant.Actor(ctx, tx, actor)
+	return Writer{tx, org, shop, actor}, tenant.Actor(ctx, tx, actor)
 }
 
 type Variant struct {
@@ -133,6 +134,13 @@ func (w Writer) Create(ctx context.Context, p Product) (string, error) {
 	err = w.tx.QueryRow(ctx, `INSERT INTO tezroq.products(organization_id,store_id,category_id,name,unit,description,characteristics)
  VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, w.org, w.shop, p.Category, p.Name, p.Unit, description, characteristics).Scan(&id)
 	if err != nil {
+		return "", err
+	}
+	// Promote completed temporary uploads only inside the product transaction.
+	if err := store.AttachMedia(ctx, w.tx, w.org, w.shop, w.actor, p.Images); err != nil {
+		if errors.Is(err, store.ErrMediaUnavailable) {
+			return "", pgx.ErrNoRows
+		}
 		return "", err
 	}
 	for _, image := range p.Images {

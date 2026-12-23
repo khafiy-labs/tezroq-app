@@ -191,6 +191,18 @@ func checkRoles(t *testing.T, p *pgxpool.Pool, url string) {
 	if code, _ := call("GET", path, "multi", ""); code != 200 {
 		t.Fatal("owner", code)
 	}
+	var temporary bool
+	if err := admin.QueryRow(ctx, "SELECT expires_at>now() AND mime IS NOT NULL FROM tezroq.media WHERE id=$1", out["id"]).Scan(&temporary); err != nil || !temporary {
+		t.Fatalf("completed unattached upload must retain TTL: %v", err)
+	}
+	// Complete an upload but abandon the form; cleanup must also remove both
+	// objects of this completed orphan after its TTL.
+	if _, err := admin.Exec(ctx, "UPDATE tezroq.media SET expires_at=now()-interval '1 second' WHERE id=$1", out["id"]); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := call("GET", path, "multi", ""); code != 404 {
+		t.Fatal("expired upload still readable", code)
+	}
 	_, pending := call("POST", base+"uploads", "multi", "")
 	if _, err := admin.Exec(ctx, "UPDATE tezroq.media SET expires_at=now() WHERE id=$1", pending["id"]); err != nil {
 		t.Fatal(err)
@@ -202,6 +214,24 @@ func checkRoles(t *testing.T, p *pgxpool.Pool, url string) {
 	objects.fail = false
 	if err := handler.Cleanup(ctx); err != nil || objects.deleted != 2 {
 		t.Fatal("cleanup retry", err, objects.deleted)
+	}
+	if err := handler.Cleanup(ctx); err != nil || objects.deleted != 4 {
+		t.Fatal("completed orphan cleanup", err, objects.deleted)
+	}
+	var remaining int
+	if err := admin.QueryRow(ctx, "SELECT count(*) FROM tezroq.media WHERE id IN ($1::uuid,$2::uuid)", out["id"], pending["id"]).Scan(&remaining); err != nil || remaining != 0 {
+		t.Fatalf("expired rows remain: %d %v", remaining, err)
+	}
+	// The temporary quota is scoped to owner/store, not to the login session.
+	// Use the disposable database fixture, without uploading real objects.
+	if _, err := admin.Exec(ctx, "INSERT INTO tezroq.media(organization_id,store_id,owner_id) SELECT $1::uuid,$2::uuid,$3::uuid FROM generate_series(1,100)", seedAtlas, seedChil, seedMulti); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := call("POST", base+"uploads", "multi", ""); code != 429 || out["error"].(map[string]any)["code"] != "UPLOAD_LIMIT" {
+		t.Fatalf("temporary quota not enforced independently of session: %d %v", code, out)
+	}
+	if _, err := admin.Exec(ctx, "DELETE FROM tezroq.media WHERE organization_id=$1 AND store_id=$2 AND owner_id=$3 AND mime IS NULL AND expires_at IS NOT NULL", seedAtlas, seedChil, seedMulti); err != nil {
+		t.Fatal(err)
 	}
 	errCode := func(out map[string]any) string {
 		e, _ := out["error"].(map[string]any)
