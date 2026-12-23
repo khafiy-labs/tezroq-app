@@ -59,6 +59,23 @@ export type StoreDetail = StoreRow & {
 	days: Day[];
 	accesses: { email: string; opened_at: string; ended_at: string }[];
 };
+export type Bot = {
+	bot_id: string;
+	username: string;
+	app_url: string;
+	/** False until the owner turns on the Main Mini App in BotFather. */
+	has_main_app: boolean;
+	synced_at: string | null;
+	sync_error: string;
+	retry_at: string | null;
+	/** Items that Telegram does not have yet. */
+	pending: string[];
+};
+export type BotAnswer = {
+	bot: Bot | null;
+	/** Only after a disconnect. False when Telegram did not confirm the cleanup. */
+	cleaned?: boolean;
+};
 
 export const periods = { today: 1, "7d": 7, "30d": 30 };
 export type Period = keyof typeof periods;
