@@ -210,6 +210,36 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 		if c := card(); c["id"] != id || c["price"] != nil || c["image_url"] != "" || c["status"] != nil || c["cost"] != nil {
 			t.Fatal(c)
 		}
+		// Buyers see a category only when it, or a category inside it, has a published product.
+		exec("INSERT INTO tezroq.media(organization_id,store_id,id,owner_id,expires_at,mime) VALUES ($1,$2,$3,$4,NULL,'image/png')", orgOne, alpha, cover, sellerA)
+		top := api("POST", "categories", `{"name":"All","media_id":"`+cover+`"}`, 201)["id"].(string)
+		empty := api("POST", "categories", `{"name":"Empty"}`, 201)["id"].(string)
+		match = api("GET", "categories/"+cat, "", 200)["version"].(string)
+		api("PATCH", "categories/"+cat, `{"parent_id":"`+top+`"}`, 200)
+		shown := call("GET", "/api/v1/shop/alpha/categories", "", "", "", 200)["items"].([]any)
+		if len(shown) != 2 {
+			t.Fatal(shown)
+		}
+		first, second := shown[0].(map[string]any), shown[1].(map[string]any)
+		if first["id"] != top || first["parent_id"] != nil || first["image_url"] != signed || first["media_id"] != nil || second["id"] != cat || second["parent_id"] != top || second["image_url"] != "" {
+			t.Fatal(shown)
+		}
+		for category, want := range map[string]int{top: 1, cat: 1, empty: 0, "x": 0} {
+			if got := call("GET", "/api/v1/shop/alpha/products?category_id="+category, "", "", "", 200)["items"].([]any); len(got) != want {
+				t.Fatalf("%s: %v", category, got)
+			}
+		}
+		if got := api("GET", "products?category_id="+top, "", 200)["items"].([]any); len(got) != 0 {
+			t.Fatal(got)
+		}
+		call("GET", "/api/v1/shop/unknown-shop/categories", "", "", "", 404)
+		match = api("GET", "categories/"+cat, "", 200)["version"].(string)
+		api("PATCH", "categories/"+cat, `{"parent_id":""}`, 200)
+		for _, extra := range []string{top, empty} {
+			match = api("GET", "categories/"+extra, "", 200)["version"].(string)
+			api("DELETE", "categories/"+extra, "", 200)
+		}
+		exec("DELETE FROM tezroq.media WHERE id=$1", cover)
 		v := "variants/" + product["variants"].([]any)[0].(map[string]any)["id"].(string)
 		setPrice := func(n string) {
 			match = api("GET", v, "", 200)["version"].(string)

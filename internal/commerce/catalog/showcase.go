@@ -16,6 +16,41 @@ type ShowcaseProduct struct {
 	media  string
 }
 
+// ShowcaseCategory is a category that a buyer can open.
+type ShowcaseCategory struct {
+	ID     string  `json:"id"`
+	Name   string  `json:"name"`
+	Parent *string `json:"parent_id"`
+	Image  string  `json:"image_url"`
+	media  string
+}
+
+// showcaseCategories lists the categories with published products and their parents.
+func (a Writer) showcaseCategories(ctx context.Context) (Page, error) {
+	rows, err := a.tx.Query(ctx, `WITH RECURSIVE used AS (
+ SELECT c.id,c.parent_id FROM tezroq.categories c WHERE c.organization_id=$1 AND c.store_id=$2
+ AND EXISTS (SELECT 1 FROM tezroq.products p WHERE (p.organization_id,p.store_id,p.category_id)=(c.organization_id,c.store_id,c.id) AND p.status='published')
+ UNION
+ SELECT c.id,c.parent_id FROM tezroq.categories c JOIN used u ON c.id=u.parent_id WHERE c.organization_id=$1 AND c.store_id=$2
+ )
+ SELECT id::text,name,parent_id::text,coalesce(media_id::text,'') FROM tezroq.categories
+ WHERE organization_id=$1 AND store_id=$2 AND id IN (SELECT id FROM used)
+ ORDER BY lower(name),id LIMIT 200`, a.org, a.shop)
+	if err != nil {
+		return Page{}, err
+	}
+	defer rows.Close()
+	page := Page{Items: []any{}}
+	for rows.Next() {
+		var c ShowcaseCategory
+		if err := rows.Scan(&c.ID, &c.Name, &c.Parent, &c.media); err != nil {
+			return Page{}, err
+		}
+		page.Items = append(page.Items, c)
+	}
+	return page, rows.Err()
+}
+
 func (a Writer) showcase(ctx context.Context, page Page) (Page, error) {
 	ids := make([]string, len(page.Items))
 	for i, item := range page.Items {
@@ -63,9 +98,14 @@ func (a Writer) signImages(ctx context.Context, media store.Objects, out any) {
 	switch v := out.(type) {
 	case Page:
 		for i, item := range v.Items {
-			p := item.(ShowcaseProduct)
-			p.Image = a.sign(ctx, media, p.media, ".png")
-			v.Items[i] = p
+			switch p := item.(type) {
+			case ShowcaseProduct:
+				p.Image = a.sign(ctx, media, p.media, ".png")
+				v.Items[i] = p
+			case ShowcaseCategory:
+				p.Image = a.sign(ctx, media, p.media, ".png")
+				v.Items[i] = p
+			}
 		}
 	case result:
 		urls := []string{}

@@ -1,4 +1,5 @@
 import {
+	LayoutGrid,
 	LinkIcon,
 	Package,
 	Quantity,
@@ -22,7 +23,7 @@ import {
 } from "@tezroq/ui/storefront";
 import { isTelegram } from "@tezroq/ui/telegram";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { asError, canOrder, enter, type Shop, useShop } from "./buyer";
 import { Flow, type Line, load, money, total, useBasket } from "./purchase";
@@ -354,6 +355,94 @@ function ShopHead({
 	);
 }
 
+type Category = {
+	id: string;
+	name: string;
+	parent_id?: string | null;
+	image_url?: string;
+};
+const scroller =
+	"m-0 -mx-4 flex min-w-0 shrink-0 border-0 gap-2 overflow-x-auto overscroll-x-contain px-4 py-0.5";
+const chip =
+	"min-h-(--size-tap) shrink-0 cursor-pointer rounded-[14px] bg-panel px-4 text-[15px] font-semibold text-ink aria-pressed:bg-accent aria-pressed:text-on-accent";
+
+/** Image tiles for the top categories, then the categories inside the open one. */
+function Categories({
+	items,
+	selected,
+	select,
+	ru,
+}: {
+	items: Category[];
+	selected: string;
+	select: (id: string) => void;
+	ru: boolean;
+}) {
+	const byId = new Map(items.map((c) => [c.id, c]));
+	const parent = (c?: Category) => byId.get(c?.parent_id ?? "");
+	const current = byId.get(selected);
+	// The buyer sees two levels. A deeper category belongs to the second one.
+	const top = parent(current) ?? current;
+	const inside = top ? items.filter((c) => parent(c) === top) : [];
+	const all = ru ? "Все товары" : "Hammasi";
+	const tiles: Category[] = [
+		{ id: "", name: all },
+		...items.filter((c) => !parent(c)),
+	];
+	return (
+		<>
+			<fieldset
+				aria-label={ru ? "Категории" : "Kategoriyalar"}
+				className={scroller}
+			>
+				{tiles.map((c) => (
+					<button
+						key={c.id}
+						type="button"
+						aria-pressed={c.id === (top?.id ?? "")}
+						className="group flex w-19 shrink-0 cursor-pointer flex-col items-center gap-1.5 border-0 bg-transparent p-0 pt-0.5 text-center text-[13px]/4 font-medium text-ink aria-pressed:font-bold"
+						onClick={() => select(c.id)}
+					>
+						<span
+							aria-hidden="true"
+							className="grid size-17 place-items-center overflow-hidden rounded-lg bg-panel font-display text-2xl text-muted group-aria-pressed:bg-accent group-aria-pressed:text-on-accent group-aria-pressed:ring-2 group-aria-pressed:ring-accent"
+						>
+							{c.image_url ? (
+								<img
+									src={c.image_url}
+									alt=""
+									loading="lazy"
+									className="size-full object-cover"
+								/>
+							) : c.id ? (
+								[...c.name.trim()][0]?.toUpperCase()
+							) : (
+								<LayoutGrid size={26} strokeWidth={1.75} />
+							)}
+						</span>
+						<span className="line-clamp-2 w-full break-words">{c.name}</span>
+					</button>
+				))}
+			</fieldset>
+			{top && !!inside.length && (
+				<fieldset aria-label={top.name} className={scroller}>
+					{[{ id: top.id, name: all }, ...inside].map((c) => (
+						<button
+							key={c.id}
+							type="button"
+							aria-pressed={selected === c.id}
+							className={chip}
+							onClick={() => select(c.id)}
+						>
+							{c.name}
+						</button>
+					))}
+				</fieldset>
+			)}
+		</>
+	);
+}
+
 function Catalog({
 	ru,
 	add,
@@ -375,12 +464,33 @@ function Catalog({
 	const [status, setStatus] = useState<number>();
 	const [query, setQuery] = useState("");
 	const [items, setItems] = useState<Product[] | null>();
+	const [count, setCount] = useState<[number, boolean]>();
+	const [categories, setCategories] = useState<Category[]>();
+	const [category, setCategory] = useState("");
+	const shown = useRef(category);
+	const list =
+		`/api/v1/shop/${slug}/products` +
+		(category && "?category_id=" + encodeURIComponent(category));
+	useEffect(() => {
+		if (!valid || id) return;
+		const controller = new AbortController();
+		// The catalogue works without the categories, so an error only hides them.
+		load(`/api/v1/shop/${slug}/categories`, { signal: controller.signal })
+			.then((data) => data?.items ?? [])
+			.catch(() => [])
+			.then((found) => {
+				if (!controller.signal.aborted) setCategories(found);
+			});
+		return () => controller.abort();
+	}, []);
 	useEffect(() => {
 		if (!valid) return;
+		shown.current = category;
 		setItems(undefined);
 		setStatus(undefined);
+		setFailed(false);
 		const controller = new AbortController();
-		load(`/api/v1/shop/${slug}/products${id ? "/" + id : ""}`, {
+		load(id ? list + "/" + id : list, {
 			signal: controller.signal,
 			cache: retry ? "reload" : "default",
 		})
@@ -388,12 +498,14 @@ function Catalog({
 				if (controller.signal.aborted) return;
 				setItems(data && (id ? [data] : (data.items ?? [])));
 				setCursor(data?.next_cursor ?? "");
+				if (!category)
+					setCount([data?.items?.length ?? 0, !!data?.next_cursor]);
 			})
 			.catch((e) => {
 				if (!controller.signal.aborted) setStatus(asError(e).status);
 			});
 		return () => controller.abort();
-	}, [retry]);
+	}, [retry, category, list]);
 	if (code === null && !slug)
 		return (
 			<Message
@@ -485,7 +597,8 @@ function Catalog({
 				</div>
 			</div>
 		);
-	const list = shop?.layout === "list";
+	const rows = shop?.layout === "list";
+	const narrowed = !!items?.length || !!category;
 	const visible = items?.filter(
 		(p) =>
 			p.name.toLowerCase().includes(query.trim().toLowerCase()) &&
@@ -494,7 +607,7 @@ function Catalog({
 	const cards = visible?.map((p) => (
 		<ProductCard
 			key={p.id}
-			row={list}
+			row={rows}
 			href={`/?startapp=${slug}_${p.id}`}
 			name={p.name}
 			image={p.image_url || undefined}
@@ -505,10 +618,7 @@ function Catalog({
 		"grid grid-cols-[repeat(auto-fill,minmax(min(calc(50%-0.75rem),11rem),1fr))] gap-x-3 gap-y-4.5";
 	return (
 		<>
-			<ShopHead
-				shop={shop}
-				count={items && countLabel(items.length, !!cursor, ru)}
-			/>
+			<ShopHead shop={shop} count={count && countLabel(...count, ru)} />
 			<label className="relative block">
 				<Search
 					aria-hidden="true"
@@ -524,10 +634,29 @@ function Catalog({
 					className="block h-13 w-full rounded-md border-[1.5px] border-transparent bg-panel ps-11.5 pe-4 text-base text-ink outline-none placeholder:text-muted focus:border-ink"
 				/>
 			</label>
-			<fieldset
-				aria-label={ru ? "Фильтры" : "Filtrlar"}
-				className="m-0 -mx-4 flex min-w-0 shrink-0 border-0 gap-2 overflow-x-auto overscroll-x-contain px-4 py-0.5"
-			>
+			{categories === undefined ? (
+				<div className={scroller}>
+					{[1, 2, 3, 4, 5].map((n) => (
+						<div
+							key={n}
+							className="grid w-19 shrink-0 justify-items-center gap-2 pt-0.5"
+						>
+							<Skeleton className="size-17 rounded-lg bg-(--placeholder)" />
+							<Skeleton className="h-3 w-12 rounded-full bg-(--placeholder)" />
+						</div>
+					))}
+				</div>
+			) : (
+				categories.length > 1 && (
+					<Categories
+						items={categories}
+						selected={category}
+						select={setCategory}
+						ru={ru}
+					/>
+				)
+			)}
+			<fieldset aria-label={ru ? "Фильтры" : "Filtrlar"} className={scroller}>
 				{(ru
 					? ["Все", "С ценой", "Разные цены"]
 					: ["Barchasi", "Narxi bor", "Turli narxlar"]
@@ -536,7 +665,7 @@ function Catalog({
 						key={label}
 						type="button"
 						aria-pressed={mode === i}
-						className="min-h-(--size-tap) shrink-0 cursor-pointer rounded-[14px] bg-panel px-4 text-[15px] font-semibold text-ink aria-pressed:bg-accent aria-pressed:text-on-accent"
+						className={chip}
 						onClick={() => setMode(i)}
 					>
 						{label}
@@ -557,13 +686,13 @@ function Catalog({
 				</div>
 			) : !cards.length ? (
 				<div className="flex flex-col items-center gap-2.5 px-4 py-14 text-center">
-					{items?.length ? (
+					{narrowed ? (
 						<Search size={44} strokeWidth={1.5} className="text-muted" />
 					) : (
 						<Package size={44} strokeWidth={1.5} className="text-muted" />
 					)}
 					<h2 className="m-0 font-display text-xl/6 font-normal">
-						{items?.length
+						{narrowed
 							? ru
 								? "Товар не найден"
 								: "Mahsulot topilmadi"
@@ -572,7 +701,7 @@ function Catalog({
 								: "Mahsulot yo‘q"}
 					</h2>
 					<p className="m-0 max-w-70 text-muted">
-						{items?.length
+						{narrowed
 							? ru
 								? "Введите другое слово или сбросьте фильтр."
 								: "Boshqa so‘z yozing yoki filtrni olib tashlang."
@@ -580,12 +709,13 @@ function Catalog({
 								? "Магазин ещё не добавил товары. Загляните позже."
 								: "Do‘kon hali mahsulot qo‘shmagan. Keyinroq kirib ko‘ring."}
 					</p>
-					{!!items?.length && (
+					{narrowed && (
 						<Action
 							className={quietAction}
 							onClick={() => {
 								setQuery("");
 								setMode(0);
+								if (!items?.length) setCategory("");
 							}}
 						>
 							{ru ? "Сбросить фильтр" : "Filtrni tozalash"}
@@ -593,7 +723,7 @@ function Catalog({
 					)}
 				</div>
 			) : (
-				<div className={list ? "rounded-lg bg-panel px-3 py-1" : grid}>
+				<div className={rows ? "rounded-lg bg-panel px-3 py-1" : grid}>
 					{cards}
 				</div>
 			)}
@@ -606,16 +736,20 @@ function Catalog({
 						setFailed(false);
 						try {
 							const result = await load(
-								"/api/v1/shop/" +
-									slug +
-									"/products?cursor=" +
+								list +
+									(category ? "&" : "?") +
+									"cursor=" +
 									encodeURIComponent(cursor),
 							);
+							// The buyer can open a different category before the answer.
+							if (shown.current !== category) return;
 							if (!result) throw new Error();
-							setItems([...items, ...(result.items ?? [])]);
+							const next = [...items, ...(result.items ?? [])];
+							setItems(next);
 							setCursor(result.next_cursor ?? "");
+							if (!category) setCount([next.length, !!result.next_cursor]);
 						} catch {
-							setFailed(true);
+							if (shown.current === category) setFailed(true);
 						} finally {
 							setBusy(false);
 						}
@@ -630,7 +764,7 @@ function Catalog({
 							: "Yana ko‘rsatish"}
 				</Action>
 			)}
-			{!!lines.length && items && (
+			{!!lines.length && (items || categories) && (
 				<BottomBar>
 					<Action className="justify-between" onClick={openCart}>
 						<span>

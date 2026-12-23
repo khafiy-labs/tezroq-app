@@ -174,51 +174,61 @@ func Register(router chi.Router, h store.Handler) {
 	if h.DB != nil {
 		capacity = max(1, int(h.DB.Config().MaxConns)/2)
 	}
-	public := api.NewLimiter(capacity).Wrap("catalog", "RATE_LIMITED", func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
-		var out any
-		var a Writer
-		err := pgx.BeginFunc(ctx, h.DB, func(tx pgx.Tx) error {
-			a.tx = tx
-			slug := chi.URLParam(r, "slug")
-			if _, err := tx.Exec(ctx, "SELECT set_config('app.shop_slug',$1,true)", slug); err != nil {
+	public := func(capacity int, read func(*http.Request, Writer) (any, error)) http.HandlerFunc {
+		return api.NewLimiter(capacity).Wrap("catalog", "RATE_LIMITED", func(w http.ResponseWriter, r *http.Request) {
+			ctx := r.Context()
+			var out any
+			var a Writer
+			err := pgx.BeginFunc(ctx, h.DB, func(tx pgx.Tx) error {
+				a.tx = tx
+				slug := chi.URLParam(r, "slug")
+				if _, err := tx.Exec(ctx, "SELECT set_config('app.shop_slug',$1,true)", slug); err != nil {
+					return err
+				}
+				if err := tx.QueryRow(ctx, "SELECT organization_id,id FROM tezroq.stores WHERE slug=$1", slug).Scan(&a.org, &a.shop); err != nil {
+					return err
+				}
+				err := tenant.Scope(ctx, tx, a.org, a.shop)
+				if err != nil {
+					return err
+				}
+				out, err = read(r, a)
 				return err
-			}
-			if err := tx.QueryRow(ctx, "SELECT organization_id,id FROM tezroq.stores WHERE slug=$1", slug).Scan(&a.org, &a.shop); err != nil {
-				return err
-			}
-			err := tenant.Scope(ctx, tx, a.org, a.shop)
+			})
 			if err != nil {
-				return err
+				if transaction.Retryable(err) {
+					err = conflict
+				}
+				failure(r, nil, err).(api.Problem).WriteError(w)
+				return
 			}
-			out, err = a.read(r, "products", true, false)
-			if err != nil {
-				return err
-			}
-			switch v := out.(type) {
-			case Page:
-				out, err = a.showcase(ctx, v)
-			case result:
-				var currency string
-				err = tx.QueryRow(ctx, "SELECT currency FROM tezroq.stores WHERE id=$1", a.shop).Scan(&currency)
-				v["currency"] = currency
-			}
-			return err
+			a.signImages(ctx, h.Media, out)
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(out)
 		})
+	}
+	products := public(capacity, func(r *http.Request, a Writer) (any, error) {
+		out, err := a.read(r, "products", true, false)
 		if err != nil {
-			if transaction.Retryable(err) {
-				err = conflict
-			}
-			failure(r, nil, err).(api.Problem).WriteError(w)
-			return
+			return nil, err
 		}
-		a.signImages(ctx, h.Media, out)
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(out)
+		switch v := out.(type) {
+		case Page:
+			return a.showcase(r.Context(), v)
+		case result:
+			var currency string
+			err = a.tx.QueryRow(r.Context(), "SELECT currency FROM tezroq.stores WHERE id=$1", a.shop).Scan(&currency)
+			v["currency"] = currency
+		}
+		return out, err
 	})
-	router.Get("/api/v1/shop/{slug}/products", public)
-	router.Get("/api/v1/shop/{slug}/products/{id}", public)
+	router.Get("/api/v1/shop/{slug}/products", products)
+	router.Get("/api/v1/shop/{slug}/products/{id}", products)
+	// A separate limit keeps category requests from the product requests.
+	router.Get("/api/v1/shop/{slug}/categories", public(max(1, capacity/2), func(r *http.Request, a Writer) (any, error) {
+		return a.showcaseCategories(r.Context())
+	}))
 }
 
 func (a Writer) price(ctx context.Context, b input, confirm bool) (any, error) {

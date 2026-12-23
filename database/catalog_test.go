@@ -115,8 +115,14 @@ func checkCatalog(t *testing.T, p *pgxpool.Pool) {
 	if len(public.Items) != 1 || public.Items[0].(catalog.PublicProduct).ID != id || public.Next != "" {
 		t.Fatal(public)
 	}
+	// A parent category gives buyers the products of its subcategories.
 	q.Category = root
-	empty, err := catalog.Public(ctx, tx, seedAtlas, seedChil, q)
+	public, err = catalog.Public(ctx, tx, seedAtlas, seedChil, q)
+	must(err)
+	if len(public.Items) != 1 || public.Items[0].(catalog.PublicProduct).ID != id {
+		t.Fatal(public)
+	}
+	empty, err := catalog.Seller(ctx, tx, seedMulti, seedAtlas, seedChil, q)
 	must(err)
 	if len(empty.Items) != 0 {
 		t.Fatal(empty)
