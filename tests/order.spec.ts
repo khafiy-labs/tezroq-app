@@ -384,6 +384,7 @@ test("the seller confirms and cancels an order", async ({ page }) => {
 			order_id: orderID,
 			currency: "UZS",
 			total_minor: "26500000",
+			paid_minor: "0",
 			...order,
 		};
 		if (pathname.endsWith("/orders"))
@@ -431,6 +432,112 @@ test("the seller confirms and cancels an order", async ({ page }) => {
 	});
 	await dialog.getByRole("button", { name: "Yopish" }).click();
 	await expect(page.locator("tbody")).toContainText("Bekor qilingan");
+});
+
+test("the seller records payments and hands over an order", async ({
+	page,
+}) => {
+	const payments: { key: string; body: Record<string, string> }[] = [];
+	const order = { status: "ready", version: 4, paid: 0 };
+	let permissions = ["order.read", "order.update"];
+	let lost = true;
+	await page.route("**/*", (route) => {
+		const request = route.request();
+		const { pathname } = new URL(request.url());
+		if (!pathname.startsWith("/api/"))
+			return route.fulfill({
+				path:
+					"apps/admin/dist" +
+					(pathname.startsWith("/assets/") ? pathname : "/index.html"),
+			});
+		if (pathname.endsWith("/payments")) {
+			const body = request.postDataJSON();
+			const key = request.headers()["idempotency-key"] ?? "";
+			const known = payments.some((x) => x.key === key);
+			payments.push({ key, body });
+			if (!known) order.paid += Number(body.amount_minor);
+			if (lost) {
+				lost = false;
+				return route.abort();
+			}
+			return route.fulfill({ status: 201, json: { id: key } });
+		}
+		if (pathname.endsWith("/transitions")) {
+			order.status = request.postDataJSON().status;
+			order.version++;
+			return route.fulfill({ json: { order_id: orderID } });
+		}
+		if (pathname === "/api/v1/stores")
+			return route.fulfill({
+				json: {
+					stores: [
+						{ store_id: "shop", name: "Test", active: true, permissions },
+					],
+				},
+			});
+		const row = {
+			order_id: orderID,
+			currency: "UZS",
+			total_minor: "26500000",
+			status: order.status,
+			version: order.version,
+		};
+		if (pathname.endsWith("/orders"))
+			return route.fulfill({ json: { orders: [row] } });
+		if (pathname.endsWith("/orders/" + orderID))
+			return route.fulfill({
+				json: { ...row, paid_minor: String(order.paid), lines: [] },
+			});
+		return route.fulfill({ json: { items: [] } });
+	});
+	const dialog = page.getByRole("dialog");
+	const accept = dialog.getByRole("button", { name: "To‘lov qabul qilish" });
+	const save = dialog.getByRole("button", { name: "To‘lovni saqlash" });
+	const handOver = dialog.getByRole("button", { name: "Topshirildi" });
+	await page.goto("https://admin.test/orders");
+	await page.getByText("#55555555").click();
+	await expect(handOver).toBeDisabled();
+	await expect(accept).toHaveCount(0);
+
+	permissions = [...permissions, "finance.record"];
+	await page.reload();
+	await page.getByText("#55555555").click();
+	await accept.click();
+	const amount = dialog.getByLabel("Summa");
+	await expect(amount).toHaveValue(/^265\s000$/);
+	await amount.fill("265001");
+	await save.click();
+	await expect(dialog.getByRole("alert")).toContainText("oshmagan");
+	expect(payments).toHaveLength(0);
+
+	// The first answer is lost, so the retry must not record a second receipt.
+	await amount.fill("100000");
+	await save.click();
+	await expect(dialog.getByRole("alert")).toContainText("Qayta urining");
+	await save.click();
+	await expect(dialog).toContainText(/Qoldi165\s000/);
+	expect(payments).toHaveLength(2);
+	expect(payments[1]).toEqual(payments[0]);
+	await expect(handOver).toBeDisabled();
+
+	await accept.click();
+	await dialog.getByLabel("Usul").selectOption("bank");
+	await dialog.getByLabel(/To‘lov raqami/).fill("QR-17");
+	await save.click();
+	await expect(handOver).toBeEnabled();
+	await expect(accept).toHaveCount(0);
+	expect(payments[2].key).not.toBe(payments[0].key);
+	expect(payments[2].body).toEqual({
+		amount_minor: "16500000",
+		currency: "UZS",
+		method: "bank",
+		reference: "QR-17",
+		confirmed: true,
+	});
+	await handOver.click();
+	await expect(handOver).toHaveCount(0);
+	await dialog.getByRole("button", { name: "Yopish" }).click();
+	await expect(page.locator("tbody")).toContainText("Yakunlangan");
 });
 
 test("the form marks wrong fields and a load failure can be retried", async ({

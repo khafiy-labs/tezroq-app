@@ -1079,6 +1079,9 @@ func checkCheckout(t *testing.T, dsn string) {
 		}
 
 		checkMoney("POST", path+"/payments", "repay", strings.ReplaceAll(strings.Replace(cash, "100", "44999990", 1), "http-cash", "repay"), 201)
+		if w := call("GET", path, "", ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"paid_minor":"45000000"`) {
+			t.Fatal("expected the paid amount without refunds", w.Code, w.Body)
+		}
 		if w := call("POST", path+"/transitions", "finish-http", `{"expected_version":4,"status":"completed","reason":"paid"}`); w.Code != 200 {
 			t.Fatal(w.Code, w.Body)
 		}

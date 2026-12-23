@@ -304,8 +304,15 @@ func loadFacts(r *http.Request, t pgx.Tx, id string) (OrderFacts, error) {
 	}
 	// Stock reservations are the only P0 resource. Completion records handover.
 	f.SlotAvailable = true
-	err = t.QueryRow(ctx, `SELECT coalesce(sum(p.amount_minor-coalesce((SELECT sum(CASE d.kind WHEN 'refund' THEN d.amount_minor WHEN 'reversal' THEN -d.amount_minor ELSE 0 END) FROM tezroq.disbursements d WHERE d.payment_id=p.id),0)),0)::bigint FROM tezroq.payments p WHERE p.order_id=$1`, id).Scan(&f.Paid)
+	f.Paid, err = paidTotal(ctx, t, id)
 	return f, err
+}
+
+// paidTotal returns the receipts of an order without its refunds.
+func paidTotal(ctx context.Context, t pgx.Tx, id string) (int64, error) {
+	var paid int64
+	err := t.QueryRow(ctx, `SELECT coalesce(sum(p.amount_minor-coalesce((SELECT sum(CASE d.kind WHEN 'refund' THEN d.amount_minor WHEN 'reversal' THEN -d.amount_minor ELSE 0 END) FROM tezroq.disbursements d WHERE d.payment_id=p.id),0)),0)::bigint FROM tezroq.payments p WHERE p.order_id=$1`, id).Scan(&paid)
+	return paid, err
 }
 
 //go:embed orders.sql
@@ -373,6 +380,11 @@ func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id strin
 	}
 
 	rows.Close()
+	paid, err := paidTotal(ctx, t, id)
+	if err != nil {
+		return nil, err
+	}
+	item["paid_minor"] = strconv.FormatInt(paid, 10)
 	var lines json.RawMessage
 	err = t.QueryRow(ctx, `SELECT coalesce(json_agg(json_build_object('name',name,'sku',sku,'quantity',quantity::text,'unit',unit,'unit_price',unit_price::text) ORDER BY line_no),'[]') FROM tezroq.order_items WHERE order_id=$1`, id).Scan(&lines)
 	item["lines"] = lines

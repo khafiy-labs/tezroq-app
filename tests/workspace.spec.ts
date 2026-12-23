@@ -17,6 +17,7 @@ test.beforeEach(async ({ page }) => {
 		if (pathname.endsWith("/orders/abc"))
 			return route.fulfill({
 				json: {
+					paid_minor: "0",
 					lines: [{ sku: "a", name: "Atlas", quantity: "1", unit: "dona" }],
 					currency: "UZS",
 					total_minor: "24500000",

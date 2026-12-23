@@ -210,6 +210,7 @@ test("dashboard rows name the product and open it or the order", async ({
 	await page.route("**/stores/a/orders/" + order, (route) =>
 		route.fulfill({
 			json: {
+				paid_minor: "0",
 				lines: [],
 				currency: "UZS",
 				total_minor: "1000",
