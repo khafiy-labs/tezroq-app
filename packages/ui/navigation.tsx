@@ -23,7 +23,7 @@ export function Navigation({
 	function item(key: string) {
 		const to = key === "home" ? "/" : "/" + key;
 		const classes = cn(
-			"group flex min-w-0 items-center justify-center gap-2 rounded-sm type-small font-medium text-muted no-underline hover:bg-panel-sunken hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-link aria-[current=page]:font-semibold max-md:min-h-(--size-nav-bottom) max-md:aria-[current=page]:bg-transparent md:min-h-10 md:flex-row md:justify-start md:gap-3 md:px-3 md:py-2 md:text-start md:type-body",
+			"group flex min-w-0 items-center justify-center gap-2 rounded-sm type-small font-medium text-muted no-underline hover:bg-panel-sunken hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-link aria-[current=page]:font-semibold max-md:min-h-(--size-nav-bottom) max-md:aria-[current=page]:bg-transparent md:min-h-9 md:flex-row md:justify-start md:gap-2.5 md:px-2.5 md:py-1.5 md:text-start",
 			// Its other tabs have no link here.
 			((key === "settings" && settingsPages.includes(path.slice(1))) ||
 				(key === "products" && productPages.includes(path.slice(1)))) &&
@@ -46,7 +46,7 @@ export function Navigation({
 				>
 					<NavIcon
 						name={key}
-						className="size-[22px] shrink-0 group-aria-[current=page]:stroke-[2.2] max-md:size-6"
+						className="size-[18px] shrink-0 group-aria-[current=page]:stroke-[2.2] max-md:size-6"
 					/>
 				</span>
 				<span className={cn("max-md:sr-only", compact && "md:sr-only")}>
@@ -79,12 +79,12 @@ export function Navigation({
 			aria-label={t.admin}
 			className="fixed inset-x-0 bottom-0 z-20 grid auto-cols-fr grid-flow-col border-t border-divider bg-panel pb-[max(env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] max-md:px-2 md:sticky md:inset-auto md:top-(--bar) md:flex md:h-[calc(100dvh-var(--bar))] md:flex-col md:gap-3 md:border-t-0 md:border-e md:py-3"
 		>
-			<div className="contents md:flex md:flex-1 md:flex-col md:gap-1 md:overflow-y-auto md:overscroll-contain md:px-3 md:[&_a]:shrink-0">
+			<div className="contents md:flex md:flex-1 md:flex-col md:gap-1 md:overflow-y-auto md:overscroll-contain md:px-2.5 md:[&_a]:shrink-0">
 				{sections.map(([uz, rus, keys]) => (
 					<div key={uz} className="contents">
 						<strong
 							className={cn(
-								"hidden px-3 pt-3 pb-1 type-caption text-muted md:block",
+								"hidden px-2.5 pt-3 pb-1 type-caption uppercase tracking-wide text-muted md:block",
 								compact && "md:hidden",
 								waiting && "invisible",
 							)}

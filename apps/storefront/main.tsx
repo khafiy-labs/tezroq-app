@@ -889,7 +889,7 @@ function Catalog({
 		<ProductCard
 			key={p.id}
 			row={rows}
-			href={`/?startapp=${slug}_${p.id}`}
+			href={`${import.meta.env.BASE_URL}?startapp=${slug}_${p.id}`}
 			name={p.name}
 			image={p.image_url || undefined}
 			priceText={priceLabel(p.price, !!p.price_varies, ru)}
@@ -1010,11 +1010,11 @@ function TelegramOnly({ ru }: { ru: boolean }) {
 		<Message
 			dead
 			icon={Send}
-			title={ru ? "Откройте в Telegram" : "Telegramda oching"}
+			title={ru ? "404 · Страница не найдена" : "404 · Sahifa topilmadi"}
 			text={
 				ru
-					? "Магазин работает только в Telegram. Нажмите в Telegram на ссылку от продавца."
-					: "Do‘kon faqat Telegramda ishlaydi. Sotuvchi yuborgan havolani Telegramda bosing."
+					? "Магазин работает только в Telegram."
+					: "Do‘kon faqat Telegramda ishlaydi."
 			}
 		/>
 	);

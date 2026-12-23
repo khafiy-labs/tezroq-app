@@ -2,7 +2,7 @@
 
 Set `LOGIN_ORIGIN` to the public HTTPS origin without a trailing slash.
 Serve `/login`, `/api/v1/*` and the admin panel on that origin.
-Set `ADMIN_PATH` to the path of the admin panel. The default is `/admin/`.
+Set `ADMIN_PATH` to the path of the admin panel. The default is `/`.
 Set `PLATFORM_PATH` to the path of the [platform panel](platform.md). The default is `/platform/`.
 Never log request bodies or cookies.
 
@@ -119,3 +119,30 @@ Down of 050 removes the provider links and gives each user without an email the 
 Apply migration 051 before you update the API to a version with buyer orders.
 Down of 051 removes the links between buyers and Telegram and the recipient names. The orders stay.
 Down of 004 removes pending links and sessions.
+
+## Domain root cutover
+
+The seller panel now defaults to `ADMIN_PATH=/`, the buyer Mini App to
+`STOREFRONT_PATH=/app/`, and platform to `PLATFORM_PATH=/platform/`. Build
+and publish the three bundles together: `make build` creates
+`apps/admin/dist`, `apps/storefront/dist-app` (buyer build for `/app/`), and
+`apps/platform/dist`. The regular `apps/storefront/dist` remains available
+for legacy deployments and local test fixtures.
+
+Use the existing HTTPS site and API proxy configuration. The routing example
+`infra/Caddyfile.root-routes` illustrates the required path segregation with
+explicit environment variables for the actual published directories and API
+upstream. Set TEZROQ_PUBLIC_ORIGIN to the fixed HTTPS origin (e.g. https://savdo.osonroq.uz), without a trailing slash. Do not overwrite host TLS or unrelated site configuration.
+Old seller URLs under `/admin/` redirect to the corresponding root path,
+preserving queries and URL fragments. Legacy buyer root links with Telegram
+start parameters or bot IDs forward to `/app/`, including the original
+fragment. New store-bot links from the API use `/app/?bot=...`; the shared
+bot's Main Mini App address in BotFather can be updated to `/app/` after the
+new site is verified. Until then legacy entry URLs continue to work.
+
+Deploy the API, admin, buyer, platform, and proxy routing as a coordinated
+release, not one by one. Preserve auth callback URLs and the session cookie's
+origin. On an existing pre-cutover host keep `ADMIN_PATH=/admin/`,
+`STOREFRONT_PATH=/`, and build the admin with `--base=/admin/` and platform
+with `VITE_ADMIN_PATH=/admin/` until all components are ready. Rollback restores
+the old bundles, path configuration and proxy rules together.

@@ -77,7 +77,7 @@ for (const width of [360, 768, 1440]) {
 		if (width >= 768) {
 			const header = page.locator("header");
 			const toggle = header.getByRole("button", { name: "Menyuni ixchamlash" });
-			for (const rail of [248, 80, 248]) {
+			for (const rail of [226, 80, 226]) {
 				await expect(nav).toHaveCSS("width", rail + "px");
 				const logos = header
 					.getByAltText("Tijoratchi")

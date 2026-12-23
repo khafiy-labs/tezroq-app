@@ -213,7 +213,7 @@ test("a browser gets no data of the store", async ({ page }) => {
 	});
 	await page.goto(origin + "/?bot=" + bot);
 	await expect(
-		page.getByRole("heading", { name: "Telegramda oching" }),
+		page.getByRole("heading", { name: "404 · Sahifa topilmadi" }),
 	).toBeVisible();
 	expect(state.calls).toEqual([]);
 });

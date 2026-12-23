@@ -5,6 +5,19 @@
 @source "../ui";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
+/* The seller dashboard has a compact work surface. Keep the storefront's geometry unchanged. */
+:root[data-app="admin"] {
+	--radius-xs: 4px;
+	--radius-sm: 6px;
+	--radius-md: 8px;
+	--radius-lg: 12px;
+}
+:root[data-app="admin"] .status-badge {
+	border-radius: var(--radius-xs);
+}
+:root[data-app="admin"] .admin-kpi {
+	box-shadow: none;
+}
 /* The admin panel is dense on a desktop. Phones and tablets keep the 44px targets. */
 @media (min-width: 48rem) and (pointer: fine) {
 	:root[data-app="admin"] {

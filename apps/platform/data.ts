@@ -92,7 +92,7 @@ export function overviewQuery(period: Period) {
 	});
 }
 
-export const adminPath = import.meta.env.VITE_ADMIN_PATH ?? "/admin/";
+export const adminPath = import.meta.env.VITE_ADMIN_PATH ?? "/";
 
 /** Selects the Uzbek or the Russian text. */
 export type Text = (uz: string, ru: string) => string;

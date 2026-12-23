@@ -6,6 +6,7 @@
 *.log
 node_modules/
 dist/
+dist-app/
 coverage/
 .DS_Store
 .symphony/

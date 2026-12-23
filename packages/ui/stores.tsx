@@ -70,7 +70,7 @@ export function StoreSwitch({
 	if (!only) return null;
 	const active = stores.find((s) => s.active);
 	const icon = (
-		<span className="pointer-events-none text-link">
+		<span className="pointer-events-none grid size-7 shrink-0 place-items-center rounded-sm bg-accent-soft text-link">
 			<NavIcon name="store" />
 		</span>
 	);
@@ -79,10 +79,10 @@ export function StoreSwitch({
 			<span
 				className={cn(
 					box,
-					"min-w-16 max-w-60 gap-2 type-small font-semibold text-ink shrink-[999]",
+					"min-w-0 max-w-60 gap-2 type-small font-semibold text-ink shrink-[999]",
 				)}
 			>
-				{icon}
+				<span className="hidden md:inline-flex">{icon}</span>
 				<span className="sr-only">{label}: </span>
 				<span className="truncate">{only.name}</span>
 			</span>
@@ -99,7 +99,7 @@ export function StoreSwitch({
 			<span className="min-w-0 flex-1">
 				<Select
 					id="active-store"
-					className="overflow-clip! h-(--size-tap) items-center rounded-full py-0 ps-10 pe-9 type-small font-semibold [overflow-clip-margin:content-box] hover:bg-accent-soft max-lg:ps-3 max-lg:pe-8"
+					className="overflow-clip! h-(--size-tap) items-center rounded-sm py-0 ps-10 pe-9 type-small font-semibold [overflow-clip-margin:content-box] hover:bg-accent-soft max-lg:ps-3 max-lg:pe-8"
 					disabled={change.isPending}
 					value={selected ?? ""}
 					onChange={(e) => {

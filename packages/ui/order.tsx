@@ -122,17 +122,13 @@ export function KpiCard({
 			type="button"
 			onClick={onOpen}
 			aria-pressed={pressed}
-			className="flex min-w-0 w-full cursor-pointer flex-col items-start gap-1.5 rounded-md border border-divider bg-panel p-3.5 sm:p-5 text-start shadow-card hover:bg-panel-sunken aria-pressed:border-accent/35 aria-pressed:bg-accent-soft"
+			className="admin-kpi flex min-w-0 w-full cursor-pointer flex-col items-start gap-2 rounded-md border border-divider bg-panel p-3.5 sm:p-4 text-start shadow-card hover:bg-panel-sunken aria-pressed:border-accent/35 aria-pressed:bg-accent-soft"
 		>
 			<span className="flex w-full items-center justify-between gap-2 type-small text-muted">
 				{label}
-				{icon && (
-					<span className="hidden rounded-sm bg-accent-soft p-2 text-link sm:flex">
-						{icon}
-					</span>
-				)}
+				{icon && <span className="hidden text-muted sm:flex">{icon}</span>}
 			</span>
-			<span className="type-heading xl:type-kpi text-ink tabular-nums">
+			<span className="type-kpi text-ink tabular-nums">
 				{value}
 				{unit && (
 					<span className="ms-0.5 type-caption text-muted"> {unit}</span>

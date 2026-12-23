@@ -38,6 +38,8 @@ type Service struct {
 	DB     *pgxpool.Pool
 	Key    []byte
 	Origin string
+	// AppPath is the buyer route, separate from the seller panel.
+	AppPath string
 	// Shared is the ID of the shared bot. No store can take it.
 	Shared int64
 	Media  store.Objects
@@ -127,7 +129,11 @@ func (s *Service) client(token string) integrations.Bot {
 
 // AppURL is the address that every button of the bot opens. A slug can change, so it holds the bot ID.
 func (s *Service) AppURL(id int64) string {
-	return s.Origin + "/?bot=" + strconv.FormatInt(id, 10)
+	path := s.AppPath
+	if path == "" {
+		path = "/"
+	}
+	return s.Origin + path + "?bot=" + strconv.FormatInt(id, 10)
 }
 
 const columns = `organization_id::text,store_id::text,bot_id,username,token_cipher,has_main_app,version,

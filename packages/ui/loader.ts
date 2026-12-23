@@ -25,17 +25,13 @@ export function useAnyLoading() {
 	);
 }
 
-/** A store that is ready before this time opens without the loader. */
-const patience = 300;
-const fade = 200;
-/** The part of the animation at which the two drops become the symbol again. */
-const drawn = 0.64;
+/** Fast store switches do not flash the full-screen loader. */
+const patience = 180;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let covered = true;
 /**
- * Controls the loader of apps/admin/index.html. It is open from the first paint,
- * and it closes after the mark is complete, also when the data arrives earlier.
- * `screen` opens it. `part` only keeps it open, so a new page does not open it.
+ * An initial load or a store switch covers the previous data. A regular page
+ * transition uses the smaller page loader instead. Hide immediately on readiness.
  */
 export function useScreenLoader(
 	{ screen, part }: { screen: boolean; part: boolean },
@@ -46,37 +42,15 @@ export function useScreenLoader(
 		if (!loader) return;
 		clearTimeout(timer);
 		covered = screen || (covered && part);
+		const status = loader.querySelector("[role=status]");
+		if (status) status.textContent = label;
 		if (covered) {
-			delete loader.dataset.closing;
 			if (loader.hidden)
 				timer = setTimeout(() => {
-					loader.dataset.reopened = "";
-					const status = loader.querySelector("[role=status]");
-					if (status) status.textContent = label;
 					loader.hidden = false;
 				}, patience);
 			return;
 		}
-		if (loader.hidden) return;
-		// Reduced motion has no animation and no wait.
-		const mark = loader.querySelector(".splash-mark")?.getAnimations()[0];
-		const timing = mark?.effect?.getComputedTiming();
-		// The delay is negative, so the animation starts after its first frames.
-		const complete =
-			Number(timing?.duration ?? 0) * drawn + (timing?.delay ?? 0);
-		const wait = complete - Number(mark?.currentTime ?? 0);
-		timer = setTimeout(
-			() => {
-				loader.dataset.closing = "";
-				timer = setTimeout(
-					() => {
-						loader.hidden = true;
-						delete loader.dataset.closing;
-					},
-					mark ? fade : 0,
-				);
-			},
-			Math.max(0, wait),
-		);
+		loader.hidden = true;
 	}, [screen, part, label]);
 }

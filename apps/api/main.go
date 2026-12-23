@@ -137,7 +137,7 @@ func main() {
 			}
 		})
 	}
-	bots := &bot.Service{DB: pool, Key: cfg.BotKey, Origin: origin, Shared: sharedBot(cfg.Token), Media: stores.Media}
+	bots := &bot.Service{DB: pool, Key: cfg.BotKey, Origin: origin, AppPath: api.storefront, Shared: sharedBot(cfg.Token), Media: stores.Media}
 	svc.BotBuyer = func(ctx context.Context, id, raw string, now time.Time) (string, []byte, error) {
 		return bots.Buyer(ctx, bot.ParseID(id), raw, now)
 	}
@@ -189,11 +189,11 @@ func newServer(ctx context.Context, h http.Handler) *http.Server {
 var adminPath = regexp.MustCompile(`^/([a-z0-9-]+/)*$`)
 
 type apiConfig struct {
-	origin, admin, platform, bot, secret string
-	proxies                              []netip.Prefix
-	providers                            map[string]login.Provider
-	bucket                               *integrations.Bucket
-	sandbox                              payment.Sandbox
+	origin, admin, platform, storefront, bot, secret string
+	proxies                                          []netip.Prefix
+	providers                                        map[string]login.Provider
+	bucket                                           *integrations.Bucket
+	sandbox                                          payment.Sandbox
 }
 
 func loadAPI(ctx context.Context, c startup.Config) (apiConfig, error) {
@@ -203,7 +203,7 @@ func loadAPI(ctx context.Context, c startup.Config) (apiConfig, error) {
 		return a, errors.New("invalid LOGIN_ORIGIN")
 	}
 	if a.admin = os.Getenv("ADMIN_PATH"); a.admin == "" {
-		a.admin = "/admin/"
+		a.admin = "/"
 	}
 	if !adminPath.MatchString(a.admin) {
 		return a, errors.New("invalid ADMIN_PATH")
@@ -213,6 +213,17 @@ func loadAPI(ctx context.Context, c startup.Config) (apiConfig, error) {
 	}
 	if !adminPath.MatchString(a.platform) || a.platform == a.admin {
 		return a, errors.New("invalid PLATFORM_PATH")
+	}
+	if a.storefront = os.Getenv("STOREFRONT_PATH"); a.storefront == "" {
+		// Keep an explicitly configured legacy admin installation compatible.
+		a.storefront = "/app/"
+		if a.admin != "/" {
+			a.storefront = "/"
+		}
+	}
+	if !adminPath.MatchString(a.storefront) || a.storefront == a.admin || a.storefront == a.platform ||
+		(a.storefront != "/" && (strings.HasPrefix(a.storefront, "/api/") || strings.HasPrefix(a.storefront, "/login/") || strings.HasPrefix(a.storefront, "/health/") || strings.HasPrefix(a.storefront, a.platform))) {
+		return a, errors.New("invalid STOREFRONT_PATH")
 	}
 	for _, raw := range strings.Fields(os.Getenv("TRUSTED_PROXIES")) {
 		prefix, err := netip.ParsePrefix(raw)

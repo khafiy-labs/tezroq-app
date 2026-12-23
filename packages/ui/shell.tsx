@@ -122,6 +122,10 @@ export function mount(
 		const [settings, setSettings] = useState(false);
 		const navigate = useNavigate();
 		const { history } = useRouter();
+		// Raw history addresses must include the application's deployed base.
+		function openInApp(href: string) {
+			history.push(import.meta.env.BASE_URL + href.replace(/^\//, ""));
+		}
 		const admin = app === "admin";
 		const signedOut = useSignedOut();
 		/** A visitor without a session gets the public page at the home address. */
@@ -141,7 +145,7 @@ export function mount(
 		useEffect(() => startTelegram((scheme) => setDark(scheme === "dark")), []);
 		function home() {
 			if (opened && fromCatalog.current) history.back();
-			else if (opened && options.home) history.push(options.home);
+			else if (opened && options.home) openInApp(options.home);
 			else void navigate({ to: "/" });
 		}
 		function back() {
@@ -259,7 +263,7 @@ export function mount(
 				</span>
 				<Select
 					id={id}
-					className="mt-0 h-(--size-tap) w-auto rounded-full ps-10 pe-9 py-0 items-center type-small font-semibold hover:bg-accent-soft"
+					className="mt-0 h-(--size-tap) w-auto rounded-sm ps-10 pe-9 py-0 items-center type-small font-semibold hover:bg-accent-soft"
 					value={lang}
 					onKeyDown={(e) => {
 						// Customizable selects open on arrows. Preserve direct language switching while closed.
@@ -293,7 +297,7 @@ export function mount(
 			<Button
 				variant="secondary"
 				aria-pressed={dark}
-				className="size-(--size-tap) rounded-full border-divider p-0 text-ink hover:bg-accent-soft hover:text-link aria-pressed:bg-accent-soft aria-pressed:text-link"
+				className="size-(--size-tap) rounded-sm border-divider p-0 text-ink hover:bg-accent-soft hover:text-link aria-pressed:bg-accent-soft aria-pressed:text-link"
 				onClick={() => setDark(!dark)}
 			>
 				<span className="sr-only">{t.dark}</span>
@@ -313,7 +317,7 @@ export function mount(
 					missing={!page}
 					product={!!opened}
 					home={home}
-					open={history.push}
+					open={openInApp}
 					t={t}
 					main={main}
 				>
@@ -339,10 +343,10 @@ export function mount(
 		return (
 			<div
 				className={cn(
-					"isolate min-h-dvh bg-canvas [--bar:4.5rem] [--rail:15.5rem] md:grid md:grid-rows-[var(--bar)_1fr] md:grid-cols-[var(--rail)_minmax(0,1fr)]",
+					"isolate min-h-dvh bg-canvas [--bar:3.625rem] [--rail:14.125rem] md:grid md:grid-rows-[var(--bar)_1fr] md:grid-cols-[var(--rail)_minmax(0,1fr)]",
 					compact && "md:[--rail:5rem]",
 					// The support bar is a part of the header, so all offsets include it.
-					support && "[--bar:7.25rem]",
+					support && "[--bar:6.375rem]",
 					!form && "max-md:pb-[calc(7rem+var(--tg-safe-bottom,0px))]",
 				)}
 			>
@@ -354,7 +358,7 @@ export function mount(
 				</a>
 				<header
 					className={cn(
-						"sticky top-0 z-30 col-span-full flex min-h-(--bar) items-center gap-3 border-b border-divider bg-panel px-4 pt-(--tg-safe-top) max-[355px]:gap-2 md:ps-0 md:pe-6 md:max-lg:gap-2",
+						"sticky top-0 z-30 col-span-full flex min-h-(--bar) items-center gap-3 border-b border-divider bg-panel px-3 pt-(--tg-safe-top) max-md:gap-2 md:ps-0 md:pe-6 md:max-lg:gap-2",
 						support && "pt-[calc(var(--tg-safe-top,0px)+2.75rem)]",
 					)}
 				>
@@ -376,12 +380,24 @@ export function mount(
 								: "md:justify-between md:ps-4 md:pe-3",
 						)}
 					>
+						{/* The signed-in seller can open the full menu directly from a phone. */}
+						{showStore && !form && known?.length === 1 && (
+							<Button
+								variant="secondary"
+								className="size-(--size-tap) border-transparent bg-transparent p-0 md:hidden"
+								aria-label={t.menu}
+								onClick={() => void navigate({ to: "/menu" })}
+							>
+								<NavIcon name="menu" />
+							</Button>
+						)}
 						{/* The wordmark must not be narrower than 90px, so tight places show the symbol. */}
 						<img
 							src={mark}
 							className={cn(
 								"size-8 md:hidden",
 								!showStore && "min-[356px]:hidden",
+								showStore && !form && known?.length === 1 && "max-md:hidden",
 							)}
 							alt="Tijoratchi"
 						/>
@@ -395,12 +411,12 @@ export function mount(
 							<img
 								src={logo}
 								alt="Tijoratchi"
-								className="h-auto w-26.5 md:w-40 dark:hidden"
+								className="h-auto w-26.5 md:w-36 dark:hidden"
 							/>
 							<img
 								src={logoDark}
 								alt="Tijoratchi"
-								className="hidden h-auto w-26.5 md:w-40 dark:block"
+								className="hidden h-auto w-26.5 md:w-36 dark:block"
 							/>
 						</span>
 						<button
@@ -410,7 +426,7 @@ export function mount(
 								lang === "ru" ? "Свернуть меню" : "Menyuni ixchamlash"
 							}
 							onClick={() => setCompact(!compact)}
-							className="hidden size-10 shrink-0 place-items-center rounded-sm text-muted transition-colors hover:bg-accent-soft hover:text-link md:grid"
+							className="hidden size-8 shrink-0 place-items-center rounded-sm text-muted transition-colors hover:bg-accent-soft hover:text-link md:grid"
 						>
 							<SidebarIcon compact={compact} />
 						</button>
@@ -449,7 +465,7 @@ export function mount(
 							trigger={
 								<Button
 									variant="secondary"
-									className="hidden size-(--size-tap) rounded-full border-divider p-0 text-ink hover:bg-accent-soft hover:text-link md:inline-flex"
+									className="hidden size-(--size-tap) shrink-0 rounded-sm border-divider p-0 text-ink hover:bg-accent-soft hover:text-link md:inline-flex"
 								/>
 							}
 						>
@@ -475,7 +491,10 @@ export function mount(
 						ref={main}
 						tabIndex={-1}
 						aria-labelledby={named ? "page-title" : undefined}
-						className="relative min-w-0 scroll-mt-(--bar) bg-canvas p-4 [overflow-wrap:anywhere] md:p-6 xl:p-8"
+						className={cn(
+							"relative min-w-0 scroll-mt-(--bar) bg-canvas p-4 [overflow-wrap:anywhere] md:p-6",
+							form && "xl:p-8",
+						)}
 					>
 						{!named && !form && (
 							<h1 className="m-0 mb-4 type-title-lg text-ink">{title}</h1>
@@ -506,7 +525,7 @@ export function mount(
 						{loading && (
 							<output
 								data-page-loader
-								className="absolute inset-x-0 top-48 mx-auto size-8 rounded-full border-3 border-divider border-t-accent transition-opacity delay-300 duration-150 motion-safe:animate-spin starting:opacity-0"
+								className="absolute inset-x-0 top-32 mx-auto size-6 rounded-full border-2 border-divider border-t-accent transition-opacity delay-300 duration-150 motion-safe:animate-spin starting:opacity-0"
 							>
 								<span className="sr-only">{label}</span>
 							</output>
