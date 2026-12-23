@@ -17,19 +17,19 @@ import (
 
 type Send func(to, subject, text string) error
 
-const LoginSubject = "Tezroq: kirish · вход"
+const LoginSubject = "Tijoratchi: kirish · вход"
 
 func LoginText(link string) string {
-	return "Tezroq adminkasiga kirish uchun havolani oching. Havola 10 daqiqa ishlaydi.\n" +
-		"Откройте ссылку, чтобы войти в Tezroq. Ссылка действует 10 минут.\n\n" + link +
+	return "Tijoratchi adminkasiga kirish uchun havolani oching. Havola 10 daqiqa ishlaydi.\n" +
+		"Откройте ссылку, чтобы войти в Tijoratchi. Ссылка действует 10 минут.\n\n" + link +
 		"\n\nAgar siz so‘ramagan bo‘lsangiz, xatga e’tibor bermang.\nЕсли вы не запрашивали вход, проигнорируйте письмо.\n"
 }
 
-const InviteSubject = "Tezroq: do‘konga taklif · приглашение в магазин"
+const InviteSubject = "Tijoratchi: do‘konga taklif · приглашение в магазин"
 
 func InviteText(link string) string {
-	return "Sizni Tezroq do‘koniga xodim sifatida taklif qilishdi. Havola 7 kun ishlaydi.\n" +
-		"Вас пригласили в магазин Tezroq как сотрудника. Ссылка действует 7 дней.\n\n" + link +
+	return "Sizni Tijoratchi do‘koniga xodim sifatida taklif qilishdi. Havola 7 kun ishlaydi.\n" +
+		"Вас пригласили в магазин Tijoratchi как сотрудника. Ссылка действует 7 дней.\n\n" + link +
 		"\n\nShu email bilan kiring. Agar taklifni kutmagan bo‘lsangiz, xatga e’tibor bermang.\n" +
 		"Войдите с этим адресом почты. Если вы не ждали приглашения, проигнорируйте письмо.\n"
 }

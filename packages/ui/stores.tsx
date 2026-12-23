@@ -324,7 +324,7 @@ function Dashboard({
 }
 
 const defaults = {
-	color: "#126755",
+	color: "#b83a14",
 	logo: "",
 	open: false,
 	require_name: true,

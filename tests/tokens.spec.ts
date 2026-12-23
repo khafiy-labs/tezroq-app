@@ -95,7 +95,7 @@ test("built admin applies tokens in both themes", async ({ page }) => {
 
 for (const app of ["admin", "storefront"]) {
 	test(
-		app + " loads Manrope locally for Uzbek and Russian",
+		app + " loads brand fonts locally for Uzbek and Russian",
 		async ({ page }) => {
 			const origin = "https://" + app + ".test";
 			await page.route("**/*", (route) => {
@@ -114,16 +114,17 @@ for (const app of ["admin", "storefront"]) {
 			await page.goto(origin);
 			await expect(page.locator("main h1")).toHaveCSS(
 				"font-family",
-				/Manrope Variable/,
+				/Days One/,
 			);
 			const loaded = await page.evaluate(async () => {
-				const faces = await document.fonts.load(
-					'600 16px "Manrope Variable"',
-					"O‘zbekcha · Русский",
+				const faces = await Promise.all(
+					['400 24px "Days One"', '600 16px "Onest Variable"'].map((font) =>
+						document.fonts.load(font, "O‘zbekcha · Русский"),
+					),
 				);
-				return faces.length;
+				return faces.map((list) => list.length);
 			});
-			expect(loaded).toBeGreaterThanOrEqual(2);
+			for (const count of loaded) expect(count).toBeGreaterThanOrEqual(2);
 			expect(await page.locator('link[href*="fonts.googleapis"]').count()).toBe(
 				0,
 			);

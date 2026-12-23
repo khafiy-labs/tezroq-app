@@ -35,9 +35,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { messages } from "@tezroq/i18n";
 import "@tezroq/design-tokens/theme.css";
-import mark from "./assets/tezroq-symbol-primary.svg";
-import logoDark from "./assets/tezroq-horizontal-reverse.svg";
-import logo from "./assets/tezroq-horizontal-primary.svg";
+import mark from "./assets/tijoratchi-symbol.svg";
+import logoDark from "./assets/tijoratchi-wordmark-reverse.svg";
+import logo from "./assets/tijoratchi-wordmark-primary.svg";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { Select } from "./components";
@@ -127,7 +127,7 @@ export function mount(
 		useLayoutEffect(() => {
 			document.documentElement.lang = lang;
 			document.documentElement.dataset.theme = dark ? "dark" : "light";
-			document.title = `${title} · ${messages[lang][app]} · Tezroq`;
+			document.title = `${title} · ${messages[lang][app]} · Tijoratchi`;
 			if (previous.current !== path) {
 				window.scrollTo(0, 0);
 				main.current?.focus({ preventScroll: true });
@@ -289,19 +289,30 @@ export function mount(
 								"md:me-0 md:h-full md:w-(--rail) md:justify-center md:border-e md:border-divider",
 						)}
 					>
-						{admin && compact && (
-							<img src={mark} className="hidden size-9 md:block" alt="Tezroq" />
-						)}
-						<span className={cn(admin && compact && "md:hidden")}>
+						{/* The wordmark must not be narrower than 90px, so tight places show the symbol. */}
+						<img
+							src={mark}
+							className={cn(
+								"hidden size-9 max-[355px]:block",
+								admin && compact && "md:block",
+							)}
+							alt="Tijoratchi"
+						/>
+						<span
+							className={cn(
+								"max-[355px]:hidden",
+								admin && compact && "md:hidden",
+							)}
+						>
 							<img
 								src={logo}
-								alt="Tezroq"
-								className="h-8 w-auto max-[355px]:h-6 dark:hidden"
+								alt="Tijoratchi"
+								className="h-auto w-26.5 md:w-44 dark:hidden"
 							/>
 							<img
 								src={logoDark}
-								alt="Tezroq"
-								className="hidden h-8 w-auto max-[355px]:h-6 dark:block"
+								alt="Tijoratchi"
+								className="hidden h-auto w-26.5 md:w-44 dark:block"
 							/>
 						</span>
 						{!admin && (

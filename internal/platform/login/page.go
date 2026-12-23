@@ -20,8 +20,8 @@ func source(content string) string {
 }
 
 func (s *Service) page() http.HandlerFunc {
-	body := []byte(`<!doctype html><html lang="uz"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Tezroq</title><style>` + pageStyle +
-		`</style><main><h1>Tezroq</h1><p role="status">Kirishni tasdiqlang. · Подтвердите вход.</p><button type="button">Kirish · Войти</button><a hidden href="` +
+	body := []byte(`<!doctype html><html lang="uz"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Tijoratchi</title><style>` + pageStyle +
+		`</style><main><h1>Tijoratchi</h1><p role="status">Kirishni tasdiqlang. · Подтвердите вход.</p><button type="button">Kirish · Войти</button><a hidden href="` +
 		html.EscapeString(s.adminPath()) + `">Adminkani ochish · Открыть панель</a></main><script>` + pageScript + `</script></html>`)
 	policy := "default-src 'none'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; style-src " +
 		source(pageStyle) + "; script-src " + source(pageScript)

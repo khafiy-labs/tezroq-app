@@ -1,6 +1,7 @@
 import { useRouter } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import logo from "./assets/tezroq-horizontal-reverse.svg";
+import logo from "./assets/tijoratchi-wordmark-reverse.svg";
+import pattern from "./assets/tijoratchi-pattern.svg";
 import { Button } from "./button";
 import { controlClass, fieldLabel } from "./components";
 import { ProviderButtons, useProviders } from "./providers";
@@ -189,12 +190,19 @@ export function SignInPage({
 
 	return (
 		<div className="grid min-h-dvh grid-rows-[auto_1fr] bg-canvas lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:grid-rows-1">
-			<aside className="relative isolate flex min-w-0 flex-col overflow-hidden bg-green-950 px-5 pt-[calc(var(--tg-safe-top,0px)+0.875rem)] pb-3.5 text-white before:absolute before:inset-0 before:-z-10 before:bg-[linear-gradient(var(--color-green-300)_1px,transparent_1px),linear-gradient(90deg,var(--color-green-300)_1px,transparent_1px)] before:mask-[radial-gradient(ellipse_85%_75%_at_35%_55%,black_25%,transparent_80%)] before:bg-size-[44px_44px] before:opacity-10 after:absolute after:inset-0 after:-z-10 after:bg-[radial-gradient(circle_at_85%_12%,var(--color-green-700),transparent_42%)] after:opacity-60 lg:px-14 lg:py-12">
-				<img src={logo} alt="Tezroq" className="h-7 w-auto self-start lg:h-9" />
+			<aside
+				className="flex min-w-0 flex-col bg-gray-950 px-5 pt-[calc(var(--tg-safe-top,0px)+0.875rem)] pb-3.5 text-white lg:px-14 lg:py-12"
+				style={{ backgroundImage: `url("${pattern}")` }}
+			>
+				<img
+					src={logo}
+					alt="Tijoratchi"
+					className="h-auto w-36 self-start lg:w-64"
+				/>
 				<div className="my-auto hidden lg:block">
-					<p className="m-0 text-5xl leading-[1.08] font-extrabold tracking-tight">
+					<p className="m-0 font-display text-5xl leading-[1.08]">
 						{ru ? "От чата" : "Chatdan"}
-						<span className="block text-green-300">
+						<span className="block text-orange-500">
 							{ru ? "до заказа." : "buyurtmagacha."}
 						</span>
 					</p>

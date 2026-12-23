@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import mark from "./assets/tezroq-symbol-primary.svg";
+import mark from "./assets/tijoratchi-symbol.svg";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { formatMoney, type Locale, type Money } from "./format";

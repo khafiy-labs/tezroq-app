@@ -92,9 +92,9 @@ test("storefront follows Telegram: theme, safe area, back and settings", async (
 		expect.arrayContaining([
 			"expand",
 			"disableVerticalSwipes",
-			"header #0b1911",
-			"background #0b1911",
-			"bottomBar #14261d",
+			"header #15161a",
+			"background #15161a",
+			"bottomBar #1e2026",
 			"settings.show",
 		]),
 	);
@@ -139,7 +139,7 @@ test("storefront follows Telegram: theme, safe area, back and settings", async (
 		tg.__tg.emit("themeChanged");
 	});
 	await expect(html).toHaveAttribute("data-theme", "light");
-	expect(await last(page, "header ")).toBe("header #f6f9f7");
+	expect(await last(page, "header ")).toBe("header #f5f6f8");
 	await page.screenshot({ path: test.info().outputPath("telegram-light.png") });
 });
 

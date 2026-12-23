@@ -1,0 +1,69 @@
+.splash {
+	position: fixed;
+	inset: 0;
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	overflow: hidden;
+	padding: 48px 24px;
+	background: #fff;
+	color: #4b515c;
+	font:
+		500 17px / 1.5 "Onest Variable",
+		system-ui,
+		sans-serif;
+}
+.splash-pattern {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	mask-image:
+		radial-gradient(circle at 50% 50%, transparent 150px, #000 420px),
+		linear-gradient(to top, transparent 84px, #000 220px);
+	mask-composite: intersect;
+}
+.splash-pattern::before {
+	content: "";
+	position: absolute;
+	inset: 0 0 0 -152px;
+	background: url("splash-pattern.svg");
+	animation: splash-drift 14s linear infinite;
+}
+.splash-mark {
+	position: relative;
+	width: clamp(128px, 18vmin, 160px);
+	height: auto;
+	animation: splash-float 2.4s ease-in-out infinite;
+}
+.splash p {
+	position: relative;
+	margin: 32px 0 0;
+}
+.splash-wordmark {
+	position: absolute;
+	bottom: 48px;
+	width: 150px;
+	height: auto;
+}
+@keyframes splash-float {
+	0%,
+	100% {
+		transform: translateY(5px);
+	}
+	50% {
+		transform: translateY(-5px);
+	}
+}
+@keyframes splash-drift {
+	to {
+		transform: translateX(152px);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.splash-mark,
+	.splash-pattern::before {
+		animation: none;
+	}
+}

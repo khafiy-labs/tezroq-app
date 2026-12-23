@@ -14,8 +14,8 @@ export type StoreTheme = {
 	adjusted: boolean;
 };
 
-const panel: Record<Scheme, string> = { light: "#ffffff", dark: "#14261d" };
-const inks = ["#ffffff", "#002514"];
+const panel: Record<Scheme, string> = { light: "#ffffff", dark: "#1e2026" };
+const inks = ["#ffffff", "#15161a"];
 
 function rgb(hex: string) {
 	if (!/^#[0-9a-f]{6}$/i.test(hex)) throw new Error("Expected #RRGGBB");
