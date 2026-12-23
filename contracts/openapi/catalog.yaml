@@ -313,6 +313,17 @@ components:
                 currency: {type: string}
         price_varies: {type: boolean, description: True when variants have different prices}
         image_url: {type: string, description: 'Preview URL that is valid for at least 15 minutes, or an empty string'}
+        image_urls: {type: array, description: All images in full size, items: {type: string}}
+        variants:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: string, format: uuid}
+              combination: {type: array, items: {type: string}}
+              price_minor: {type: [string, 'null'], pattern: '^[0-9]+$'}
+        description: {type: string}
+        characteristics: {type: array, items: {$ref: '#/components/schemas/Characteristic'}}
     SellerProduct:
       type: object
       properties:

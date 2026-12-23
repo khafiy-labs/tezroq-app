@@ -81,10 +81,10 @@ for (const width of [360, 1440])
 		await page.getByRole("button", { name: "Yana ko‘rsatish" }).click();
 		await expect(cards).toHaveCount(2);
 		expect(calls).toEqual([
-			"",
-			"?category_id=men",
-			"?category_id=shirts",
-			"?category_id=shirts&cursor=a%2Bb",
+			"?limit=24",
+			"?limit=24&category_id=men",
+			"?limit=24&category_id=shirts",
+			"?limit=24&category_id=shirts&cursor=a%2Bb",
 		]);
 
 		// A late page of the last category does not enter the new one.
