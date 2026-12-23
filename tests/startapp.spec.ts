@@ -71,12 +71,14 @@ test("links only read public products without credentials", async ({
 	await expect(page.getByText("XL")).toBeVisible();
 	const path = "/api/v1/shop/atlas-chilonzor/products";
 	const shop = "/api/v1/shop/atlas-chilonzor";
-	expect(calls.filter((call) => !call.includes("/products"))).toEqual([
-		"/api/v1/shop/bahor",
-		shop,
-		shop,
-		shop,
+	const listed = (call: string) => call.endsWith("/categories");
+	expect(calls.filter(listed)).toEqual([
+		"/api/v1/shop/bahor/categories",
+		shop + "/categories",
 	]);
+	expect(
+		calls.filter((call) => !call.includes("/products") && !listed(call)),
+	).toEqual(["/api/v1/shop/bahor", shop, shop, shop]);
 	expect(calls.filter((call) => call.includes("/products"))).toEqual([
 		"/api/v1/shop/bahor/products",
 		path,

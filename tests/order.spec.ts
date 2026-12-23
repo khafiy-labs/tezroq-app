@@ -99,7 +99,7 @@ async function shop(
 					],
 				},
 			});
-		if (path.endsWith("/products"))
+		if (path.endsWith("/products") || path.endsWith("/categories"))
 			return route.fulfill({ json: { items: [] } });
 		if (path.endsWith("/shop/atlas"))
 			return route.fulfill({

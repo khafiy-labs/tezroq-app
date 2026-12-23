@@ -105,7 +105,12 @@ func search(ctx context.Context, tx pgx.Tx, org, shop string, q Search, seller, 
  ) price ON true
  WHERE organization_id=$1 AND store_id=$2
  AND ($3::text='' OR status=$3)
- AND ($4::text='' OR category_id::text=$4)
+ AND ($4::text='' OR category_id::text=$4 OR NOT $10 AND category_id IN (
+ WITH RECURSIVE inside AS (
+ SELECT c.id FROM tezroq.categories c WHERE c.organization_id=$1 AND c.store_id=$2 AND c.id::text=$4
+ UNION
+ SELECT c.id FROM tezroq.categories c JOIN inside i ON c.parent_id=i.id WHERE c.organization_id=$1 AND c.store_id=$2
+ ) SELECT id FROM inside))
  AND strpos(lower(name),lower($5))>0
  AND ($6::timestamptz IS NULL OR (created_at,id) `+op+` ($6,$7::uuid))
  ORDER BY created_at`+dir+`,id`+dir+` LIMIT $8`, org, shop, q.Status, q.Category, q.Query, after, id, q.Limit+1, cost, seller)
