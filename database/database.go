@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -19,6 +20,30 @@ import (
 
 //go:embed migrations/*.sql
 var migrations embed.FS
+
+// Derive the required version from the same files the migrator applies.
+var requiredSchemaVersion = func() int64 {
+	files, err := migrations.ReadDir("migrations")
+	if err != nil {
+		panic(err)
+	}
+	var latest int64
+	for _, file := range files {
+		version, _, ok := strings.Cut(file.Name(), "_")
+		n, err := strconv.ParseInt(version, 10, 64)
+		if file.IsDir() || !ok || err != nil || n <= 0 {
+			panic("invalid embedded database migration")
+		}
+		latest = max(latest, n)
+	}
+	if latest == 0 {
+		panic("no embedded database migrations")
+	}
+	return latest
+}()
+
+// RequiredSchemaVersion is the newest migration embedded in this binary.
+func RequiredSchemaVersion() int64 { return requiredSchemaVersion }
 
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	db := stdlib.OpenDBFromPool(pool)
