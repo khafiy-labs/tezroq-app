@@ -145,6 +145,21 @@ const labels = new Map<string, [string, string]>([
 	["courier", ["Kuryer", "Курьер"]],
 	["finance", ["Moliya", "Финансы"]],
 	["warehouse", ["Ombor", "Склад"]],
+	["active", ["Faol", "Активна"]],
+	["released", ["Bo‘shatilgan", "Снята"]],
+	["consumed", ["Topshirilgan", "Выдана"]],
+	["receipt", ["To‘lov", "Оплата"]],
+	["handover", ["Topshirish", "Выдача заказа"]],
+	["refund", ["Pul qaytarish", "Возврат"]],
+	["reversal", ["Amalni bekor qilish", "Сторно"]],
+	["cash", ["Naqd", "Наличные"]],
+	["bank", ["Bank", "Банк"]],
+	["fake", ["Sinov to‘lovi", "Тестовая оплата"]],
+	["advance", ["Avans", "Аванс"]],
+	["receivable", ["Mijoz qarzi", "Долг клиента"]],
+	["sales", ["Savdo", "Продажи"]],
+	["returns", ["Qaytarishlar", "Возвраты"]],
+	["expense", ["Xarajat", "Расход"]],
 ]);
 export function localized(value: string, ru: boolean) {
 	return labels.get(value)?.[ru ? 1 : 0] ?? value;
@@ -895,6 +910,8 @@ function Records({
 													</StatusBadge>
 												) : stock && typeof row[k] === "string" ? (
 													stockQuantity(row[k], (row as StockRow).unit, ru)
+												) : ["kind", "debit", "credit"].includes(k) ? (
+													localized(value, ru)
 												) : (
 													value
 												)}

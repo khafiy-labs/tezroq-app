@@ -128,6 +128,43 @@ for (const width of [360, 768, 1440]) {
 		expect(errors).toEqual([]);
 	});
 }
+test("the journal names each operation and account", async ({ page }) => {
+	const entry = (kind: string, debit: string, credit: string) => ({
+		source_id: kind,
+		kind,
+		debit,
+		credit,
+		created_at: "2026-12-23T11:52:48Z",
+		currency: "UZS",
+		amount_minor: "200000000",
+	});
+	await page.route("**/journal*", (route) =>
+		route.fulfill({
+			json: {
+				items: [
+					entry("receipt", "cash", "advance"),
+					entry("handover", "receivable", "sales"),
+					entry("refund", "returns", "bank"),
+					entry("reversal", "cash", "expense"),
+				],
+				next_cursor: null,
+			},
+		}),
+	);
+	await page.goto(origin + "/transactions");
+	const rows = page.locator("tbody tr");
+	await expect(rows.nth(0)).toContainText(/To‘lov.*Naqd.*Avans/);
+	await expect(rows.nth(1)).toContainText(/Topshirish.*Mijoz qarzi.*Savdo/);
+	await expect(rows.nth(2)).toContainText(/Pul qaytarish.*Qaytarishlar.*Bank/);
+	await expect(rows.nth(3)).toContainText(/Amalni bekor qilish.*Naqd.*Xarajat/);
+	// The search uses the shown names.
+	await page.getByPlaceholder("Sahifada qidirish").fill("avans");
+	await expect(rows).toHaveCount(1);
+	await page.getByPlaceholder("Sahifada qidirish").fill("");
+	await page.getByRole("combobox", { name: "Til" }).selectOption("ru");
+	await expect(rows.first()).toContainText("Оплата");
+});
+
 test("filter orders and page through customers", async ({ page }) => {
 	await page.goto(origin + "/orders");
 	await expect(page.locator("tbody")).toContainText(/245\s000\sso‘m/);
