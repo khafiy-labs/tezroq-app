@@ -74,10 +74,20 @@ for (const width of [360, 768, 1440]) {
 		await expect(page.locator("header")).toHaveCSS("width", width + "px");
 		const nav = page.getByRole("navigation");
 		if (width >= 768) {
-			const toggle = nav.getByRole("button", { name: "Menyuni ixchamlash" });
-			await toggle.click();
-			await expect(nav).toHaveCSS("width", "80px");
-			await toggle.click();
+			const header = page.locator("header");
+			const toggle = header.getByRole("button", { name: "Menyuni ixchamlash" });
+			for (const rail of [248, 80, 248]) {
+				await expect(nav).toHaveCSS("width", rail + "px");
+				const logo = await header
+					.getByAltText("Tezroq")
+					.filter({ visible: true })
+					.boundingBox();
+				const button = await toggle.boundingBox();
+				if (!logo || !button) throw new Error("The logo or button is hidden");
+				expect(button.x).toBeGreaterThanOrEqual(logo.x + logo.width);
+				expect(button.x + button.width).toBeLessThanOrEqual(rail);
+				await toggle.click();
+			}
 		}
 		const paths = await nav
 			.locator("a")
