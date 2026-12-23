@@ -101,11 +101,12 @@ async function choose(page: Page, name: string) {
 }
 /** A request that has no answer during the test. */
 const never = () => new Promise<undefined>(() => {});
+/** It has the shape of a card, so it needs no cut. */
 const picture = (name: string, mimeType = "image/jpeg") => ({
 	name,
 	mimeType,
 	buffer: Buffer.from(
-		"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOo2TwJAANwAcKl8EurAAAAAElFTkSuQmCC",
+		"iVBORw0KGgoAAAANSUhEUgAAAAQAAAAFCAIAAADtz9qMAAAAEElEQVR42mOYluIGRwxkcAAzLhkB6+9juQAAAABJRU5ErkJggg==",
 		"base64",
 	),
 });

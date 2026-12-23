@@ -748,8 +748,9 @@ test("a later save changes only the variants that differ", async ({ page }) => {
 });
 
 const uploader = [...all, "media.write"];
+// It has the shape of a card, so it needs no cut.
 const pixel = Buffer.from(
-	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOo2TwJAANwAcKl8EurAAAAAElFTkSuQmCC",
+	"iVBORw0KGgoAAAANSUhEUgAAAAQAAAAFCAIAAADtz9qMAAAAEElEQVR42mOYluIGRwxkcAAzLhkB6+9juQAAAABJRU5ErkJggg==",
 	"base64",
 );
 const picture = (name: string, mimeType = "image/jpeg", bytes = 2048) => ({
