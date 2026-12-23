@@ -62,9 +62,9 @@ for (const [app, link, title, missing] of [
 			const language = page.getByRole("combobox", { name: "Til" });
 			await expect(language).toBeVisible();
 			await expect(language).toHaveCSS("padding-right", "36px");
-			await expect(
-				page.locator("header svg.lucide[aria-hidden=true]"),
-			).toHaveCount(app === "admin" ? 4 : 3);
+			await expect(page.locator("header svg[aria-hidden=true]")).toHaveCount(
+				app === "admin" ? 4 : 3,
+			);
 			await expect(nav.locator("a svg.lucide")).toHaveCount(
 				app === "admin" ? 12 : 3,
 			);
