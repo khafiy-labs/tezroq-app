@@ -153,7 +153,9 @@ test("closing and reopening keeps the cart but no contact", async ({
 
 	const reopened = await context.newPage();
 	await reopened.goto(`${origin}/?tgWebAppStartParam=atlas`);
-	await button(reopened, /Savatcha/).click();
+	const cart = reopened.getByRole("link", { name: "Savatcha" });
+	await expect(cart).toHaveAccessibleName(/ta mahsulot/);
+	await cart.click();
 	await expect(reopened.getByText("Atlas")).toBeVisible();
 	await button(reopened, "Rasmiylashtirish").click();
 	await expect(reopened.getByLabel("Telefon")).toHaveValue("");

@@ -104,7 +104,7 @@ for (const width of [360, 1440])
 
 		await row.getByRole("button", { name: "Sumkalar" }).click();
 		await expect(page.getByText("Mahsulot topilmadi")).toBeVisible();
-		await page.getByRole("button", { name: "Filtrni tozalash" }).click();
+		await page.getByRole("button", { name: "Hammasini ko‘rsatish" }).click();
 		await expect(cards).toHaveCount(3);
 		expect(
 			await page.evaluate(() => document.documentElement.scrollWidth),

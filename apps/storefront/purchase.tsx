@@ -2,7 +2,7 @@ import {
 	ChevronRight,
 	Quantity,
 	ReceiptText,
-	ShoppingBag,
+	ShoppingCart,
 	Trash2,
 } from "@tezroq/ui/buyer-controls";
 import { formatMoney } from "@tezroq/ui/format";
@@ -505,7 +505,7 @@ export function Flow(props: Props) {
 		return (
 			<div className={column}>
 				<Message
-					icon={ShoppingBag}
+					icon={ShoppingCart}
 					title={ru ? "Корзина пуста" : "Savatcha bo‘sh"}
 					text={
 						ru

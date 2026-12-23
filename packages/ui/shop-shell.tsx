@@ -20,8 +20,10 @@ import { NavIcon } from "./icons";
 const Shop = createContext<{
 	telegram: boolean;
 	slot: HTMLElement | null;
+	/** Place for the count on the cart icon. */
+	badge: HTMLElement | null;
 	home: () => void;
-}>({ telegram: false, slot: null, home: () => {} });
+}>({ telegram: false, slot: null, badge: null, home: () => {} });
 export const useShopShell = () => useContext(Shop);
 
 /** Puts the main action of a page into the floating panel above the menu. */
@@ -34,6 +36,25 @@ export function BottomBar({ children }: { children: ReactNode }) {
 				{children}
 			</div>,
 			slot,
+		)
+	);
+}
+
+/** Puts the number of items on the cart icon of the menu. */
+export function CartBadge({ count, label }: { count: number; label: string }) {
+	const { badge } = useShopShell();
+	return (
+		badge &&
+		count > 0 &&
+		createPortal(
+			<span
+				key={count}
+				className="absolute top-1 left-1/2 ms-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-ink px-1.25 text-xs font-bold text-panel tabular-nums motion-safe:transition-[scale] motion-safe:duration-300 starting:scale-50"
+			>
+				<span aria-hidden="true">{count > 99 ? "99+" : count}</span>
+				<span className="sr-only">{label}</span>
+			</span>,
+			badge,
 		)
 	);
 }
@@ -102,6 +123,7 @@ export function ShopShell({
 }) {
 	const path = useLocation().pathname.replace(/\/+$/, "") || "/";
 	const [slot, setSlot] = useState<HTMLElement | null>(null);
+	const [badge, setBadge] = useState<HTMLElement | null>(null);
 	const content = useRef<HTMLElement>(null);
 	useImperativeHandle(main, () => content.current as HTMLElement);
 	const previous = useRef(path);
@@ -152,7 +174,7 @@ export function ShopShell({
 	const square =
 		"flex h-(--size-tap) min-w-(--size-tap) cursor-pointer items-center justify-center rounded-[14px] bg-panel text-[15px] font-semibold text-ink";
 	return (
-		<Shop.Provider value={{ telegram, slot, home }}>
+		<Shop.Provider value={{ telegram, slot, badge, home }}>
 			<div className="group/shop isolate mx-auto flex min-h-dvh max-w-4xl flex-col overflow-x-clip pt-[calc(var(--tg-safe-top,0px)+0.75rem)] pr-[calc(var(--tg-safe-right,0px)+1rem)] pl-[calc(var(--tg-safe-left,0px)+1rem)]">
 				<a
 					className="fixed -top-40 start-4 z-50 rounded-sm border border-border bg-panel px-3 py-2 text-ink focus:top-4"
@@ -264,6 +286,7 @@ export function ShopShell({
 									<>
 										<NavIcon name={key} className="size-6" />
 										<span className="sr-only">{t[key]}</span>
+										{key === "cart" && <span ref={setBadge} />}
 									</>
 								);
 								// A product link is the start page here, so only its address opens the catalog.
