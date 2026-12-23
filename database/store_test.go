@@ -144,6 +144,40 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 		call("GET", base+"products", "", noOrigin, "", 401)
 		call("POST", base+"categories", cookieA, noOrigin, "{}", 403)
 		cat := api("POST", "categories", `{"name":"Apparel"}`, 201)["id"].(string)
+		const cover, foreign = "40000000-0000-4000-8000-000000000002", "40000000-0000-4000-8000-000000000003"
+		for id, owner := range map[string]string{cover: sellerA, foreign: sellerB} {
+			exec("INSERT INTO tezroq.media(organization_id,store_id,id,owner_id,expires_at,mime) VALUES ($1,$2,$3,$4,NULL,'image/png')", orgOne, alpha, id, owner)
+		}
+		// The image of a category needs an upload of the same employee.
+		api("POST", "categories", `{"name":"Men","media_id":"`+foreign+`"}`, 422)
+		sub := "categories/" + api("POST", "categories", `{"name":"Men","parent_id":"`+cat+`","media_id":"`+cover+`"}`, 201)["id"].(string)
+		signed := "signed/" + orgOne + "/" + alpha + "/" + cover + ".png"
+		for _, step := range []struct {
+			body, name    string
+			parent, media any
+			url           string
+			want          int
+		}{
+			{`{"name":"Men 2"}`, "Men 2", cat, cover, signed, 200},
+			{`{"media_id":"` + foreign + `"}`, "Men 2", cat, cover, signed, 422},
+			{`{"parent_id":""}`, "Men 2", nil, cover, signed, 200},
+			{`{"media_id":"","parent_id":"` + cat + `"}`, "Men 2", cat, nil, "", 200},
+		} {
+			match = api("GET", sub, "", 200)["version"].(string)
+			api("PATCH", sub, step.body, step.want)
+			got := api("GET", sub, "", 200)
+			if got["name"] != step.name || got["parent_id"] != step.parent || got["media_id"] != step.media || got["image_url"] != step.url {
+				t.Fatalf("%s: %v", step.body, got)
+			}
+		}
+		if items := api("GET", "categories", "", 200)["items"].([]any); len(items) != 2 || items[0].(map[string]any)["image_url"] != "" {
+			t.Fatal(items)
+		}
+		match = api("GET", "categories/"+cat, "", 200)["version"].(string)
+		api("DELETE", "categories/"+cat, "", 422)
+		match = api("GET", sub, "", 200)["version"].(string)
+		api("DELETE", sub, "", 200)
+		exec("DELETE FROM tezroq.media WHERE id IN ($1,$2)", cover, foreign)
 		body := `{"category":"` + cat + `","name":"Shirt","sku":"shirt","unit":"pcs"}`
 		id := api("POST", "products", body, 201)["id"].(string)
 		api("POST", "products", body, 409)

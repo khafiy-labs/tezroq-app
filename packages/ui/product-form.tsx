@@ -1,5 +1,4 @@
-import { Dialog } from "@base-ui/react/dialog";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, useBlocker } from "@tanstack/react-router";
 import {
 	Check,
@@ -10,14 +9,15 @@ import {
 	Trash2,
 } from "lucide-react";
 import {
+	type ReactNode,
 	useCallback,
 	useEffect,
 	useRef,
 	useState,
 	useSyncExternalStore,
-	type ReactNode,
 } from "react";
 import { Button, buttonVariants } from "./button";
+import { CategoryDialog, categoryPaths, useCategories } from "./categories";
 import { cn } from "./cn";
 import {
 	ConfirmDialog,
@@ -26,8 +26,6 @@ import {
 	MoneyInput,
 	QuantityInput,
 	Select,
-	SheetGrip,
-	sheetClass,
 } from "./components";
 import { groupMoney, moneyText, parseMoney, parseQuantity } from "./format";
 import { ImageQueue } from "./image-queue";
@@ -36,24 +34,24 @@ import { ProductActions, useReopen } from "./product-actions";
 import { ProductImages, readyImages, uploadNote } from "./product-images";
 import {
 	combinationKey,
+	type Detail,
 	extrasKey,
 	PriceError,
+	type ProductDraft,
 	ProductSave,
+	type SaveStep,
 	savedOptions,
 	versionConflict,
-	type Detail,
-	type ProductDraft,
-	type SaveStep,
 } from "./product-save";
 import { StockCard, useStock, useWarehouses } from "./product-stock";
 import {
 	differences,
+	type Extra,
 	empty,
 	mergeValues,
 	rowsOf,
 	sameValues,
 	toValues,
-	type Extra,
 	type Values,
 } from "./product-values";
 import { ProductVariants, rowError, rowErrors } from "./product-variant-fields";
@@ -63,13 +61,7 @@ import {
 	type VariantRow,
 } from "./product-variants";
 import { ProductBadge, type ProductStatus } from "./products";
-import {
-	ApiError,
-	request,
-	requestAll,
-	useOnline,
-	type Store,
-} from "./session";
+import { ApiError, request, type Store, useOnline } from "./session";
 import { LockedNotice, Notice, OfflineBanner } from "./states";
 import { useClosingConfirmation } from "./telegram";
 
@@ -203,12 +195,6 @@ export const uz = {
 	offline: "Internet aloqasi uzildi. Qayta saqlang",
 	invalid: "Server ma’lumotni qabul qilmadi. Maydonlarni tekshiring",
 	failed: "Saqlanmadi. Qayta urining",
-	firstCategory: "Birinchi kategoriyani yarating",
-	firstCategoryText:
-		"Do‘koningizda hali kategoriya yo‘q. Shu yerda yaratsangiz, formaga o‘zi qo‘yiladi.",
-	categoryName: "Kategoriya nomi",
-	parent: "Qaysi kategoriya ichida",
-	root: "Asosiy daraja",
 	cancel: "Bekor qilish",
 };
 export const ru: typeof uz = {
@@ -338,12 +324,6 @@ export const ru: typeof uz = {
 	offline: "Нет связи с интернетом. Сохраните ещё раз",
 	invalid: "Сервер не принял данные. Проверьте поля",
 	failed: "Не удалось сохранить. Повторите",
-	firstCategory: "Создайте первую категорию",
-	firstCategoryText:
-		"В магазине пока нет категорий. Созданная здесь категория сразу подставится в форму.",
-	categoryName: "Название категории",
-	parent: "Внутри какой категории",
-	root: "Верхний уровень",
 	cancel: "Отмена",
 };
 type Copy = typeof uz;
@@ -369,25 +349,6 @@ export function unitName(text: string, russian: boolean) {
 /** The unit after a quantity. "шт." fits every number. */
 export function unitAfter(text: string, russian: boolean) {
 	return russian && unitCode(text) === "dona" ? "шт." : unitName(text, russian);
-}
-
-export type Category = { id: string; name: string; parent_id: string | null };
-
-/** "Erkaklar › Ko‘ylaklar" for each category, in alphabetical order. */
-export function categoryPaths(items: Category[]) {
-	const byId = new Map(items.map((item) => [item.id, item]));
-	return items
-		.map(({ id }) => {
-			const names: string[] = [];
-			let at = byId.get(id);
-			// The database rejects cycles. The bound protects the page from bad data.
-			while (at && names.length < 20) {
-				names.unshift(at.name);
-				at = byId.get(at.parent_id ?? "");
-			}
-			return { id, label: names.join(" › ") };
-		})
-		.sort((a, b) => a.label.localeCompare(b.label));
 }
 
 /**
@@ -553,131 +514,6 @@ export function LoadFailed({ t, retry }: { t: Copy; retry: () => void }) {
 	);
 }
 
-/** Creates the first category of the store without leaving the form. */
-function FirstCategory({
-	t,
-	path,
-	onCreated,
-}: {
-	t: Copy;
-	path: string;
-	onCreated: (id: string) => Promise<void>;
-}) {
-	const [open, setOpen] = useState(false);
-	const [name, setName] = useState("");
-	const [error, setError] = useState("");
-	const [busy, setBusy] = useState(false);
-	const working = useRef(false);
-	const unsure = useRef(false);
-	async function create() {
-		if (working.current) return;
-		const wanted = name.trim();
-		if (!wanted) return setError(t.required);
-		working.current = true;
-		setBusy(true);
-		setError("");
-		try {
-			// After a lost answer the category can already exist.
-			const found = unsure.current
-				? (await requestAll<Category>(path)).find(
-						(item) => item.name === wanted && !item.parent_id,
-					)
-				: undefined;
-			unsure.current = true;
-			const { id } =
-				found ??
-				(await request<{ id: string }>(path, {
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ name: wanted }),
-				}));
-			await onCreated(id);
-			setOpen(false);
-		} catch (e) {
-			setError(failure(e, t));
-		} finally {
-			working.current = false;
-			setBusy(false);
-		}
-	}
-	return (
-		<Dialog.Root
-			open={open}
-			onOpenChange={(next) => {
-				if (!working.current) setOpen(next);
-			}}
-		>
-			<Dialog.Trigger
-				render={<Button variant="secondary" className={cn(tap, "w-full")} />}
-			>
-				<Plus aria-hidden="true" size={18} />
-				{t.addCategory}
-			</Dialog.Trigger>
-			<Dialog.Portal>
-				<Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim" />
-				<Dialog.Popup className={sheetClass}>
-					<form
-						noValidate
-						className="grid gap-3"
-						onSubmit={(e) => {
-							e.preventDefault();
-							// React sends the event of a portal to the product form too.
-							e.stopPropagation();
-							void create();
-						}}
-					>
-						<SheetGrip />
-						<Dialog.Title className="m-0 type-heading text-ink">
-							{t.firstCategory}
-						</Dialog.Title>
-						<Dialog.Description className="m-0 text-muted">
-							{t.firstCategoryText}
-						</Dialog.Description>
-						<FormField label={t.categoryName} required error={error}>
-							{(props) => (
-								<input
-									{...props}
-									required
-									className={control}
-									value={name}
-									onChange={(e) => setName(e.target.value)}
-								/>
-							)}
-						</FormField>
-						<FormField label={t.parent}>
-							{(props) => (
-								<Select {...props} className={cn(tap, "mt-1.5")}>
-									<option value="">{t.root}</option>
-								</Select>
-							)}
-						</FormField>
-						<div className="mt-1 flex flex-wrap gap-2">
-							<Dialog.Close
-								disabled={busy}
-								render={
-									<Button
-										variant="secondary"
-										className={cn(tap, "flex-[1_1_9rem]")}
-									/>
-								}
-							>
-								{t.cancel}
-							</Dialog.Close>
-							<Button
-								type="submit"
-								disabled={busy}
-								className={cn(tap, "flex-[1_1_9rem]")}
-							>
-								{busy ? t.saving : t.addCategory}
-							</Button>
-						</div>
-					</form>
-				</Dialog.Popup>
-			</Dialog.Portal>
-		</Dialog.Root>
-	);
-}
-
 export function BackLink({ t }: { t: Copy }) {
 	return (
 		<Link
@@ -733,18 +569,6 @@ export function NoInternet({ t }: { t: Copy }) {
 		</div>
 	);
 }
-export function useCategories(store: Store, enabled = true) {
-	return useQuery({
-		queryKey: ["categories", store.store_id],
-		enabled,
-		queryFn: ({ signal }) =>
-			requestAll<Category>(
-				`stores/${encodeURIComponent(store.store_id)}/categories`,
-				signal,
-			),
-	});
-}
-
 /**
  * Creates a product, with or without variants, as a draft or published. With
  * `product` it changes a saved product, and `initial` is that product as a form.
@@ -768,7 +592,8 @@ export function ProductForm({
 		!product && !!store.permissions?.includes("inventory.adjust");
 	const canUpload = !!store.permissions?.includes("media.write");
 	const client = useQueryClient();
-	const categoriesKey = ["categories", store.store_id];
+	const [addCategory, setAddCategory] = useState(false);
+	const categoryCreated = useRef(false);
 	const categories = useCategories(store, canWrite);
 	const warehouses = useWarehouses(store, canWrite && canStock);
 	const onHand = useStock(store, product?.id);
@@ -1376,22 +1201,36 @@ export function ProductForm({
 									{categories.isError && (
 										<LoadFailed t={t} retry={() => void categories.refetch()} />
 									)}
-									{categories.data?.length === 0 && (
-										<FirstCategory
-											t={t}
-											path={root + "categories"}
-											onCreated={async (id) => {
-												await client.refetchQueries({
-													queryKey: categoriesKey,
-												});
-												set({ category: id });
-												// The button of the dialog is gone, so the focus moves to the select.
-												setTimeout(() =>
-													form.current
-														?.querySelector<HTMLElement>("[data-category]")
-														?.focus(),
-												);
+									{categories.data && (
+										<Button
+											variant="ghost"
+											className={cn(tap, "justify-self-start")}
+											onClick={() => {
+												categoryCreated.current = false;
+												setAddCategory(true);
 											}}
+										>
+											<Plus aria-hidden="true" size={18} />
+											{t.addCategory}
+										</Button>
+									)}
+									{categories.data && addCategory && (
+										<CategoryDialog
+											store={store}
+											ru={russian}
+											categories={categories.data}
+											onSaved={(id) => {
+												categoryCreated.current = true;
+												set({ category: id });
+											}}
+											onClose={() => setAddCategory(false)}
+											finalFocus={() =>
+												(categoryCreated.current &&
+													form.current?.querySelector<HTMLElement>(
+														"[data-category]",
+													)) ||
+												true
+											}
 										/>
 									)}
 								</div>

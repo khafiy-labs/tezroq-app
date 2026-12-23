@@ -11,6 +11,13 @@ export const all = [
 ];
 export const shirts = { id: "cat-1", name: "Ko‘ylaklar", parent_id: "cat-0" };
 export const men = { id: "cat-0", name: "Erkaklar", parent_id: null };
+export type Category = {
+	id: string;
+	name: string;
+	parent_id: string | null;
+	version?: string;
+	media_id?: string | null;
+};
 export const main = {
 	id: "wh-1",
 	name: "Asosiy ombor",
@@ -85,7 +92,7 @@ export async function serve(
 	page: Page,
 	options: {
 		permissions?: string[];
-		categories?: { id: string; name: string; parent_id: string | null }[];
+		categories?: Category[];
 		warehouses?: { id: string; name: string; branch_name: string }[];
 		/** Products that the store already has. */
 		products?: Product[];
@@ -101,12 +108,13 @@ export async function serve(
 		) => { status: number; code: string; sku?: string } | undefined;
 	} = {},
 ) {
-	const {
-		permissions = all,
-		categories = [men, shirts],
-		warehouses = [main],
-	} = options;
+	const { permissions = all, warehouses = [main] } = options;
 	const products = options.products ?? [];
+	const categories = (options.categories ?? [men, shirts]).map((item) => ({
+		media_id: null as string | null,
+		version: "1",
+		...item,
+	}));
 	const receipts = new Map<string, string>();
 	/** Reserved media, and true after the upload. */
 	const media = new Map<string, boolean>();
@@ -200,7 +208,14 @@ export async function serve(
 		const match = Number(request.headers()["if-match"]);
 		let json: object = {};
 		if (method === "GET") {
-			if (path === "categories") json = { items: categories, next_cursor: "" };
+			if (path === "categories")
+				json = {
+					items: categories.map((item) => ({
+						...item,
+						image_url: item.media_id ? `${origin}/${item.media_id}.png` : "",
+					})),
+					next_cursor: "",
+				};
 			else if (path === "inventory/warehouses")
 				json = { items: warehouses, next_cursor: "" };
 			else if (path === "inventory") {
@@ -241,8 +256,33 @@ export async function serve(
 			return route.fulfill({ json });
 		}
 		if (path === "categories") {
-			categories.push({ id: "cat-new", name: body.name, parent_id: null });
+			categories.push({
+				id: "cat-new",
+				name: body.name,
+				parent_id: body.parent_id ?? null,
+				media_id: body.media_id ?? null,
+				version: "1",
+			});
 			json = { id: "cat-new" };
+		} else if (kind === "categories") {
+			const found = categories.find((item) => item.id === id);
+			if (!found) return fail(route, 404, "NOT_FOUND");
+			if (call.match !== found.version) return fail(route, 409, "CONFLICT");
+			if (method === "DELETE") {
+				// Products and other categories keep their category.
+				if (
+					products.some((p) => p.category_id === id) ||
+					categories.some((item) => item.parent_id === id)
+				)
+					return fail(route, 422, "INVALID_INPUT");
+				categories.splice(categories.indexOf(found), 1);
+			} else {
+				found.version += "+";
+				if (body.name) found.name = body.name;
+				for (const key of ["parent_id", "media_id"] as const)
+					if (body[key] !== undefined) found[key] = body[key] || null;
+			}
+			json = { id };
 		} else if (path === "products") {
 			const wanted: { sku: string }[] = body.variants ?? [body];
 			for (const { sku } of wanted)
@@ -333,7 +373,7 @@ export async function serve(
 		return route.fulfill({ status: method === "POST" ? 201 : 200, json });
 	});
 	const writes = () => calls.filter(({ method }) => method !== "GET");
-	return { products, receipts, media, calls, writes, errors };
+	return { products, categories, receipts, media, calls, writes, errors };
 }
 
 export const field = (page: Page, name: string) =>

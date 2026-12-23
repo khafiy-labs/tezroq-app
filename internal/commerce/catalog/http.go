@@ -73,7 +73,7 @@ type input struct {
 	Barcode                 *string
 	ProductID               string  `json:"product_id"`
 	Parent                  *string `json:"parent_id"`
-	Media                   string  `json:"media_id"`
+	Media                   *string `json:"media_id"`
 	Price                   *string `json:"price_minor"`
 	Options                 map[string]string
 	Status, Prefix, Version string
@@ -116,6 +116,19 @@ func sellerRequest(w http.ResponseWriter, r *http.Request, tx pgx.Tx, user strin
 			return nil, invalid
 		}
 	}
+	if kind == "images" && method != "DELETE" && b.Media == nil {
+		return nil, invalid
+	}
+	if kind == "categories" && b.Media != nil && *b.Media != "" {
+		// Only the owner of an upload can choose it.
+		err := store.AttachMedia(ctx, tx, a.org, a.shop, user, []string{*b.Media})
+		if errors.Is(err, store.ErrMediaUnavailable) {
+			return nil, invalid
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 	if read {
 		return a.price(ctx, b, kind == "prices/confirm")
 	}
@@ -144,6 +157,9 @@ func Register(router chi.Router, h store.Handler) {
 				}
 				h.SellerStatus(w, r, method != "GET", status, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
 					out, err := sellerRequest(w, r, tx, user, s, kind)
+					if err == nil && kind == "categories" && method == "GET" {
+						Writer{tx, s.OrganizationID, s.StoreID}.signCategories(r.Context(), h.Media, out)
+					}
 					return out, failure(r, out, err)
 				})
 			}
@@ -261,7 +277,7 @@ func (a Writer) read(r *http.Request, kind string, public, cost bool) (any, erro
 		}
 		return search(ctx, a.tx, a.org, a.shop, Search{Query: q.Get("q"), Limit: limit, Category: q.Get("category_id"), Status: q.Get("status"), Cursor: q.Get("cursor"), OldestFirst: q.Get("order") == "asc"}, !public, cost)
 	}
-	fields := map[string]string{"products": "name,category_id,unit,status", "categories": "name,parent_id", "attributes": "name", "variants": "product_id,sku,barcode,combination,price_minor::text,extras", "images": "product_id,media_id"}[kind]
+	fields := map[string]string{"products": "name,category_id,unit,status", "categories": "name,parent_id,media_id", "attributes": "name", "variants": "product_id,sku,barcode,combination,price_minor::text,extras", "images": "product_id,media_id"}[kind]
 	where := "true"
 	if public {
 		fields = "name,category_id,unit"
@@ -306,6 +322,9 @@ func (a Writer) create(ctx context.Context, kind string, b input) (any, error) {
 	switch kind {
 	case "categories":
 		id, err = a.Category(ctx, b.Name, b.Parent)
+		if err == nil && b.Media != nil {
+			_, err = a.tx.Exec(ctx, "UPDATE tezroq.categories SET media_id=nullif($2,'')::uuid WHERE id=$1", id, *b.Media)
+		}
 	case "products":
 		id, err = a.Create(ctx, b.Product)
 	case "attributes":
@@ -379,7 +398,10 @@ func (a Writer) edit(ctx context.Context, kind, id, match, method string, b inpu
 			_, err = a.tx.Exec(ctx, "UPDATE tezroq.products SET name=coalesce(nullif($2,''),name),category_id=coalesce(nullif($3,'')::uuid,category_id),unit=coalesce(nullif($4,''),unit) WHERE id=$1", id, b.Name, b.Category, b.Unit)
 		}
 	case "categories":
-		_, err = a.tx.Exec(ctx, "UPDATE tezroq.categories SET name=coalesce(nullif($2,''),name),parent_id=coalesce($3,parent_id) WHERE id=$1", id, b.Name, b.Parent)
+		// A missing field keeps its value. An empty one moves the category to the top level or removes the image.
+		_, err = a.tx.Exec(ctx, `UPDATE tezroq.categories SET name=coalesce(nullif($2,''),name),
+ parent_id=CASE WHEN $3::text IS NULL THEN parent_id ELSE nullif($3,'')::uuid END,
+ media_id=CASE WHEN $4::text IS NULL THEN media_id ELSE nullif($4,'')::uuid END WHERE id=$1`, id, b.Name, b.Parent, b.Media)
 	case "attributes":
 		tag, e := a.tx.Exec(ctx, "UPDATE tezroq.attributes SET name=$2 WHERE id=$1 AND NOT EXISTS(SELECT FROM tezroq.option_values WHERE attribute_id=$1)", id, b.Name)
 		err = e

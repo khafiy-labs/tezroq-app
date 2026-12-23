@@ -1,20 +1,14 @@
-import {
-	ChevronLeft,
-	ChevronRight,
-	Eye,
-	Pencil,
-	Plus,
-	RefreshCw,
-} from "lucide-react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { ChevronLeft, ChevronRight, Eye, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 import { Button, buttonVariants } from "./button";
+import { CatalogBar, categoryPaths, useCategories } from "./categories";
 import { DataTable, StatusBadge, toneOf } from "./components";
 import { formatMoney, type Money } from "./format";
-import { categoryPaths, unitName, useCategories } from "./product-form";
-import { ApiError, request, type Store } from "./session";
 import { useLoading } from "./loader";
+import { unitName } from "./product-form";
+import { ApiError, request, type Store } from "./session";
 import { EmptyState, ErrorState } from "./states";
 
 export type ProductStatus = "draft" | "published" | "archived";
@@ -121,27 +115,14 @@ export function Products({ store, ru }: { store: Store; ru: boolean }) {
 		products.error instanceof ApiError && products.error.status === 403;
 	return (
 		<div className="grid min-w-0 gap-4">
-			<div className="flex items-center justify-end gap-2 md:gap-3">
-				<Button
-					variant="secondary"
-					className="min-h-(--size-tap) max-md:w-(--size-tap) max-md:p-0"
-					disabled={products.isFetching}
-					onClick={() => void products.refetch()}
-				>
-					<RefreshCw
-						aria-hidden="true"
-						size={16}
-						strokeWidth={1.8}
-						className={
-							products.isFetching ? "motion-safe:animate-spin" : undefined
-						}
-					/>
-					<span className="max-md:sr-only">
-						{ru ? "Обновить" : "Yangilash"}
-					</span>
-				</Button>
+			<CatalogBar
+				ru={ru}
+				permissions={store.permissions}
+				busy={products.isFetching}
+				onRefresh={() => void products.refetch()}
+			>
 				{create}
-			</div>
+			</CatalogBar>
 			{products.isError ? (
 				<ErrorState
 					title={

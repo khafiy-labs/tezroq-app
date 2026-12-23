@@ -1,9 +1,9 @@
-import { NavIcon } from "./icons";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { buttonVariants } from "./button";
 import { cn } from "./cn";
 import { formatQuantity, moneyText } from "./format";
+import { NavIcon } from "./icons";
 import { KpiCard } from "./order";
 import { unitAfter } from "./product-form";
 import type { Store } from "./session";
@@ -22,7 +22,10 @@ export const groups = [
 ] as const;
 /** Pages with tabs of their own under "Sozlamalar". The menus show only the first one. */
 export const settingsPages = ["settings", "staff", "design"];
+/** Pages with tabs of their own under "Mahsulotlar". */
+export const productPages = ["products", "categories"];
 export const extra = {
+	categories: ["Kategoriyalar", "Категории"],
 	inventory: ["Ombor", "Склад"],
 	reservations: ["Bronlar", "Брони"],
 	customers: ["Mijozlar", "Клиенты"],
@@ -44,6 +47,7 @@ export const extra = {
 const needs: Record<string, string> = {
 	orders: "order.read",
 	products: "catalog.read",
+	categories: "catalog.read",
 	inventory: "inventory.read",
 	reservations: "inventory.read",
 	customers: "customer.read",
@@ -70,26 +74,35 @@ export function canOpen(key: string, permissions?: string[]) {
 		);
 	return !needs[key] || permissions.includes(needs[key]);
 }
-export function SettingsTabs({
+export function PageTabs({
+	pages,
+	className,
 	ru,
 	permissions,
 	waiting,
 }: {
+	/** The first page names the whole group. */
+	pages: string[];
+	className?: string;
 	ru: boolean;
 	permissions?: string[];
 	/** Hides the tabs until the permissions are known, so they do not move. */
 	waiting: boolean;
 }) {
-	const tabs = settingsPages.filter((key) => canOpen(key, permissions));
+	const tabs = pages.filter((key) => canOpen(key, permissions));
 	// An employee without the other pages needs no tabs.
 	if (tabs.length < 2) return null;
-	const [uz, rus] = extra.settings;
+	const name = (key: string) =>
+		(key === "products"
+			? ["Mahsulotlar", "Товары"]
+			: extra[key as keyof typeof extra])[ru ? 1 : 0];
 	return (
 		<nav
-			aria-label={ru ? rus : uz}
+			aria-label={name(pages[0])}
 			className={cn(
 				"mb-4 flex gap-1 overflow-x-auto border-b border-divider",
 				waiting && "invisible",
+				className,
 			)}
 		>
 			{tabs.map((key) => (
@@ -98,11 +111,7 @@ export function SettingsTabs({
 					to={"/" + key}
 					className="flex min-h-(--size-tap) shrink-0 items-center border-b-2 border-transparent px-3 type-small font-semibold text-muted no-underline hover:text-ink aria-[current=page]:border-link aria-[current=page]:text-link"
 				>
-					{key === "settings"
-						? ru
-							? "Магазины"
-							: "Do‘konlar"
-						: extra[key as keyof typeof extra][ru ? 1 : 0]}
+					{key === "settings" ? (ru ? "Магазины" : "Do‘konlar") : name(key)}
 				</Link>
 			))}
 		</nav>

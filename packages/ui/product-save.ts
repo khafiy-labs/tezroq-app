@@ -107,7 +107,7 @@ async function findDraft(
 }
 
 /** Changes one part, if it still has the version that the employee saw. */
-async function changePart<T>(
+export async function changePart<T>(
 	method: string,
 	store: string,
 	path: string,

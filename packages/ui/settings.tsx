@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { SettingsTabs } from "./admin";
+import { PageTabs, settingsPages } from "./admin";
 import { Button } from "./button";
 import { useLoading } from "./loader";
 import { ApiError, request, type Store } from "./session";
@@ -51,7 +51,12 @@ export function SettingsHead({
 					<p className="mt-1 mb-0 text-muted">{ru ? hintRu : hint}</p>
 				)}
 			</div>
-			<SettingsTabs ru={ru} permissions={permissions} waiting={waiting} />
+			<PageTabs
+				pages={settingsPages}
+				ru={ru}
+				permissions={permissions}
+				waiting={waiting}
+			/>
 		</div>
 	);
 }

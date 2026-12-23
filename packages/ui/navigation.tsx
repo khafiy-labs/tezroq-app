@@ -1,8 +1,9 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import { canOpen, groups, settingsPages } from "./admin";
+import { canOpen, groups, productPages, settingsPages } from "./admin";
 import { cn } from "./cn";
 
 import { NavIcon } from "./icons";
+
 const primary = ["home", "orders", "create", "customers", "menu"];
 export function Navigation({
 	admin,
@@ -36,8 +37,8 @@ export function Navigation({
 				"bg-accent-soft text-link",
 			// Its other tabs have no link here.
 			admin &&
-				key === "settings" &&
-				settingsPages.includes(path.slice(1)) &&
+				((key === "settings" && settingsPages.includes(path.slice(1))) ||
+					(key === "products" && productPages.includes(path.slice(1)))) &&
 				"bg-accent-soft font-semibold text-link",
 			compact && "md:justify-center",
 			waiting && "invisible",

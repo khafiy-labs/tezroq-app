@@ -2,19 +2,20 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Lock, SearchX } from "lucide-react";
 import {
+	type ReactNode,
 	useEffect,
 	useState,
 	useSyncExternalStore,
-	type ReactNode,
 } from "react";
 import { buttonVariants } from "./button";
+import { categoryPaths, useCategories } from "./categories";
 import { formatMoney, type Money } from "./format";
 import { ImageQueue } from "./image-queue";
+import { ProductActions } from "./product-actions";
 import {
 	BackLink,
 	Card,
 	card,
-	categoryPaths,
 	failure,
 	LoadFailed,
 	NoInternet,
@@ -23,17 +24,15 @@ import {
 	ru,
 	unitAfter,
 	unitName,
-	useCategories,
 	uz,
 } from "./product-form";
-import { ProductActions } from "./product-actions";
 import { ProductImages } from "./product-images";
 import {
 	combinationKey,
-	loadProduct,
-	savedOptions,
 	type Detail,
+	loadProduct,
 	type SavedVariant,
+	savedOptions,
 } from "./product-save";
 import { useStock } from "./product-stock";
 import { rowsOf, toValues, type Values } from "./product-values";
