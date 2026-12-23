@@ -7,13 +7,15 @@ import { requestAll, type Store } from "./session";
 import { ErrorState, Skeleton } from "./states";
 
 export type Warehouse = { id: string; name: string; branch_name: string };
-export function useWarehouses(store: Store, enabled: boolean) {
+export function useWarehouses(store: Store | undefined, enabled: boolean) {
+	const id = store?.store_id ?? "";
 	return useQuery({
-		queryKey: ["warehouses", store.store_id],
-		enabled,
+		queryKey: ["warehouses", id],
+		enabled: enabled && !!id,
+		retry: false,
 		queryFn: ({ signal }) =>
 			requestAll<Warehouse>(
-				`stores/${encodeURIComponent(store.store_id)}/inventory/warehouses`,
+				`stores/${encodeURIComponent(id)}/inventory/warehouses`,
 				signal,
 			),
 	});
