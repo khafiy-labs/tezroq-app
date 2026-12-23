@@ -48,6 +48,7 @@ const icons: Record<string, LucideIcon> = {
 	refunds: Undo2,
 	reports: ChartNoAxesCombined,
 	design: Palette,
+	payments: CreditCard,
 	staff: ContactRound,
 	integrations: Blocks,
 	settings: Settings2,

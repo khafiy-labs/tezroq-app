@@ -31,6 +31,12 @@ const headings: Record<string, [string, string, string, string]> = {
 		"Xaridor Telegramda ko‘radigan vitrinani shu yerda sozlaysiz.",
 		"Настройте витрину, которую покупатель видит в Telegram.",
 	],
+	payments: [
+		"To‘lov usullari",
+		"Способы оплаты",
+		"Xaridor buyurtma uchun qanday to‘lashini shu yerda sozlaysiz.",
+		"Настройте, как покупатель платит за заказ.",
+	],
 	bot: [
 		"Telegram bot",
 		"Telegram-бот",

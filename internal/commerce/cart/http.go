@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
@@ -48,6 +49,8 @@ func failure(r *http.Request, status int, err error) error {
 		status = 404
 	case errors.Is(err, ErrForbidden):
 		status = 403
+	case errors.Is(err, payment.ErrMethod):
+		return problem(r, 409, "PAYMENT_METHOD_UNAVAILABLE")
 	case errors.Is(err, ErrConfig), errors.Is(err, ErrConflict), errors.Is(err, inventory.ErrConflict), errors.Is(err, inventory.ErrCapacity), errors.Is(err, inventory.ErrStock), errors.Is(err, pricing.ErrPriceChanged):
 		status = 409
 	case errors.Is(err, ErrScope), errors.Is(err, inventory.ErrInvalid), errors.Is(err, ErrDelivery), errors.As(err, &db) && strings.HasPrefix(db.Code, "22"):
@@ -140,6 +143,8 @@ type basket struct {
 	Revision                    string `json:"pricing_revision"`
 	Settings                    int64  `json:"settings_version"`
 	Media                       []string
+	// PaymentMethod is optional: staff can sell first and record any receipt.
+	PaymentMethod string `json:"payment_method,omitempty"`
 }
 
 func (s Service) basket(r *http.Request, t pgx.Tx, user, route string, b basket) (any, error) {
@@ -253,7 +258,7 @@ func (s Service) basket(r *http.Request, t pgx.Tx, user, route string, b basket)
 	if id != "" {
 		draft.Source = "buyer"
 	}
-	req := CheckoutRequest{Draft: draft, Warehouse: b.Warehouse, Contact: b.Contact, Address: b.Address, Delivery: b.Delivery, PricingRevision: b.Revision, SettingsVersion: b.Settings, Media: b.Media, httpHash: &hash}
+	req := CheckoutRequest{Draft: draft, Warehouse: b.Warehouse, Contact: b.Contact, Address: b.Address, Delivery: b.Delivery, PricingRevision: b.Revision, SettingsVersion: b.Settings, Media: b.Media, PaymentMethod: b.PaymentMethod, httpHash: &hash}
 	if !sale {
 		quote, err := s.QuoteCheckout(req, time.Now())
 		if err != nil {
@@ -382,6 +387,9 @@ func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id strin
 	rows.Close()
 	paid, err := paidTotal(ctx, t, id)
 	if err != nil {
+		return nil, err
+	}
+	if item["payment"], err = payment.OrderSummary(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id); err != nil {
 		return nil, err
 	}
 	item["paid_minor"] = strconv.FormatInt(paid, 10)

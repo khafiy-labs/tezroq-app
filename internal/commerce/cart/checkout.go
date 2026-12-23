@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
 
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart/orders"
@@ -43,6 +44,10 @@ type CheckoutRequest struct {
 	Recipient string `json:",omitempty"`
 	// Comment is a wish of the buyer for this order.
 	Comment string `json:",omitempty"`
+	// PaymentMethod is empty for a sale without a selected method.
+	PaymentMethod string `json:",omitempty"`
+	// PaymentVersion is the version of the method settings that the buyer saw.
+	PaymentVersion *int64 `json:",omitempty"`
 	// buyer skips the membership check for a verified buyer session.
 	buyer bool
 }
@@ -116,6 +121,19 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		if estimate.Version != r.PricingRevision {
 			return pricing.ErrPriceChanged
 		}
+		advance := estimate.Advance
+		var terms []byte
+		if r.PaymentMethod != "" {
+			choice, err := payment.Select(ctx, t, org, shop, r.PaymentMethod, r.PaymentVersion, estimate.Total, estimate.Advance)
+			if err != nil {
+				return err
+			}
+			if terms, err = choice.Snapshot(); err != nil {
+				return err
+			}
+			// The state machine confirms an order only after this payment.
+			advance = choice.Due
+		}
 		var phone, zone string
 		buyerAddress := r.Address
 		if r.Delivery != nil {
@@ -148,9 +166,10 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 			return err
 		}
 		_, err = orders.Place(ctx, t, org, shop, orders.Order{
-			ID: id, Actor: actor, Key: key, Hash: hash[:], Contact: r.Contact, Currency: currency, Total: estimate.Total, Advance: estimate.Advance,
+			ID: id, Actor: actor, Key: key, Hash: hash[:], Contact: r.Contact, Currency: currency, Total: estimate.Total, Advance: advance,
 			Reservation: reservation, Media: r.Media, Source: r.Draft.Source, PolicyVersion: version, PricingRevision: estimate.Version, Branch: branch,
 			Phone: phone, Zone: zone, Delivery: estimate.Delivery, Recipient: r.Recipient, Comment: r.Comment, Reason: "checkout", Address: &r.Address,
+			PaymentMethod: r.PaymentMethod, PaymentSnapshot: terms,
 		})
 		if err != nil {
 			return err

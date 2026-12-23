@@ -29,7 +29,9 @@ const serve = async (
 			route.request().method(),
 			route.request().postData() ?? "",
 		) as { http?: number };
-		return route.fulfill({ status: http, json });
+		return route.fulfill(
+			http === 204 ? { status: http } : { status: http, json },
+		);
 	});
 };
 
@@ -94,7 +96,7 @@ async function buyer(page: Page, chat: { enabled: boolean; state: string }) {
 				address: null,
 				history: [{ status: "pending", at: "2026-12-22T10:00:00Z" }],
 			};
-		if (path.startsWith("auth/")) return {};
+		if (path.startsWith("auth/")) return { http: 204 };
 		return { name: "Atlas", open: true, items: [], delivery: null };
 	});
 	await page.goto("https://chat.test/?tgWebAppStartParam=atlas");

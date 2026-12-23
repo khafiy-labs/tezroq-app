@@ -104,6 +104,10 @@ func checkRoles(t *testing.T, p *pgxpool.Pool, url string) {
 		{"finance", access.OrderRefund, access.Target{BranchID: d1}, true},
 		{"finance", access.ReportExport, access.Target{}, true},
 		{"finance", access.RoleManage, access.Target{}, false},
+		{"multi", access.FinanceSettings, access.Target{}, true},
+		{"finance", access.FinanceSettings, access.Target{}, true},
+		{"admin", access.FinanceSettings, access.Target{}, false},
+		{"seller", access.FinanceSettings, access.Target{}, false},
 		{"courier", access.DeliveryRead, access.Target{AssigneeID: seedStaff["courier"]}, true},
 		{"courier", access.DeliveryUpdate, access.Target{AssigneeID: seedStaff["courier"]}, true},
 		{"courier", access.DeliveryRead, access.Target{AssigneeID: seedStaff["seller"]}, false},
@@ -130,7 +134,7 @@ func checkRoles(t *testing.T, p *pgxpool.Pool, url string) {
 			unknown = append(unknown, code)
 		}
 	}
-	if len(codes) != 24 || len(unknown) > 0 {
+	if len(codes) != 25 || len(unknown) > 0 {
 		t.Fatalf("owner lacks %v of %d permissions", unknown, len(codes))
 	}
 

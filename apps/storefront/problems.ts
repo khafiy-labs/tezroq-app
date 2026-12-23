@@ -21,6 +21,14 @@ const problems: Record<string, [string, string]> = {
 		"Kontakt yoki yetkazish ma’lumotini tekshiring.",
 		"Проверьте контакт и данные доставки.",
 	],
+	PAYMENT_METHOD_UNAVAILABLE: [
+		"Do‘kon bu to‘lov usulini hozir qabul qilmaydi. Do‘kon bilan bog‘laning.",
+		"Магазин сейчас не принимает этот способ оплаты. Свяжитесь с магазином.",
+	],
+	PAYMENT_METHOD_CHANGED: [
+		"To‘lov ma’lumotlari o‘zgardi. Yangi ma’lumotni tekshiring.",
+		"Данные для оплаты изменились. Проверьте новые данные.",
+	],
 	TOO_MANY_ORDERS: [
 		"Tasdiqlanmagan buyurtmalaringiz ko‘p. Do‘kon javobini kuting.",
 		"У вас много неподтверждённых заказов. Дождитесь ответа магазина.",
