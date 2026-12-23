@@ -1,16 +1,19 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { useState, type ReactElement, type ReactNode } from "react";
-import { Button } from "./button";
+import { Button, buttonVariants } from "./button";
 import { mayLeave } from "./leave";
 import { LinkedProviders } from "./providers";
 import { signOut } from "./session";
 
 export function Account({
 	ru,
+	platform,
 	trigger,
 	children,
 }: {
 	ru: boolean;
+	/** Path of the platform panel, for a platform admin. */
+	platform?: string;
 	trigger: ReactElement;
 	children: ReactNode;
 }) {
@@ -34,6 +37,17 @@ export function Account({
 						{ru ? "Аккаунт" : "Hisob"}
 					</Dialog.Title>
 					<LinkedProviders ru={ru} />
+					{platform && (
+						<a
+							href={platform}
+							className={buttonVariants({
+								variant: "secondary",
+								size: "block",
+							})}
+						>
+							{ru ? "Панель суперадмина" : "Superadmin panel"}
+						</a>
+					)}
 					<Button size="block" disabled={busy} onClick={() => leave(false)}>
 						{ru ? "Выйти" : "Chiqish"}
 					</Button>

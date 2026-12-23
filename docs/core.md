@@ -56,7 +56,7 @@ Bitta modulli monolitdan `api` va `worker` binarlari yig‘iladi. Har bir modul 
 | Yo‘l | Tarkib |
 |---|---|
 | `apps/api`, `apps/worker` | Ishga tushirish, dependency wiring, graceful shutdown |
-| `apps/admin`, `apps/storefront` | Alohida Vite buildlar |
+| `apps/admin`, `apps/storefront`, `apps/platform` | Alohida Vite buildlar |
 | `internal/platform`, `internal/commerce` | Modul ichida domain, application, postgres, http paketlari zaruratga qarab |
 | `internal/modules`, `internal/industries` | Savdo qoidalari va shablonlar |
 | `internal/integrations` | Tashqi xizmat adapterlari va test dublari |
@@ -65,7 +65,7 @@ Bitta modulli monolitdan `api` va `worker` binarlari yig‘iladi. Har bir modul 
 | `database/migrations`, `database/queries` | Tartiblangan SQL va sqlc |
 | `infra`, `tests`, `docs/adr`, `docs/runbooks` | Deploy, test ssenariylari, qarorlar va tiklash yo‘riqnomalari |
 
-Super-admin va marketing sayti keyin alohida ilova sifatida qo‘shiladi. Admin va xaridor bundle’lariga boshqa ilovaning xususiy ekranlari kiritilmasin.
+Super-admin paneli `apps/platform` da ([yo‘riqnoma](platform.md)). Marketing sayti keyin alohida ilova sifatida qo‘shiladi. Admin va xaridor bundle’lariga boshqa ilovaning xususiy ekranlari kiritilmasin.
 
 ## 3. Ma’lumotlar modeli va o‘zgarmas qoidalar
 

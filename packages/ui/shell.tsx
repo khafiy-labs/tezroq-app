@@ -22,6 +22,7 @@ import { ShopShell } from "./shop-shell";
 import { Design } from "./store-design";
 import { StorePage } from "./store-form";
 import { StorePanel, StoreSwitch, Failure } from "./stores";
+import { SupportBar, SuspendedNotice } from "./support";
 import { ProductForm } from "./product-form";
 import { ProductPage } from "./product-page";
 import { Categories } from "./categories";
@@ -223,6 +224,7 @@ export function mount(
 		}, [leave, navigate]);
 		const store = known?.find((s) => s.active);
 		const permissions = store?.permissions;
+		const support = store?.support_until;
 		const change = useSwitchStore();
 		const switching = useSwitching();
 		// Keep the place of the store name while the stores load.
@@ -337,6 +339,8 @@ export function mount(
 				className={cn(
 					"isolate min-h-dvh bg-canvas [--bar:4.5rem] [--rail:15.5rem] md:grid md:grid-rows-[var(--bar)_1fr] md:grid-cols-[var(--rail)_minmax(0,1fr)]",
 					compact && "md:[--rail:5rem]",
+					// The support bar is a part of the header, so all offsets include it.
+					support && "[--bar:7.25rem]",
 					!form && "max-md:pb-[calc(7rem+var(--tg-safe-bottom,0px))]",
 				)}
 			>
@@ -346,7 +350,21 @@ export function mount(
 				>
 					{t.skip}
 				</a>
-				<header className="sticky top-0 z-30 col-span-full flex min-h-(--bar) items-center gap-3 border-b border-divider bg-panel px-4 pt-(--tg-safe-top) max-[355px]:gap-2 md:ps-0 md:pe-6 md:max-lg:gap-2">
+				<header
+					className={cn(
+						"sticky top-0 z-30 col-span-full flex min-h-(--bar) items-center gap-3 border-b border-divider bg-panel px-4 pt-(--tg-safe-top) max-[355px]:gap-2 md:ps-0 md:pe-6 md:max-lg:gap-2",
+						support && "pt-[calc(var(--tg-safe-top,0px)+2.75rem)]",
+					)}
+				>
+					{store && support && (
+						<SupportBar
+							key={store.store_id + support}
+							name={store.name}
+							until={support}
+							platform={stores.data?.platform_path}
+							ru={lang === "ru"}
+						/>
+					)}
 					<span
 						className={cn(
 							"flex min-w-0 items-center gap-2 md:h-full md:w-(--rail) md:border-e md:border-divider",
@@ -425,6 +443,7 @@ export function mount(
 					{known && (
 						<Account
 							ru={lang === "ru"}
+							platform={stores.data?.platform_path}
 							trigger={
 								<Button
 									variant="secondary"
@@ -467,6 +486,12 @@ export function mount(
 								waiting={waiting}
 							/>
 						)}
+						{!signedOut && store?.suspended_reason && (
+							<SuspendedNotice
+								reason={store.suspended_reason}
+								ru={lang === "ru"}
+							/>
+						)}
 						{change.variables && change.error && (
 							<div className="mb-4">
 								<Failure
@@ -504,6 +529,7 @@ export function mount(
 									{known && (
 										<Account
 											ru={lang === "ru"}
+											platform={stores.data?.platform_path}
 											trigger={<Button variant="secondary" size="block" />}
 										>
 											<NavIcon name="account" />

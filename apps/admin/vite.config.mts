@@ -10,6 +10,8 @@ export default defineConfig({
 		proxy: {
 			"/api": "http://127.0.0.1:18080",
 			"/login": "http://127.0.0.1:18080",
+			// The API accepts writes from one origin only.
+			"/platform": "http://127.0.0.1:5174",
 		},
 	},
 });

@@ -1,0 +1,80 @@
+# Platform panel
+
+The platform panel shows all stores to the owner of the platform. The default path is `/platform/`.
+A platform admin sees sales, activity and limits, suspends a store, and opens its admin panel.
+Every other user gets 404 from the panel API.
+
+## Add or remove a platform admin
+
+A platform admin has full access to every store. Turn on two-factor authentication for the email account first.
+
+1. Log in to the admin panel one time with the email address. This step creates the user.
+2. Connect to PostgreSQL as `tezroq_migrate`.
+3. Run `SELECT tezroq.add_platform_admin('name@example.org');`.
+4. Open the account window in the admin panel and select **Superadmin panel**.
+
+To remove an admin, run `SELECT tezroq.remove_platform_admin('name@example.org');`.
+The removal closes the open store access at the next request.
+The API role cannot run these two functions.
+
+## Open the admin panel of a store
+
+The button **Adminkaga kirish** opens the store for one hour with the rights of an owner.
+The admin acts under their own name. The staff list of the store does not change.
+One admin can open one store at a time. Another store closes the previous access.
+The orange bar shows the name of the store, the minutes left and the exit.
+The audit log of the store records the start, the exit and each change.
+
+## Suspend a store
+
+The reason is mandatory, and the employees of the store see it.
+
+| Part | Result |
+| --- | --- |
+| Storefront | Buyers see the catalog. New orders get 409 `STORE_CLOSED`. |
+| Seller admin | Employees read all data. Changes get 403 `STORE_SUSPENDED`. |
+| Telegram buttons | The bot refuses the change. |
+| Platform admin with open access | Changes work. |
+
+A suspension deletes no data. **Qayta ochish** removes it.
+
+## Limits
+
+An empty field means no limit. The limit counts all created products.
+A deleted product does not free a place.
+
+## Statistics
+
+The worker updates the daily totals every five minutes. The amounts come from `tezroq.daily_report()`.
+The panel shows the time of the last update.
+Each currency has its own totals. The panel does not convert currencies.
+
+## Configuration
+
+| Variable | Used by | Default |
+| --- | --- | --- |
+| `PLATFORM_PATH` | API, for the link in the admin panel | `/platform/` |
+| `VITE_ADMIN_PATH` | Build of `apps/platform`, for the link to the login page | `/admin/` |
+
+`PLATFORM_PATH` must differ from `ADMIN_PATH`.
+The build of `apps/platform` has the fixed base `/platform/`. If you change `PLATFORM_PATH`, change `base` in `apps/platform/vite.config.mts` too.
+Serve `apps/platform/dist` at this path on `LOGIN_ORIGIN`. Return `index.html` for each path without a file.
+
+## Local panel
+
+1. Run `make up` and `make seed`.
+2. Run `pnpm exec vite apps/admin`.
+3. In a second terminal, run `VITE_ADMIN_PATH=/ pnpm exec vite apps/platform`.
+4. Log in at `http://localhost:5173`.
+5. Add the platform admin.
+6. Open `http://localhost:5173/platform/`.
+
+## Rollout and rollback
+
+1. Apply migrations 056, 057 and 058.
+2. Update the worker and the API.
+3. Publish `apps/admin` and `apps/platform`.
+
+To roll back, publish the previous interface first. Then roll back the API and the worker, and keep the tables.
+
+Before you roll back the API, resume the suspended stores. The previous API does not enforce a suspension.

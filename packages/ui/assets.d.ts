@@ -3,5 +3,8 @@ declare module "*.svg" {
 	export default url;
 }
 interface ImportMeta {
-	readonly env: { readonly BASE_URL: string };
+	readonly env: {
+		readonly BASE_URL: string;
+		readonly VITE_ADMIN_PATH?: string;
+	};
 }

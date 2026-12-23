@@ -51,6 +51,7 @@ down:
 build:
 	pnpm exec vite build apps/admin
 	pnpm exec vite build apps/storefront
+	pnpm exec vite build apps/platform
 	go build ./...
 
 dependencies:
