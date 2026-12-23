@@ -67,7 +67,7 @@ export async function load(path: string, init: RequestInit = {}) {
 	}
 }
 // Telegram drops sessionStorage when the Mini App closes. Keep the basket on the
-// device there, apart for each Telegram account. A browser keeps it for the tab.
+// device, apart for each Telegram account. Without an account it stays for the visit.
 const account = webApp()?.initDataUnsafe?.user?.id;
 const kept = account ? "localStorage" : "sessionStorage";
 export const place = account
@@ -278,8 +278,8 @@ function Cart({ basket, ru, go }: Props) {
 			{!canOrder && (
 				<p className="m-0 px-1 text-[15px]/5.5 text-muted">
 					{ru
-						? "В браузере можно сохранить только черновик. Чтобы заказать, откройте ссылку в Telegram."
-						: "Brauzerda faqat qoralama saqlanadi. Buyurtma berish uchun havolani Telegramda oching."}
+						? "Аккаунт Telegram не определён, поэтому можно сохранить только черновик. Чтобы заказать, снова откройте ссылку магазина в Telegram."
+						: "Telegram akkauntingiz aniqlanmadi, shuning uchun faqat qoralama saqlanadi. Buyurtma berish uchun do‘kon havolasini Telegramda qayta oching."}
 				</p>
 			)}
 			<BottomBar>
@@ -392,8 +392,8 @@ function DraftStatus({ draft, basket, ru, go }: Props & { draft: Draft }) {
 				</h1>
 				<p className="m-0 text-muted">
 					{ru
-						? "Заказ не отправлен, товары не зарезервированы. Чтобы отправить его, откройте магазин в Telegram."
-						: "Buyurtma yuborilmagan, mahsulotlar band qilinmagan. Yuborish uchun do‘konni Telegramda oching."}
+						? "Заказ не отправлен, товары не зарезервированы. Чтобы отправить его, снова откройте ссылку магазина в Telegram."
+						: "Buyurtma yuborilmagan, mahsulotlar band qilinmagan. Yuborish uchun do‘kon havolasini Telegramda qayta oching."}
 				</p>
 			</section>
 			<LineList lines={draft.lines} ru={ru} />

@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { mockTelegram } from "./telegram-mock";
 
 const origin = "https://skeleton.test";
 const id = "11111111-2222-3333-4444-555555555555";
@@ -63,6 +64,7 @@ for (const layout of ["grid", "list"])
 				});
 			});
 			// The first visit tells the shape of the catalogue.
+			await page.addInitScript(mockTelegram, { scheme: "light" });
 			await page.goto(`${origin}/?startapp=atlas`);
 			await expect(page.getByText("Atlas 1")).toBeVisible();
 			hold();

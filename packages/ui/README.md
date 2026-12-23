@@ -18,4 +18,6 @@ Shared React components for the admin and the storefront. Styling comes only fro
 
 Rules: components take translated text as props; money is always `{ amount_minor: string, currency: "UZS" }` and is never converted to a JavaScript number; a status is always shown with its word, not colour alone.
 
+The storefront opens only in Telegram. A browser shows a page that sends the buyer to Telegram, and the app requests no store data. The admin works in a browser.
+
 In Telegram the storefront hides its own theme toggle (Telegram decides light/dark), moves the language choice into Telegram's Settings menu, and uses Telegram's back button instead of an in-page one. Primary actions (add to cart, place order, accept quote) should use `useMainButton` and render the in-page `Button` only when it returns false.

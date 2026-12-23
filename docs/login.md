@@ -8,6 +8,7 @@ Never log request bodies or cookies.
 ## Seller session
 
 The admin panel has a separate login page at `ADMIN_PATH` + `sign-in`.
+Without a session, `ADMIN_PATH` shows a public page with links to the login page.
 The seller logs in with an email link, Google or Telegram. All three methods open the same type of session.
 The seller requests an email link. The link works one time within ten minutes.
 The token stays in the URL fragment until the seller presses the button on `/login`.

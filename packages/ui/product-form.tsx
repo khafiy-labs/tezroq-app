@@ -64,6 +64,7 @@ import {
 } from "./product-variants";
 import { ProductBadge, type ProductStatus } from "./products";
 import { ApiError, request, type Store, useOnline } from "./session";
+import { useProductLink } from "./settings";
 import { LockedNotice, Notice, OfflineBanner } from "./states";
 import { useClosingConfirmation } from "./telegram";
 
@@ -632,6 +633,10 @@ export function ProductForm({
 	const online = useOnline();
 	const [typed, setTyped] = useState<Values>(initial ?? empty);
 	const [save] = useState(() => new ProductSave(store.store_id, product));
+	const shopLink = useProductLink(
+		store,
+		save.status === "published" ? (save.id ?? "") : "",
+	);
 	const [queue] = useState(() => {
 		const images = new ImageQueue(store.store_id);
 		if (product) images.load(mediaOf(product));
@@ -1101,10 +1106,6 @@ export function ProductForm({
 							? t.noChanges
 							: t.draftSaved
 						: "";
-	const shopLink =
-		save.status === "published" && store.slug
-			? `/?startapp=${encodeURIComponent(store.slug)}_${save.id}`
-			: "";
 	const stockState = save.stockOf({});
 	const sent = stockState !== "open";
 	const stockSent = {

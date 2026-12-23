@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { mockTelegram } from "./telegram-mock";
 import {
 	all,
 	button,
@@ -164,9 +165,8 @@ for (const [theme, width] of [
 				path: `apps/storefront/dist${pathname.startsWith("/assets/") ? pathname : "/index.html"}`,
 			});
 		});
+		await page.addInitScript(mockTelegram, { scheme: theme });
 		await page.goto(`${origin}/?startapp=atlas_${id}`);
-		if (theme === "dark")
-			await page.getByRole("button", { name: "Qorong‘i rejim" }).click();
 		const about = page.getByRole("heading", { name: "Tavsif" });
 		await expect(about).toBeVisible();
 		await expect(page.getByText(/Yozda kiyishga qulay/)).toHaveCSS(

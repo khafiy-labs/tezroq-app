@@ -169,6 +169,9 @@ beradi. Sotuvchi uni admin panelda tasdiqlaydi, xaridor holatni tarixda ko‘rad
 Brauzer oqimi `tests/order.spec.ts` da API o‘rnini bosuvchi javoblar bilan,
 API oqimi `database/buyer_test.go` da PostgreSQL bilan tekshiriladi.
 
+Vitrina faqat Telegramda ishlaydi. Brauzerda «Telegramda oching» sahifasi chiqadi.
+Bu cheklov faqat interfeysda. Ommaviy `/api/v1/shop/` manzillari ochiq qoladi.
+
 | Qurilma sinovi | Holat |
 | --- | --- |
 | Android, Telegram ilovasi | **Bajarilmagan** |

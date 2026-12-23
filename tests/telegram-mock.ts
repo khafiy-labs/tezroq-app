@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 // A stand-in for window.Telegram.WebApp that records what the app asks of Telegram.
 export function mockTelegram(
-	device: { platform?: string; safe?: number[] } = {},
+	device: { platform?: string; safe?: number[]; scheme?: string } = {},
 ) {
 	const [top = 40, bottom = 20, left = 0, right = 0] = device.safe ?? [];
 	type Fn = () => void;
@@ -26,7 +26,7 @@ export function mockTelegram(
 		platform: device.platform ?? "ios",
 		initData: "query_id=fixture",
 		initDataUnsafe: { user: { id: 7 } },
-		colorScheme: "dark",
+		colorScheme: device.scheme ?? "dark",
 		safeAreaInset: { top, bottom, left, right },
 		contentSafeAreaInset: { top: 7, bottom: 0, left: 0, right: 0 },
 		ready: () => calls.push("ready"),

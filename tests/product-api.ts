@@ -102,6 +102,8 @@ export async function serve(
 		stock?: Record<string, Record<string, string>>;
 		/** The answer has it for every employee, so the page must hide it. */
 		cost?: { amount_minor: string; currency: string } | null;
+		/** Mini App link in the store settings. */
+		link?: string;
 		/** Runs after the change. "lost" drops the answer. */
 		after?: (call: Call) => "lost" | undefined | Promise<undefined>;
 		/** Runs before the change. A status refuses the request, and 0 drops the connection. */
@@ -210,7 +212,17 @@ export async function serve(
 		const match = Number(request.headers()["if-match"]);
 		let json: object = {};
 		if (method === "GET") {
-			if (path === "categories")
+			if (path === "settings")
+				json = {
+					version: 1,
+					layers: {
+						storefront: {
+							product_link:
+								options.link ?? "https://t.me/demo_bot/shop?startapp=atlas",
+						},
+					},
+				};
+			else if (path === "categories")
 				json = {
 					items: categories.map((item) => ({
 						...item,

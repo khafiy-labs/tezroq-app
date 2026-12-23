@@ -1,8 +1,13 @@
 import { test, expect } from "@playwright/test";
+import { mockTelegram, type Probe } from "./telegram-mock";
 
 for (const width of [360, 390, 768, 1440])
 	test(`storefront navigation at ${width}`, async ({ page }) => {
 		const origin = "https://storefront.test";
+		// The real script replaces the stand-in for Telegram.
+		await page.route("https://telegram.org/**", (route) =>
+			route.fulfill({ contentType: "text/javascript", body: "" }),
+		);
 		await page.route(origin + "/**", (route) => {
 			const path = new URL(route.request().url()).pathname;
 			if (path.startsWith("/api/"))
@@ -11,6 +16,7 @@ for (const width of [360, 390, 768, 1440])
 			return route.fulfill({ path: `apps/storefront/dist${file}` });
 		});
 		await page.setViewportSize({ width, height: 800 });
+		await page.addInitScript(mockTelegram, { scheme: "light" });
 		await page.goto(origin);
 		// Without a store no page can open.
 		await expect(page.getByText("Do‘kon havolasini oching")).toBeVisible();
@@ -24,19 +30,14 @@ for (const width of [360, 390, 768, 1440])
 		const press = (key: string) => page.keyboard.press(key);
 		await press("Tab");
 		await expect(page.getByText("Asosiy mazmunga o‘tish")).toBeFocused();
-		await press("Tab");
-		await press("Enter");
+		await page.evaluate(() =>
+			(window as unknown as { __tg: Probe }).__tg.click("SettingsButton"),
+		);
 		const sheet = page.getByRole("dialog", { name: "Sozlamalar" });
 		await sheet.getByRole("button", { name: "Русский" }).click();
 		await expect(page.locator("html")).toHaveAttribute("lang", "ru");
 		await press("Escape");
 		await expect(page.getByRole("dialog")).toHaveCount(0);
-		const ground = page.locator("html");
-		const light = await ground.evaluate(
-			(el) => getComputedStyle(el).backgroundColor,
-		);
-		await page.getByRole("button", { name: "Тёмный режим" }).press("Space");
-		await expect(ground).not.toHaveCSS("background-color", light);
 
 		await page.getByRole("link", { name: "Корзина" }).click();
 		await expect(page).toHaveURL(origin + "/cart");

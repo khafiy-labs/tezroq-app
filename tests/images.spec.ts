@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { mockTelegram } from "./telegram-mock";
 
 const origin = "https://images.test";
 
@@ -34,6 +35,7 @@ test("a product image appears when all of it is here", async ({ page }) => {
 				(pathname.startsWith("/assets/") ? pathname : "/index.html"),
 		});
 	});
+	await page.addInitScript(mockTelegram, { scheme: "light" });
 	await page.goto(`${origin}/?startapp=atlas`);
 	const image = page.getByRole("link", { name: /Atlas/ }).locator("img");
 	await expect(image).toHaveCSS("opacity", "0");

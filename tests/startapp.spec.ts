@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { mockTelegram } from "./telegram-mock";
 const origin = "https://savdo.osonroq.uz";
 const id = "11111111-2222-3333-4444-555555555555";
 test("links only read public products without credentials", async ({
@@ -45,6 +46,7 @@ test("links only read public products without credentials", async ({
 				(path.startsWith("/assets/") ? path : "/index.html"),
 		});
 	});
+	await page.addInitScript(mockTelegram, { scheme: "light" });
 	await page.goto(origin + "/?startapp=../admin");
 	await expect(page.getByRole("alert")).toBeVisible();
 	await page.goto(origin + "/?startapp=bahor");
@@ -65,9 +67,6 @@ test("links only read public products without credentials", async ({
 		"/photo-full.png",
 	);
 	await expect(page.getByRole("status")).toHaveText(/249\s000\sso‘m dan/);
-	await expect(
-		page.getByRole("link", { name: "Do‘konga qaytish" }),
-	).toHaveAttribute("href", "/?startapp=atlas-chilonzor");
 	await page.getByText("XL").click();
 	await expect(page.getByRole("status")).toHaveText(/^279\s000\sso‘m$/);
 	await page.goto(
@@ -128,6 +127,7 @@ for (const layout of ["grid", "list"])
 						(path.startsWith("/assets/") ? path : "/index.html"),
 				});
 			});
+			await page.addInitScript(mockTelegram, { scheme: "light" });
 			await page.goto(origin + "/?startapp=prozone");
 			const main = page.locator("main");
 			await expect(

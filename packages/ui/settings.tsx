@@ -181,6 +181,22 @@ export function useStorefront(store: Store) {
 	return { query, values, logo: query.data?.logo_url || values.logo, save };
 }
 
+/** Mini App link of one product, or empty while the store has no Mini App link. */
+export function useProductLink(store: Store, product: string) {
+	const { data } = useQuery({
+		queryKey: ["store-settings", store.store_id],
+		queryFn: ({ signal }) =>
+			request<Settings>(
+				`stores/${encodeURIComponent(store.store_id)}/settings`,
+				{ signal },
+			),
+		enabled: !!product && !!store.slug,
+	});
+	const link = data?.layers?.storefront?.product_link ?? "";
+	if (!product || !store.slug || !linkPattern.test(link)) return "";
+	return link.replace(/=.*/, `=${store.slug}_${product}`);
+}
+
 /** The part of the draft that differs from the saved values. */
 export function changed<T extends object>(saved: T, draft: Partial<T>) {
 	return Object.fromEntries(

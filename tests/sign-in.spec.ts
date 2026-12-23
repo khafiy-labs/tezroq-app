@@ -48,6 +48,7 @@ test("email login opens the admin panel under a base path", async ({
 		return route.fulfill({ path: outDir + file });
 	});
 	await page.goto(`${origin}/admin`);
+	await page.getByRole("link", { name: "Kirish" }).click();
 	await expect(page).toHaveURL(`${origin}/admin/sign-in`);
 	await expect(page.getByRole("navigation")).toHaveCount(0);
 	await page.getByLabel("Email").fill("seller@example.org");
@@ -157,7 +158,7 @@ test("an expired session opens login on every page", async ({ page }) => {
 	await refresh.click();
 	await expect(page.getByLabel("Email")).toBeVisible();
 	await expect(page.getByRole("table")).toHaveCount(0);
-	for (const path of ["", "/products", "/design", "/menu"]) {
+	for (const path of ["/products", "/design", "/menu"]) {
 		await page.goto(`${origin}/admin${path}`);
 		await expect(page.getByLabel("Email")).toBeVisible();
 	}
@@ -289,7 +290,7 @@ for (const [width, theme] of [
 		await serve(page, (path) =>
 			path === "auth/providers" ? providers() : { status: 401 },
 		);
-		await page.goto(`${origin}/admin`);
+		await page.goto(`${origin}/admin/sign-in`);
 		if (theme === "dark")
 			await page.getByRole("button", { name: "Qorong‘i rejim" }).click();
 		await expect(page.getByLabel("Email")).toBeVisible();
@@ -300,6 +301,45 @@ for (const [width, theme] of [
 			Promise.all(document.getAnimations().map((a) => a.finished)),
 		);
 		await page.screenshot({ path: info.outputPath("sign-in.png") });
+	});
+
+for (const width of [1440, 768, 360])
+	test(`a visitor sees the public page at ${width}`, async ({ page }, info) => {
+		const errors: string[] = [];
+		page.on("pageerror", (e) => errors.push(e.message));
+		await page.setViewportSize({ width, height: 800 });
+		await serve(page, (path) =>
+			path === "auth/providers" ? providers() : { status: 401 },
+		);
+		await page.goto(`${origin}/admin`);
+		const title = page.getByRole("heading", { level: 1 });
+		await expect(title).toHaveText("Do‘koningiz endi Telegramda");
+		await expect(page).toHaveTitle("Tijoratchi: Telegramdagi do‘koningiz");
+		await expect(page.locator("[data-loader]")).toBeHidden();
+		await page.getByLabel(/^Sinab ko‘ring/).fill("Atlas Moda");
+		const phone = page.getByRole("img", { name: /Telegramdagi ko‘rinishi/ });
+		await expect(phone).toContainText("Atlas Moda");
+		await expect(phone).toContainText("AM");
+		await page.getByRole("button", { name: "Yashil" }).click();
+		await expect(phone.getByText("AM", { exact: true })).toHaveCSS(
+			"background-color",
+			"rgb(22, 106, 87)",
+		);
+		await page.getByText("Dasturchi kerakmi?").click();
+		await expect(page.getByText(/istagan payt/)).toBeVisible();
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth),
+		).toBe(width);
+		await page.screenshot({
+			path: info.outputPath("landing.png"),
+			fullPage: true,
+		});
+		await page.getByRole("button", { name: "Русский" }).first().click();
+		await expect(title).toHaveText("Ваш магазин теперь в Telegram");
+		await page.getByRole("link", { name: "Открыть магазин" }).last().click();
+		await expect(page).toHaveURL(`${origin}/admin/sign-in`);
+		await expect(page.getByLabel("Электронная почта")).toBeVisible();
+		expect(errors).toEqual([]);
 	});
 
 test("a new seller creates a store", async ({ page }) => {
