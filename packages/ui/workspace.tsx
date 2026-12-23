@@ -15,6 +15,7 @@ import { formatMoney } from "./format";
 import { NavIcon } from "./icons";
 import { useLoading } from "./loader";
 import { type Invitation, Invitations } from "./invitations";
+import { isPaid, OrderPayment } from "./order-payment";
 import { useWarehouses } from "./product-stock";
 import { ApiError, request, type Store } from "./session";
 import {
@@ -148,16 +149,19 @@ const labels = new Map<string, [string, string]>([
 export function localized(value: string, ru: boolean) {
 	return labels.get(value)?.[ru ? 1 : 0] ?? value;
 }
-// Completion also needs a full payment and a handover, which this screen does not record.
+// The API completes an order only after the full payment.
 const steps: Record<string, [string, string, string]> = {
 	pending: ["confirmed", "Tasdiqlash", "Подтвердить"],
 	confirmed: ["processing", "Tayyorlashni boshlash", "Начать подготовку"],
 	processing: ["ready", "Tayyor", "Готов"],
+	ready: ["completed", "Topshirildi", "Выдан"],
 };
 type OrderDetail = {
 	lines: { sku: string; name: string; quantity: string; unit: string }[];
 	currency: string;
 	total_minor: string;
+	/** Receipts without refunds. */
+	paid_minor: string;
 	status: string;
 	version: number;
 	required_advance_minor?: string;
@@ -213,14 +217,23 @@ function OrderActions({
 			setBusy(false);
 		}
 	}
-	if (!step && order.status !== "ready") return null;
+	if (!step) return null;
+	const unpaid = order.status === "ready" && !isPaid(order);
 	const advance = order.required_advance_minor ?? "0";
+	const needsAdvance = BigInt(advance) > BigInt(order.paid_minor);
 	return (
 		<div className="grid gap-3">
-			{order.status === "pending" && advance !== "0" && (
+			{order.status === "pending" && needsAdvance && (
 				<p className="m-0 type-small text-muted">
 					{ru ? "Нужна предоплата: " : "Kerakli avans: "}
 					{display(advance, "required_advance_minor", order.currency, ru)}
+				</p>
+			)}
+			{unpaid && (
+				<p className="m-0 type-small text-muted">
+					{ru
+						? "Заказ можно выдать после полной оплаты."
+						: "Buyurtma to‘liq to‘langandan keyin topshiriladi."}
 				</p>
 			)}
 			{error !== undefined && (
@@ -272,14 +285,12 @@ function OrderActions({
 				</form>
 			) : (
 				<div className="flex flex-wrap gap-2">
-					{step && (
-						<Button
-							disabled={busy}
-							onClick={() => void move(step[0], "Admin panel")}
-						>
-							{step[ru ? 2 : 1]}
-						</Button>
-					)}
+					<Button
+						disabled={busy || unpaid}
+						onClick={() => void move(step[0], "Admin panel")}
+					>
+						{step[ru ? 2 : 1]}
+					</Button>
 					<Button
 						variant="secondary"
 						disabled={busy}
@@ -299,6 +310,7 @@ export function OrderLink({
 	ru,
 	status,
 	editable,
+	payable,
 }: {
 	id: string;
 	path: string;
@@ -306,6 +318,8 @@ export function OrderLink({
 	/** The status that the list shows, if it shows one. */
 	status?: string;
 	editable: boolean;
+	/** The user can record payments. */
+	payable: boolean;
 }) {
 	const [open, setOpen] = useState(false);
 	const moved = useRef(false);
@@ -400,6 +414,16 @@ export function OrderLink({
 										</div>
 									),
 							)}
+							<OrderPayment
+								order={detail.data}
+								path={path + "/" + encodeURIComponent(id)}
+								ru={ru}
+								editable={payable}
+								done={() => {
+									moved.current = true;
+									return detail.refetch();
+								}}
+							/>
 							{editable && (
 								<OrderActions
 									key={detail.data.version}
@@ -843,6 +867,9 @@ function Records({
 														status={String(row.status)}
 														editable={records.data.permissions.includes(
 															"order.update",
+														)}
+														payable={records.data.permissions.includes(
+															"finance.record",
 														)}
 													/>
 												) : k === "status" || k === "role" ? (

@@ -310,6 +310,7 @@ export function Overview({
 						ru={ru}
 						status={row.Kind === "tasks" ? row.Value : undefined}
 						editable={!!data.actions["order.update"]}
+						payable={!!data.actions["finance.record"]}
 					/>
 				) : (
 					<strong>#{row.OrderID.slice(-8)}</strong>
