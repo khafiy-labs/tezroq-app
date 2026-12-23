@@ -37,6 +37,21 @@ func TestSafeRequest(t *testing.T) {
 	}
 }
 
+func TestRequiredSchemaReadiness(t *testing.T) {
+	latest := database.RequiredSchemaVersion()
+	if latest < 61 {
+		t.Fatalf("embedded schema version too old: %d", latest)
+	}
+	for _, v := range []int64{0, 48, latest - 1} {
+		if ready(true, v) == nil {
+			t.Fatalf("accepted old schema %d", v)
+		}
+	}
+	if ready(false, latest) == nil || ready(true, latest) != nil || ready(true, latest+1) != nil {
+		t.Fatal("unexpected primary/schema readiness result")
+	}
+}
+
 func TestMonitoringPostgres(t *testing.T) {
 	raw := os.Getenv("TEST_DATABASE_URL")
 	if raw == "" {
@@ -85,6 +100,19 @@ func TestMonitoringPostgres(t *testing.T) {
 		return w.Body.String()
 	}
 	check("/health/ready", 200)
+	// Simulate a database one release behind, even with a fresh worker heartbeat.
+	_, err = worker.Exec(ctx, "UPDATE jobs.monitor SET dispatched=now()")
+	must(err)
+	_, err = owner.Exec(ctx, fmt.Sprintf("CREATE OR REPLACE VIEW tezroq.schema_version AS SELECT %d::bigint AS version", database.RequiredSchemaVersion()-1))
+	must(err)
+	check("/health/ready", 503)
+	check("/health/worker", 503)
+	_, err = owner.Exec(ctx, "CREATE OR REPLACE VIEW tezroq.schema_version AS SELECT max(version_id) AS version FROM public.goose_db_version WHERE is_applied")
+	must(err)
+	check("/health/ready", 200)
+	check("/health/worker", 200)
+	_, err = worker.Exec(ctx, "UPDATE jobs.monitor SET dispatched=NULL")
+	must(err)
 	_, err = owner.Exec(ctx, "CREATE OR REPLACE VIEW tezroq.readiness AS SELECT false AS primary_node")
 	must(err)
 	check("/health/ready", 503)

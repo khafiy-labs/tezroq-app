@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/khafiy-labs/tezroq-app/database"
 	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -83,7 +84,7 @@ func observe(reg *prometheus.Registry) func(http.Handler) http.Handler {
 }
 
 func ready(primary bool, version int64) error {
-	if !primary || version < 48 {
+	if !primary || version < database.RequiredSchemaVersion() {
 		return errors.New("database not ready")
 	}
 	return nil
@@ -106,7 +107,7 @@ func monitored(pool *pgxpool.Pool) chi.Router {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
 		var fresh bool
-		if err := pool.QueryRow(ctx, "SELECT dispatched > now()-interval '30 seconds' FROM tezroq.monitor").Scan(&fresh); err != nil || !fresh {
+		if err := pool.QueryRow(ctx, "SELECT dispatched > now()-interval '30 seconds' AND version >= $1 FROM tezroq.monitor CROSS JOIN tezroq.schema_version", database.RequiredSchemaVersion()).Scan(&fresh); err != nil || !fresh {
 			w.WriteHeader(503)
 		}
 	})

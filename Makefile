@@ -71,6 +71,6 @@ verify: generate-check acceptance
 acceptance:
 	pnpm exec playwright install --with-deps --only-shell chromium webkit
 	pnpm exec playwright test -c tests/playwright.config.ts
-	TEST_DATABASE_URL="postgres://postgres@$$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $$(docker compose -p $(COMPOSE_PROJECT) ps -q postgres))/postgres?sslmode=disable" go test -race -count=1 -v ./database
+	TEST_DATABASE_URL="postgres://postgres@$$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $$(docker compose -p $(COMPOSE_PROJECT) ps -q postgres))/postgres?sslmode=disable" go test -race -count=1 -v ./database ./apps/api
 	sh tests/health.sh
 endif
