@@ -160,7 +160,9 @@ for (const width of [390, 1440]) {
 		await card.getByRole("button", { name: "Uzish" }).click();
 		await expect(dialog).toContainText("@yangi_bot orqali do‘konni ocholmaydi");
 		await expect(dialog).toContainText("Umumiy bot ishlayveradi");
-		await shot("disconnect");
+		// An open dialog hides the card from role locators, so do not scroll to it.
+		await fits(page, width);
+		await page.screenshot({ path: info.outputPath("disconnect.png") });
 		await dialog.getByRole("button", { name: "Bekor qilish" }).click();
 		await expect(dialog).toBeHidden();
 		server.answers.push({ json: { bot: null, cleaned: false } });
