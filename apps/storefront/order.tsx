@@ -1,7 +1,12 @@
 import { ReceiptText, WifiOff } from "@tezroq/ui/buyer-controls";
 import { PageTitle } from "@tezroq/ui/shop-shell";
 import { Skeleton } from "@tezroq/ui/states";
-import { Action, Message, quietAction } from "@tezroq/ui/storefront";
+import {
+	Action,
+	Message,
+	quietAction,
+	TextSkeleton,
+} from "@tezroq/ui/storefront";
 import { type ReactNode, useEffect, useState } from "react";
 import {
 	asError,
@@ -186,7 +191,20 @@ export function OrderHistory({
 	return (
 		<>
 			<PageTitle>{ru ? "Мои заказы" : "Buyurtmalarim"}</PageTitle>
-			{!orders && <Loading ru={ru} count={4} />}
+			{!orders && (
+				<>
+					<output className="sr-only">
+						{ru ? "Загрузка…" : "Yuklanmoqda…"}
+					</output>
+					{[1, 2, 3, 4].map((n) => (
+						<div key={n} className={panel + " gap-2"}>
+							<TextSkeleton className="h-7" bar="h-7 w-28 rounded-[10px]" />
+							<TextSkeleton className="h-5.5" bar="w-3/5" />
+							<TextSkeleton className="h-6" bar="w-4/5" />
+						</div>
+					))}
+				</>
+			)}
 			{orders?.map((order) => (
 				<OrderCard
 					key={order.order_id}

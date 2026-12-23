@@ -12,7 +12,25 @@ import { Button } from "./button";
 import { cn } from "./cn";
 import { formatMoney, type Locale, type Money } from "./format";
 import { badgeVariants } from "./components";
+import { Skeleton } from "./states";
 import type { Scheme } from "./store-theme";
+
+/** Placeholder of one text line. `className` has the line height of the real text. */
+export function TextSkeleton({
+	className,
+	bar,
+}: {
+	className: string;
+	bar?: string;
+}) {
+	return (
+		<span className={cn("flex items-center", className)}>
+			<Skeleton
+				className={cn("h-3.5 w-full rounded-full bg-(--placeholder)", bar)}
+			/>
+		</span>
+	);
+}
 
 /** Main action of a buyer page. While `busy` it shows a spinner and takes no taps. */
 export function Action({
@@ -161,6 +179,30 @@ export function ProductImage({
 	);
 }
 
+const cardShape = (row?: boolean) =>
+	row
+		? "items-center gap-3.5 border-t border-divider py-3 first:border-t-0"
+		: "flex-col gap-2.25 rounded-lg";
+const cardImage = (row?: boolean) =>
+	row ? "size-21 rounded-md" : "aspect-4/5 w-full rounded-lg";
+const cardText = (row?: boolean) =>
+	cn("min-w-0", row ? "flex-1" : "grid gap-2.25 px-0.5");
+
+/** Has the same size as a `ProductCard` with a short name. */
+export function CardSkeleton({ row }: { row?: boolean }) {
+	return (
+		<div className={cn("flex min-w-0", cardShape(row))}>
+			<Skeleton
+				className={cn("h-auto shrink-0 bg-(--placeholder)", cardImage(row))}
+			/>
+			<span className={cardText(row)}>
+				<TextSkeleton className={row ? "h-5.5" : "h-5"} bar="w-4/5" />
+				<TextSkeleton className={row ? "h-7.25 pt-1.25" : "h-6"} bar="w-3/5" />
+			</span>
+		</div>
+	);
+}
+
 /** Catalogue card. `row` puts the image beside the text, for a list inside one panel. */
 export function ProductCard({
 	href,
@@ -189,16 +231,11 @@ export function ProductCard({
 			}}
 			className={cn(
 				"flex min-w-0 text-ink no-underline motion-safe:transition-[scale] motion-safe:duration-200 motion-safe:active:scale-96",
-				row
-					? "items-center gap-3.5 border-t border-divider py-3 first:border-t-0"
-					: "flex-col gap-2.25 rounded-lg",
+				cardShape(row),
 			)}
 		>
-			<ProductImage
-				src={image}
-				className={row ? "size-21 rounded-md" : "aspect-4/5 w-full rounded-lg"}
-			/>
-			<span className={cn("min-w-0", row ? "flex-1" : "grid gap-2.25 px-0.5")}>
+			<ProductImage src={image} className={cardImage(row)} />
+			<span className={cardText(row)}>
 				<span
 					className={cn(
 						"line-clamp-2",

@@ -14,11 +14,13 @@ import { Skeleton } from "@tezroq/ui/states";
 import { applyStoreTheme } from "@tezroq/ui/store-theme";
 import {
 	Action,
+	CardSkeleton,
 	Message,
 	ProductCard,
 	ProductImage,
 	quietAction,
 	SmoothImage,
+	TextSkeleton,
 	useDocumentScheme,
 	VariantPicker,
 } from "@tezroq/ui/storefront";
@@ -211,7 +213,7 @@ function Details({
 								{name}
 							</h1>
 						) : (
-							<Skeleton className="my-0.5 h-6.5 w-4/5 rounded-full bg-(--placeholder)" />
+							<TextSkeleton className="h-7.5" bar="h-6 w-4/5" />
 						)}
 						{!loading || name ? (
 							<output className="text-xl font-bold tabular-nums">
@@ -224,17 +226,17 @@ function Details({
 										)}
 							</output>
 						) : (
-							<Skeleton className="my-1 h-5 w-2/5 rounded-full bg-(--placeholder)" />
+							<TextSkeleton className="h-7" bar="h-5 w-2/5" />
 						)}
 					</div>
 					{loading && (
-						<div className="grid gap-3">
-							<Skeleton className="h-4 w-20 rounded-full bg-(--placeholder)" />
+						<div className="rounded-lg bg-panel p-4">
+							<TextSkeleton className="mb-3 h-6" bar="w-20" />
 							<div className="flex gap-2">
 								{[1, 2, 3].map((n) => (
 									<Skeleton
 										key={n}
-										className="h-(--size-tap) w-16 rounded-[14px] bg-(--placeholder)"
+										className="h-11.5 w-14 rounded-[14px] bg-(--placeholder)"
 									/>
 								))}
 							</div>
@@ -294,7 +296,10 @@ function Details({
 					</div>
 				)}
 				{loading && (
-					<Skeleton className="h-13.5 rounded-lg bg-(--placeholder)" />
+					<div className="flex gap-2">
+						<Skeleton className="h-13.5 w-30 rounded-[14px] bg-(--placeholder)" />
+						<Skeleton className="h-13.5 flex-1 rounded-[14px] bg-(--placeholder)" />
+					</div>
 				)}
 				<div className={loading ? "hidden" : "flex gap-2"}>
 					{priced && (
@@ -348,6 +353,24 @@ function countLabel(count: number, more: boolean, ru: boolean) {
 	const form = more ? "many" : new Intl.PluralRules("ru").select(count);
 	return `${text} ${{ one: "товар", few: "товара" }[form as string] ?? "товаров"}`;
 }
+/** Shape of the catalogue at the last visit, so the skeletons fit this store. */
+type Look = { rows: boolean; about: boolean; tiles: boolean };
+const lookKey = "tezroq:look:" + slug;
+const lastLook: Look = { rows: false, about: true, tiles: true };
+try {
+	Object.assign(lastLook, JSON.parse(localStorage.getItem(lookKey) ?? "{}"));
+} catch {
+	/* The usual shape is enough. */
+}
+function keepLook(look: Partial<Look>) {
+	Object.assign(lastLook, look);
+	try {
+		localStorage.setItem(lookKey, JSON.stringify(lastLook));
+	} catch {
+		/* Only the skeletons of the next visit use it. */
+	}
+}
+
 function ShopHead({
 	shop,
 	count,
@@ -359,9 +382,10 @@ function ShopHead({
 		return (
 			<div className="flex items-center gap-3.5 pt-1 pb-1.5">
 				<Skeleton className="size-16 rounded-lg bg-(--placeholder)" />
-				<div className="grid flex-1 gap-2.5">
-					<Skeleton className="h-5 w-3/5 rounded-full bg-(--placeholder)" />
-					<Skeleton className="h-3.5 w-2/5 rounded-full bg-(--placeholder)" />
+				<div className="min-w-0 flex-1">
+					<TextSkeleton className="h-6.5" bar="h-5 w-3/5" />
+					{lastLook.about && <TextSkeleton className="h-5.5" bar="w-2/5" />}
+					<TextSkeleton className="h-5.5" bar="w-24" />
 				</div>
 			</div>
 		);
@@ -397,7 +421,7 @@ function ShopHead({
 				{count ? (
 					<p className="m-0 font-medium">{count}</p>
 				) : (
-					<Skeleton className="my-1 h-3.5 w-24 rounded-full bg-(--placeholder)" />
+					<TextSkeleton className="h-5.5" bar="w-24" />
 				)}
 			</div>
 		</div>
@@ -563,8 +587,9 @@ function useCatalog(active: boolean) {
 			.then((data) => data?.items ?? [])
 			.catch(() => undefined)
 			.then((found) => {
-				if (!controller.signal.aborted)
-					setCategories((old) => found ?? old ?? []);
+				if (controller.signal.aborted) return;
+				if (found) keepLook({ tiles: found.length > 1 });
+				setCategories((old) => found ?? old ?? []);
 			});
 		return () => controller.abort();
 	}, [wanted, retry]);
@@ -762,7 +787,7 @@ function Catalog({
 	const loading = (
 		<output className="sr-only">{ru ? "Загрузка…" : "Yuklanmoqda…"}</output>
 	);
-	const rows = shop?.layout === "list";
+	const rows = shop ? shop.layout === "list" : lastLook.rows;
 	const narrowed = !!items?.length || !!category;
 	const visible = items?.filter((p) =>
 		p.name.toLowerCase().includes(query.trim().toLowerCase()),
@@ -778,8 +803,9 @@ function Catalog({
 			onOpen={() => openProduct(p.id)}
 		/>
 	));
-	const grid =
-		"grid grid-cols-[repeat(auto-fill,minmax(min(calc(50%-0.75rem),11rem),1fr))] gap-x-3 gap-y-4.5";
+	const cardList = rows
+		? "rounded-lg bg-panel px-3 py-1"
+		: "grid grid-cols-[repeat(auto-fill,minmax(min(calc(50%-0.75rem),11rem),1fr))] gap-x-3 gap-y-4.5";
 	return (
 		<>
 			<ShopHead shop={shop} count={count && countLabel(...count, ru)} />
@@ -798,19 +824,20 @@ function Catalog({
 					className="block h-13 w-full rounded-md border-[1.5px] border-transparent bg-panel ps-11.5 pe-4 text-base text-ink outline-none placeholder:text-muted focus:border-ink/35"
 				/>
 			</label>
-			{categories === undefined ? (
+			{categories === undefined && lastLook.tiles ? (
 				<div className={scroller}>
 					{[1, 2, 3, 4, 5].map((n) => (
 						<div
 							key={n}
-							className="grid w-19 shrink-0 justify-items-center gap-2 pt-0.5"
+							className="flex w-19 shrink-0 flex-col items-center gap-1.5 pt-0.5"
 						>
 							<Skeleton className="size-17 rounded-lg bg-(--placeholder)" />
-							<Skeleton className="h-3 w-12 rounded-full bg-(--placeholder)" />
+							<TextSkeleton className="h-4 w-12" bar="h-3" />
 						</div>
 					))}
 				</div>
 			) : (
+				categories &&
 				categories.length > 1 && (
 					<Categories
 						items={categories}
@@ -822,16 +849,14 @@ function Catalog({
 			)}
 			{/* The list waits for the settings, so the layout does not jump. */}
 			{!cards || shop === undefined ? (
-				<div className={grid}>
+				<>
 					{loading}
-					{[1, 2, 3, 4].map((n) => (
-						<div key={n} className="grid gap-2.25">
-							<Skeleton className="aspect-4/5 h-auto rounded-lg bg-(--placeholder)" />
-							<Skeleton className="h-3.5 rounded-full bg-(--placeholder)" />
-							<Skeleton className="h-3.5 w-3/5 rounded-full bg-(--placeholder)" />
-						</div>
-					))}
-				</div>
+					<div className={cardList}>
+						{[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+							<CardSkeleton key={n} row={rows} />
+						))}
+					</div>
+				</>
 			) : !cards.length ? (
 				<div className="flex flex-col items-center gap-2.5 px-4 py-14 text-center">
 					{narrowed ? (
@@ -870,9 +895,7 @@ function Catalog({
 					)}
 				</div>
 			) : (
-				<div className={rows ? "rounded-lg bg-panel px-3 py-1" : grid}>
-					{cards}
-				</div>
+				<div className={cardList}>{cards}</div>
 			)}
 			{items && cursor && (
 				<Action className={quietAction + " mt-1.5"} busy={busy} onClick={more}>
@@ -926,6 +949,10 @@ function Buyer({
 	}, []);
 	const { open } = useShopShell();
 	const catalog = useCatalog(page === "catalog" && !product);
+	useEffect(() => {
+		if (shop)
+			keepLook({ rows: shop.layout === "list", about: !!shop.description });
+	}, [shop]);
 	const [kept] = useState(() => new Map<string, Product>());
 	const step =
 		page === "catalog" && product ? (
