@@ -31,6 +31,8 @@ export class ApiError extends Error {
 		readonly status: number,
 		readonly code?: string,
 		readonly fields: { path: string; value: string }[] = [],
+		/** The refused field of the request. */
+		readonly field?: string,
 	) {
 		super();
 	}
@@ -227,6 +229,7 @@ async function answer<T>(
 			response.status,
 			body?.error?.code,
 			body?.error?.fields ?? [],
+			body?.error?.field,
 		);
 	}
 	const data = await read(response);

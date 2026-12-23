@@ -104,6 +104,8 @@ export async function serve(
 		cost?: { amount_minor: string; currency: string } | null;
 		/** Mini App link in the store settings. */
 		link?: string;
+		/** The Telegram bot of the store. A status refuses the request. */
+		bot?: { username: string; has_main_app: boolean } | number | null;
 		/** Runs after the change. "lost" drops the answer. */
 		after?: (call: Call) => "lost" | undefined | Promise<undefined>;
 		/** Runs before the change. A status refuses the request, and 0 drops the connection. */
@@ -222,7 +224,11 @@ export async function serve(
 						},
 					},
 				};
-			else if (path === "categories")
+			else if (path === "bot") {
+				if (typeof options.bot === "number")
+					return fail(route, options.bot, "NOT_FOUND");
+				json = { bot: options.bot ?? null };
+			} else if (path === "categories")
 				json = {
 					items: categories.map((item) => ({
 						...item,

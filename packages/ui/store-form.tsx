@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, ExternalLink, Plus } from "lucide-react";
+import { Check, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Button, buttonVariants } from "./button";
+import { Button } from "./button";
 import { cn } from "./cn";
 import { controlClass, FormField, Select } from "./components";
 import { ImagePicker, useOneImage } from "./image-picker";
@@ -18,11 +18,13 @@ import {
 	canEditStore,
 	changed,
 	initials,
+	LinkActions,
 	linkPattern,
 	SaveBar,
 	type Storefront,
 	useStorefront,
 } from "./settings";
+import { type Bot, botLink, useStoreBot } from "./store-bot";
 import { createError, Failure, useCreateStore } from "./stores";
 import { localized } from "./workspace";
 
@@ -270,7 +272,8 @@ function StoreForm({
 		},
 	});
 	const front = useStorefront(store);
-	useLoading(details.isPending);
+	const bot = useStoreBot(store);
+	useLoading(details.isPending || bot.isPending);
 	const error = details.error ?? front.query.error;
 	if (error)
 		return (
@@ -283,11 +286,13 @@ function StoreForm({
 				}}
 			/>
 		);
-	if (!details.data || !front.query.data) return <div />;
+	// Without an answer about the bot, the form keeps the manual link.
+	if (!details.data || !front.query.data || bot.isPending) return <div />;
 	return (
 		<Fields
 			saved={details.data}
 			front={front}
+			bot={bot.data?.bot}
 			upload={store.permissions?.includes("media.write") ?? true}
 			ru={ru}
 			onDirty={onDirty}
@@ -298,12 +303,14 @@ function StoreForm({
 function Fields({
 	saved,
 	front,
+	bot,
 	upload,
 	ru,
 	onDirty,
 }: {
 	saved: Details;
 	front: ReturnType<typeof useStorefront>;
+	bot?: Bot | null;
 	/** The employee can upload images. */
 	upload: boolean;
 	ru: boolean;
@@ -321,7 +328,6 @@ function Fields({
 		}),
 		...(picture?.media && { logo: "", logo_media: picture.media }),
 	};
-	const [copied, setCopied] = useState(false);
 	const shown = { ...saved, ...draft };
 	const look = { ...front.values, ...edits };
 	const removed = edits.logo_media === "";
@@ -389,9 +395,11 @@ function Fields({
 					? "Этот адрес занят"
 					: "Bu havola nomi band"
 				: undefined;
+	/** The bot opens the saved address, not the typed one. */
+	const ready = botLink(bot, saved.slug);
 	const linkOk = linkPattern.test(look.product_link);
 	const linkError =
-		look.product_link && !linkOk
+		!ready && look.product_link && !linkOk
 			? ru
 				? "Ссылка должна иметь вид https://t.me/bot?startapp=…"
 				: "Havola https://t.me/bot?startapp=… ko‘rinishida bo‘lishi kerak"
@@ -403,7 +411,6 @@ function Fields({
 	}
 	function setLook(change: Partial<Storefront>) {
 		setEdits({ ...edits, ...change });
-		setCopied(false);
 		save.reset();
 	}
 	const zones = Intl.supportedValuesOf("timeZone");
@@ -552,74 +559,64 @@ function Fields({
 				>
 					<div className="flex flex-wrap items-start gap-2">
 						<div className="min-w-0 flex-[1_1_15rem]">
-							<FormField
-								label={ru ? "Ссылка на мини-приложение" : "Mini ilova havolasi"}
-								error={linkError}
-								hint={
-									linkError
-										? undefined
-										: linkOk
-											? ru
-												? "Ссылка записана верно"
-												: "Havola to‘g‘ri yozilgan"
-											: ru
-												? "Возьмите ссылку у своего бота в Telegram"
-												: "Havolani Telegramdagi botingizdan oling"
-								}
-							>
-								{(props) => (
-									<input
-										{...props}
-										className={controlClass}
-										type="url"
-										placeholder="https://t.me/bot?startapp=…"
-										value={look.product_link}
-										onChange={(e) =>
-											setLook({ product_link: e.target.value.trim() })
-										}
-									/>
-								)}
-							</FormField>
+							{ready ? (
+								<FormField
+									label={ru ? "Ссылка на магазин" : "Do‘kon havolasi"}
+									hint={
+										ru
+											? "Ссылка создана автоматически для бота магазина"
+											: "Havola do‘kon boti uchun avtomatik tayyorlangan"
+									}
+								>
+									{(props) => (
+										<input
+											{...props}
+											className={controlClass}
+											type="url"
+											readOnly
+											value={ready}
+										/>
+									)}
+								</FormField>
+							) : (
+								<FormField
+									label={
+										ru ? "Ссылка на мини-приложение" : "Mini ilova havolasi"
+									}
+									error={linkError}
+									hint={
+										linkError
+											? undefined
+											: linkOk
+												? ru
+													? "Ссылка записана верно"
+													: "Havola to‘g‘ri yozilgan"
+												: ru
+													? "Возьмите ссылку у своего бота в Telegram"
+													: "Havolani Telegramdagi botingizdan oling"
+									}
+								>
+									{(props) => (
+										<input
+											{...props}
+											className={controlClass}
+											type="url"
+											placeholder="https://t.me/bot?startapp=…"
+											value={look.product_link}
+											onChange={(e) =>
+												setLook({ product_link: e.target.value.trim() })
+											}
+										/>
+									)}
+								</FormField>
+							)}
 						</div>
 						<div className="flex flex-wrap gap-2 sm:pt-6.5">
-							<Button
-								variant="secondary"
-								className="min-h-(--size-tap)"
-								disabled={!linkOk}
-								onClick={() =>
-									void navigator.clipboard.writeText(look.product_link).then(
-										() => setCopied(true),
-										() => setCopied(false),
-									)
-								}
-							>
-								{copied ? (
-									<Check aria-hidden="true" size={16} />
-								) : (
-									<Copy aria-hidden="true" size={16} />
-								)}
-								{copied
-									? ru
-										? "Скопировано"
-										: "Nusxalandi"
-									: ru
-										? "Копировать"
-										: "Nusxalash"}
-							</Button>
-							{linkOk && (
-								<a
-									className={cn(
-										buttonVariants({ variant: "secondary" }),
-										"min-h-(--size-tap) no-underline",
-									)}
-									href={look.product_link}
-									target="_blank"
-									rel="noreferrer"
-								>
-									<ExternalLink aria-hidden="true" size={16} />
-									{ru ? "Открыть" : "Ochib ko‘rish"}
-								</a>
-							)}
+							<LinkActions
+								href={ready || look.product_link}
+								disabled={!ready && !linkOk}
+								ru={ru}
+							/>
 						</div>
 					</div>
 				</Card>

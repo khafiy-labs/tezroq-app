@@ -19,6 +19,7 @@ import { Landing } from "./landing";
 import { SignInPage } from "./sign-in";
 import { SettingsHead } from "./settings";
 import { ShopShell } from "./shop-shell";
+import { StoreBotPage } from "./store-bot";
 import { Design } from "./store-design";
 import { StorePage } from "./store-form";
 import { StorePanel, StoreSwitch, Failure } from "./stores";
@@ -554,7 +555,15 @@ export function mount(
 								waiting ? null : (
 									<Design key={store.store_id} store={store} lang={lang} />
 								)
-							) : page === "settings" || page === "design" ? (
+							) : page === "bot" && store ? (
+								waiting ? null : (
+									<StoreBotPage
+										key={store.store_id}
+										store={store}
+										ru={lang === "ru"}
+									/>
+								)
+							) : page && settingsPages.includes(page) && page !== "staff" ? (
 								<NoStore
 									ru={lang === "ru"}
 									failed={stores.isError}

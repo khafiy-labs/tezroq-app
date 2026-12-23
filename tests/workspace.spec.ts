@@ -102,6 +102,7 @@ for (const width of [360, 768, 1440]) {
 		const hidden = [
 			"/staff",
 			"/design",
+			"/bot",
 			"/products/new",
 			"/addresses",
 			"/refunds",
