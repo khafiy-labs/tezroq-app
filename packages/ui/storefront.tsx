@@ -3,13 +3,34 @@ import {
 	type ComponentProps,
 	type ReactNode,
 	useEffect,
+	useLayoutEffect,
+	useRef,
 	useState,
 } from "react";
+import { plainClick } from "./shop-shell";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { formatMoney, type Locale, type Money } from "./format";
 import { badgeVariants } from "./components";
+import { Skeleton } from "./states";
 import type { Scheme } from "./store-theme";
+
+/** Placeholder of one text line. `className` has the line height of the real text. */
+export function TextSkeleton({
+	className,
+	bar,
+}: {
+	className: string;
+	bar?: string;
+}) {
+	return (
+		<span className={cn("flex items-center", className)}>
+			<Skeleton
+				className={cn("h-3.5 w-full rounded-full bg-(--placeholder)", bar)}
+			/>
+		</span>
+	);
+}
 
 /** Main action of a buyer page. While `busy` it shows a spinner and takes no taps. */
 export function Action({
@@ -88,6 +109,12 @@ export function Message({
 /** Shows an image only when all of it is here, so it does not appear in strips. */
 export function SmoothImage({ src, alt = "" }: { src: string; alt?: string }) {
 	const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+	const image = useRef<HTMLImageElement>(null);
+	// An image that the browser already has appears at once.
+	useLayoutEffect(() => {
+		if (image.current?.complete && image.current.naturalWidth)
+			setState("ready");
+	}, []);
 	if (state === "failed")
 		return (
 			<Package
@@ -100,6 +127,7 @@ export function SmoothImage({ src, alt = "" }: { src: string; alt?: string }) {
 		);
 	return (
 		<img
+			ref={image}
 			src={src}
 			alt={alt}
 			loading="lazy"
@@ -116,17 +144,25 @@ export function SmoothImage({ src, alt = "" }: { src: string; alt?: string }) {
 
 export function ProductImage({
 	src,
+	preview,
 	alt = "",
 	className,
 }: {
 	src?: string;
+	/** A small copy that shows until `src` is here. */
+	preview?: string;
 	alt?: string;
 	className?: string;
 }) {
 	return (
 		<span
+			style={
+				preview
+					? { backgroundImage: `url(${JSON.stringify(preview)})` }
+					: undefined
+			}
 			className={cn(
-				"grid shrink-0 place-items-center overflow-hidden bg-(--placeholder,var(--panel-sunken)) text-muted",
+				"grid shrink-0 place-items-center overflow-hidden bg-cover bg-center bg-(--placeholder,var(--panel-sunken)) text-muted",
 				className,
 			)}
 		>
@@ -143,6 +179,30 @@ export function ProductImage({
 	);
 }
 
+const cardShape = (row?: boolean) =>
+	row
+		? "items-center gap-3.5 border-t border-divider py-3 first:border-t-0"
+		: "flex-col gap-2.25 rounded-lg";
+const cardImage = (row?: boolean) =>
+	row ? "size-21 rounded-md" : "aspect-4/5 w-full rounded-lg";
+const cardText = (row?: boolean) =>
+	cn("min-w-0", row ? "flex-1" : "grid gap-2.25 px-0.5");
+
+/** Has the same size as a `ProductCard` with a short name. */
+export function CardSkeleton({ row }: { row?: boolean }) {
+	return (
+		<div className={cn("flex min-w-0", cardShape(row))}>
+			<Skeleton
+				className={cn("h-auto shrink-0 bg-(--placeholder)", cardImage(row))}
+			/>
+			<span className={cardText(row)}>
+				<TextSkeleton className={row ? "h-5.5" : "h-5"} bar="w-4/5" />
+				<TextSkeleton className={row ? "h-7.25 pt-1.25" : "h-6"} bar="w-3/5" />
+			</span>
+		</div>
+	);
+}
+
 /** Catalogue card. `row` puts the image beside the text, for a list inside one panel. */
 export function ProductCard({
 	href,
@@ -150,7 +210,10 @@ export function ProductCard({
 	priceText,
 	image,
 	row,
+	onOpen,
 }: {
+	/** Replaces the page load of a plain click. */
+	onOpen: () => void;
 	href: string;
 	name: string;
 	/** Price, or a text such as "Narx so‘rov bo‘yicha". */
@@ -161,18 +224,18 @@ export function ProductCard({
 	return (
 		<a
 			href={href}
+			onClick={(event) => {
+				if (!plainClick(event)) return;
+				event.preventDefault();
+				onOpen();
+			}}
 			className={cn(
 				"flex min-w-0 text-ink no-underline motion-safe:transition-[scale] motion-safe:duration-200 motion-safe:active:scale-96",
-				row
-					? "items-center gap-3.5 border-t border-divider py-3 first:border-t-0"
-					: "flex-col gap-2.25 rounded-lg",
+				cardShape(row),
 			)}
 		>
-			<ProductImage
-				src={image}
-				className={row ? "size-21 rounded-md" : "aspect-4/5 w-full rounded-lg"}
-			/>
-			<span className={cn("min-w-0", row ? "flex-1" : "grid gap-2.25 px-0.5")}>
+			<ProductImage src={image} className={cardImage(row)} />
+			<span className={cardText(row)}>
 				<span
 					className={cn(
 						"line-clamp-2",

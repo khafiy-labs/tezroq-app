@@ -9,16 +9,18 @@ import {
 } from "@tezroq/ui/buyer-controls";
 import { formatMoney, type Money } from "@tezroq/ui/format";
 import { mount } from "@tezroq/ui/shell";
-import { BottomBar, CartBadge } from "@tezroq/ui/shop-shell";
+import { BottomBar, CartBadge, useShopShell } from "@tezroq/ui/shop-shell";
 import { Skeleton } from "@tezroq/ui/states";
 import { applyStoreTheme } from "@tezroq/ui/store-theme";
 import {
 	Action,
+	CardSkeleton,
 	Message,
 	ProductCard,
 	ProductImage,
 	quietAction,
 	SmoothImage,
+	TextSkeleton,
 	useDocumentScheme,
 	VariantPicker,
 } from "@tezroq/ui/storefront";
@@ -30,16 +32,23 @@ import { asError, canOrder, enter, type Shop, useShop } from "./buyer";
 import { Flow, type Line, load, useBasket } from "./purchase";
 import "./storefront.css";
 
-const params = new URLSearchParams(location.search);
-const code =
-	params.get("tgWebAppStartParam") ??
-	params.get("startapp") ??
-	new URLSearchParams(
-		new URLSearchParams(location.hash.slice(1)).get("tgWebAppData") ?? "",
-	).get("start_param");
-const target = code?.match(
-	/^([a-z0-9][a-z0-9-]{1,61}[a-z0-9])(?:_([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}))?$/,
-);
+/** Start parameter of a Mini App link or of a browser link. */
+function startCode(search: string, hash: string) {
+	const params = new URLSearchParams(search);
+	return (
+		params.get("tgWebAppStartParam") ??
+		params.get("startapp") ??
+		new URLSearchParams(
+			new URLSearchParams(hash.replace(/^#/, "")).get("tgWebAppData") ?? "",
+		).get("start_param")
+	);
+}
+const parseCode = (code: string | null) =>
+	code?.match(
+		/^([a-z0-9][a-z0-9-]{1,61}[a-z0-9])(?:_([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}))?$/,
+	);
+const code = startCode(location.search, location.hash);
+const target = parseCode(code);
 function restoredShop() {
 	if (code !== null) return;
 	// Going back to the catalogue drops the start parameter. Telegram can reload that
@@ -62,7 +71,9 @@ if (valid) {
 		/* storage may be unavailable */
 	}
 }
-const id = target?.[2];
+/** The product in the address. Moves inside the app change it without a page load. */
+const productIn = (search: string, hash: string) =>
+	valid ? parseCode(startCode(search, hash))?.[2] : undefined;
 
 type Variant = {
 	id: string;
@@ -112,11 +123,17 @@ function optionsOf(variant: Variant) {
 type Add = (line: Line) => void;
 function Details({
 	product,
+	preview,
+	loading,
 	ru,
 	add,
 	openCart,
 }: {
-	product: Product;
+	/** While `loading`, only the data that the catalogue has. */
+	product: Partial<Product>;
+	/** Small copy of the first image. */
+	preview?: string;
+	loading: boolean;
 	ru: boolean;
 	add: Add;
 	openCart: () => void;
@@ -159,19 +176,26 @@ function Details({
 		: product.image_url
 			? [product.image_url]
 			: [];
+	const { id, name } = product;
 	return (
 		<>
+			{loading && (
+				<output className="sr-only">{ru ? "Загрузка…" : "Yuklanmoqda…"}</output>
+			)}
 			<div className="grid items-start gap-3 md:grid-cols-2 md:gap-6">
-				{photos.length ? (
+				{loading && !photos.length ? (
+					<Skeleton className="aspect-square h-auto rounded-3xl bg-(--placeholder)" />
+				) : photos.length ? (
 					<section
 						aria-label={ru ? "Фотографии товара" : "Mahsulot rasmlari"}
 						className="-mx-4 flex min-w-0 snap-x snap-mandatory scroll-px-4 gap-2.5 overflow-x-auto overscroll-x-contain px-4 md:mx-0 md:scroll-px-0 md:px-0"
 					>
-						{photos.map((url) => (
+						{photos.map((url, i) => (
 							<ProductImage
-								key={url}
+								key={i ? url : "first"}
 								src={url}
-								alt={product.name}
+								preview={i ? undefined : preview}
+								alt={name}
 								className={
 									"aspect-square snap-start rounded-3xl " +
 									(photos.length > 1 ? "w-[92%]" : "w-full")
@@ -184,17 +208,40 @@ function Details({
 				)}
 				<div className="grid min-w-0 gap-3">
 					<div className="grid gap-2 px-0.5 pt-2 pb-1">
-						<h1 className="m-0 font-display text-2xl/7.5 font-normal">
-							{product.name}
-						</h1>
-						<output className="text-xl font-bold tabular-nums">
-							{priceLabel(
-								low === undefined ? null : amount(String(low)),
-								prices.some((p) => p !== low),
-								ru,
-							)}
-						</output>
+						{name ? (
+							<h1 className="m-0 font-display text-2xl/7.5 font-normal">
+								{name}
+							</h1>
+						) : (
+							<TextSkeleton className="h-7.5" bar="h-6 w-4/5" />
+						)}
+						{!loading || name ? (
+							<output className="text-xl font-bold tabular-nums">
+								{loading
+									? priceLabel(product.price, !!product.price_varies, ru)
+									: priceLabel(
+											low === undefined ? null : amount(String(low)),
+											prices.some((p) => p !== low),
+											ru,
+										)}
+							</output>
+						) : (
+							<TextSkeleton className="h-7" bar="h-5 w-2/5" />
+						)}
 					</div>
+					{loading && (
+						<div className="rounded-lg bg-panel p-4">
+							<TextSkeleton className="mb-3 h-6" bar="w-20" />
+							<div className="flex gap-2">
+								{[1, 2, 3].map((n) => (
+									<Skeleton
+										key={n}
+										className="h-11.5 w-14 rounded-[14px] bg-(--placeholder)"
+									/>
+								))}
+							</div>
+						</div>
+					)}
 					<VariantPicker
 						options={names.map((name) => ({
 							name,
@@ -248,7 +295,13 @@ function Details({
 						</button>
 					</div>
 				)}
-				<div className="flex gap-2">
+				{loading && (
+					<div className="flex gap-2">
+						<Skeleton className="h-13.5 w-30 rounded-[14px] bg-(--placeholder)" />
+						<Skeleton className="h-13.5 flex-1 rounded-[14px] bg-(--placeholder)" />
+					</div>
+				)}
+				<div className={loading ? "hidden" : "flex gap-2"}>
 					{priced && (
 						<Quantity
 							tall
@@ -264,11 +317,11 @@ function Details({
 						className="flex-1"
 						disabled={!variant?.price_minor}
 						onClick={() => {
-							if (!variant?.price_minor) return;
+							if (!variant?.price_minor || !id || !name) return;
 							add({
-								id: product.id,
+								id,
 								variant: variant.id,
-								name: product.name,
+								name,
 								option: variant.combination.filter((_, i) => i % 2).join(", "),
 								price: variant.price_minor,
 								qty,
@@ -300,6 +353,24 @@ function countLabel(count: number, more: boolean, ru: boolean) {
 	const form = more ? "many" : new Intl.PluralRules("ru").select(count);
 	return `${text} ${{ one: "товар", few: "товара" }[form as string] ?? "товаров"}`;
 }
+/** Shape of the catalogue at the last visit, so the skeletons fit this store. */
+type Look = { rows: boolean; about: boolean; tiles: boolean };
+const lookKey = "tezroq:look:" + slug;
+const lastLook: Look = { rows: false, about: true, tiles: true };
+try {
+	Object.assign(lastLook, JSON.parse(localStorage.getItem(lookKey) ?? "{}"));
+} catch {
+	/* The usual shape is enough. */
+}
+function keepLook(look: Partial<Look>) {
+	Object.assign(lastLook, look);
+	try {
+		localStorage.setItem(lookKey, JSON.stringify(lastLook));
+	} catch {
+		/* Only the skeletons of the next visit use it. */
+	}
+}
+
 function ShopHead({
 	shop,
 	count,
@@ -311,9 +382,10 @@ function ShopHead({
 		return (
 			<div className="flex items-center gap-3.5 pt-1 pb-1.5">
 				<Skeleton className="size-16 rounded-lg bg-(--placeholder)" />
-				<div className="grid flex-1 gap-2.5">
-					<Skeleton className="h-5 w-3/5 rounded-full bg-(--placeholder)" />
-					<Skeleton className="h-3.5 w-2/5 rounded-full bg-(--placeholder)" />
+				<div className="min-w-0 flex-1">
+					<TextSkeleton className="h-6.5" bar="h-5 w-3/5" />
+					{lastLook.about && <TextSkeleton className="h-5.5" bar="w-2/5" />}
+					<TextSkeleton className="h-5.5" bar="w-24" />
 				</div>
 			</div>
 		);
@@ -349,7 +421,7 @@ function ShopHead({
 				{count ? (
 					<p className="m-0 font-medium">{count}</p>
 				) : (
-					<Skeleton className="my-1 h-3.5 w-24 rounded-full bg-(--placeholder)" />
+					<TextSkeleton className="h-5.5" bar="w-24" />
 				)}
 			</div>
 		</div>
@@ -439,17 +511,52 @@ function Categories({
 	);
 }
 
-function Catalog({
+function LoadFailed({
+	status,
 	ru,
-	add,
-	openCart,
-	shop,
+	retry,
 }: {
-	shop: Shop | null | undefined;
+	status: number;
 	ru: boolean;
-	add: Add;
-	openCart: () => void;
+	retry: () => void;
 }) {
+	return (
+		<Message
+			problem
+			icon={WifiOff}
+			title={
+				status === 0
+					? ru
+						? "Нет интернета"
+						: "Internet yo‘q"
+					: ru
+						? "Не удалось загрузить"
+						: "Yuklab bo‘lmadi"
+			}
+			text={
+				status === 0
+					? ru
+						? "Проверьте подключение и попробуйте снова."
+						: "Ulanishni tekshirib, qayta urining."
+					: ru
+						? "Попробуйте чуть позже."
+						: "Birozdan keyin qayta urining."
+			}
+			action={
+				<Action className="mt-1.5 px-7" onClick={retry}>
+					{ru ? "Попробовать снова" : "Qayta urinish"}
+				</Action>
+			}
+		/>
+	);
+}
+
+/** After this time a visit loads the page again. The image URLs expire later. */
+const freshFor = 5 * 60_000;
+
+/** Keeps the catalogue while the buyer is on another page, so it comes back at once. */
+function useCatalog(active: boolean) {
+	const [wanted, setWanted] = useState(active);
 	const [cursor, setCursor] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState(false);
@@ -460,36 +567,47 @@ function Catalog({
 	const [count, setCount] = useState<[number, boolean]>();
 	const [categories, setCategories] = useState<Category[]>();
 	const [category, setCategory] = useState("");
-	const shown = useRef(category);
+	const view = useRef({});
+	const loaded = useRef(0);
 	const list =
 		`/api/v1/shop/${slug}/products` +
 		(category && "?category_id=" + encodeURIComponent(category));
 	useEffect(() => {
-		if (!valid || id) return;
+		if (!active) return;
+		setWanted(true);
+		if (loaded.current && Date.now() - loaded.current > freshFor)
+			setRetry((n) => n + 1);
+	}, [active]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a retry loads the categories again
+	useEffect(() => {
+		if (!valid || !wanted) return;
 		const controller = new AbortController();
 		// The catalogue works without the categories, so an error only hides them.
 		load(`/api/v1/shop/${slug}/categories`, { signal: controller.signal })
 			.then((data) => data?.items ?? [])
-			.catch(() => [])
+			.catch(() => undefined)
 			.then((found) => {
-				if (!controller.signal.aborted) setCategories(found);
+				if (controller.signal.aborted) return;
+				if (found) keepLook({ tiles: found.length > 1 });
+				setCategories((old) => found ?? old ?? []);
 			});
 		return () => controller.abort();
-	}, []);
+	}, [wanted, retry]);
 	useEffect(() => {
-		if (!valid) return;
-		shown.current = category;
+		if (!valid || !wanted) return;
+		view.current = {};
 		setItems(undefined);
 		setStatus(undefined);
 		setFailed(false);
 		const controller = new AbortController();
-		load(id ? list + "/" + id : list, {
+		load(list, {
 			signal: controller.signal,
 			cache: retry ? "reload" : "default",
 		})
 			.then((data) => {
 				if (controller.signal.aborted) return;
-				setItems(data && (id ? [data] : (data.items ?? [])));
+				loaded.current = Date.now();
+				setItems(data && (data.items ?? []));
 				setCursor(data?.next_cursor ?? "");
 				if (!category)
 					setCount([data?.items?.length ?? 0, !!data?.next_cursor]);
@@ -498,35 +616,87 @@ function Catalog({
 				if (!controller.signal.aborted) setStatus(asError(e).status);
 			});
 		return () => controller.abort();
-	}, [retry, category, list]);
-	if (code === null && !slug)
-		return (
-			<Message
-				dead
-				icon={LinkIcon}
-				title={ru ? "Откройте ссылку магазина" : "Do‘kon havolasini oching"}
-				text={
-					ru
-						? "Приложение открывается по ссылке магазина. Нажмите на ссылку от продавца."
-						: "Ilova do‘kon havolasi orqali ochiladi. Sotuvchi yuborgan havolani bosing."
-				}
-			/>
-		);
-	if (!valid || (items === null && !id))
-		return (
-			<Message
-				dead
-				problem
-				icon={LinkIcon}
-				title={ru ? "Ссылка не существует" : "Havola mavjud emas"}
-				text={
-					ru
-						? "Ссылка на магазин изменилась или удалена. Попросите у продавца новую."
-						: "Do‘kon havolasi o‘zgargan yoki o‘chirilgan. Sotuvchidan yangi havola so‘rang."
-				}
-			/>
-		);
-	if (items === null)
+	}, [wanted, retry, category, list]);
+	async function more() {
+		const from = view.current;
+		setBusy(true);
+		setFailed(false);
+		try {
+			const result = await load(
+				list + (category ? "&" : "?") + "cursor=" + encodeURIComponent(cursor),
+			);
+			// The buyer can open a different category before the answer.
+			if (view.current !== from) return;
+			if (!result) throw new Error();
+			const next = [...(items ?? []), ...(result.items ?? [])];
+			setItems(next);
+			setCursor(result.next_cursor ?? "");
+			if (!category) setCount([next.length, !!result.next_cursor]);
+		} catch {
+			if (view.current === from) setFailed(true);
+		} finally {
+			setBusy(false);
+		}
+	}
+	return {
+		cursor,
+		busy,
+		failed,
+		status,
+		query,
+		setQuery,
+		items,
+		count,
+		categories,
+		category,
+		setCategory,
+		more,
+		reload: () => setRetry((n) => n + 1),
+	};
+}
+
+/** Shows what the catalogue knows at once, then the full product. */
+function ProductScreen({
+	id,
+	known,
+	kept,
+	ru,
+	add,
+	openCart,
+}: {
+	id: string;
+	known?: Product;
+	/** Products that the buyer opened before. */
+	kept: Map<string, Product>;
+	ru: boolean;
+	add: Add;
+	openCart: () => void;
+}) {
+	const [product, setProduct] = useState<Product | null | undefined>(() =>
+		kept.get(id),
+	);
+	const [status, setStatus] = useState<number>();
+	const [retry, setRetry] = useState(0);
+	useEffect(() => {
+		const controller = new AbortController();
+		setStatus(undefined);
+		load(`/api/v1/shop/${slug}/products/${id}`, {
+			signal: controller.signal,
+			cache: retry ? "reload" : "default",
+		})
+			.then((data) => {
+				if (controller.signal.aborted) return;
+				if (data) kept.set(id, data);
+				else kept.delete(id);
+				setProduct(data);
+			})
+			.catch((e) => {
+				if (!controller.signal.aborted && !kept.has(id))
+					setStatus(asError(e).status);
+			});
+		return () => controller.abort();
+	}, [id, kept, retry]);
+	if (product === null)
 		return (
 			<Message
 				problem
@@ -541,56 +711,83 @@ function Catalog({
 		);
 	if (status !== undefined)
 		return (
+			<LoadFailed
+				status={status}
+				ru={ru}
+				retry={() => setRetry((n) => n + 1)}
+			/>
+		);
+	return (
+		<Details
+			product={product ?? known ?? {}}
+			preview={known?.image_url || undefined}
+			loading={!product}
+			ru={ru}
+			add={add}
+			openCart={openCart}
+		/>
+	);
+}
+
+function Catalog({
+	ru,
+	shop,
+	catalog,
+	openProduct,
+}: {
+	ru: boolean;
+	shop: Shop | null | undefined;
+	catalog: ReturnType<typeof useCatalog>;
+	openProduct: (id: string) => void;
+}) {
+	const {
+		cursor,
+		busy,
+		failed,
+		status,
+		query,
+		setQuery,
+		items,
+		count,
+		categories,
+		category,
+		setCategory,
+		more,
+		reload,
+	} = catalog;
+	if (code === null && !slug)
+		return (
 			<Message
-				problem
-				icon={WifiOff}
-				title={
-					status === 0
-						? ru
-							? "Нет интернета"
-							: "Internet yo‘q"
-						: ru
-							? "Не удалось загрузить"
-							: "Yuklab bo‘lmadi"
-				}
+				dead
+				icon={LinkIcon}
+				title={ru ? "Откройте ссылку магазина" : "Do‘kon havolasini oching"}
 				text={
-					status === 0
-						? ru
-							? "Проверьте подключение и попробуйте снова."
-							: "Ulanishni tekshirib, qayta urining."
-						: ru
-							? "Попробуйте чуть позже."
-							: "Birozdan keyin qayta urining."
-				}
-				action={
-					<Action
-						className="mt-1.5 px-7"
-						onClick={() => setRetry((n) => n + 1)}
-					>
-						{ru ? "Попробовать снова" : "Qayta urinish"}
-					</Action>
+					ru
+						? "Приложение открывается по ссылке магазина. Нажмите на ссылку от продавца."
+						: "Ilova do‘kon havolasi orqali ochiladi. Sotuvchi yuborgan havolani bosing."
 				}
 			/>
 		);
+	if (!valid || items === null)
+		return (
+			<Message
+				dead
+				problem
+				icon={LinkIcon}
+				title={ru ? "Ссылка не существует" : "Havola mavjud emas"}
+				text={
+					ru
+						? "Ссылка на магазин изменилась или удалена. Попросите у продавца новую."
+						: "Do‘kon havolasi o‘zgargan yoki o‘chirilgan. Sotuvchidan yangi havola so‘rang."
+				}
+			/>
+		);
+	if (status !== undefined)
+		return <LoadFailed status={status} ru={ru} retry={reload} />;
 	const loading = (
 		<output className="sr-only">{ru ? "Загрузка…" : "Yuklanmoqda…"}</output>
 	);
-	const [product] = items ?? [];
-	if (id)
-		return product ? (
-			<Details product={product} ru={ru} add={add} openCart={openCart} />
-		) : (
-			<div className="grid items-start gap-3 md:grid-cols-2 md:gap-6">
-				{loading}
-				<Skeleton className="aspect-square h-auto rounded-3xl bg-(--placeholder)" />
-				<div className="grid gap-3 pt-2">
-					<Skeleton className="h-6 w-4/5 rounded-full bg-(--placeholder)" />
-					<Skeleton className="h-5 w-2/5 rounded-full bg-(--placeholder)" />
-					<Skeleton className="h-28 rounded-lg bg-(--placeholder)" />
-				</div>
-			</div>
-		);
-	const rows = shop?.layout === "list";
+	const rows = shop ? shop.layout === "list" : lastLook.rows;
 	const narrowed = !!items?.length || !!category;
 	const visible = items?.filter((p) =>
 		p.name.toLowerCase().includes(query.trim().toLowerCase()),
@@ -603,10 +800,12 @@ function Catalog({
 			name={p.name}
 			image={p.image_url || undefined}
 			priceText={priceLabel(p.price, !!p.price_varies, ru)}
+			onOpen={() => openProduct(p.id)}
 		/>
 	));
-	const grid =
-		"grid grid-cols-[repeat(auto-fill,minmax(min(calc(50%-0.75rem),11rem),1fr))] gap-x-3 gap-y-4.5";
+	const cardList = rows
+		? "rounded-lg bg-panel px-3 py-1"
+		: "grid grid-cols-[repeat(auto-fill,minmax(min(calc(50%-0.75rem),11rem),1fr))] gap-x-3 gap-y-4.5";
 	return (
 		<>
 			<ShopHead shop={shop} count={count && countLabel(...count, ru)} />
@@ -625,19 +824,20 @@ function Catalog({
 					className="block h-13 w-full rounded-md border-[1.5px] border-transparent bg-panel ps-11.5 pe-4 text-base text-ink outline-none placeholder:text-muted focus:border-ink/35"
 				/>
 			</label>
-			{categories === undefined ? (
+			{categories === undefined && lastLook.tiles ? (
 				<div className={scroller}>
 					{[1, 2, 3, 4, 5].map((n) => (
 						<div
 							key={n}
-							className="grid w-19 shrink-0 justify-items-center gap-2 pt-0.5"
+							className="flex w-19 shrink-0 flex-col items-center gap-1.5 pt-0.5"
 						>
 							<Skeleton className="size-17 rounded-lg bg-(--placeholder)" />
-							<Skeleton className="h-3 w-12 rounded-full bg-(--placeholder)" />
+							<TextSkeleton className="h-4 w-12" bar="h-3" />
 						</div>
 					))}
 				</div>
 			) : (
+				categories &&
 				categories.length > 1 && (
 					<Categories
 						items={categories}
@@ -649,16 +849,14 @@ function Catalog({
 			)}
 			{/* The list waits for the settings, so the layout does not jump. */}
 			{!cards || shop === undefined ? (
-				<div className={grid}>
+				<>
 					{loading}
-					{[1, 2, 3, 4].map((n) => (
-						<div key={n} className="grid gap-2.25">
-							<Skeleton className="aspect-4/5 h-auto rounded-lg bg-(--placeholder)" />
-							<Skeleton className="h-3.5 rounded-full bg-(--placeholder)" />
-							<Skeleton className="h-3.5 w-3/5 rounded-full bg-(--placeholder)" />
-						</div>
-					))}
-				</div>
+					<div className={cardList}>
+						{[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+							<CardSkeleton key={n} row={rows} />
+						))}
+					</div>
+				</>
 			) : !cards.length ? (
 				<div className="flex flex-col items-center gap-2.5 px-4 py-14 text-center">
 					{narrowed ? (
@@ -697,38 +895,10 @@ function Catalog({
 					)}
 				</div>
 			) : (
-				<div className={rows ? "rounded-lg bg-panel px-3 py-1" : grid}>
-					{cards}
-				</div>
+				<div className={cardList}>{cards}</div>
 			)}
 			{items && cursor && (
-				<Action
-					className={quietAction + " mt-1.5"}
-					busy={busy}
-					onClick={async () => {
-						setBusy(true);
-						setFailed(false);
-						try {
-							const result = await load(
-								list +
-									(category ? "&" : "?") +
-									"cursor=" +
-									encodeURIComponent(cursor),
-							);
-							// The buyer can open a different category before the answer.
-							if (shown.current !== category) return;
-							if (!result) throw new Error();
-							const next = [...items, ...(result.items ?? [])];
-							setItems(next);
-							setCursor(result.next_cursor ?? "");
-							if (!category) setCount([next.length, !!result.next_cursor]);
-						} catch {
-							if (shown.current === category) setFailed(true);
-						} finally {
-							setBusy(false);
-						}
-					}}
-				>
+				<Action className={quietAction + " mt-1.5"} busy={busy} onClick={more}>
 					{failed
 						? ru
 							? "Попробовать снова"
@@ -741,7 +911,16 @@ function Catalog({
 		</>
 	);
 }
-function Buyer({ ru, page }: { ru: boolean; page: string }) {
+function Buyer({
+	ru,
+	page,
+	product,
+}: {
+	ru: boolean;
+	page: string;
+	/** ID of the open product. */
+	product?: string;
+}) {
 	const navigate = useNavigate();
 	// The main button of the next step appears under the finger. Cover the page for
 	// a moment, so the second tap of a double tap does not press it.
@@ -768,15 +947,35 @@ function Buyer({ ru, page }: { ru: boolean; page: string }) {
 	useEffect(() => {
 		if (canOrder && slug) enter().catch(() => {});
 	}, []);
+	const { open } = useShopShell();
+	const catalog = useCatalog(page === "catalog" && !product);
+	useEffect(() => {
+		if (shop)
+			keepLook({ rows: shop.layout === "list", about: !!shop.description });
+	}, [shop]);
+	const [kept] = useState(() => new Map<string, Product>());
 	const step =
-		page === "catalog" ? (
-			<Catalog
+		page === "catalog" && product ? (
+			<ProductScreen
+				key={product}
+				id={product}
+				known={catalog.items?.find((p) => p.id === product)}
+				kept={kept}
 				ru={ru}
-				shop={shop}
 				openCart={() => go("/cart")}
 				add={(line) => {
 					basket.add(line);
 					cover();
+				}}
+			/>
+		) : page === "catalog" ? (
+			<Catalog
+				ru={ru}
+				shop={shop}
+				catalog={catalog}
+				openProduct={(id) => {
+					cover();
+					open(`/?startapp=${slug}_${id}`);
 				}}
 			/>
 		) : (
@@ -813,6 +1012,6 @@ mount(
 		"/status": "status",
 		"/history": "history",
 	},
-	(ru, page) => <Buyer ru={ru} page={page} />,
-	{ home: valid ? "/?startapp=" + slug : undefined, product: valid && !!id },
+	(ru, page, product) => <Buyer ru={ru} page={page} product={product} />,
+	{ home: valid ? "/?startapp=" + slug : undefined, product: productIn },
 );

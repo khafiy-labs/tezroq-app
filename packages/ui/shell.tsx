@@ -37,6 +37,7 @@ import {
 	RouterProvider,
 	useLocation,
 	useNavigate,
+	useRouter,
 } from "@tanstack/react-router";
 import { Dialog } from "@base-ui/react/dialog";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -73,18 +74,26 @@ type Page =
 export function mount(
 	app: "admin" | "storefront",
 	pages: Record<string, Page>,
-	catalog?: (ru: boolean, page: string) => React.ReactNode,
+	catalog?: (
+		ru: boolean,
+		page: string,
+		product: string | undefined,
+	) => React.ReactNode,
 	options: {
 		/** Address of the store catalog. */
 		home?: string;
-		/** The start page shows one product, so it has a way back to the catalog. */
-		product?: boolean;
+		/** ID of the product that the start page shows for this search and hash. */
+		product?: (search: string, hash: string) => string | undefined;
 	} = {},
 ) {
 	if (app === "admin")
 		for (const key of Object.keys(extra)) pages["/" + key] = key as Page;
 	function Shell() {
-		const path = useLocation().pathname.replace(/\/+$/, "") || "/";
+		const { pathname, searchStr, hash } = useLocation();
+		const path = pathname.replace(/\/+$/, "") || "/";
+		const opened =
+			path === "/" ? options.product?.(searchStr, hash) : undefined;
+		const place = path + (opened ?? "");
 		// "/products/new" is a page of its own.
 		const product =
 			app === "admin" && !pages[path]
@@ -108,6 +117,9 @@ export function mount(
 		const [telegram] = useState(isTelegram);
 		const [settings, setSettings] = useState(false);
 		const navigate = useNavigate();
+		const { history } = useRouter();
+		/** The buyer opened this product from the catalog. */
+		const fromCatalog = useRef(false);
 		useEffect(() => {
 			if (!remember) return;
 			try {
@@ -121,8 +133,9 @@ export function mount(
 		useEffect(() => startTelegram((scheme) => setDark(scheme === "dark")), []);
 		function home() {
 			// A browser needs the store in the address, so it can open the page again.
-			if (options.home && (options.product || !telegram))
-				location.assign(options.home);
+			if (opened && fromCatalog.current) history.back();
+			else if (options.home && (opened || !telegram))
+				history.push(options.home);
 			else void navigate({ to: "/" });
 		}
 		function back() {
@@ -137,7 +150,7 @@ export function mount(
 			if (to) void navigate({ to });
 			else home();
 		}
-		useBackButton(telegram && (path !== "/" || !!options.product), back);
+		useBackButton(telegram && (path !== "/" || !!opened), back);
 		useSettingsButton(() => setSettings(true));
 		const t: Record<string, string> = {
 			...messages[lang],
@@ -146,21 +159,30 @@ export function mount(
 			),
 		};
 		const title =
-			t[
-				page === "catalog" && options.product ? "product" : (page ?? "missing")
-			];
+			t[page === "catalog" && opened ? "product" : (page ?? "missing")];
 		const main = useRef<HTMLElement>(null);
-		const previous = useRef(path);
+		const previous = useRef(place);
+		const catalogScroll = useRef(0);
+		const atCatalog = app === "storefront" && place === "/";
+		useLayoutEffect(() => {
+			if (!atCatalog) return;
+			const keep = () => {
+				catalogScroll.current = window.scrollY;
+			};
+			window.addEventListener("scroll", keep, { passive: true });
+			return () => window.removeEventListener("scroll", keep);
+		}, [atCatalog]);
 		useLayoutEffect(() => {
 			document.documentElement.lang = lang;
 			document.documentElement.dataset.theme = dark ? "dark" : "light";
 			document.title = `${title} · ${messages[lang][app]} · Tijoratchi`;
-			if (previous.current !== path) {
-				window.scrollTo(0, 0);
+			if (previous.current !== place) {
+				window.scrollTo(0, atCatalog ? catalogScroll.current : 0);
 				main.current?.focus({ preventScroll: true });
+				fromCatalog.current = !!opened && previous.current === "/";
 			}
-			previous.current = path;
-		}, [lang, dark, path, title, app]);
+			previous.current = place;
+		}, [lang, dark, place, opened, atCatalog, title, app]);
 		const admin = app === "admin";
 		const client = useQueryClient();
 		const signedOut = useSignedOut();
@@ -280,13 +302,14 @@ export function mount(
 					setSettings={setSettings}
 					missing={!page}
 					homeHref={options.home}
-					product={!!options.product}
+					product={!!opened}
 					home={home}
+					open={history.push}
 					back={back}
 					t={t}
 					main={main}
 				>
-					{page && catalog?.(lang === "ru", page)}
+					{page && catalog?.(lang === "ru", page, opened)}
 				</ShopShell>
 			);
 		if (page === "sign-in")
@@ -588,6 +611,8 @@ export function mount(
 	const router = createRouter({
 		routeTree: root.addChildren(routes),
 		basepath: import.meta.env.BASE_URL,
+		// The storefront puts the catalog back in its place, so the router must not scroll.
+		scrollRestoration: app === "storefront" ? () => false : undefined,
 	});
 	const client = new QueryClient({
 		defaultOptions: {

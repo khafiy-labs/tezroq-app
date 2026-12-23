@@ -301,7 +301,7 @@ func (a Writer) read(r *http.Request, kind string, public, cost bool) (any, erro
 			private = ",'sku',sku,'barcode',barcode,'version',xmin::text"
 			fields += `,(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'media_id',media_id,'version',xmin::text) ORDER BY id),'[]') FROM tezroq.product_media WHERE product_id=products.id) AS product_images`
 		}
-		fields += `,ARRAY(SELECT media_id FROM tezroq.product_media WHERE product_id=products.id) AS images,
+		fields += `,ARRAY(SELECT media_id FROM tezroq.product_media WHERE product_id=products.id ORDER BY id) AS images,
  (SELECT jsonb_agg(jsonb_build_object('id',id,'combination',combination,'price_minor',price_minor::text,'extras',extras` + private + `)) FROM tezroq.variants WHERE product_id=products.id) AS variants`
 	}
 	sql := "SELECT to_jsonb(x) FROM (SELECT id,xmin::text AS version," + fields + " FROM tezroq." + tables[kind] + " WHERE " + where
