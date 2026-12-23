@@ -20,10 +20,10 @@ func source(content string) string {
 }
 
 func (s *Service) page() http.HandlerFunc {
-	body := []byte(`<!doctype html><html lang="uz"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Tijoratchi</title><style>` + pageStyle +
+	body := []byte(`<!doctype html><html lang="uz"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Tijoratchi</title><link rel="icon" href="/favicon.ico?v=2" sizes="any"><link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml"><style>` + pageStyle +
 		`</style><main><h1>Tijoratchi</h1><p role="status">Kirishni tasdiqlang. · Подтвердите вход.</p><button type="button">Kirish · Войти</button><a hidden href="` +
 		html.EscapeString(s.adminPath()) + `">Adminkani ochish · Открыть панель</a></main><script>` + pageScript + `</script></html>`)
-	policy := "default-src 'none'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; style-src " +
+	policy := "default-src 'none'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; style-src " +
 		source(pageStyle) + "; script-src " + source(pageScript)
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
