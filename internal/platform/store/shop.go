@@ -35,8 +35,9 @@ func OpenShop(ctx context.Context, tx pgx.Tx, slug string) (Shop, error) {
 	if _, err := tx.Exec(ctx, "SELECT set_config('app.shop_slug',$1,true)", slug); err != nil {
 		return s, err
 	}
-	if err := tx.QueryRow(ctx, "SELECT organization_id::text,id::text,name,currency FROM tezroq.stores WHERE slug=$1", slug).
-		Scan(&s.OrganizationID, &s.StoreID, &s.Name, &s.Currency); err != nil {
+	var suspended bool
+	if err := tx.QueryRow(ctx, "SELECT organization_id::text,id::text,name,currency,suspended_at IS NOT NULL FROM tezroq.stores WHERE slug=$1", slug).
+		Scan(&s.OrganizationID, &s.StoreID, &s.Name, &s.Currency, &suspended); err != nil {
 		return s, err
 	}
 	if err := tenant.Scope(ctx, tx, s.OrganizationID, s.StoreID); err != nil {
@@ -54,6 +55,7 @@ func OpenShop(ctx context.Context, tx pgx.Tx, slug string) (Shop, error) {
 		s.Color, s.Description, s.Comment, s.look = v.Color, v.Description, v.Comment, *v
 		s.Layout = v.layout()
 	}
+	s.Open = s.Open && !suspended
 	effective, err := data.resolve()
 	if err != nil {
 		return s, err

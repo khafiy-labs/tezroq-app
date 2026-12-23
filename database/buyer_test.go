@@ -236,6 +236,16 @@ func checkBuyer(t *testing.T, dsn string) {
 	expect(first, "POST", checkout, "tap", body, 200, id)
 	exec(`INSERT INTO tezroq.settings_versions(organization_id,store_id,version,schema_version,layers,actor_id) VALUES ($1,$2,2,1,'{}',$3)`, org, shop, owner)
 
+	// A suspended store shows its catalog, but it takes no orders and no seller changes.
+	exec(`UPDATE tezroq.stores SET suspended_at=now(),suspended_reason='test' WHERE id=$1`, shop)
+	expect(caller{}, "GET", "shop/mini", "", "", 200, `"open":false`)
+	expect(caller{}, "GET", "shop/mini/products", "", "", 200, "Atlas")
+	expect(first, "POST", checkout, "suspended", body, 409, "STORE_CLOSED")
+	expect(seller, "GET", "stores/"+shop+"/orders/"+id, "", "", 200, id)
+	expect(seller, "POST", "stores/"+shop+"/orders/"+id+"/transitions", "frozen", `{"expected_version":2,"status":"processing","reason":"x"}`, 403, "STORE_SUSPENDED")
+	exec(`UPDATE tezroq.stores SET suspended_at=NULL,suspended_reason=NULL WHERE id=$1`, shop)
+	expect(caller{}, "GET", "shop/mini", "", "", 200, `"open":true`)
+
 	// One buyer cannot hold all the stock. The newest order comes first.
 	exec(`UPDATE tezroq.stock_balances SET on_hand=100 WHERE store_id=$1`, shop)
 	body = order("1", "", quote(first, "1", ""))

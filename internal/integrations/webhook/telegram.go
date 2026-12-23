@@ -44,6 +44,7 @@ var replies = map[int]string{
 
 const (
 	unlinked    = "Bu Telegram akkaunt do‘koningizga ulanmagan."
+	suspended   = "Do‘kon vaqtincha to‘xtatilgan."
 	unsupported = "Bu tugma endi ishlamaydi."
 )
 
@@ -107,6 +108,13 @@ func Telegram(pool *pgxpool.Pool, ref, secret string) http.HandlerFunc {
 			if e != nil {
 				return e
 			}
+			frozen, e := store.Frozen(ctx, tx, s.Scope.OrganizationID, s.Scope.StoreID)
+			if e != nil {
+				return e
+			}
+			if frozen {
+				return errSuspended
+			}
 			key := fmt.Sprintf("telegram/%d/%d", bot, *u.ID)
 			status, e = s.TransitionOrder(ctx, tx, actor, key, cart.Transition{OrderID: match[1], ExpectedVersion: version, Status: "processing", Reason: "Telegram"}, cart.OrderFacts{})
 			if e != nil {
@@ -122,6 +130,8 @@ func Telegram(pool *pgxpool.Pool, ref, secret string) http.HandlerFunc {
 			w.WriteHeader(200)
 		case errors.Is(err, errUnlinked):
 			answer(w, c.ID, unlinked)
+		case errors.Is(err, errSuspended):
+			answer(w, c.ID, suspended)
 		case errors.Is(err, store.ErrNotMember), errors.Is(err, access.ErrNotMember):
 			answer(w, c.ID, replies[403])
 		case err == nil, errors.Is(err, errRejected):
@@ -137,6 +147,7 @@ func Telegram(pool *pgxpool.Pool, ref, secret string) http.HandlerFunc {
 }
 
 var (
-	errRejected = errors.New("telegram action rejected")
-	errUnlinked = errors.New("telegram sender not linked")
+	errRejected  = errors.New("telegram action rejected")
+	errUnlinked  = errors.New("telegram sender not linked")
+	errSuspended = errors.New("store is suspended")
 )
