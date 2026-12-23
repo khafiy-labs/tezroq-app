@@ -1,4 +1,4 @@
-import { NavIcon } from "./icons";
+import { NavIcon, SidebarIcon } from "./icons";
 import { useAnyLoading, useLoading, useScreenLoader } from "./loader";
 import { Navigation } from "./navigation";
 import { Workspace } from "./workspace";
@@ -338,9 +338,9 @@ export function mount(
 									lang === "ru" ? "Свернуть меню" : "Menyuni ixchamlash"
 								}
 								onClick={() => setCompact(!compact)}
-								className="hidden size-9 shrink-0 place-items-center rounded-sm text-muted hover:bg-panel-sunken hover:text-ink md:grid"
+								className="hidden size-10 shrink-0 place-items-center rounded-sm text-muted transition-colors hover:bg-accent-soft hover:text-link md:grid"
 							>
-								<NavIcon name={compact ? "expand" : "panel"} />
+								<SidebarIcon compact={compact} />
 							</button>
 						)}
 						{!admin && (

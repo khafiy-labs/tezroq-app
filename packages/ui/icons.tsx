@@ -21,8 +21,6 @@ import {
 	CreditCard,
 	LayoutGrid,
 	ShoppingBag,
-	PanelLeftClose,
-	PanelLeftOpen,
 	Globe,
 	Moon,
 	Sun,
@@ -35,6 +33,7 @@ import {
 	Store,
 	CircleUserRound,
 } from "lucide-react";
+import { cn } from "./cn";
 const icons: Record<string, LucideIcon> = {
 	home: House,
 	orders: ClipboardList,
@@ -57,8 +56,6 @@ const icons: Record<string, LucideIcon> = {
 	catalog: LayoutGrid,
 	cart: ShoppingBag,
 	history: History,
-	panel: PanelLeftClose,
-	expand: PanelLeftOpen,
 	globe: Globe,
 	moon: Moon,
 	sun: Sun,
@@ -72,6 +69,38 @@ const icons: Record<string, LucideIcon> = {
 	account: CircleUserRound,
 };
 
+/** A window with a side panel. The panel is narrow when the sidebar is narrow. */
+export function SidebarIcon({ compact }: { compact: boolean }) {
+	return (
+		<svg
+			aria-hidden="true"
+			viewBox="0 0 24 24"
+			className="size-5.5 shrink-0"
+			fill="none"
+		>
+			<rect
+				x="2.9"
+				y="4.4"
+				width="18.2"
+				height="15.2"
+				rx="4.6"
+				stroke="currentColor"
+				strokeWidth="1.8"
+			/>
+			<rect
+				x="6"
+				y="7.5"
+				height="9"
+				rx="1.4"
+				fill="currentColor"
+				className={cn(
+					"motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out",
+					compact ? "w-[2.8px]" : "w-[6.4px]",
+				)}
+			/>
+		</svg>
+	);
+}
 export function NavIcon({
 	name,
 	className,
