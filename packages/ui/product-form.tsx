@@ -75,7 +75,6 @@ import { useClosingConfirmation } from "./telegram";
 
 export const uz = {
 	back: "Mahsulotlar",
-	title: "Yangi mahsulot",
 	denied:
 		"Mahsulot yaratishga ruxsatingiz yo‘q. Do‘kon egasiga murojaat qiling.",
 	images: "Rasmlar",
@@ -214,7 +213,6 @@ export const uz = {
 };
 export const ru: typeof uz = {
 	back: "Товары",
-	title: "Новый товар",
 	denied: "У вас нет права создавать товары. Обратитесь к владельцу магазина.",
 	images: "Фото",
 	optional: "Необязательно",
@@ -694,7 +692,7 @@ export function BackLink({ t }: { t: Copy }) {
 		</Link>
 	);
 }
-/** The link back to the list, the name, the status and the actions. */
+/** The link back to the list, the product name, the status and the actions. */
 export function ProductHeading({
 	t,
 	title,
@@ -703,7 +701,8 @@ export function ProductHeading({
 	children,
 }: {
 	t: Copy;
-	title: string;
+	/** Empty until the product has a saved name. The page header names the page. */
+	title?: string;
 	status?: ProductStatus;
 	ru: boolean;
 	children?: ReactNode;
@@ -711,13 +710,17 @@ export function ProductHeading({
 	return (
 		<header className="mb-4 grid justify-items-start gap-1">
 			<BackLink t={t} />
-			<div className="flex w-full items-start gap-3 md:flex-wrap">
-				<div className="flex min-h-(--size-tap) min-w-0 flex-1 flex-wrap items-center gap-3">
-					<h1 className="m-0 min-w-0 type-title-lg text-ink">{title}</h1>
-					{status && <ProductBadge status={status} ru={russian} />}
+			{(title || status || children) && (
+				<div className="flex w-full items-start gap-3 md:flex-wrap">
+					<div className="flex min-h-(--size-tap) min-w-0 flex-1 flex-wrap items-center gap-3">
+						{title && (
+							<h2 className="m-0 min-w-0 type-title-lg text-ink">{title}</h2>
+						)}
+						{status && <ProductBadge status={status} ru={russian} />}
+					</div>
+					{children}
 				</div>
-				{children}
-			</div>
+			)}
 		</header>
 	);
 }
@@ -1017,7 +1020,7 @@ export function ProductForm({
 			<ProductHeading
 				t={t}
 				ru={russian}
-				title={(product || isLive ? saved?.name : "") || t.title}
+				title={product || isLive ? saved?.name : undefined}
 				status={canWrite ? save.status : undefined}
 			>
 				{canWrite && save.base && (

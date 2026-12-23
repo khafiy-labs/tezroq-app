@@ -42,7 +42,6 @@ import { EmptyState, ErrorState, LockedNotice, Skeleton } from "./states";
 
 const texts = {
 	uz: {
-		product: "Mahsulot",
 		loading: "Mahsulot yuklanmoqda",
 		missing: "Topilmadi",
 		missingText: "Mahsulot o‘chirilgan yoki havola noto‘g‘ri.",
@@ -61,7 +60,6 @@ const texts = {
 		noPrice: "Narx yo‘q",
 	},
 	ru: {
-		product: "Товар",
 		loading: "Товар загружается",
 		missing: "Не найдено",
 		missingText: "Товар удалён или ссылка неверна.",
@@ -331,7 +329,7 @@ export function ProductPage({
 	const state = (content: ReactNode) => (
 		<>
 			<NoInternet t={t} />
-			<ProductHeading t={t} ru={russian} title={own.product} />
+			<ProductHeading t={t} ru={russian} />
 			<div className="grid min-h-80 place-items-center">{content}</div>
 		</>
 	);

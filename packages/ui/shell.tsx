@@ -193,10 +193,10 @@ export function mount(
 		const label = lang === "ru" ? "Загрузка…" : "Yuklanmoqda…";
 		useScreenLoader({ screen, part: partLoading }, { dark, label });
 		const [compact, setCompact] = useState(false);
-		// The product list puts its buttons in the heading row.
-		const [actions, setActions] = useState<HTMLElement | null>(null);
 		// The form has its own heading and, on a phone, its own bottom panel.
 		const form = page === "product-new" || page === "product";
+		// The header names the page after the store, so the page starts with its content.
+		const named = showStore && !!page;
 		const language = (id: string) => (
 			<label
 				htmlFor={id}
@@ -285,7 +285,7 @@ export function mount(
 				</a>
 				<header
 					className={cn(
-						"flex items-center gap-3 max-[355px]:gap-2",
+						"flex items-center gap-3 max-[355px]:gap-2 md:max-lg:gap-2",
 						admin
 							? "sticky top-0 z-30 col-span-full min-h-(--bar) border-b border-divider bg-panel px-4 pt-(--tg-safe-top) md:ps-0 md:pe-6"
 							: "flex-wrap pb-2",
@@ -345,8 +345,21 @@ export function mount(
 						)}
 					</span>
 					{showStore && (
-						<div className="me-auto min-w-0 max-md:flex-1 md:ps-3">
+						<div className="flex min-w-0 flex-1 items-center gap-2 md:ps-2 lg:ps-3">
 							<StoreSwitch stores={known} change={change} lang={lang} />
+							{named && !!known?.length && (
+								<span aria-hidden="true" className="text-muted">
+									·
+								</span>
+							)}
+							{named && (
+								<h1
+									id="page-title"
+									className="m-0 min-w-0 truncate type-small font-semibold text-ink"
+								>
+									{title}
+								</h1>
+							)}
 						</div>
 					)}
 					{!telegram && (
@@ -391,38 +404,21 @@ export function mount(
 						id="content"
 						ref={main}
 						tabIndex={-1}
+						aria-labelledby={named ? "page-title" : undefined}
 						className={cn(
 							"min-w-0 bg-canvas [overflow-wrap:anywhere]",
 							admin && "relative scroll-mt-(--bar) p-4 md:p-6 xl:p-8",
 						)}
 					>
-						{!form && (
-							<div
-								className={
-									page === "products"
-										? "mb-4 flex flex-wrap items-center justify-between gap-2"
-										: "contents"
-								}
-							>
-								<h1
-									className={cn(
-										"m-0 type-title-lg text-ink",
-										page !== "products" && "mb-4",
-										!admin && page === "catalog" && "sr-only",
-									)}
-								>
-									{title}
-								</h1>
-								{page === "products" && (
-									<div
-										ref={setActions}
-										className={cn(
-											"ms-auto flex items-center gap-2 md:gap-3",
-											loading && "opacity-0",
-										)}
-									/>
+						{!named && !form && (
+							<h1
+								className={cn(
+									"m-0 mb-4 type-title-lg text-ink",
+									!admin && page === "catalog" && "sr-only",
 								)}
-							</div>
+							>
+								{title}
+							</h1>
 						)}
 						{admin && !signedOut && page && settingsPages.includes(page) && (
 							<SettingsTabs
@@ -502,7 +498,6 @@ export function mount(
 										/>
 									) : (
 										<Products
-											actions={actions}
 											key={store.store_id}
 											store={store}
 											ru={lang === "ru"}
