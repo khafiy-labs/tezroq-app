@@ -32,7 +32,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { asError, bot, canOrder, enter, type Shop, useShop } from "./buyer";
-import { Flow, type Line, load, useBasket } from "./purchase";
+import { Flow, freshFor, type Line, load, useBasket } from "./purchase";
 import "./storefront.css";
 
 /** Start parameter of a Mini App link or of an address inside the app. */
@@ -144,7 +144,7 @@ function optionsOf(variant: Variant) {
 	return options;
 }
 
-type Add = (line: Line) => void;
+type Add = (line: Line, image?: string) => void;
 const panelTitle = "m-0 mb-2.5 text-base font-semibold";
 function Details({
 	product,
@@ -399,15 +399,19 @@ function Details({
 						disabled={!variant?.price_minor}
 						onClick={() => {
 							if (!variant?.price_minor || !id || !name) return;
-							add({
-								id,
-								variant: variant.id,
-								name,
-								option: variant.combination.filter((_, i) => i % 2).join(", "),
-								price: variant.price_minor,
-								qty,
-								image: photos[0],
-							});
+							add(
+								{
+									id,
+									variant: variant.id,
+									name,
+									option: variant.combination
+										.filter((_, i) => i % 2)
+										.join(", "),
+									price: variant.price_minor,
+									qty,
+								},
+								photos[0],
+							);
 							setAdded(true);
 							setQty(1);
 						}}
@@ -642,8 +646,6 @@ function LoadFailed({
 
 /** Fills the last row of a grid with two, three or four columns. */
 const pageSize = 24;
-/** After this time a visit loads the page again. The image URLs expire later. */
-const freshFor = 5 * 60_000;
 
 /** Keeps the catalogue while the buyer is on another page, so it comes back at once. */
 function useCatalog(active: boolean) {
@@ -1111,8 +1113,8 @@ function Buyer({
 				kept={kept}
 				ru={ru}
 				openCart={() => go("/cart")}
-				add={(line) => {
-					basket.add(line);
+				add={(line, image) => {
+					basket.add(line, image);
 					cover();
 				}}
 			/>

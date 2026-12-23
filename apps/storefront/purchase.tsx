@@ -22,8 +22,11 @@ export type Line = {
 	option: string;
 	price: string;
 	qty: number;
-	image?: string;
 };
+/** The first image of each product, by product ID, and the time of its URL. */
+type Images = Record<string, { url?: string; at: number }>;
+/** After this time a visit loads the page again. The image URLs expire later. */
+export const freshFor = 5 * 60_000;
 type Draft = { time: number; lines: Line[]; delivery: boolean };
 /** Column of one page of the purchase. */
 export const column = "mx-auto flex w-full max-w-2xl flex-1 flex-col gap-3";
@@ -125,15 +128,12 @@ export function useBasket(slug: string) {
 	const [form, setForm] = useState(emptyForm);
 	const [checked, setChecked] = useState(false);
 	const [volatile, setVolatile] = useState(false);
+	// Image URLs expire, so the device does not keep them with the lines.
+	const [images, setImages] = useState<Images>({});
 	useEffect(() => {
 		if (!slug) return;
 		try {
-			window[kept].setItem(
-				key,
-				JSON.stringify({ lines, drafts }, (k, v) =>
-					k === "image" ? undefined : v,
-				),
-			);
+			window[kept].setItem(key, JSON.stringify({ lines, drafts }));
 		} catch {
 			setVolatile(true);
 		}
@@ -142,7 +142,11 @@ export function useBasket(slug: string) {
 		setChecked(false);
 		setLines(next);
 	}
-	function add(line: Line) {
+	function keepImage(id: string, url?: string) {
+		setImages((old) => ({ ...old, [id]: { url, at: Date.now() } }));
+	}
+	function add(line: Line, image?: string) {
+		keepImage(line.id, image);
 		const old = lines.find((l) => l.variant === line.variant);
 		replace(
 			old
@@ -178,7 +182,42 @@ export function useBasket(slug: string) {
 		save,
 		clear,
 		volatile,
+		images,
+		keepImage,
 	};
+}
+/** Loads the missing and old images of the lines on this page, one by one. */
+function useImages(
+	{ images, keepImage }: ReturnType<typeof useBasket>,
+	slug: string,
+	page: string,
+	lines: Line[],
+) {
+	const ids = [...new Set(lines.map((l) => l.id))].join();
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a loaded image must not start the load again
+	useEffect(() => {
+		const old = ids
+			.split(",")
+			.filter((id) => id && Date.now() - (images[id]?.at ?? 0) > freshFor);
+		const controller = new AbortController();
+		const { signal } = controller;
+		async function refresh() {
+			for (const id of old) {
+				try {
+					const product: { image_urls?: string[] } | null = await load(
+						`/api/v1/shop/${slug}/products/${id}`,
+						{ signal },
+					);
+					if (!signal.aborted) keepImage(id, product?.image_urls?.[0]);
+				} catch {
+					// The page works without the image. The next page tries again.
+				}
+				if (signal.aborted) return;
+			}
+		}
+		void refresh();
+		return () => controller.abort();
+	}, [slug, page, ids]);
 }
 export type Props = {
 	basket: ReturnType<typeof useBasket>;
@@ -193,12 +232,23 @@ export type Props = {
 
 const lineTotal = (line: Line) => BigInt(line.price) * BigInt(line.qty);
 /** Order lines without controls. */
-export function LineList({ lines, ru }: { lines: Line[]; ru: boolean }) {
+export function LineList({
+	lines,
+	images,
+	ru,
+}: {
+	lines: Line[];
+	images: Images;
+	ru: boolean;
+}) {
 	return (
 		<section className={panel + " divide-y divide-divider px-3.5 py-1"}>
 			{lines.map((line) => (
 				<div key={line.variant} className="flex items-center gap-3 py-3">
-					<ProductImage src={line.image} className="size-14 rounded-[14px]" />
+					<ProductImage
+						src={images[line.id]?.url}
+						className="size-14 rounded-[14px]"
+					/>
 					<div className="min-w-0 flex-1">
 						<div className="leading-snug font-medium">{line.name}</div>
 						<div className="text-sm text-muted">
@@ -225,7 +275,10 @@ function Cart({ basket, ru, go }: Props) {
 			<section className={panel + " divide-y divide-divider px-3.5 py-1"}>
 				{lines.map((line) => (
 					<div key={line.variant} className="flex gap-3.5 py-3.5">
-						<ProductImage src={line.image} className="size-19 rounded-md" />
+						<ProductImage
+							src={basket.images[line.id]?.url}
+							className="size-19 rounded-md"
+						/>
 						<div className="grid min-w-0 flex-1 gap-1">
 							<div className="flex justify-between gap-1">
 								<span className="leading-snug font-medium">{line.name}</span>
@@ -396,7 +449,7 @@ function DraftStatus({ draft, basket, ru, go }: Props & { draft: Draft }) {
 						: "Buyurtma yuborilmagan, mahsulotlar band qilinmagan. Yuborish uchun do‘kon havolasini Telegramda qayta oching."}
 				</p>
 			</section>
-			<LineList lines={draft.lines} ru={ru} />
+			<LineList lines={draft.lines} images={basket.images} ru={ru} />
 			<section className={panel + " gap-2.5"}>
 				<div className={row}>
 					<span className="text-muted">
@@ -441,6 +494,16 @@ export function Flow(props: Props) {
 	const { home } = useShopShell();
 	const { lines, drafts } = basket;
 	const draft = drafts.find((d) => d.time === basket.selected) ?? drafts[0];
+	const online = canOrder && slug;
+	const shown =
+		page === "history"
+			? []
+			: page === "status"
+				? online
+					? []
+					: (draft?.lines ?? [])
+				: lines;
+	useImages(basket, slug, page, shown);
 	// A reload loses the contact, so the last step needs the form again.
 	const unchecked = page === "confirm" && !basket.checked && lines.length > 0;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `go` changes on every render
@@ -453,7 +516,6 @@ export function Flow(props: Props) {
 		</Action>
 	);
 	const orders = ru ? "Мои заказы" : "Buyurtmalarim";
-	const online = canOrder && slug;
 	if (page === "history")
 		return (
 			<div className={column}>

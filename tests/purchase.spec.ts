@@ -168,6 +168,54 @@ test("closing and reopening keeps the cart but no contact", async ({
 	await expect(other.getByText("Savatcha bo‘sh")).toBeVisible();
 });
 
+test("the cart shows the image again after reopening", async ({
+	page,
+	context,
+}) => {
+	const image = (name: string) => `${origin}/api/image/${name}.svg`;
+	let current = "first";
+	await context.route("**/api/image/*", (route) =>
+		route.fulfill({
+			contentType: "image/svg+xml",
+			body: '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="5"/>',
+		}),
+	);
+	await context.route(`**/products/${id}`, (route) =>
+		route.fulfill({ json: { ...product, image_urls: [image(current)] } }),
+	);
+	const shows = (on: Page, name: string) =>
+		expect(on.locator(`main img[src="${image(name)}"]`)).toBeVisible();
+	await addToCart(page);
+	await shows(page, "first");
+	// Signed URLs expire, so the device must not keep them.
+	expect(
+		await page.evaluate(() =>
+			JSON.stringify([{ ...sessionStorage }, { ...localStorage }]),
+		),
+	).not.toContain("/image/");
+	await page.close();
+
+	current = "second";
+	const reopened = await context.newPage();
+	await reopened.clock.install();
+	await reopened.goto(`${origin}/?tgWebAppStartParam=atlas`);
+	await reopened.getByRole("link", { name: "Savatcha" }).click();
+	await shows(reopened, "second");
+	await button(reopened, "Ko‘paytirish").click();
+	await shows(reopened, "second");
+
+	// A long visit gets a new URL before the old one expires.
+	current = "third";
+	await reopened.clock.fastForward(6 * 60_000);
+	await button(reopened, "Rasmiylashtirish").click();
+	await contact(reopened);
+	await button(reopened, /Davom etish/).click();
+	await shows(reopened, "third");
+	await button(reopened, "Qoralamani saqlash").click();
+	await reopened.reload();
+	await shows(reopened, "third");
+});
+
 test("reloading the catalogue after going back keeps the store", async ({
 	page,
 }) => {
