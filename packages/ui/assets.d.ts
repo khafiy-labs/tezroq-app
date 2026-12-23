@@ -8,3 +8,7 @@ interface ImportMeta {
 		readonly VITE_ADMIN_PATH?: string;
 	};
 }
+// The types of react-easy-crop use the global namespace that React 19 removed.
+declare namespace JSX {
+	type Element = import("react").JSX.Element;
+}

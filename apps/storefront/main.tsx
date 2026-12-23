@@ -1,4 +1,5 @@
 import {
+	Expand,
 	LayoutGrid,
 	LinkIcon,
 	Package,
@@ -9,6 +10,7 @@ import {
 	WifiOff,
 } from "@tezroq/ui/buyer-controls";
 import { formatMoney, type Money } from "@tezroq/ui/format";
+import { PhotoViewer } from "@tezroq/ui/photo-viewer";
 import { mount } from "@tezroq/ui/shell";
 import { BottomBar, CartBadge, useShopShell } from "@tezroq/ui/shop-shell";
 import { Skeleton } from "@tezroq/ui/states";
@@ -163,6 +165,8 @@ function Details({
 }) {
 	const [qty, setQty] = useState(1);
 	const [added, setAdded] = useState(false);
+	/** Index of the photo on the full screen. */
+	const [viewed, setViewed] = useState<number>();
 	const [selected, setSelected] = useState<Record<string, string>>({});
 	const variants = (product.variants ?? []).map((v) => ({
 		...v,
@@ -205,29 +209,56 @@ function Details({
 			{loading && (
 				<output className="sr-only">{ru ? "Загрузка…" : "Yuklanmoqda…"}</output>
 			)}
+			{viewed !== undefined && (
+				<PhotoViewer
+					photos={photos}
+					start={viewed}
+					name={name}
+					ru={ru}
+					onClose={() => setViewed(undefined)}
+				/>
+			)}
 			<div className="grid items-start gap-3 md:grid-cols-2 md:gap-6">
 				{loading && !photos.length ? (
-					<Skeleton className="aspect-square h-auto rounded-3xl bg-(--placeholder)" />
+					<Skeleton className="aspect-4/5 h-auto rounded-3xl bg-(--placeholder)" />
 				) : photos.length ? (
 					<section
 						aria-label={ru ? "Фотографии товара" : "Mahsulot rasmlari"}
 						className="-mx-4 flex min-w-0 snap-x snap-mandatory scroll-px-4 gap-2.5 overflow-x-auto overscroll-x-contain px-4 md:mx-0 md:scroll-px-0 md:px-0"
 					>
 						{photos.map((url, i) => (
-							<ProductImage
+							<div
 								key={i ? url : "first"}
-								src={url}
-								preview={i ? undefined : preview}
-								alt={name}
 								className={
-									"aspect-square snap-start rounded-3xl " +
+									"relative shrink-0 snap-start " +
 									(photos.length > 1 ? "w-[92%]" : "w-full")
 								}
-							/>
+							>
+								<ProductImage
+									whole
+									src={url}
+									preview={i ? undefined : preview}
+									alt={name}
+									className="aspect-4/5 w-full rounded-3xl"
+								/>
+								<button
+									type="button"
+									className="absolute inset-0 flex cursor-zoom-in items-end justify-end rounded-3xl p-3 outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
+									aria-label={
+										(ru ? "Открыть фото" : "Rasmni ochish") +
+										(photos.length > 1 ? ` ${i + 1} / ${photos.length}` : "")
+									}
+									onClick={() => setViewed(i)}
+								>
+									<span className="grid size-10 place-items-center rounded-full bg-(--glass) text-ink shadow-pop">
+										<Expand aria-hidden="true" size={18} />
+									</span>
+								</button>
+							</div>
 						))}
 					</section>
 				) : (
-					<ProductImage className="aspect-square w-full rounded-3xl" />
+					<ProductImage className="aspect-4/5 w-full rounded-3xl" />
 				)}
 				<div className="grid min-w-0 gap-3">
 					<div className="grid gap-2 px-0.5 pt-2 pb-1">

@@ -22,6 +22,8 @@ export type QueuedImage = {
 	problem?: ImageProblem;
 	/** Media ID of a finished upload. */
 	media?: string;
+	/** Waits until the employee chooses the visible part. */
+	uncut?: boolean;
 };
 export const maxImageBytes = 10 * 1024 * 1024;
 /** The server refuses a third upload of the same user with UPLOAD_LIMIT. */
@@ -136,10 +138,24 @@ export class ImageQueue {
 					percent: 0,
 					...(problem
 						? { state: "error", problem }
-						: { state: "queued", preview: URL.createObjectURL(file) }),
+						: {
+								state: "queued",
+								preview: URL.createObjectURL(file),
+								uncut: true,
+							}),
 				};
 			}),
 		]);
+	}
+	/** Starts the upload of a new image. `file` is its visible part. */
+	cut(key: string, file?: File) {
+		const item = this.items.find((other) => other.key === key);
+		if (!item?.uncut) return;
+		if (file && item.preview) URL.revokeObjectURL(item.preview);
+		this.update(key, {
+			uncut: false,
+			...(file && { file, preview: URL.createObjectURL(file) }),
+		});
 		this.pump();
 	}
 	retry(key: string) {
@@ -161,7 +177,12 @@ export class ImageQueue {
 	private pump() {
 		for (const item of this.items) {
 			if (this.active.size >= parallel) return;
-			if (item.file && item.state === "queued" && !this.active.has(item.key))
+			if (
+				item.file &&
+				!item.uncut &&
+				item.state === "queued" &&
+				!this.active.has(item.key)
+			)
 				void this.run(item.key, item.file);
 		}
 	}

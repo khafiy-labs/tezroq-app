@@ -4,6 +4,7 @@ import { cn } from "./cn";
 export {
 	Check,
 	ChevronRight,
+	Expand,
 	LayoutGrid,
 	Link as LinkIcon,
 	Package,

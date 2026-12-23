@@ -136,20 +136,28 @@ function useLatest<T>(value: T) {
 	return ref;
 }
 
+/** Handlers of the back button. Only the newest one gets the click. */
+const backs: Handler[] = [];
 /** Shows Telegram's back button while `visible`; it calls `onBack`. */
 export function useBackButton(visible: boolean, onBack: () => void) {
 	const latest = useLatest(onBack);
 	useEffect(() => {
 		const button = webApp()?.BackButton;
 		if (!button) return;
-		const click = () => latest.current();
-		if (visible) {
-			button.onClick(click);
-			button.show();
-		} else button.hide();
+		if (!visible) {
+			if (!backs.length) button.hide();
+			return;
+		}
+		const click = () => {
+			if (backs.at(-1) === click) latest.current();
+		};
+		backs.push(click);
+		button.onClick(click);
+		button.show();
 		return () => {
+			backs.splice(backs.indexOf(click), 1);
 			button.offClick(click);
-			button.hide();
+			if (!backs.length) button.hide();
 		};
 	}, [visible, latest]);
 }

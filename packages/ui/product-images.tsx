@@ -1,5 +1,6 @@
 import { MediaUploader, type MediaItem } from "./components";
 import { formatSize } from "./format";
+import { ImageCrop, productAspect } from "./image-crop";
 import {
 	canRetry,
 	type ImageProblem,
@@ -104,28 +105,31 @@ export function ProductImages({
 		return state === "queued" ? t.queued : t.uploading(percent);
 	}
 	return (
-		<MediaUploader
-			label={t.choose}
-			dropText={t.drop}
-			hint={t.hint}
-			disabled={disabled}
-			readOnly={readOnly}
-			items={items.map(
-				(item, index): MediaItem => ({
-					key: item.key,
-					name: item.file?.name ?? t.image(index + 1),
-					text: text(item),
-					preview: item.preview,
-					percent: item.state === "uploading" ? item.percent : undefined,
-					error: item.state === "error",
-					retry: canRetry(item),
-				}),
-			)}
-			onFiles={(files) => queue.add(files)}
-			onRemove={(key) => queue.remove(key)}
-			onRetry={(key) => queue.retry(key)}
-			removeLabel={t.remove}
-			retryLabel={t.retry}
-		/>
+		<>
+			<ImageCrop queue={queue} aspect={productAspect} ru={russian} />
+			<MediaUploader
+				label={t.choose}
+				dropText={t.drop}
+				hint={t.hint}
+				disabled={disabled}
+				readOnly={readOnly}
+				items={items.map(
+					(item, index): MediaItem => ({
+						key: item.key,
+						name: item.file?.name ?? t.image(index + 1),
+						text: text(item),
+						preview: item.preview,
+						percent: item.state === "uploading" ? item.percent : undefined,
+						error: item.state === "error",
+						retry: canRetry(item),
+					}),
+				)}
+				onFiles={(files) => queue.add(files)}
+				onRemove={(key) => queue.remove(key)}
+				onRetry={(key) => queue.retry(key)}
+				removeLabel={t.remove}
+				retryLabel={t.retry}
+			/>
+		</>
 	);
 }

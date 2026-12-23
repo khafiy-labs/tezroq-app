@@ -2,6 +2,7 @@ import { Upload } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "./button";
 import { imageTypes } from "./components";
+import { ImageCrop } from "./image-crop";
 import { canRetry, ImageQueue } from "./image-queue";
 import { imageError } from "./product-images";
 
@@ -38,6 +39,7 @@ export function ImagePicker({
 	const file = useRef<HTMLInputElement>(null);
 	return (
 		<>
+			<ImageCrop queue={queue} aspect={1} ru={ru} />
 			<div className="flex flex-wrap gap-2">
 				<input
 					ref={file}

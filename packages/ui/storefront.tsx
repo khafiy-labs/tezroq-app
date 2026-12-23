@@ -107,7 +107,16 @@ export function Message({
 
 /** Product image, or a box when the product has none. The parent sets the size. */
 /** Shows an image only when all of it is here, so it does not appear in strips. */
-export function SmoothImage({ src, alt = "" }: { src: string; alt?: string }) {
+export function SmoothImage({
+	src,
+	alt = "",
+	whole,
+}: {
+	src: string;
+	alt?: string;
+	/** Shows all of the image instead of a full frame. */
+	whole?: boolean;
+}) {
 	const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
 	const image = useRef<HTMLImageElement>(null);
 	// An image that the browser already has appears at once.
@@ -135,7 +144,8 @@ export function SmoothImage({ src, alt = "" }: { src: string; alt?: string }) {
 			onLoad={() => setState("ready")}
 			onError={() => setState("failed")}
 			className={cn(
-				"size-full object-cover transition-opacity duration-300 motion-reduce:transition-none",
+				"size-full transition-opacity duration-300 motion-reduce:transition-none",
+				whole ? "object-contain" : "object-cover",
 				state === "loading" && "opacity-0",
 			)}
 		/>
@@ -146,12 +156,15 @@ export function ProductImage({
 	src,
 	preview,
 	alt = "",
+	whole,
 	className,
 }: {
 	src?: string;
 	/** A small copy that shows until `src` is here. */
 	preview?: string;
 	alt?: string;
+	/** Shows all of the image instead of a full frame. */
+	whole?: boolean;
 	className?: string;
 }) {
 	return (
@@ -162,12 +175,15 @@ export function ProductImage({
 					: undefined
 			}
 			className={cn(
-				"grid shrink-0 place-items-center overflow-hidden bg-cover bg-center bg-(--placeholder,var(--panel-sunken)) text-muted",
+				"grid shrink-0 place-items-center overflow-hidden bg-center text-muted",
+				whole
+					? "bg-panel bg-contain bg-no-repeat"
+					: "bg-(--placeholder,var(--panel-sunken)) bg-cover",
 				className,
 			)}
 		>
 			{src ? (
-				<SmoothImage key={src} src={src} alt={alt} />
+				<SmoothImage key={src} src={src} alt={alt} whole={whole} />
 			) : (
 				<Package
 					aria-hidden="true"

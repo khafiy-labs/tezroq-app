@@ -937,7 +937,9 @@ test("an employee without media.write sees no upload", async ({ page }) => {
 	await expect(files(page)).toHaveCount(0);
 });
 
-test("a large photo is made smaller before the upload", async ({ page }) => {
+test("a large photo is cut to the shape of a card before the upload", async ({
+	page,
+}) => {
 	await page.addInitScript(() => {
 		const sent: Blob[] = [];
 		Object.assign(window, { sent });
@@ -975,6 +977,18 @@ test("a large photo is made smaller before the upload", async ({ page }) => {
 		const buffer = Buffer.from(await draw(photo.mimeType), "base64");
 		expect(buffer.length).toBeGreaterThan(300 * 1024);
 		await files(page).setInputFiles({ ...photo, buffer });
+		const dialog = page.getByRole("dialog", { name: "Rasmni qirqing" });
+		if (photo === photos[0]) {
+			// A cancelled image never leaves the browser.
+			await dialog.getByRole("button", { name: "Bekor qilish" }).click();
+			await expect(dialog).toHaveCount(0);
+			await expect(item(page, photo.name)).toHaveCount(0);
+			await files(page).setInputFiles({ ...photo, buffer });
+			await dialog.getByLabel("Kattalashtirish").fill("2");
+			await shot(page, "rasm-qirqish-390");
+		}
+		await dialog.getByRole("button", { name: "Qirqish" }).click();
+		await expect(dialog).toHaveCount(0);
 		await expect(item(page, photo.name)).toContainText("Tayyor");
 	}
 	const sent = await page.evaluate(() =>
@@ -987,7 +1001,8 @@ test("a large photo is made smaller before the upload", async ({ page }) => {
 		),
 	);
 	expect(sent.map(({ bytes: _, ...rest }) => rest)).toEqual([
-		{ type: "image/jpeg", width: 1600, height: 1067 },
-		{ type: "image/webp", width: 1600, height: 1067 },
+		// Zoom 2 leaves half of the height of 2000 pixels.
+		{ type: "image/jpeg", width: 800, height: 1000 },
+		{ type: "image/webp", width: 1280, height: 1600 },
 	]);
 });
