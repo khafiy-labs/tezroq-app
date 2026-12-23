@@ -26,7 +26,7 @@ import {
 } from "@tezroq/ui/storefront";
 import { isTelegram } from "@tezroq/ui/telegram";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { asError, canOrder, enter, type Shop, useShop } from "./buyer";
 import { Flow, type Line, load, useBasket } from "./purchase";
@@ -383,8 +383,14 @@ function countLabel(count: number, more: boolean, ru: boolean) {
 	const form = more ? "many" : new Intl.PluralRules("ru").select(count);
 	return `${text} ${{ one: "товар", few: "товара" }[form as string] ?? "товаров"}`;
 }
-/** Shape of the catalogue at the last visit, so the skeletons fit this store. */
-type Look = { rows: boolean; about: boolean; tiles: boolean };
+/** Shape and color at the last visit, so the first screen fits this store. */
+type Look = {
+	rows: boolean;
+	about: boolean;
+	tiles: boolean;
+	/** Empty when the store has no color of its own. */
+	color?: string;
+};
 const lookKey = "tezroq:look:" + slug;
 const lastLook: Look = { rows: false, about: true, tiles: true };
 try {
@@ -392,6 +398,8 @@ try {
 } catch {
 	/* The usual shape is enough. */
 }
+if (!/^(#[0-9a-f]{6})?$/i.test(lastLook.color ?? ""))
+	lastLook.color = undefined;
 function keepLook(look: Partial<Look>) {
 	Object.assign(lastLook, look);
 	try {
@@ -969,9 +977,16 @@ function Buyer({
 	const inCart = basket.lines.reduce((n, l) => n + l.qty, 0);
 	const shop = useShop(valid ? slug : "");
 	const scheme = useDocumentScheme();
-	const color = shop?.color;
-	useEffect(() => {
-		if (color) applyStoreTheme(document.documentElement, color, scheme);
+	// Undefined until the store of a first visit answers.
+	const color = shop
+		? (shop.color ?? "")
+		: valid && shop === undefined
+			? lastLook.color
+			: (lastLook.color ?? "");
+	useLayoutEffect(() => {
+		const root = document.documentElement;
+		root.toggleAttribute("data-accent-pending", color === undefined);
+		applyStoreTheme(root, color || undefined, scheme);
 	}, [color, scheme]);
 	// Telegram's signed data expires in five minutes, long before checkout.
 	useEffect(() => {
@@ -981,7 +996,11 @@ function Buyer({
 	const catalog = useCatalog(page === "catalog" && !product);
 	useEffect(() => {
 		if (shop)
-			keepLook({ rows: shop.layout === "list", about: !!shop.description });
+			keepLook({
+				rows: shop.layout === "list",
+				about: !!shop.description,
+				color: shop.color ?? "",
+			});
 	}, [shop]);
 	const [kept] = useState(() => new Map<string, Product>());
 	const step =

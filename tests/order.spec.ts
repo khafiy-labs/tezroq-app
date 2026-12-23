@@ -476,3 +476,48 @@ test("the form marks wrong fields and a load failure can be retried", async ({
 	await page.getByRole("button", { name: "Qayta urinish" }).click();
 	await expect(page.getByRole("button", { name: /Atlas × 2/ })).toBeVisible();
 });
+
+test("the orders open at once on the next visit", async ({ page }) => {
+	const state = await shop(page);
+	await page.goto(`${origin}/?tgWebAppStartParam=atlas`);
+	const menu = (name: string) =>
+		page.getByRole("navigation").getByRole("link", { name });
+	const card = page.getByRole("button", { name: /Atlas × 2/ });
+	const loading = page.getByText("Yuklanmoqda…");
+	await menu("Buyurtmalarim").click();
+	await card.click();
+	await expect(page.getByText("Chilonzor 9")).toBeVisible();
+	await back(page);
+	await expect(card).toBeVisible();
+	await menu("Savatcha").click();
+	await expect(page.getByText("Savatcha bo‘sh")).toBeVisible();
+
+	// The answers wait, so only the kept orders can show.
+	let release = () => {};
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	await page.route("**/me/orders**", async (route) => {
+		await gate;
+		await route.fallback();
+	});
+	state.status = "confirmed";
+	await menu("Buyurtmalarim").click();
+	await expect(card).toContainText("Do‘kon tasdig‘i kutilmoqda");
+	await expect(loading).toHaveCount(0);
+	await card.click();
+	await expect(page.getByText("Chilonzor 9")).toBeVisible();
+	await expect(loading).toHaveCount(0);
+	await back(page);
+	await expect(card).toBeVisible();
+
+	// The new status comes without a loader, and the card stays single.
+	release();
+	await expect(card).toContainText("Tasdiqlandi");
+	await expect(card).toHaveCount(1);
+	const stored = await page.evaluate(() =>
+		JSON.stringify([{ ...sessionStorage }, { ...localStorage }]),
+	);
+	expect(stored).not.toContain("Atlas ×");
+	expect(stored).not.toContain("Chilonzor 9");
+});
