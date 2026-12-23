@@ -159,7 +159,7 @@ paths:
     get:
       operationId: platformStores
       parameters:
-        - {name: q, in: query, schema: {type: string, maxLength: 200}, description: Part of the name, the slug or the first owner}
+        - {name: q, in: query, schema: {type: string, maxLength: 200}, description: 'Part of the name, the slug or the first owner'}
         - {name: state, in: query, schema: {type: string, enum: [active, suspended]}}
         - {name: sort, in: query, schema: {type: string, enum: [sales, new, last_order, name], default: sales}}
         - {name: cursor, in: query, schema: {type: string, format: uuid}}
