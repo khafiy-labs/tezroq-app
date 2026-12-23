@@ -10,6 +10,67 @@ const items = Array.from({ length: 24 }, (_, i) => ({
 	image_url: "/small.svg",
 }));
 
+test("a product of the list opens complete, without a skeleton", async ({
+	page,
+}) => {
+	const full = {
+		...items[0],
+		image_urls: ["/large.svg", "/second.svg"],
+		variants: [
+			{ id: "v", combination: ["size", "XL"], price_minor: "24900000" },
+		],
+		description: "Yengil mato",
+		characteristics: [{ name: "Material", value: "Paxta" }],
+	};
+	let release = () => {};
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let answer = { status: 500, json: {} as object };
+	await page.route("**/*", async (route) => {
+		const { pathname } = new URL(route.request().url());
+		if (pathname.endsWith(".svg") && !pathname.startsWith("/assets/"))
+			return route.fulfill({
+				contentType: "image/svg+xml",
+				body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"/>',
+			});
+		if (pathname.includes("/products/")) {
+			await gate;
+			return route.fulfill(answer);
+		}
+		if (pathname.endsWith("/products"))
+			return route.fulfill({ json: { items: [full] } });
+		if (pathname.startsWith("/api/"))
+			return route.fulfill({ json: { name: "Atlas", items: [] } });
+		return route.fulfill({
+			path: `apps/storefront/dist${pathname.startsWith("/assets/") ? pathname : "/index.html"}`,
+		});
+	});
+	await page.goto(`${origin}/?startapp=atlas`);
+	const card = page.getByRole("link", { name: "Mahsulot 0" });
+	await card.click();
+	await expect(page.getByText("XL")).toBeVisible();
+	await expect(page.getByText("Yengil mato")).toBeVisible();
+	await expect(page.getByRole("definition")).toHaveText("Paxta");
+	await expect(page.getByText("Yuklanmoqda…")).toHaveCount(0);
+	await page.getByText("XL").click();
+	await expect(
+		page.getByRole("button", { name: "Savatchaga qo‘shish" }),
+	).toBeEnabled();
+
+	// A failed refresh keeps the page.
+	const failed = page.waitForResponse(/\/products\/./);
+	release();
+	await (await failed).finished();
+	await expect(page.getByText("Yengil mato")).toBeVisible();
+
+	// The refresh brings the changes of the seller.
+	answer = { status: 200, json: { ...full, description: "Yangi matn" } };
+	await page.getByRole("link", { name: "Do‘konga qaytish" }).click();
+	await card.click();
+	await expect(page.getByText("Yangi matn")).toBeVisible();
+});
+
 for (const theme of ["light", "dark"])
 	test(`a product opens without a page load: ${theme}`, async ({ page }) => {
 		let documents = 0;

@@ -2,18 +2,24 @@ package catalog
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
 
-// ShowcaseProduct is a public list item with its lowest variant price and first image.
+// ShowcaseProduct is a public list item with its lowest variant price and first
+// image. The other fields let the buyer app open the product without a wait.
 type ShowcaseProduct struct {
 	PublicProduct
-	Price  *Money `json:"price"`
-	Varies bool   `json:"price_varies"`
-	Image  string `json:"image_url"`
-	media  string
+	Price           *Money          `json:"price"`
+	Varies          bool            `json:"price_varies"`
+	Image           string          `json:"image_url"`
+	Images          []string        `json:"image_urls"`
+	Variants        json.RawMessage `json:"variants"`
+	Description     string          `json:"description"`
+	Characteristics json.RawMessage `json:"characteristics"`
+	media           []string
 }
 
 // ShowcaseCategory is a category that a buyer can open.
@@ -57,12 +63,14 @@ func (a Writer) showcase(ctx context.Context, page Page) (Page, error) {
 		ids[i] = item.(PublicProduct).ID
 	}
 	rows, err := a.tx.Query(ctx, `SELECT p.id::text,s.currency,min(v.price_minor),max(v.price_minor),
- coalesce((SELECT m.media_id::text FROM tezroq.product_media m
- WHERE m.organization_id=$1 AND m.store_id=$2 AND m.product_id=p.id ORDER BY m.id LIMIT 1),'')
+ ARRAY(SELECT m.media_id::text FROM tezroq.product_media m
+ WHERE m.organization_id=$1 AND m.store_id=$2 AND m.product_id=p.id ORDER BY m.id),
+ coalesce(jsonb_agg(jsonb_build_object('id',v.id,'combination',v.combination,'price_minor',v.price_minor::text) ORDER BY v.id)
+ FILTER (WHERE v.id IS NOT NULL),'[]'),p.description,p.characteristics
  FROM tezroq.products p JOIN tezroq.stores s ON (s.organization_id,s.id)=(p.organization_id,p.store_id)
  LEFT JOIN tezroq.variants v ON (v.organization_id,v.store_id,v.product_id)=(p.organization_id,p.store_id,p.id)
  WHERE p.organization_id=$1 AND p.store_id=$2 AND p.id=ANY($3::text[]::uuid[])
- GROUP BY p.id,s.currency`, a.org, a.shop, ids)
+ GROUP BY p.id,s.currency,p.description,p.characteristics`, a.org, a.shop, ids)
 	if err != nil {
 		return Page{}, err
 	}
@@ -72,7 +80,7 @@ func (a Writer) showcase(ctx context.Context, page Page) (Page, error) {
 		var id, currency string
 		var low, high *int64
 		var p ShowcaseProduct
-		if err := rows.Scan(&id, &currency, &low, &high, &p.media); err != nil {
+		if err := rows.Scan(&id, &currency, &low, &high, &p.media, &p.Variants, &p.Description, &p.Characteristics); err != nil {
 			return Page{}, err
 		}
 		if low != nil {
@@ -100,7 +108,10 @@ func (a Writer) signImages(ctx context.Context, media store.Objects, out any) {
 		for i, item := range v.Items {
 			switch p := item.(type) {
 			case ShowcaseProduct:
-				p.Image = a.sign(ctx, media, p.media, ".png")
+				if len(p.media) > 0 {
+					p.Image = a.sign(ctx, media, p.media[0], ".png")
+				}
+				p.Images = a.signAll(ctx, media, p.media)
 				v.Items[i] = p
 			case ShowcaseCategory:
 				p.Image = a.sign(ctx, media, p.media, ".png")
@@ -108,16 +119,23 @@ func (a Writer) signImages(ctx context.Context, media store.Objects, out any) {
 			}
 		}
 	case result:
-		urls := []string{}
 		images, _ := v["images"].([]any)
-		for _, image := range images {
-			id, _ := image.(string)
-			if url := a.sign(ctx, media, id, ""); url != "" {
-				urls = append(urls, url)
-			}
+		ids := make([]string, len(images))
+		for i, image := range images {
+			ids[i], _ = image.(string)
 		}
-		v["image_urls"] = urls
+		v["image_urls"] = a.signAll(ctx, media, ids)
 	}
+}
+
+func (a Writer) signAll(ctx context.Context, media store.Objects, ids []string) []string {
+	urls := []string{}
+	for _, id := range ids {
+		if url := a.sign(ctx, media, id, ""); url != "" {
+			urls = append(urls, url)
+		}
+	}
+	return urls
 }
 
 // signCategories adds a preview URL to one category or to a page of them.

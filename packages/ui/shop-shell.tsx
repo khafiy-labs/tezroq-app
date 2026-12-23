@@ -165,10 +165,11 @@ export function ShopShell({
 			return;
 		const moved = content.current?.animate(
 			[
-				{ opacity: 0, transform: `translateX(${to < from ? -28 : 28}px)` },
+				// The new page is visible from the first frame, so it does not look empty.
+				{ opacity: 0.5, transform: `translateX(${to < from ? -28 : 28}px)` },
 				{ opacity: 1, transform: "none" },
 			],
-			{ duration: 320, easing: "cubic-bezier(.2,.8,.3,1)" },
+			{ duration: 240, easing: "cubic-bezier(.2,.8,.3,1)" },
 		);
 		return () => moved?.cancel();
 	}, [place]);

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -300,6 +301,15 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 		pub = call("GET", "/api/v1/shop/alpha/"+item, "", "", "", 200)
 		if urls := pub["image_urls"].([]any); len(urls) != 1 || urls[0] != key || pub["currency"] != "UZS" {
 			t.Fatal(pub)
+		}
+		// The list has all that the product page shows, and nothing private.
+		for _, x := range pub["variants"].([]any) {
+			delete(x.(map[string]any), "extras")
+		}
+		for _, field := range []string{"image_urls", "variants", "description", "characteristics"} {
+			if c[field] == nil || !reflect.DeepEqual(c[field], pub[field]) {
+				t.Fatalf("%s: list %v, detail %v", field, c[field], pub[field])
+			}
 		}
 		// The seller detail has the edit data. The storefront response does not.
 		detail := func() map[string]any {

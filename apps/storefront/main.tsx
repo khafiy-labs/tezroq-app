@@ -589,6 +589,8 @@ function LoadFailed({
 	);
 }
 
+/** Fills the last row of a grid with two, three or four columns. */
+const pageSize = 24;
 /** After this time a visit loads the page again. The image URLs expire later. */
 const freshFor = 5 * 60_000;
 
@@ -608,8 +610,8 @@ function useCatalog(active: boolean) {
 	const view = useRef({});
 	const loaded = useRef(0);
 	const list =
-		`/api/v1/shop/${slug}/products` +
-		(category && "?category_id=" + encodeURIComponent(category));
+		`/api/v1/shop/${slug}/products?limit=${pageSize}` +
+		(category && "&category_id=" + encodeURIComponent(category));
 	useEffect(() => {
 		if (!active) return;
 		setWanted(true);
@@ -660,9 +662,7 @@ function useCatalog(active: boolean) {
 		setBusy(true);
 		setFailed(false);
 		try {
-			const result = await load(
-				list + (category ? "&" : "?") + "cursor=" + encodeURIComponent(cursor),
-			);
+			const result = await load(list + "&cursor=" + encodeURIComponent(cursor));
 			// The buyer can open a different category before the answer.
 			if (view.current !== from) return;
 			if (!result) throw new Error();
@@ -710,9 +710,11 @@ function ProductScreen({
 	add: Add;
 	openCart: () => void;
 }) {
-	const [product, setProduct] = useState<Product | null | undefined>(() =>
-		kept.get(id),
+	// The list has the complete product, so the page does not wait for the request.
+	const [shown] = useState(
+		() => kept.get(id) ?? (known?.variants ? known : undefined),
 	);
+	const [product, setProduct] = useState<Product | null | undefined>(shown);
 	const [status, setStatus] = useState<number>();
 	const [retry, setRetry] = useState(0);
 	useEffect(() => {
@@ -729,11 +731,11 @@ function ProductScreen({
 				setProduct(data);
 			})
 			.catch((e) => {
-				if (!controller.signal.aborted && !kept.has(id))
+				if (!controller.signal.aborted && !shown && !kept.has(id))
 					setStatus(asError(e).status);
 			});
 		return () => controller.abort();
-	}, [id, kept, retry]);
+	}, [id, kept, shown, retry]);
 	if (product === null)
 		return (
 			<Message
