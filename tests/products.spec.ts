@@ -393,6 +393,9 @@ test("the keyboard fills and publishes the whole form", async ({ page }) => {
 	await next(page.getByLabel("Ombor"));
 	await keys.type("Chilonzor");
 	await next(page.getByRole("switch", { name: "Variantlar" }));
+	await next(page.getByLabel("Tavsif"));
+	await keys.type("Asalli tort");
+	await next(button(page, "Xususiyat qo‘shish"));
 	await next(button(page, "Qo‘shimcha qo‘shish"));
 	await keys.press("Enter");
 	await expect(page.getByLabel("Qo‘shimcha nomi")).toBeFocused();
@@ -409,6 +412,7 @@ test("the keyboard fills and publishes the whole form", async ({ page }) => {
 		{
 			name: "Medovik",
 			unit: "kg",
+			description: "Asalli tort",
 			status: "published",
 			variants: [
 				{

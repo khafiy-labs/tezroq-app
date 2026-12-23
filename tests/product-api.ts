@@ -31,6 +31,8 @@ export type Product = {
 	name: string;
 	category_id: string;
 	unit: string;
+	description?: string;
+	characteristics?: { name: string; value: string }[];
 	status: string;
 	images: { id: string; media_id: string; version: string }[];
 	variants: {
@@ -294,6 +296,8 @@ export async function serve(
 				name: body.name,
 				category_id: body.category,
 				unit: body.unit,
+				description: body.description ?? "",
+				characteristics: body.characteristics ?? [],
 				status: "draft",
 				images: (body.images ?? []).map((media_id: string) => ({
 					id: `link-${media_id}`,
@@ -364,6 +368,8 @@ export async function serve(
 			if (body.category) product.category_id = body.category;
 			for (const key of ["name", "unit", "status"] as const)
 				if (body[key]) product[key] = body[key];
+			for (const key of ["description", "characteristics"] as const)
+				if (body[key] !== undefined) product[key] = body[key];
 			for (const key of ["sku", "barcode", "price_minor", "extras"] as const)
 				if (found && body[key] !== undefined)
 					Object.assign(found, { [key]: body[key] });

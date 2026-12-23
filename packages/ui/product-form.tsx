@@ -45,9 +45,11 @@ import {
 } from "./product-save";
 import { StockCard, useStock, useWarehouses } from "./product-stock";
 import {
+	type CharacteristicRow,
 	differences,
 	type Extra,
 	empty,
+	filledCharacteristics,
 	mergeValues,
 	rowsOf,
 	sameValues,
@@ -105,6 +107,18 @@ export const uz = {
 	noWarehouse: "Qoldiq yozish uchun ombor yo‘q",
 	warehouse: "Ombor",
 	pickWarehouse: "Omborni tanlang",
+	about: "Tavsif va xususiyatlar",
+	aboutHint: "Ixtiyoriy. Xaridor mahsulot sahifasida ko‘radi",
+	description: "Tavsif",
+	descriptionExample: "Mahsulot haqida qisqacha yozing",
+	characteristics: "Xususiyatlar",
+	addCharacteristic: "Xususiyat qo‘shish",
+	characteristic: "Xususiyat",
+	characteristicExample: "Masalan, Material",
+	characteristicValue: "Qiymati",
+	characteristicValueExample: "Masalan, 100% paxta",
+	removeCharacteristic: (name: string) =>
+		`Xususiyat qatorini o‘chirish: ${name}`,
 	extras: "Qo‘shimchalar",
 	extrasHint: "Xaridor pul to‘lab qo‘shadigan narsa, masalan, sovg‘a qutisi",
 	addExtra: "Qo‘shimcha qo‘shish",
@@ -235,6 +249,17 @@ export const ru: typeof uz = {
 	noWarehouse: "Нет склада, на который можно записать остаток",
 	warehouse: "Склад",
 	pickWarehouse: "Выберите склад",
+	about: "Описание и характеристики",
+	aboutHint: "Необязательно. Покупатель видит их на странице товара",
+	description: "Описание",
+	descriptionExample: "Коротко расскажите о товаре",
+	characteristics: "Характеристики",
+	addCharacteristic: "Добавить характеристику",
+	characteristic: "Характеристика",
+	characteristicExample: "Например, материал",
+	characteristicValue: "Значение",
+	characteristicValueExample: "Например, 100% хлопок",
+	removeCharacteristic: (name) => `Удалить характеристику: ${name}`,
 	extras: "Дополнения",
 	extrasHint: "Платное дополнение, например подарочная коробка",
 	addExtra: "Добавить дополнение",
@@ -352,8 +377,8 @@ export function unitAfter(text: string, russian: boolean) {
 }
 
 /**
- * Checks the form. Errors use the field name. Extras use "name:" or "price:"
- * and attributes use "attribute:" or "values:", each with the key.
+ * Checks the form. Errors use the field name. Extras use "name:" or "price:",
+ * characteristics use "characteristic:" or "characteristicValue:", and attributes use "attribute:" or "values:", each with the key.
  */
 function check(
 	values: Values,
@@ -371,6 +396,8 @@ function check(
 		name: values.name.trim(),
 		category: values.category,
 		unit,
+		description: values.description.trim(),
+		characteristics: [],
 		images: [],
 		variants: [],
 		extras: [],
@@ -434,6 +461,11 @@ function check(
 			{ ...values, options: {} },
 			{ sku: "sku", price: "price", stock: "stock" },
 		);
+	for (const { key, name, value } of filledCharacteristics(values)) {
+		if (!name) errors["characteristic:" + key] = t.required;
+		if (!value) errors["characteristicValue:" + key] = t.required;
+		draft.characteristics.push({ name, value });
+	}
 	const names = new Set<string>();
 	for (const extra of values.extras) {
 		const name = extra.name.trim();
@@ -475,7 +507,7 @@ const tap = "min-h-(--size-tap)";
 const control = cn(controlClass, tap);
 // The sticky panels must not cover a field that gets the keyboard focus.
 const reachable =
-	"[&_:is(input,select,button)]:scroll-mt-24 [&_:is(input,select,button)]:scroll-mb-44";
+	"[&_:is(input,select,textarea,button)]:scroll-mt-24 [&_:is(input,select,textarea,button)]:scroll-mb-44";
 
 export function Card({
 	title,
@@ -638,6 +670,8 @@ export function ProductForm({
 	const notice = useRef<HTMLDivElement>(null);
 	const addButton = useRef<HTMLButtonElement>(null);
 	const newExtra = useRef("");
+	const addCharacteristic = useRef<HTMLButtonElement>(null);
+	const newCharacteristic = useRef("");
 
 	const only =
 		warehouses.data?.length === 1 ? warehouses.data[0].id : typed.warehouse;
@@ -733,6 +767,14 @@ export function ProductForm({
 			...now,
 			extras: now.extras.map((extra) =>
 				extra.key === key ? { ...extra, ...change } : extra,
+			),
+		}));
+	}
+	function setCharacteristic(key: string, change: Partial<CharacteristicRow>) {
+		setTyped((now) => ({
+			...now,
+			characteristics: now.characteristics.map((item) =>
+				item.key === key ? { ...item, ...change } : item,
 			),
 		}));
 	}
@@ -888,6 +930,10 @@ export function ProductForm({
 			[rowError.sku(key), `${name} SKU`],
 			[rowError.price(key), `${name} ${t.price.toLowerCase()}`],
 			[rowError.stock(key), `${name} ${t.stock.toLowerCase()}`],
+		]),
+		...typed.characteristics.flatMap(({ key }) => [
+			["characteristic:" + key, t.characteristic],
+			["characteristicValue:" + key, t.characteristicValue],
 		]),
 		...typed.extras.flatMap(({ key }) => [
 			["name:" + key, t.extraName],
@@ -1451,6 +1497,116 @@ export function ProductForm({
 								setTyped((now) => ({ ...now, variants: update(now.variants) }))
 							}
 						/>
+
+						<Card title={t.about} hint={t.aboutHint}>
+							<FormField label={t.description}>
+								{(props) => (
+									<textarea
+										{...props}
+										rows={5}
+										maxLength={5000}
+										className={cn(controlClass, "resize-y")}
+										placeholder={t.descriptionExample}
+										// The browser shows only the line of the caret above the sticky panel.
+										onFocus={(e) =>
+											e.target.scrollIntoView({ block: "nearest" })
+										}
+										value={typed.description}
+										onChange={(e) => set({ description: e.target.value })}
+									/>
+								)}
+							</FormField>
+							<div className="flex items-center justify-between gap-3">
+								<h3 className="m-0 type-small font-semibold text-ink">
+									{t.characteristics}
+								</h3>
+								<Button
+									ref={addCharacteristic}
+									variant="secondary"
+									className={cn(tap, "shrink-0")}
+									disabled={typed.characteristics.length >= 30}
+									onClick={() => {
+										const key = crypto.randomUUID();
+										newCharacteristic.current = key;
+										set({
+											characteristics: [
+												...typed.characteristics,
+												{ key, name: "", value: "" },
+											],
+										});
+									}}
+								>
+									<Plus aria-hidden="true" size={18} />
+									{t.addCharacteristic}
+								</Button>
+							</div>
+							{typed.characteristics.map((item) => (
+								<div
+									key={item.key}
+									className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-t border-divider pt-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto]"
+								>
+									<FormField
+										label={t.characteristic}
+										error={error("characteristic:" + item.key)}
+									>
+										{(props) => (
+											<input
+												{...props}
+												maxLength={100}
+												className={control}
+												placeholder={t.characteristicExample}
+												ref={(input) => {
+													if (!input || newCharacteristic.current !== item.key)
+														return;
+													newCharacteristic.current = "";
+													input.focus();
+												}}
+												value={item.name}
+												onChange={(e) =>
+													setCharacteristic(item.key, { name: e.target.value })
+												}
+											/>
+										)}
+									</FormField>
+									<div className="max-md:col-span-2 max-md:row-start-2">
+										<FormField
+											label={t.characteristicValue}
+											error={error("characteristicValue:" + item.key)}
+										>
+											{(props) => (
+												<input
+													{...props}
+													maxLength={500}
+													className={control}
+													placeholder={t.characteristicValueExample}
+													value={item.value}
+													onChange={(e) =>
+														setCharacteristic(item.key, {
+															value: e.target.value,
+														})
+													}
+												/>
+											)}
+										</FormField>
+									</div>
+									<Button
+										variant="ghost"
+										className="mt-6.5 size-(--size-tap) p-0"
+										aria-label={t.removeCharacteristic(item.name.trim())}
+										onClick={() => {
+											set({
+												characteristics: typed.characteristics.filter(
+													({ key }) => key !== item.key,
+												),
+											});
+											addCharacteristic.current?.focus();
+										}}
+									>
+										<Trash2 aria-hidden="true" size={20} strokeWidth={1.8} />
+									</Button>
+								</div>
+							))}
+						</Card>
 
 						<Card
 							title={t.extras}

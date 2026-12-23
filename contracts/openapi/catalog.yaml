@@ -261,7 +261,7 @@ paths:
     get:
       security: []
       responses:
-        '200': {description: 'Resource with version, currency and image_urls. Each image URL is valid for at least 15 minutes.'}
+        '200': {description: 'Resource with version, currency, description, characteristics and image_urls. Each image URL is valid for at least 15 minutes.'}
         default: {$ref: '#/components/responses/Error'}
 components:
   securitySchemes:
@@ -356,6 +356,8 @@ components:
                 amount_minor: {type: string}
                 currency: {type: string}
         images: {type: array, description: Media IDs, items: {type: string, format: uuid}}
+        description: {type: string, description: Text for buyers. It is empty when the seller did not write it.}
+        characteristics: {type: array, items: {$ref: '#/components/schemas/Characteristic'}}
         product_images:
           type: array
           description: 'Image links. Use id and version to replace or delete a link through /images/{id}.'
@@ -389,8 +391,20 @@ components:
         sku: {type: string}
         barcode: {type: string}
         images: {type: array, items: {type: string, format: uuid}}
+        description: {type: string, maxLength: 5000, description: Text for buyers. An empty value in PATCH removes it. A missing field keeps it.}
+        characteristics:
+          type: array
+          maxItems: 30
+          description: Ordered list for buyers. An empty list in PATCH removes it. A missing field keeps it.
+          items: {$ref: '#/components/schemas/Characteristic'}
         variants: {type: array, items: {$ref: '#/components/schemas/VariantInput'}}
         status: {enum: [published, archived]}
+    Characteristic:
+      type: object
+      required: [name, value]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        value: {type: string, minLength: 1, maxLength: 500}
     VariantInput:
       type: object
       properties:
