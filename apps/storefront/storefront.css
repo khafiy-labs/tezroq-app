@@ -1,0 +1,46 @@
+/* The buyer app has a calmer ground and larger surfaces than the admin. */
+:root:root,
+:root:root[data-theme="light"] {
+	--canvas: #eceef1;
+	--panel: #ffffff;
+	--panel-sunken: #eceef1;
+	--panel-raised: #ffffff;
+	--ink: #15161a;
+	--muted: #5d636e;
+	--border: #8a909b;
+	--divider: #e1e4e9;
+	--disabled: #eceef1;
+	--on-disabled: #5d636e;
+	--neutral-soft: #eceef1;
+	--danger: #b3261e;
+	--danger-soft: #fde8e6;
+	--warning: #7a4a00;
+	--warning-soft: #fff0d2;
+	--success: #17603a;
+	--success-soft: #dff3e6;
+	--placeholder: #d9dde4;
+	--glass: rgba(255, 255, 255, 0.82);
+	--elevation-pop: 0 10px 30px rgba(21, 22, 26, 0.14);
+}
+:root:root[data-theme="dark"] {
+	--canvas: #0f1013;
+	--panel: #1c1e23;
+	--panel-sunken: #2a2c33;
+	--panel-raised: #1c1e23;
+	--ink: #ffffff;
+	--muted: #a5aab4;
+	--border: #757b86;
+	--divider: #2d3037;
+	--disabled: #2a2c33;
+	--on-disabled: #a5aab4;
+	--neutral-soft: #2a2c33;
+	--danger: #ff9a8f;
+	--danger-soft: #42211e;
+	--warning: #ffd48a;
+	--warning-soft: #3d2f14;
+	--success: #8fe0b0;
+	--success-soft: #1d3a2a;
+	--placeholder: #2a2c33;
+	--glass: rgba(36, 38, 44, 0.82);
+	--elevation-pop: 0 10px 30px rgba(0, 0, 0, 0.5);
+}

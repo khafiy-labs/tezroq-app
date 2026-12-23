@@ -17,6 +17,7 @@ import {
 } from "./session";
 import { SignInPage } from "./sign-in";
 import { SettingsHead } from "./settings";
+import { ShopShell } from "./shop-shell";
 import { Design } from "./store-design";
 import { StorePage } from "./store-form";
 import { StorePanel, StoreSwitch, Failure } from "./stores";
@@ -74,8 +75,10 @@ export function mount(
 	pages: Record<string, Page>,
 	catalog?: (ru: boolean, page: string) => React.ReactNode,
 	options: {
-		/** Where Telegram's back button leads from the start page (e.g. a product opened by link). */
-		backTo?: string;
+		/** Address of the store catalog. */
+		home?: string;
+		/** The start page shows one product, so it has a way back to the catalog. */
+		product?: boolean;
 	} = {},
 ) {
 	if (app === "admin")
@@ -116,20 +119,25 @@ export function mount(
 			}
 		}, [remember, kept, lang, dark, telegram]);
 		useEffect(() => startTelegram((scheme) => setDark(scheme === "dark")), []);
-		useBackButton(telegram && (path !== "/" || !!options.backTo), () => {
-			if (path !== "/") {
-				const parent: Record<string, string> = {
-					"/checkout": "/cart",
-					"/confirm": "/checkout",
-					"/status": "/history",
-					"/products/new": "/products",
-					"/categories": "/products",
-				};
-				if (!admin && options.backTo && !parent[path])
-					location.assign(options.backTo);
-				else navigate({ to: parent[path] ?? (product ? "/products" : "/") });
-			} else if (options.backTo) location.assign(options.backTo);
-		});
+		function home() {
+			// A browser needs the store in the address, so it can open the page again.
+			if (options.home && (options.product || !telegram))
+				location.assign(options.home);
+			else void navigate({ to: "/" });
+		}
+		function back() {
+			const parent: Record<string, string> = {
+				"/checkout": "/cart",
+				"/confirm": "/checkout",
+				"/status": "/history",
+				"/products/new": "/products",
+				"/categories": "/products",
+			};
+			const to = parent[path] ?? (product ? "/products" : undefined);
+			if (to) void navigate({ to });
+			else home();
+		}
+		useBackButton(telegram && (path !== "/" || !!options.product), back);
 		useSettingsButton(() => setSettings(true));
 		const t: Record<string, string> = {
 			...messages[lang],
@@ -138,7 +146,9 @@ export function mount(
 			),
 		};
 		const title =
-			t[page === "catalog" && options.backTo ? "product" : (page ?? "missing")];
+			t[
+				page === "catalog" && options.product ? "product" : (page ?? "missing")
+			];
 		const main = useRef<HTMLElement>(null);
 		const previous = useRef(path);
 		useLayoutEffect(() => {
@@ -258,7 +268,28 @@ export function mount(
 				<NavIcon name={dark ? "sun" : "moon"} />
 			</Button>
 		);
-		if (admin && page === "sign-in")
+		if (!admin)
+			return (
+				<ShopShell
+					ru={lang === "ru"}
+					setLang={setLang}
+					dark={dark}
+					setDark={setDark}
+					telegram={telegram}
+					settings={settings}
+					setSettings={setSettings}
+					missing={!page}
+					homeHref={options.home}
+					product={!!options.product}
+					home={home}
+					back={back}
+					t={t}
+					main={main}
+				>
+					{page && catalog?.(lang === "ru", page)}
+				</ShopShell>
+			);
+		if (page === "sign-in")
 			return (
 				<SignInPage
 					ru={lang === "ru"}
@@ -276,10 +307,8 @@ export function mount(
 		return (
 			<div
 				className={cn(
-					admin
-						? "isolate min-h-dvh bg-canvas [--bar:4.5rem] [--rail:15.5rem] md:grid md:grid-rows-[var(--bar)_1fr] md:grid-cols-[var(--rail)_minmax(0,1fr)]"
-						: "isolate mx-auto max-w-4xl pl-[calc(var(--tg-safe-left,0px)+1rem)] pr-[calc(var(--tg-safe-right,0px)+1rem)] md:pl-[calc(var(--tg-safe-left,0px)+1.5rem)] md:pr-[calc(var(--tg-safe-right,0px)+1.5rem)] pt-[calc(var(--tg-safe-top,0px)+1rem)] pb-[calc(var(--tg-safe-bottom,0px)+2rem)]",
-					admin && compact && "md:[--rail:5rem]",
+					"isolate min-h-dvh bg-canvas [--bar:4.5rem] [--rail:15.5rem] md:grid md:grid-rows-[var(--bar)_1fr] md:grid-cols-[var(--rail)_minmax(0,1fr)]",
+					compact && "md:[--rail:5rem]",
 					!form && "max-md:pb-[calc(7rem+var(--tg-safe-bottom,0px))]",
 				)}
 			>
@@ -289,23 +318,14 @@ export function mount(
 				>
 					{t.skip}
 				</a>
-				<header
-					className={cn(
-						"flex items-center gap-3 max-[355px]:gap-2 md:max-lg:gap-2",
-						admin
-							? "sticky top-0 z-30 col-span-full min-h-(--bar) border-b border-divider bg-panel px-4 pt-(--tg-safe-top) md:ps-0 md:pe-6"
-							: "flex-wrap pb-2",
-					)}
-				>
+				<header className="sticky top-0 z-30 col-span-full flex min-h-(--bar) items-center gap-3 border-b border-divider bg-panel px-4 pt-(--tg-safe-top) max-[355px]:gap-2 md:ps-0 md:pe-6 md:max-lg:gap-2">
 					<span
 						className={cn(
-							"flex min-w-0 items-center gap-2",
+							"flex min-w-0 items-center gap-2 md:h-full md:w-(--rail) md:border-e md:border-divider",
 							showStore ? "shrink-0" : "me-auto",
-							admin && "md:h-full md:w-(--rail) md:border-e md:border-divider",
-							admin &&
-								(compact
-									? "md:justify-center"
-									: "md:justify-between md:ps-6 md:pe-3"),
+							compact
+								? "md:justify-center"
+								: "md:justify-between md:ps-6 md:pe-3",
 						)}
 					>
 						{/* The wordmark must not be narrower than 90px, so tight places show the symbol. */}
@@ -321,7 +341,7 @@ export function mount(
 							className={cn(
 								"max-[355px]:hidden",
 								showStore && "max-md:hidden",
-								admin && compact && "md:hidden",
+								compact && "md:hidden",
 							)}
 						>
 							<img
@@ -335,24 +355,17 @@ export function mount(
 								className="hidden h-auto w-26.5 md:w-40 dark:block"
 							/>
 						</span>
-						{admin && (
-							<button
-								type="button"
-								aria-pressed={compact}
-								aria-label={
-									lang === "ru" ? "Свернуть меню" : "Menyuni ixchamlash"
-								}
-								onClick={() => setCompact(!compact)}
-								className="hidden size-10 shrink-0 place-items-center rounded-sm text-muted transition-colors hover:bg-accent-soft hover:text-link md:grid"
-							>
-								<SidebarIcon compact={compact} />
-							</button>
-						)}
-						{!admin && (
-							<span className="hidden type-heading text-muted sm:inline">
-								/ {t[app]}
-							</span>
-						)}
+						<button
+							type="button"
+							aria-pressed={compact}
+							aria-label={
+								lang === "ru" ? "Свернуть меню" : "Menyuni ixchamlash"
+							}
+							onClick={() => setCompact(!compact)}
+							className="hidden size-10 shrink-0 place-items-center rounded-sm text-muted transition-colors hover:bg-accent-soft hover:text-link md:grid"
+						>
+							<SidebarIcon compact={compact} />
+						</button>
 					</span>
 					{showStore && (
 						<div className="flex min-w-0 flex-1 items-center gap-2 md:ps-2 lg:ps-3">
@@ -398,14 +411,12 @@ export function mount(
 						</Account>
 					)}
 				</header>
-				<div className={admin ? "contents" : "mt-3"}>
+				<div className="contents">
 					<div className={form ? "contents max-md:hidden" : "contents"}>
 						<Navigation
 							compact={compact}
-							admin={admin}
 							t={t}
 							ru={lang === "ru"}
-							backTo={options.backTo}
 							permissions={permissions}
 							waiting={showStore && (stores.isPending || !!pick)}
 						/>
@@ -415,22 +426,12 @@ export function mount(
 						ref={main}
 						tabIndex={-1}
 						aria-labelledby={named ? "page-title" : undefined}
-						className={cn(
-							"min-w-0 bg-canvas [overflow-wrap:anywhere]",
-							admin && "relative scroll-mt-(--bar) p-4 md:p-6 xl:p-8",
-						)}
+						className="relative min-w-0 scroll-mt-(--bar) bg-canvas p-4 [overflow-wrap:anywhere] md:p-6 xl:p-8"
 					>
 						{!named && !form && (
-							<h1
-								className={cn(
-									"m-0 mb-4 type-title-lg text-ink",
-									!admin && page === "catalog" && "sr-only",
-								)}
-							>
-								{title}
-							</h1>
+							<h1 className="m-0 mb-4 type-title-lg text-ink">{title}</h1>
 						)}
-						{admin && !signedOut && page && settingsPages.includes(page) && (
+						{!signedOut && page && settingsPages.includes(page) && (
 							<SettingsHead
 								page={page}
 								ru={lang === "ru"}
@@ -438,7 +439,7 @@ export function mount(
 								waiting={waiting}
 							/>
 						)}
-						{admin && change.variables && change.error && (
+						{change.variables && change.error && (
 							<div className="mb-4">
 								<Failure
 									error={change.error}
@@ -456,17 +457,15 @@ export function mount(
 							</output>
 						)}
 						<div className={cn(loading && "opacity-0")}>
-							{admin &&
-								!signedOut &&
-								(page === "home" || page === "create") && (
-									<StorePanel
-										lang={lang}
-										t={t}
-										create={page === "create"}
-										switching={switching || !!pick}
-									/>
-								)}
-							{admin && !signedOut && page === "menu" && (
+							{!signedOut && (page === "home" || page === "create") && (
+								<StorePanel
+									lang={lang}
+									t={t}
+									create={page === "create"}
+									switching={switching || !!pick}
+								/>
+							)}
+							{!signedOut && page === "menu" && (
 								<>
 									<Menu ru={lang === "ru"} t={t} permissions={permissions} />
 									{showStore && !telegram && (
@@ -485,10 +484,8 @@ export function mount(
 									)}
 								</>
 							)}
-							{leave ? null : admin && page === "invite" ? (
+							{leave ? null : page === "invite" ? (
 								<AcceptInvitation ru={lang === "ru"} />
-							) : !admin && page && catalog ? (
-								catalog(lang === "ru", page)
 							) : page === "settings" && known?.length ? (
 								waiting ? null : (
 									<StorePage
@@ -546,9 +543,7 @@ export function mount(
 										retry={() => void stores.refetch()}
 									/>
 								)
-							) : admin &&
-								page &&
-								!["home", "create", "menu"].includes(page) ? (
+							) : page && !["home", "create", "menu"].includes(page) ? (
 								<Workspace
 									key={page + (store?.store_id ?? "")}
 									page={page}
@@ -557,17 +552,7 @@ export function mount(
 									store={store}
 									waiting={waiting}
 								/>
-							) : (
-								page &&
-								!["home", "create", "menu"].includes(page) && (
-									<div className="flex min-h-60 flex-col items-center justify-center gap-3 rounded-md border border-divider bg-panel p-6 text-center text-muted">
-										<span className="rounded-full bg-accent-soft p-4 text-link">
-											<NavIcon name={page} />
-										</span>
-										<p>{t.empty}</p>
-									</div>
-								)
-							)}
+							) : null}
 						</div>
 					</main>
 				</div>

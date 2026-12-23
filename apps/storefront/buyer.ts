@@ -27,6 +27,9 @@ export class BuyerError extends Error {
 	}
 }
 
+export const asError = (e: unknown) =>
+	e instanceof BuyerError ? e : new BuyerError(500);
+
 /** A stalled connection fails after 20 seconds, so the buyer can retry. */
 async function send(path: string, init: RequestInit) {
 	const limit = new AbortController();
@@ -116,7 +119,13 @@ export type Shop = {
 	open: boolean;
 	require_name: boolean;
 	require_phone: boolean;
-	delivery: { zones: { zone: string; fee_minor: string }[] } | null;
+	delivery: {
+		zones: { zone: string; fee_minor: string }[];
+		/** Fee when the store has no zones. */
+		flat_minor?: string;
+		/** Goods total with free delivery. Zero disables it. */
+		free_from_minor?: string;
+	} | null;
 	name?: string;
 	/** Empty until the seller saves the storefront settings. */
 	color?: string;

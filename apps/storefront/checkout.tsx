@@ -1,0 +1,324 @@
+import { Check, Store, Truck } from "@tezroq/ui/buyer-controls";
+import { BottomBar } from "@tezroq/ui/shop-shell";
+import { Action } from "@tezroq/ui/storefront";
+import { type ReactNode, useRef, useState } from "react";
+import { canOrder, type Shop } from "./buyer";
+import {
+	amount,
+	type Form,
+	heading,
+	type Line,
+	money,
+	type Props,
+	panel,
+	total,
+} from "./purchase";
+
+/** Same rule as NormalizePhone on the server: nine local digits or an international number. */
+function validPhone(text: string) {
+	const digits = text.trim().replace(/[\s()-]/g, "");
+	if (/^(\+|00)?998/.test(digits) && !/^\d{9}$/.test(digits))
+		return /^(\+|00)?998\d{9}$/.test(digits);
+	return /^(\d{9}|(\+|00)[1-9]\d{6,14})$/.test(digits);
+}
+
+/** The store can close delivery after the buyer selects it. */
+export const delivers = (form: Form, store?: Shop) =>
+	form.delivery && store?.delivery !== null;
+/** Expected fee. The server gives the final one on the last step. */
+export function deliveryFee(form: Form, lines: Line[], store?: Shop) {
+	const rates = store?.delivery;
+	if (!rates || !form.delivery) return 0n;
+	const free = BigInt(rates.free_from_minor ?? "0");
+	if (free > 0n && total(lines) >= free) return 0n;
+	const zone = rates.zones.find((z) => z.zone === form.zone);
+	if (rates.zones.length) return BigInt(zone?.fee_minor ?? "0");
+	return BigInt(rates.flat_minor ?? "0");
+}
+
+type TextKey = "name" | "phone" | "recipient" | "recipientPhone" | "address";
+const label = "text-[15px]/5 font-semibold";
+const control =
+	"block w-full min-w-0 rounded-md border-[1.5px] border-border bg-panel px-4 text-base text-ink outline-none scroll-mb-48 placeholder:text-muted focus:border-ink focus:ring-1 focus:ring-ink aria-invalid:border-danger";
+
+export function Checkout({ basket, ru, go, store }: Props) {
+	const { lines, form } = basket;
+	const [tried, setTried] = useState(false);
+	const element = useRef<HTMLFormElement>(null);
+	const zones = store?.delivery?.zones ?? [];
+	const delivery = delivers(form, store);
+	const needName = store?.require_name ?? true;
+	const needPhone = !store || store.require_phone || (delivery && !form.other);
+	const wrong: Record<TextKey | "zone", boolean> = {
+		name: needName && !form.name.trim(),
+		phone: form.phone.trim() ? !validPhone(form.phone) : needPhone,
+		recipient: form.other && !form.recipient.trim(),
+		recipientPhone: form.other && !validPhone(form.recipientPhone),
+		zone:
+			delivery && zones.length > 0 && !zones.some((z) => z.zone === form.zone),
+		address: delivery && !form.address.trim(),
+	};
+	function change(patch: Partial<Form>) {
+		basket.setChecked(false);
+		basket.setForm({ ...form, ...patch });
+	}
+	const error = (id: string, text: string) => (
+		<span id={id + "-error"} role="alert" className="text-sm text-danger">
+			{text}
+		</span>
+	);
+	function field(
+		key: TextKey,
+		text: string,
+		{ tel = false, optional = false, complete = "off", placeholder = "" } = {},
+	) {
+		const bad = tried && wrong[key];
+		return (
+			<div className="grid gap-1.5">
+				<label htmlFor={key} className={label}>
+					{text}
+					{optional && (
+						<span className="font-normal text-muted">
+							{ru ? " (необязательно)" : " (ixtiyoriy)"}
+						</span>
+					)}
+				</label>
+				<input
+					id={key}
+					type={tel ? "tel" : "text"}
+					autoComplete={complete}
+					placeholder={tel ? "+998 90 123 45 67" : placeholder}
+					maxLength={tel ? 21 : 220}
+					required={!optional}
+					aria-invalid={bad}
+					aria-describedby={bad ? key + "-error" : undefined}
+					className={control + " h-13"}
+					value={form[key]}
+					onChange={(e) => change({ [key]: e.target.value })}
+				/>
+				{bad &&
+					error(
+						key,
+						tel
+							? ru
+								? "В номере телефона должно быть 9 цифр."
+								: "Telefon raqami 9 ta raqamdan iborat bo‘lishi kerak."
+							: key === "address"
+								? ru
+									? "Укажите адрес."
+									: "Manzilni yozing."
+								: ru
+									? "Укажите имя."
+									: "Ismni yozing.",
+					)}
+			</div>
+		);
+	}
+	const way = (value: boolean, icon: ReactNode, text: string) => (
+		<button
+			type="button"
+			disabled={value && store?.delivery === null}
+			aria-pressed={delivery === value}
+			className="flex min-h-26 cursor-pointer flex-col justify-between gap-3.5 rounded-[18px] bg-panel-sunken p-3.5 text-start font-semibold motion-safe:transition-[background-color,color,scale] motion-safe:duration-200 motion-safe:enabled:active:scale-96 disabled:cursor-default disabled:text-muted aria-pressed:bg-accent aria-pressed:text-on-accent"
+			onClick={() => change({ delivery: value })}
+		>
+			{icon}
+			{text}
+		</button>
+	);
+	return (
+		<form
+			ref={element}
+			id="checkout"
+			noValidate
+			className="grid gap-3"
+			onSubmit={(e) => {
+				e.preventDefault();
+				if (Object.values(wrong).some(Boolean)) {
+					setTried(true);
+					// The marks appear with the next render.
+					requestAnimationFrame(() => {
+						const first = element.current?.querySelector<HTMLElement>(
+							"[aria-invalid=true]",
+						);
+						first?.scrollIntoView({ block: "center" });
+						(first?.querySelector("input") ?? first)?.focus({
+							preventScroll: true,
+						});
+					});
+					return;
+				}
+				basket.setForm({ ...form, delivery });
+				basket.setChecked(true);
+				go("/confirm");
+			}}
+		>
+			{store?.open === false && (
+				<p
+					role="alert"
+					className="m-0 rounded-md bg-warning-soft px-4 py-3.5 font-medium text-warning"
+				>
+					{ru
+						? "Магазин сейчас закрыт. Данные можно заполнить, а заказ отправить, когда магазин откроется."
+						: "Do‘kon hozir yopiq. Ma’lumotni to‘ldirib qo‘ysangiz bo‘ladi, buyurtma do‘kon ochilganda yuboriladi."}
+				</p>
+			)}
+			<section className={panel + " gap-3.5"}>
+				<h2 className={heading}>{ru ? "Контактные данные" : "Kontakt"}</h2>
+				{field("name", ru ? "Ваше имя" : "Ismingiz", {
+					complete: "name",
+					optional: !needName,
+				})}
+				{field("phone", ru ? "Телефон" : "Telefon", {
+					tel: true,
+					complete: "tel",
+					optional: !needPhone,
+				})}
+				<label className="flex min-h-(--size-tap) cursor-pointer items-center gap-3 font-medium">
+					<input
+						type="checkbox"
+						className="peer sr-only"
+						checked={form.other}
+						onChange={(e) => change({ other: e.target.checked })}
+					/>
+					<span
+						aria-hidden="true"
+						className="grid size-6.5 shrink-0 place-items-center rounded-[8px] border-2 border-border text-transparent peer-checked:border-accent peer-checked:bg-accent peer-checked:text-on-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus"
+					>
+						<Check size={16} strokeWidth={3.5} />
+					</span>
+					{ru ? "Заказ получит другой человек" : "Boshqa odam qabul qiladi"}
+				</label>
+				{form.other && (
+					<>
+						{field(
+							"recipient",
+							ru ? "Имя получателя" : "Qabul qiluvchining ismi",
+						)}
+						{field(
+							"recipientPhone",
+							ru ? "Телефон получателя" : "Qabul qiluvchining telefoni",
+							{ tel: true },
+						)}
+					</>
+				)}
+			</section>
+			<section className={panel + " gap-3.5"}>
+				<h2 className={heading}>
+					{ru ? "Как вы получите заказ?" : "Qanday olasiz?"}
+				</h2>
+				<div className="grid grid-cols-2 gap-2.5">
+					{way(
+						false,
+						<Store aria-hidden="true" size={26} strokeWidth={1.75} />,
+						ru ? "Самовывоз" : "Olib ketish",
+					)}
+					{way(
+						true,
+						<Truck aria-hidden="true" size={26} strokeWidth={1.75} />,
+						ru ? "Доставка" : "Yetkazish",
+					)}
+				</div>
+				{store?.delivery === null && (
+					<p className="m-0 text-[15px]/5.5 text-muted">
+						{ru
+							? "Магазин сейчас не доставляет заказы. Забрать заказ нужно самостоятельно."
+							: "Do‘kon hozir yetkazib bermaydi. Buyurtmani o‘zingiz olib ketasiz."}
+					</p>
+				)}
+				{delivery && zones.length > 0 && (
+					<div
+						role="radiogroup"
+						aria-labelledby="zone"
+						aria-required="true"
+						aria-invalid={tried && wrong.zone}
+						aria-describedby={tried && wrong.zone ? "zone-error" : undefined}
+						className="grid gap-1"
+					>
+						<span id="zone" className={label}>
+							{ru ? "Зона доставки" : "Yetkazish hududi"}
+						</span>
+						{zones.map((z) => (
+							<label
+								key={z.zone}
+								className="flex min-h-13 cursor-pointer items-center gap-3 border-b border-divider py-2"
+							>
+								<input
+									type="radio"
+									name="zone"
+									value={z.zone}
+									checked={form.zone === z.zone}
+									className="peer sr-only"
+									onChange={() => change({ zone: z.zone })}
+								/>
+								<span
+									aria-hidden="true"
+									className="size-6 shrink-0 rounded-full border-2 border-border peer-checked:border-8 peer-checked:border-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus motion-safe:transition-[border-width] motion-safe:duration-200"
+								/>
+								<span className="min-w-0 flex-1">{z.zone}</span>
+								<span className={amount + " font-semibold"}>
+									{money(BigInt(z.fee_minor), ru)}
+								</span>
+							</label>
+						))}
+						{tried &&
+							wrong.zone &&
+							error(
+								"zone",
+								ru ? "Выберите зону доставки." : "Hududni tanlang.",
+							)}
+					</div>
+				)}
+				{delivery &&
+					field("address", ru ? "Адрес доставки" : "Yetkazish manzili", {
+						complete: "street-address",
+						placeholder: ru ? "Улица, дом, квартира" : "Ko‘cha, uy, xonadon",
+					})}
+			</section>
+			{store?.comment && (
+				<section className={panel + " gap-2"}>
+					<div className="flex justify-between gap-4">
+						<label htmlFor="comment" className={label}>
+							{ru ? "Комментарий к заказу" : "Buyurtmaga izoh"}
+						</label>
+						<span className="text-sm text-muted tabular-nums">
+							{form.comment.length} / 300
+						</span>
+					</div>
+					<textarea
+						id="comment"
+						rows={3}
+						maxLength={300}
+						placeholder={
+							ru
+								? "Например, позвоните заранее"
+								: "Masalan, qo‘ng‘iroq qilib keling"
+						}
+						className={control + " resize-none py-3"}
+						value={form.comment}
+						onChange={(e) => change({ comment: e.target.value })}
+					/>
+				</section>
+			)}
+			<p className="m-0 px-1 text-[15px]/5.5 text-muted">
+				{canOrder
+					? ru
+						? "Об оплате магазин договорится с вами после заказа."
+						: "To‘lovni do‘kon buyurtmadan keyin kelishadi."
+					: ru
+						? "В черновике оплата не производится."
+						: "Qoralama uchun to‘lov olinmaydi."}
+			</p>
+			<BottomBar>
+				<Action type="submit" form="checkout">
+					<span>
+						{ru ? "Продолжить" : "Davom etish"} ·{" "}
+						<span className={amount}>
+							{money(total(lines) + deliveryFee(form, lines, store), ru)}
+						</span>
+					</span>
+				</Action>
+			</BottomBar>
+		</form>
+	);
+}

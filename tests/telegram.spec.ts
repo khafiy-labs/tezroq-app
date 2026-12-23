@@ -28,9 +28,9 @@ test("storefront follows Telegram: theme, safe area, back and settings", async (
 		expect.arrayContaining([
 			"expand",
 			"disableVerticalSwipes",
-			"header #15161a",
-			"background #15161a",
-			"bottomBar #1e2026",
+			"header #0f1013",
+			"background #0f1013",
+			"bottomBar #1c1e23",
 			"settings.show",
 		]),
 	);
@@ -40,7 +40,7 @@ test("storefront follows Telegram: theme, safe area, back and settings", async (
 	const top = await page
 		.locator("#root > div")
 		.evaluate((el) => getComputedStyle(el).paddingTop);
-	expect(Number.parseFloat(top)).toBeGreaterThanOrEqual(47 + 16);
+	expect(Number.parseFloat(top)).toBeGreaterThanOrEqual(47 + 12);
 	await expect(
 		page.getByRole("button", { name: "Qorong‘i rejim" }),
 	).toHaveCount(0);
@@ -60,7 +60,7 @@ test("storefront follows Telegram: theme, safe area, back and settings", async (
 	);
 	const sheet = page.getByRole("dialog", { name: "Sozlamalar" });
 	await expect(sheet).toBeVisible();
-	await sheet.getByLabel("Til").selectOption("ru");
+	await sheet.getByRole("button", { name: "Русский" }).click();
 	await expect(html).toHaveAttribute("lang", "ru");
 	const translated = page.getByRole("dialog", { name: "Настройки" });
 	await translated.getByRole("button", { name: "Закрыть" }).click();
@@ -75,7 +75,7 @@ test("storefront follows Telegram: theme, safe area, back and settings", async (
 		tg.__tg.emit("themeChanged");
 	});
 	await expect(html).toHaveAttribute("data-theme", "light");
-	expect(await last(page, "header ")).toBe("header #f5f6f8");
+	expect(await last(page, "header ")).toBe("header #eceef1");
 	await page.screenshot({ path: test.info().outputPath("telegram-light.png") });
 });
 
@@ -118,6 +118,7 @@ test("outside Telegram nothing changes", async ({ page }) => {
 	await expect(
 		page.getByRole("button", { name: "Qorong‘i rejim" }),
 	).toBeVisible();
-	await expect(page.getByLabel("Til")).toBeVisible();
+	await expect(page.getByRole("button", { name: "Til" })).toBeVisible();
+	await expect(page.getByRole("img", { name: "Tijoratchi" })).toBeVisible();
 	expect(errors).toEqual([]);
 });

@@ -40,9 +40,12 @@ for (const width of [360, 390, 768, 1440]) {
 		await fits();
 		await page.getByLabel("Ko‘paytirish").click();
 		await page.getByText("Savatchaga qo‘shish").click();
+		await expect(page.getByText("Savatchaga qo‘shildi")).toBeVisible();
+		await fits();
+		await page.getByText("Savatchani ochish").click();
 		await expect(page.getByText(/250\s000/).first()).toBeVisible();
 		await fits();
-		await page.getByText("Rasmiylashtirish").click();
+		await page.getByRole("button", { name: "Rasmiylashtirish" }).click();
 		await page.getByLabel("Ismingiz").fill("Test");
 		await page.getByLabel("Telefon").fill("+998 90 123 45 67");
 		await page.getByRole("button", { name: "Yetkazish" }).click();
@@ -50,16 +53,18 @@ for (const width of [360, 390, 768, 1440]) {
 		await fits();
 		price = "12900000";
 		await page.getByText(/Davom etish/).click();
+		await expect(page.getByRole("alert")).toContainText(/129\s000/);
+		await fits();
+		// The buyer stays on the last step with the new price.
 		await page.getByText("Savatchani yangilash").click();
-		await page.getByText("Rasmiylashtirish").click();
-		await page.getByText(/Davom etish/).click();
+		await expect(page.getByRole("alert")).toHaveCount(0);
 		await page.getByText("Qoralamani saqlash").click();
-		await expect(page.getByText("Qoralama saqlandi")).toBeVisible();
+		await expect(page.getByRole("heading", { name: "Qoralama" })).toBeVisible();
 		await fits();
 		expect(
 			await page.evaluate(() => JSON.stringify(sessionStorage)),
 		).not.toContain("Test manzil");
-		await page.getByRole("link", { name: "Buyurtmalarim" }).click();
+		await page.getByRole("button", { name: "Buyurtmalarim" }).click();
 		await page.reload();
 		await page.getByRole("button", { name: /Qoralama .*Atlas/ }).click();
 		await page.getByText("Savatchaga qaytarish").click();

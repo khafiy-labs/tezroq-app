@@ -60,10 +60,9 @@ test("links only read public products without credentials", async ({
 		"/photo-full.png",
 	);
 	await expect(page.getByRole("status")).toHaveText(/249\s000\sso‘m dan/);
-	await expect(page.getByRole("link", { name: "Katalog" })).toHaveAttribute(
-		"href",
-		"/?startapp=atlas-chilonzor",
-	);
+	await expect(
+		page.getByRole("link", { name: "Do‘konga qaytish" }),
+	).toHaveAttribute("href", "/?startapp=atlas-chilonzor");
 	await page.getByText("XL").click();
 	await expect(page.getByRole("status")).toHaveText(/^279\s000\sso‘m$/);
 	await page.goto(

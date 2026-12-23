@@ -1,19 +1,27 @@
-import { Button } from "@tezroq/ui/button";
-import { Check, ChevronRight, ShoppingBag } from "@tezroq/ui/buyer-controls";
-import { StatusBadge, toneOf } from "@tezroq/ui/components";
-import { PriceBreakdown } from "@tezroq/ui/order";
-import { haptic } from "@tezroq/ui/telegram";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { ReceiptText, WifiOff } from "@tezroq/ui/buyer-controls";
+import { PageTitle } from "@tezroq/ui/shop-shell";
+import { Skeleton } from "@tezroq/ui/states";
+import { Action, Message, quietAction } from "@tezroq/ui/storefront";
+import { type ReactNode, useEffect, useState } from "react";
 import {
-	BuyerError,
+	asError,
+	type BuyerError,
 	buyerRequest,
 	openedOrder,
 	openOrder,
-	placeOrder,
 } from "./buyer";
-import { bar, money, panel, row, type useBasket } from "./purchase";
+import { problemText } from "./problems";
+import {
+	amount,
+	heading,
+	money,
+	namesOf,
+	OrderCard,
+	panel,
+	row,
+	shortTime,
+} from "./purchase";
 
-type Basket = ReturnType<typeof useBasket>;
 type Common = { slug: string; ru: boolean; go: (path: string) => void };
 type Line = {
 	variant_id: string;
@@ -37,265 +45,93 @@ type Detail = Omit<Order, "created_at"> & {
 	comment?: string | null;
 	history: { status: string; at: string }[] | null;
 };
-type Quote = {
-	pricing_revision: string;
-	merchandise_minor: string;
-	delivery_minor: string;
-	total_minor: string;
-	advance_minor: string;
-};
 
 const statuses: Record<string, [string, string]> = {
-	pending: ["Do‘kon tasdig‘i kutilmoqda", "Ожидает подтверждения"],
+	pending: ["Do‘kon tasdig‘i kutilmoqda", "Ожидает подтверждения магазина"],
 	confirmed: ["Tasdiqlandi", "Подтверждён"],
 	processing: ["Tayyorlanmoqda", "Готовится"],
 	ready: ["Tayyor", "Готов"],
-	completed: ["Yakunlandi", "Выполнен"],
+	completed: ["Yakunlandi", "Завершён"],
 	cancelled: ["Bekor qilindi", "Отменён"],
+};
+const hints: Record<string, [string, string]> = {
+	pending: [
+		"Do‘kon buyurtmani ko‘rib chiqadi va siz bilan bog‘lanadi.",
+		"Магазин рассмотрит заказ и свяжется с вами.",
+	],
+	confirmed: ["Do‘kon buyurtmani qabul qildi.", "Магазин принял заказ."],
+	processing: [
+		"Do‘kon buyurtmangizni yig‘yapti.",
+		"Магазин собирает ваш заказ.",
+	],
+	ready: ["Buyurtmani olib ketishingiz mumkin.", "Заказ можно забрать."],
+	completed: ["Xaridingiz uchun rahmat.", "Спасибо за покупку."],
+	cancelled: [
+		"Savol bo‘lsa, do‘kon bilan bog‘laning.",
+		"Если есть вопросы, свяжитесь с магазином.",
+	],
+};
+const flow = ["pending", "confirmed", "processing", "ready", "completed"];
+const tones: Record<string, "warning" | "muted" | "danger"> = {
+	pending: "warning",
+	completed: "muted",
+	cancelled: "danger",
 };
 const statusText = (status: string, ru: boolean) =>
 	statuses[status]?.[ru ? 1 : 0] ?? status;
-const time = (value: string, ru: boolean) =>
-	new Date(value).toLocaleString(ru ? "ru" : "uz");
-const uzs = (amount_minor: string) => ({
-	amount_minor,
-	currency: "UZS" as const,
-});
+const time = (value: string) => shortTime(new Date(value));
 
-const problems: Record<string, [string, string]> = {
-	STORE_CLOSED: [
-		"Do‘kon hozir buyurtma qabul qilmayapti.",
-		"Магазин сейчас не принимает заказы.",
-	],
-	PRICE_CHANGED: [
-		"Narx yoki do‘kon shartlari o‘zgardi. Yangi summani tekshiring.",
-		"Цена или условия магазина изменились. Проверьте новую сумму.",
-	],
-	PRODUCT_UNAVAILABLE: [
-		"Mahsulotlardan biri sotuvda yo‘q. Savatchani tekshiring.",
-		"Одного из товаров нет в продаже. Проверьте корзину.",
-	],
-	INSUFFICIENT_STOCK: [
-		"Mahsulot yetarli emas. Savatchadagi sonini kamaytiring.",
-		"Товара не хватает. Уменьшите количество в корзине.",
-	],
-	INVALID_FIELD: [
-		"Kontakt yoki yetkazish ma’lumotini tekshiring.",
-		"Проверьте контакт и данные доставки.",
-	],
-	TOO_MANY_ORDERS: [
-		"Tasdiqlanmagan buyurtmalaringiz ko‘p. Do‘kon javobini kuting.",
-		"У вас много неподтверждённых заказов. Дождитесь ответа магазина.",
-	],
-};
-function problemText(error: BuyerError, ru: boolean) {
-	const known = problems[error.code];
-	if (known) return known[ru ? 1 : 0];
-	if (error.status === 401)
-		return ru
-			? "Сессия закончилась. Закройте Mini App и откройте ссылку снова."
-			: "Sessiya tugadi. Mini App’ni yopib, havolani qayta oching.";
-	if (error.status === 0)
-		return ru
-			? "Нет ответа. Проверьте интернет и повторите."
-			: "Javob kelmadi. Internetni tekshirib, qayta urining.";
-	return ru
-		? "Не удалось выполнить запрос. Повторите чуть позже."
-		: "So‘rov bajarilmadi. Birozdan keyin qayta urining.";
-}
-const asError = (e: unknown) =>
-	e instanceof BuyerError ? e : new BuyerError(500);
-
-function Problem({
+function LoadError({
+	title,
 	error,
 	ru,
 	retry,
-	children,
 }: {
+	title: string;
 	error: BuyerError;
 	ru: boolean;
-	retry?: () => void;
-	children?: React.ReactNode;
+	retry: () => void;
 }) {
 	return (
-		<div
-			role="alert"
-			className="grid gap-3 rounded-md bg-danger-soft p-4 text-danger"
-		>
-			{problemText(error, ru)}
-			{children}
-			{retry && (
-				<Button variant="secondary" onClick={retry}>
-					{ru ? "Повторить" : "Qayta urinish"}
-				</Button>
-			)}
-		</div>
+		<Message
+			problem
+			icon={WifiOff}
+			title={title}
+			text={problemText(error, ru)}
+			action={
+				// A new session needs a new start of the Mini App.
+				error.status !== 401 && (
+					<Action className="mt-1.5 px-7" onClick={retry}>
+						{ru ? "Попробовать снова" : "Qayta urinish"}
+					</Action>
+				)
+			}
+		/>
 	);
 }
-
-/** Shows the server total and sends the order. `ready` means the basket prices are current. */
-export function Submit({
-	basket,
-	slug,
-	ru,
-	go,
-	ready,
-}: Common & { basket: Basket; ready: boolean }) {
-	const { lines, form } = basket;
-	const [quote, setQuote] = useState<Quote>();
-	const [error, setError] = useState<BuyerError>();
-	const [attempt, setAttempt] = useState(0);
-	const [busy, setBusy] = useState(false);
-	const sending = useRef(false);
-	const order = useMemo(
-		() => ({
-			lines: lines.map((l) => ({
-				variant_id: l.variant,
-				quantity: String(l.qty),
-			})),
-			name: form.name,
-			phone: form.phone,
-			delivery: form.delivery
-				? { address: form.address, zone: form.zone }
-				: undefined,
-			recipient: form.other
-				? { name: form.recipient, phone: form.recipientPhone }
-				: undefined,
-			comment: form.comment.trim() || undefined,
-		}),
-		[lines, form],
-	);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: a new attempt repeats the preview
-	useEffect(() => {
-		if (!ready) return;
-		let live = true;
-		setQuote(undefined);
-		buyerRequest<Quote>("shop/" + slug + "/checkout/preview", {
-			body: JSON.stringify(order),
-		})
-			.then((q) => live && setQuote(q))
-			.catch((e) => live && setError(asError(e)));
-		return () => {
-			live = false;
-		};
-	}, [ready, order, slug, attempt]);
-	async function submit() {
-		// A second tap can come before the button is disabled.
-		if (!quote || sending.current) return;
-		sending.current = true;
-		setBusy(true);
-		setError(undefined);
-		try {
-			await placeOrder(
-				slug,
-				JSON.stringify({ ...order, pricing_revision: quote.pricing_revision }),
-			);
-			haptic.success();
-			basket.clear();
-			go("/status");
-		} catch (e) {
-			haptic.error();
-			setError(asError(e));
-			// Only a lost answer may be repeated as it is.
-			if (asError(e).status !== 0) setQuote(undefined);
-		} finally {
-			sending.current = false;
-			setBusy(false);
-		}
-	}
-	const short = error?.fields.flatMap((f) => {
-		const line = lines.find((l) => l.variant === f.variant_id);
-		return line ? [{ line, available: f.available ?? "0" }] : [];
-	});
+function Loading({ ru, count }: { ru: boolean; count: number }) {
+	const bar = "rounded-full bg-(--placeholder)";
 	return (
 		<>
-			{quote ? (
-				<PriceBreakdown
-					locale={ru ? "ru" : "uz"}
-					lines={[
-						{
-							label: ru ? "Товары" : "Mahsulotlar",
-							amount: uzs(quote.merchandise_minor),
-						},
-						{
-							label: ru ? "Доставка" : "Yetkazish",
-							amount: uzs(quote.delivery_minor),
-							sign: "+",
-						},
-					]}
-					totalLabel={ru ? "Итого" : "Jami"}
-					total={uzs(quote.total_minor)}
-					split={
-						quote.advance_minor === "0"
-							? undefined
-							: [
-									{
-										label: ru ? "Предоплата" : "Avans",
-										amount: uzs(quote.advance_minor),
-									},
-								]
-					}
-				/>
-			) : (
-				ready &&
-				!error && (
-					<output>{ru ? "Расчёт суммы…" : "Summa hisoblanmoqda…"}</output>
-				)
-			)}
-			{error && (
-				<Problem
-					error={error}
-					ru={ru}
-					retry={
-						quote || error.status === 401
-							? undefined
-							: () => {
-									setError(undefined);
-									setAttempt((n) => n + 1);
-								}
-					}
-				>
-					{short?.map(({ line, available }) => (
-						<span key={line.variant}>
-							{line.name} · {line.option} ·{" "}
-							{ru ? "доступно " + available : available + " dona bor"}
-						</span>
-					))}
-				</Problem>
-			)}
-			<p className="rounded-md bg-accent-soft p-4 type-small text-link">
-				{ru
-					? "Оплата в приложении не производится. Магазин подтвердит заказ и согласует оплату."
-					: "Ilovada to‘lov olinmaydi. Do‘kon buyurtmani tasdiqlaydi va to‘lovni kelishadi."}
-			</p>
-			<div className={bar}>
-				<Button
-					size="block"
-					disabled={!ready || !quote || busy}
-					aria-busy={busy}
-					onClick={() => void submit()}
-				>
-					<Check size={19} />
-					{busy
-						? ru
-							? "Отправка…"
-							: "Yuborilmoqda…"
-						: ru
-							? "Отправить заказ"
-							: "Buyurtma berish"}
-				</Button>
-			</div>
+			<output className="sr-only">{ru ? "Загрузка…" : "Yuklanmoqda…"}</output>
+			{Array.from({ length: count }, (_, i) => (
+				// biome-ignore lint/suspicious/noArrayIndexKey: the placeholders never move
+				<div key={i} className={panel + " gap-3"}>
+					<Skeleton className={bar + " h-6.5 w-[45%]"} />
+					<Skeleton className={bar + " h-3.5"} />
+					<Skeleton className={bar + " h-3.5 w-3/5"} />
+				</div>
+			))}
 		</>
 	);
 }
 
-function Badge({ status, ru }: { status: string; ru: boolean }) {
-	return (
-		<StatusBadge tone={toneOf(status)}>{statusText(status, ru)}</StatusBadge>
-	);
-}
-
-export function OrderHistory({ slug, ru, go }: Common) {
+export function OrderHistory({
+	slug,
+	ru,
+	go,
+	home,
+}: Common & { home: ReactNode }) {
 	const [orders, setOrders] = useState<Order[]>();
 	const [next, setNext] = useState<string | null>(null);
 	const [error, setError] = useState<BuyerError>();
@@ -325,63 +161,151 @@ export function OrderHistory({ slug, ru, go }: Common) {
 	useEffect(() => {
 		void read(null);
 	}, [slug]);
+	if (!orders && error)
+		return (
+			<LoadError
+				title={ru ? "Заказы не загрузились" : "Buyurtmalar yuklanmadi"}
+				error={error}
+				ru={ru}
+				retry={() => void read(null)}
+			/>
+		);
+	if (orders?.length === 0)
+		return (
+			<Message
+				icon={ReceiptText}
+				title={ru ? "Заказов пока нет." : "Hali buyurtma yo‘q."}
+				text={
+					ru
+						? "Ваш первый заказ появится здесь."
+						: "Birinchi buyurtmangiz shu yerda ko‘rinadi."
+				}
+				action={home}
+			/>
+		);
 	return (
 		<>
+			<PageTitle>{ru ? "Мои заказы" : "Buyurtmalarim"}</PageTitle>
+			{!orders && <Loading ru={ru} count={4} />}
 			{orders?.map((order) => (
-				<button
-					type="button"
+				<OrderCard
 					key={order.order_id}
-					className={panel + " cursor-pointer text-start hover:border-accent"}
-					onClick={() => {
+					tone={tones[order.status] ?? "success"}
+					status={statusText(order.status, ru)}
+					names={namesOf(order.lines ?? [])}
+					date={time(order.created_at)}
+					sum={money(BigInt(order.total_minor), ru)}
+					onOpen={() => {
 						openOrder(order.order_id);
 						go("/status");
 					}}
-				>
-					<span className={row}>
-						<Badge status={order.status} ru={ru} />
-						<ChevronRight size={19} />
-					</span>
-					<span className="line-clamp-2">
-						{order.lines?.map((l) => l.name + " × " + l.quantity).join(", ")}
-					</span>
-					<span className={row}>
-						<span className="type-small text-muted">
-							{time(order.created_at, ru)}
-						</span>
-						<strong>{money(BigInt(order.total_minor), ru)}</strong>
-					</span>
-				</button>
+				/>
 			))}
-			{orders?.length === 0 && (
-				<p className={panel}>
-					{ru ? "Заказов пока нет." : "Hali buyurtma yo‘q."}
+			{error && (
+				<p role="alert" className="m-0 px-1 text-danger">
+					{problemText(error, ru)}
 				</p>
 			)}
-			{error ? (
-				<Problem
-					error={error}
-					ru={ru}
-					retry={() => void read(orders ? next : null)}
-				/>
-			) : !orders ? (
-				<output>{ru ? "Загрузка…" : "Yuklanmoqda…"}</output>
-			) : (
-				next && (
-					<Button
-						variant="secondary"
-						disabled={busy}
-						onClick={() => void read(next)}
-					>
-						{ru ? "Показать ещё" : "Yana ko‘rsatish"}
-					</Button>
-				)
+			{orders && next && (
+				<Action
+					className={quietAction}
+					busy={busy}
+					onClick={() => void read(next)}
+				>
+					{error
+						? ru
+							? "Попробовать снова"
+							: "Qayta urinish"
+						: ru
+							? "Показать ещё"
+							: "Yana ko‘rsatish"}
+				</Action>
 			)}
 		</>
 	);
 }
 
+/** Past changes with their time, then the steps that are still ahead. */
+function Timeline({ order, ru }: { order: Detail; ru: boolean }) {
+	const past = order.history ?? [];
+	const ahead = flow.includes(order.status)
+		? flow.slice(flow.indexOf(order.status) + 1)
+		: [];
+	const steps = [
+		...past,
+		...ahead.map((status) => ({ status, at: undefined })),
+	];
+	return (
+		<ol className="m-0 list-none p-0">
+			{steps.map(({ status, at }, i) => {
+				const now = i === past.length - 1;
+				const last = i === steps.length - 1;
+				return (
+					<li
+						key={status + at}
+						aria-current={now ? "step" : undefined}
+						className="flex gap-3.5"
+					>
+						<span
+							aria-hidden="true"
+							className="flex shrink-0 flex-col items-center"
+						>
+							<span
+								className={
+									"size-5.5 rounded-full " +
+									(now
+										? "border-6 " +
+											(status === "cancelled"
+												? "border-danger"
+												: "border-accent")
+										: at
+											? "bg-ink"
+											: "border-2 border-border")
+								}
+							/>
+							{!last && (
+								<span
+									className={
+										"w-0.5 flex-1 " +
+										(i < past.length - 1 ? "bg-ink" : "bg-divider")
+									}
+								/>
+							)}
+						</span>
+						<span className={"grid flex-1 " + (last ? "" : "pb-3.5")}>
+							<span
+								className={
+									"leading-5.5 " +
+									(now ? "font-bold" : "font-medium") +
+									(at ? "" : " text-muted")
+								}
+							>
+								{status === "pending" && !now
+									? ru
+										? "Отправлен"
+										: "Yuborildi"
+									: statusText(status, ru)}
+							</span>
+							{at && (
+								<span className="text-sm text-muted tabular-nums">
+									{time(at)}
+								</span>
+							)}
+						</span>
+					</li>
+				);
+			})}
+		</ol>
+	);
+}
+
 const refreshEvery = 15_000;
-export function OrderStatus({ slug, ru }: Omit<Common, "go">) {
+export function OrderStatus({
+	slug,
+	ru,
+	go,
+	shopName,
+}: Common & { shopName?: string }) {
 	const [id] = useState(openedOrder);
 	const [order, setOrder] = useState<Detail>();
 	const [error, setError] = useState<BuyerError>();
@@ -411,60 +335,92 @@ export function OrderStatus({ slug, ru }: Omit<Common, "go">) {
 	}, [id, slug, done, attempt]);
 	if (!id || error?.status === 404)
 		return (
-			<section className={panel + " justify-items-center py-10 text-center"}>
-				<ShoppingBag size={28} />
-				<strong>{ru ? "Заказ не найден" : "Buyurtma topilmadi"}</strong>
-			</section>
+			<Message
+				icon={ReceiptText}
+				title={ru ? "Заказ не найден" : "Buyurtma topilmadi"}
+				text={
+					ru
+						? "Возможно, ссылка устарела. Откройте список заказов."
+						: "Havola eskirgan bo‘lishi mumkin. Buyurtmalar ro‘yxatini oching."
+				}
+				action={
+					<Action className="mt-1.5 px-7" onClick={() => go("/history")}>
+						{ru ? "Мои заказы" : "Buyurtmalarim"}
+					</Action>
+				}
+			/>
 		);
+	if (!order)
+		return error ? (
+			<LoadError
+				title={ru ? "Заказ не загрузился" : "Buyurtma yuklanmadi"}
+				error={error}
+				ru={ru}
+				retry={() => {
+					setError(undefined);
+					setAttempt((n) => n + 1);
+				}}
+			/>
+		) : (
+			<Loading ru={ru} count={2} />
+		);
+	const place = order.delivery ? order.address : shopName;
 	return (
 		<>
 			{error && (
-				<Problem error={error} ru={ru} retry={() => setAttempt((n) => n + 1)} />
+				<p
+					role="alert"
+					className="m-0 rounded-md bg-danger-soft px-4 py-3.5 text-danger"
+				>
+					{problemText(error, ru)}
+				</p>
 			)}
-			{!order ? (
-				!error && <output>{ru ? "Загрузка…" : "Yuklanmoqda…"}</output>
-			) : (
-				<>
-					<section className={panel}>
-						<div className={row}>
-							<strong>
-								{ru ? "Заказ" : "Buyurtma"} #{order.order_id.slice(-8)}
-							</strong>
-							<Badge status={order.status} ru={ru} />
-						</div>
-						<ol className="m-0 grid list-none gap-2 p-0">
-							{order.history?.map((h) => (
-								<li key={h.status + h.at} className={row + " type-small"}>
-									{statusText(h.status, ru)}
-									<span className="text-muted">{time(h.at, ru)}</span>
-								</li>
-							))}
-						</ol>
-						{order.status === "pending" && order.advance_minor !== "0" && (
-							<p className="m-0 type-small text-muted">
-								{ru
-									? "Магазин подтвердит заказ после предоплаты: "
-									: "Do‘kon buyurtmani avansdan keyin tasdiqlaydi: "}
-								{money(BigInt(order.advance_minor), ru)}
-							</p>
-						)}
-					</section>
-					<section className={panel}>
-						{order.lines?.map((l) => (
-							<div key={l.variant_id} className={row}>
-								<span className="min-w-0">
-									<strong className="block">{l.name}</strong>
-									<span className="type-small text-muted">
-										{(l.options.join(" · ") + " × " + l.quantity).trim()}
-									</span>
-								</span>
-								<strong className="shrink-0 tabular-nums">
-									{money(BigInt(l.total_minor), ru)}
-								</strong>
+			<section className={panel + " gap-4 p-5"}>
+				<div className="grid gap-2.5">
+					<span className="text-[15px] text-muted">
+						{ru ? "Заказ" : "Buyurtma"} #{order.order_id.slice(-8)}
+					</span>
+					<h1 className="m-0 font-display text-2xl/7.5 font-normal">
+						{statusText(order.status, ru)}
+					</h1>
+					<p className="m-0 text-muted">
+						{order.status === "ready" && order.delivery
+							? ru
+								? "Магазин доставит заказ по вашему адресу."
+								: "Do‘kon buyurtmani manzilingizga yetkazadi."
+							: hints[order.status]?.[ru ? 1 : 0]}
+					</p>
+				</div>
+				<Timeline order={order} ru={ru} />
+				{order.status === "pending" && order.advance_minor !== "0" && (
+					<p className="m-0 rounded-[14px] bg-warning-soft px-3.5 py-3 text-[15px]/5.5 text-warning">
+						{ru ? "Аванс: " : "Avans: "}
+						{money(BigInt(order.advance_minor), ru)}
+						{ru
+							? ". Как его внести, сообщит магазин."
+							: ". To‘lash tartibini do‘kon aytadi."}
+					</p>
+				)}
+			</section>
+			<section className={panel + " gap-3"}>
+				<h2 className={heading}>{ru ? "Состав заказа" : "Tarkib"}</h2>
+				{order.lines?.map((l) => (
+					<div key={l.variant_id} className={row}>
+						<div className="min-w-0">
+							<div className="leading-snug">{l.name}</div>
+							<div className="text-sm text-muted">
+								{(l.options.join(", ") + " × " + l.quantity).trim()}
 							</div>
-						))}
-						<div className={row + " type-small text-muted"}>
-							<span>
+						</div>
+						<span className={amount + " font-semibold"}>
+							{money(BigInt(l.total_minor), ru)}
+						</span>
+					</div>
+				))}
+				<div className="grid gap-2.5 border-t border-divider pt-3">
+					<div className={row}>
+						<div className="min-w-0">
+							<div>
 								{order.delivery
 									? ru
 										? "Доставка"
@@ -472,27 +428,35 @@ export function OrderStatus({ slug, ru }: Omit<Common, "go">) {
 									: ru
 										? "Самовывоз"
 										: "Olib ketish"}
+							</div>
+							{place && <div className="text-sm text-muted">{place}</div>}
+						</div>
+						{order.delivery && (
+							<span className={amount}>
+								{order.delivery_minor === "0"
+									? ru
+										? "Бесплатно"
+										: "Bepul"
+									: money(BigInt(order.delivery_minor), ru)}
 							</span>
-							{order.delivery && (
-								<span className="text-end">
-									{order.address} · {money(BigInt(order.delivery_minor), ru)}
-								</span>
-							)}
-						</div>
-						{order.comment && (
-							<p className="m-0 type-small wrap-anywhere whitespace-pre-wrap text-muted">
-								{ru ? "Комментарий" : "Izoh"}: {order.comment}
-							</p>
 						)}
-						<div className={row + " border-t border-divider pt-3 type-heading"}>
-							{ru ? "Итого" : "Jami"}
-							<strong className="tabular-nums">
-								{money(BigInt(order.total_minor), ru)}
-							</strong>
+					</div>
+					{order.comment && (
+						<div>
+							<div className="text-sm text-muted">
+								{ru ? "Комментарий" : "Izoh"}
+							</div>
+							<div className="whitespace-pre-wrap">{order.comment}</div>
 						</div>
-					</section>
-				</>
-			)}
+					)}
+				</div>
+				<div
+					className={row + " border-t border-divider pt-3 text-lg/6 font-bold"}
+				>
+					{ru ? "Итого" : "Jami"}
+					<span className={amount}>{money(BigInt(order.total_minor), ru)}</span>
+				</div>
+			</section>
 		</>
 	);
 }
