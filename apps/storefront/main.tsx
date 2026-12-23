@@ -1,34 +1,32 @@
-import { EmptyState } from "@tezroq/ui/states";
-import { Button } from "@tezroq/ui/button";
 import {
-	ArrowLeft,
-	Quantity,
-	ShoppingBag,
-	Search,
+	LinkIcon,
 	Package,
+	Quantity,
+	Search,
 	Store,
+	WifiOff,
 } from "@tezroq/ui/buyer-controls";
-import {
-	Flow,
-	type Line,
-	load,
-	money,
-	total,
-	useBasket,
-	bar,
-} from "./purchase";
-import { isTelegram } from "@tezroq/ui/telegram";
-import { canOrder, enter, type Shop, useShop } from "./buyer";
-import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
 import { formatMoney, type Money } from "@tezroq/ui/format";
 import { mount } from "@tezroq/ui/shell";
+import { BottomBar } from "@tezroq/ui/shop-shell";
+import { Skeleton } from "@tezroq/ui/states";
+import { applyStoreTheme } from "@tezroq/ui/store-theme";
 import {
+	Action,
+	Message,
 	ProductCard,
+	ProductImage,
+	quietAction,
 	useDocumentScheme,
 	VariantPicker,
 } from "@tezroq/ui/storefront";
-import { applyStoreTheme } from "@tezroq/ui/store-theme";
+import { isTelegram } from "@tezroq/ui/telegram";
+import { useNavigate } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { asError, canOrder, enter, type Shop, useShop } from "./buyer";
+import { Flow, type Line, load, money, total, useBasket } from "./purchase";
+import "./storefront.css";
 
 const params = new URLSearchParams(location.search);
 const code =
@@ -54,7 +52,8 @@ function restoredShop() {
 	}
 }
 const slug = target?.[1] ?? restoredShop();
-if (slug && !slug.includes("--")) {
+const valid = !!slug && !slug.includes("--");
+if (valid) {
 	try {
 		sessionStorage.setItem("tezroq:shop", slug);
 	} catch {
@@ -113,12 +112,15 @@ function Details({
 	product,
 	ru,
 	add,
+	openCart,
 }: {
 	product: Product;
 	ru: boolean;
 	add: Add;
+	openCart: () => void;
 }) {
 	const [qty, setQty] = useState(1);
+	const [added, setAdded] = useState(false);
 	const [selected, setSelected] = useState<Record<string, string>>({});
 	const variants = (product.variants ?? []).map((v) => ({
 		...v,
@@ -149,46 +151,48 @@ function Details({
 	const variant = names.every((name) => selected[name])
 		? matches(selected)[0]
 		: undefined;
+	const priced = variants.some((v) => v.price_minor);
 	const photos = product.image_urls?.length
 		? product.image_urls
 		: product.image_url
 			? [product.image_url]
 			: [];
 	return (
-		<div className="grid gap-4 max-md:pb-16">
-			<a
-				href={"/?startapp=" + slug}
-				className="inline-flex w-fit items-center gap-2 type-small font-semibold text-link"
-			>
-				<ArrowLeft size={18} />
-				{ru ? "В магазин" : "Do‘konga qaytish"}
-			</a>
-			<article className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] items-start gap-6 rounded-md border border-divider bg-panel p-4">
-				{!photos.length ? (
-					<div className="grid aspect-square place-items-center rounded-md bg-accent-soft text-link">
-						<Package size={64} strokeWidth={1.3} />
-					</div>
-				) : (
-					<div className="flex min-w-0 snap-x snap-mandatory gap-2 overflow-x-auto">
+		<>
+			<div className="grid items-start gap-3 md:grid-cols-2 md:gap-6">
+				{photos.length ? (
+					<section
+						aria-label={ru ? "Фотографии товара" : "Mahsulot rasmlari"}
+						className="-mx-4 flex min-w-0 snap-x snap-mandatory scroll-px-4 gap-2.5 overflow-x-auto overscroll-x-contain px-4 md:mx-0 md:scroll-px-0 md:px-0"
+					>
 						{photos.map((url) => (
-							<img
+							<ProductImage
 								key={url}
 								src={url}
 								alt={product.name}
-								className="aspect-square w-full shrink-0 snap-center rounded-md bg-panel-sunken object-cover"
+								className={
+									"aspect-square snap-start rounded-3xl " +
+									(photos.length > 1 ? "w-[92%]" : "w-full")
+								}
 							/>
 						))}
-					</div>
+					</section>
+				) : (
+					<ProductImage className="aspect-square w-full rounded-3xl" />
 				)}
-				<div className="flex min-w-0 flex-col gap-4">
-					<h2 className="m-0 type-title text-ink">{product.name}</h2>
-					<output className="type-title text-link tabular-nums">
-						{priceLabel(
-							low === undefined ? null : amount(String(low)),
-							prices.some((p) => p !== low),
-							ru,
-						)}
-					</output>
+				<div className="grid min-w-0 gap-3">
+					<div className="grid gap-2 px-0.5 pt-2 pb-1">
+						<h1 className="m-0 font-display text-2xl/7.5 font-normal">
+							{product.name}
+						</h1>
+						<output className="text-xl font-bold tabular-nums">
+							{priceLabel(
+								low === undefined ? null : amount(String(low)),
+								prices.some((p) => p !== low),
+								ru,
+							)}
+						</output>
+					</div>
 					<VariantPicker
 						options={names.map((name) => ({
 							name,
@@ -215,48 +219,136 @@ function Details({
 								})),
 						}))}
 						selected={selected}
-						onChange={(name, value) =>
+						onChange={(name, value) => {
+							setAdded(false);
 							setSelected((current) => {
 								const next = { ...current, [name]: value };
 								if (matches(next).length) return next;
 								return through(next, name);
-							})
-						}
+							});
+						}}
 						unavailable={ru ? "нет" : "yo‘q"}
 					/>
 				</div>
-			</article>
-			<div className={bar}>
-				<Quantity value={qty} onChange={setQty} ru={ru} />
-				<Button
-					size="block"
-					className="min-w-0 flex-1 whitespace-normal px-2"
-					disabled={!variant?.price_minor}
-					onClick={() => {
-						if (variant?.price_minor)
+			</div>
+			<BottomBar>
+				{added && (
+					<div className="flex items-center justify-between gap-3 ps-2.5 text-[15px]">
+						<output className="font-semibold text-success">
+							{ru ? "Добавлено в корзину" : "Savatchaga qo‘shildi"}
+						</output>
+						<button
+							type="button"
+							className="min-h-(--size-tap) shrink-0 cursor-pointer px-2.5 font-semibold underline underline-offset-3"
+							onClick={openCart}
+						>
+							{ru ? "Открыть" : "Savatchani ochish"}
+						</button>
+					</div>
+				)}
+				<div className="flex gap-2">
+					{priced && (
+						<Quantity
+							tall
+							value={qty}
+							onChange={(n) => {
+								setAdded(false);
+								setQty(n);
+							}}
+							ru={ru}
+						/>
+					)}
+					<Action
+						className="flex-1"
+						disabled={!variant?.price_minor}
+						onClick={() => {
+							if (!variant?.price_minor) return;
 							add({
 								id: product.id,
 								variant: variant.id,
 								name: product.name,
-								option: variant.combination.filter((_, i) => i % 2).join(" · "),
+								option: variant.combination.filter((_, i) => i % 2).join(", "),
 								price: variant.price_minor,
 								qty,
 								image: photos[0],
 							});
-					}}
+							setAdded(true);
+							setQty(1);
+						}}
+					>
+						{!priced || (variant && !variant.price_minor)
+							? priceLabel(null, false, ru)
+							: variant
+								? ru
+									? "Добавить в корзину"
+									: "Savatchaga qo‘shish"
+								: ru
+									? "Выберите вариант"
+									: "Variantni tanlang"}
+					</Action>
+				</div>
+			</BottomBar>
+		</>
+	);
+}
+
+function countLabel(count: number, more: boolean, ru: boolean) {
+	const text = count + (more ? "+" : "");
+	if (!ru) return text + " ta mahsulot";
+	const form = more ? "many" : new Intl.PluralRules("ru").select(count);
+	return `${text} ${{ one: "товар", few: "товара" }[form as string] ?? "товаров"}`;
+}
+function ShopHead({
+	shop,
+	count,
+}: {
+	shop: Shop | null | undefined;
+	count?: string;
+}) {
+	if (shop === undefined)
+		return (
+			<div className="flex items-center gap-3.5 pt-1 pb-1.5">
+				<Skeleton className="size-16 rounded-lg bg-(--placeholder)" />
+				<div className="grid flex-1 gap-2.5">
+					<Skeleton className="h-5 w-3/5 rounded-full bg-(--placeholder)" />
+					<Skeleton className="h-3.5 w-2/5 rounded-full bg-(--placeholder)" />
+				</div>
+			</div>
+		);
+	return (
+		<div className="flex items-center gap-3.5 pt-1 pb-1.5">
+			<span
+				aria-hidden="true"
+				className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-lg bg-accent text-on-accent"
+			>
+				{shop?.logo_url ? (
+					<img
+						src={shop.logo_url}
+						alt=""
+						referrerPolicy="no-referrer"
+						className="size-full object-cover"
+					/>
+				) : (
+					<Store size={30} strokeWidth={1.75} />
+				)}
+			</span>
+			<div className="min-w-0 text-[15px]/5.5">
+				<h1
+					className={
+						"m-0 font-display text-[22px]/6.5 font-normal" +
+						(shop?.name ? "" : " capitalize")
+					}
 				>
-					{!variant && names.length
-						? ru
-							? "Выберите вариант"
-							: "Variantni tanlang"
-						: variant?.price_minor
-							? ru
-								? "В корзину"
-								: "Savatchaga qo‘shish"
-							: ru
-								? "Цена по запросу"
-								: "Narx so‘rov bo‘yicha"}
-				</Button>
+					{shop?.name || slug?.replaceAll("-", " ")}
+				</h1>
+				{shop?.description && (
+					<p className="m-0 text-muted">{shop.description}</p>
+				)}
+				{count ? (
+					<p className="m-0 font-medium">{count}</p>
+				) : (
+					<Skeleton className="my-1 h-3.5 w-24 rounded-full bg-(--placeholder)" />
+				)}
 			</div>
 		</div>
 	);
@@ -280,13 +372,13 @@ function Catalog({
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState(false);
 	const [retry, setRetry] = useState(0);
-	const [offline, setOffline] = useState(false);
+	const [status, setStatus] = useState<number>();
 	const [query, setQuery] = useState("");
 	const [items, setItems] = useState<Product[] | null>();
 	useEffect(() => {
-		if (!slug || slug.includes("--")) return;
+		if (!valid) return;
 		setItems(undefined);
-		setOffline(false);
+		setStatus(undefined);
 		const controller = new AbortController();
 		load(`/api/v1/shop/${slug}/products${id ? "/" + id : ""}`, {
 			signal: controller.signal,
@@ -297,167 +389,218 @@ function Catalog({
 				setItems(data && (id ? [data] : (data.items ?? [])));
 				setCursor(data?.next_cursor ?? "");
 			})
-			.catch(() => {
-				if (controller.signal.aborted) return;
-				setOffline(true);
-				setItems(null);
+			.catch((e) => {
+				if (!controller.signal.aborted) setStatus(asError(e).status);
 			});
 		return () => controller.abort();
 	}, [retry]);
 	if (code === null && !slug)
 		return (
-			<div className="rounded-md border border-divider bg-panel">
-				<EmptyState
-					title={ru ? "Откройте ссылку магазина" : "Do‘kon havolasini oching"}
-					text={
-						ru
-							? "Перейдите по ссылке продавца в Telegram, чтобы увидеть товары."
-							: "Mahsulotlarni ko‘rish uchun Telegramda sotuvchi yuborgan havolaga o‘ting."
-					}
-				/>
-			</div>
+			<Message
+				dead
+				icon={LinkIcon}
+				title={ru ? "Откройте ссылку магазина" : "Do‘kon havolasini oching"}
+				text={
+					ru
+						? "Приложение открывается по ссылке магазина. Нажмите на ссылку от продавца."
+						: "Ilova do‘kon havolasi orqali ochiladi. Sotuvchi yuborgan havolani bosing."
+				}
+			/>
 		);
-	if (!slug || slug.includes("--") || items === null)
+	if (!valid || (items === null && !id))
 		return (
-			<p
-				role="alert"
-				className="mt-4 rounded-sm bg-danger-soft px-4 py-3 type-small text-danger"
-			>
-				{offline
-					? ru
-						? "Не удалось загрузить. Проверьте интернет. "
-						: "Yuklab bo‘lmadi. Internetni tekshiring. "
-					: ru
-						? "Ссылка недоступна "
-						: "Havola mavjud emas "}
-				{slug && !slug.includes("--") && (
-					<Button
-						size="sm"
-						variant="secondary"
+			<Message
+				dead
+				problem
+				icon={LinkIcon}
+				title={ru ? "Ссылка не существует" : "Havola mavjud emas"}
+				text={
+					ru
+						? "Ссылка на магазин изменилась или удалена. Попросите у продавца новую."
+						: "Do‘kon havolasi o‘zgargan yoki o‘chirilgan. Sotuvchidan yangi havola so‘rang."
+				}
+			/>
+		);
+	if (items === null)
+		return (
+			<Message
+				problem
+				icon={Package}
+				title={ru ? "Товар недоступен" : "Mahsulot mavjud emas"}
+				text={
+					ru
+						? "Продавец снял его с продажи. Посмотрите другие товары магазина."
+						: "Sotuvchi uni sotuvdan olgan. Do‘konning boshqa mahsulotlarini ko‘ring."
+				}
+			/>
+		);
+	if (status !== undefined)
+		return (
+			<Message
+				problem
+				icon={WifiOff}
+				title={
+					status === 0
+						? ru
+							? "Нет интернета"
+							: "Internet yo‘q"
+						: ru
+							? "Не удалось загрузить"
+							: "Yuklab bo‘lmadi"
+				}
+				text={
+					status === 0
+						? ru
+							? "Проверьте подключение и попробуйте снова."
+							: "Ulanishni tekshirib, qayta urining."
+						: ru
+							? "Попробуйте чуть позже."
+							: "Birozdan keyin qayta urining."
+				}
+				action={
+					<Action
+						className="mt-1.5 px-7"
 						onClick={() => setRetry((n) => n + 1)}
 					>
-						{ru ? "Повторить" : "Qayta urinish"}
-					</Button>
-				)}
-			</p>
+						{ru ? "Попробовать снова" : "Qayta urinish"}
+					</Action>
+				}
+			/>
 		);
-	// The list waits for the settings, so the layout does not jump.
-	if (!items || (!id && shop === undefined))
-		return (
-			<output className="mt-4 block text-muted">
-				{ru ? "Загрузка…" : "Yuklanmoqda…"}
-			</output>
+	const loading = (
+		<output className="sr-only">{ru ? "Загрузка…" : "Yuklanmoqda…"}</output>
+	);
+	const [product] = items ?? [];
+	if (id)
+		return product ? (
+			<Details product={product} ru={ru} add={add} openCart={openCart} />
+		) : (
+			<div className="grid items-start gap-3 md:grid-cols-2 md:gap-6">
+				{loading}
+				<Skeleton className="aspect-square h-auto rounded-3xl bg-(--placeholder)" />
+				<div className="grid gap-3 pt-2">
+					<Skeleton className="h-6 w-4/5 rounded-full bg-(--placeholder)" />
+					<Skeleton className="h-5 w-2/5 rounded-full bg-(--placeholder)" />
+					<Skeleton className="h-28 rounded-lg bg-(--placeholder)" />
+				</div>
+			</div>
 		);
-	const visible = items.filter(
+	const list = shop?.layout === "list";
+	const visible = items?.filter(
 		(p) =>
 			p.name.toLowerCase().includes(query.trim().toLowerCase()) &&
 			(mode === 0 || (mode === 1 ? !!p.price : !!p.price_varies)),
 	);
-	const [product] = items;
-	const list = shop?.layout === "list";
-	if (id && product)
-		return (
-			<section className="mt-4">
-				<Details product={product} ru={ru} add={add} />
-			</section>
-		);
+	const cards = visible?.map((p) => (
+		<ProductCard
+			key={p.id}
+			row={list}
+			href={`/?startapp=${slug}_${p.id}`}
+			name={p.name}
+			image={p.image_url || undefined}
+			priceText={priceLabel(p.price, !!p.price_varies, ru)}
+		/>
+	));
+	const grid =
+		"grid grid-cols-[repeat(auto-fill,minmax(min(calc(50%-0.75rem),11rem),1fr))] gap-x-3 gap-y-4.5";
 	return (
-		<section className="mt-4 flex flex-col gap-3 max-md:pb-16">
-			<div className="flex items-center gap-3 rounded-lg bg-accent-soft p-5 text-ink">
-				<span
+		<>
+			<ShopHead
+				shop={shop}
+				count={items && countLabel(items.length, !!cursor, ru)}
+			/>
+			<label className="relative block">
+				<Search
 					aria-hidden="true"
-					className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-md bg-panel type-title text-link shadow-card"
-				>
-					{shop?.logo_url ? (
-						<img
-							src={shop.logo_url}
-							alt=""
-							referrerPolicy="no-referrer"
-							className="size-full object-cover"
-						/>
-					) : (
-						<Store size={24} />
-					)}
-				</span>
-				<div className="min-w-0 wrap-anywhere">
-					{shop?.name ? (
-						<h2 className="m-0 type-title">{shop.name}</h2>
-					) : (
-						<h2 className="m-0 type-title capitalize">
-							{slug.replaceAll("-", " ")}
-						</h2>
-					)}
-					{shop?.description && (
-						<p className="m-0 type-small">{shop.description}</p>
-					)}
-					<span className="type-small text-muted">
-						{ru ? "Товаров: " + items.length : items.length + " ta mahsulot"}
-					</span>
-				</div>
-			</div>
-			{items.length > 0 && (
-				<>
-					<label className="flex min-h-(--size-tap) items-center gap-3 rounded-md border border-divider bg-panel px-4 text-muted focus-within:border-focus">
-						<Search size={19} />
-						<input
-							type="search"
-							value={query}
-							onChange={(e) => setQuery(e.target.value)}
-							aria-label={ru ? "Поиск товаров" : "Mahsulot qidirish"}
-							placeholder={ru ? "Поиск товаров" : "Mahsulot qidirish"}
-							className="min-w-0 flex-1 bg-transparent text-ink outline-none"
-						/>
-					</label>
-					<div className="flex gap-2 overflow-x-auto py-1">
-						{(ru
-							? ["Все", "С ценой", "Разные цены"]
-							: ["Barchasi", "Narxi bor", "Turli narxlar"]
-						).map((label, i) => (
-							<Button
-								key={label}
-								size="sm"
-								variant={mode === i ? "primary" : "secondary"}
-								className="rounded-full border-divider"
-								aria-pressed={mode === i}
-								onClick={() => setMode(i)}
-							>
-								{label}
-							</Button>
-						))}
-					</div>
-				</>
-			)}
-			{items.length > 0 && !visible.length && (
-				<p className="text-muted">
-					{ru ? "Ничего не найдено" : "Mahsulot topilmadi"}
-				</p>
-			)}
-			{!items.length && (
-				<p className="m-0 text-muted">{ru ? "Нет товаров" : "Mahsulot yo‘q"}</p>
-			)}
-			<div
-				className={
-					list
-						? "grid gap-3 md:grid-cols-2"
-						: "grid grid-cols-[repeat(auto-fill,minmax(min(calc(50%-0.5rem),11rem),1fr))] gap-3"
-				}
+					size={20}
+					className="pointer-events-none absolute top-4 left-4 text-muted"
+				/>
+				<input
+					type="search"
+					value={query}
+					onChange={(e) => setQuery(e.target.value)}
+					aria-label={ru ? "Поиск товара" : "Mahsulot qidirish"}
+					placeholder={ru ? "Поиск товара" : "Mahsulot qidirish"}
+					className="block h-13 w-full rounded-md border-[1.5px] border-transparent bg-panel ps-11.5 pe-4 text-base text-ink outline-none placeholder:text-muted focus:border-ink"
+				/>
+			</label>
+			<fieldset
+				aria-label={ru ? "Фильтры" : "Filtrlar"}
+				className="m-0 -mx-4 flex min-w-0 shrink-0 border-0 gap-2 overflow-x-auto overscroll-x-contain px-4 py-0.5"
 			>
-				{visible.map((p) => (
-					<ProductCard
-						key={p.id}
-						row={list}
-						href={`/?startapp=${slug}_${p.id}`}
-						name={p.name}
-						image={p.image_url || undefined}
-						priceText={priceLabel(p.price, !!p.price_varies, ru)}
-					/>
+				{(ru
+					? ["Все", "С ценой", "Разные цены"]
+					: ["Barchasi", "Narxi bor", "Turli narxlar"]
+				).map((label, i) => (
+					<button
+						key={label}
+						type="button"
+						aria-pressed={mode === i}
+						className="min-h-(--size-tap) shrink-0 cursor-pointer rounded-[14px] bg-panel px-4 text-[15px] font-semibold text-ink aria-pressed:bg-accent aria-pressed:text-on-accent"
+						onClick={() => setMode(i)}
+					>
+						{label}
+					</button>
 				))}
-			</div>
-
-			{cursor && (
-				<Button
-					variant="secondary"
-					disabled={busy}
+			</fieldset>
+			{/* The list waits for the settings, so the layout does not jump. */}
+			{!cards || shop === undefined ? (
+				<div className={grid}>
+					{loading}
+					{[1, 2, 3, 4].map((n) => (
+						<div key={n} className="grid gap-2.25">
+							<Skeleton className="aspect-4/5 h-auto rounded-lg bg-(--placeholder)" />
+							<Skeleton className="h-3.5 rounded-full bg-(--placeholder)" />
+							<Skeleton className="h-3.5 w-3/5 rounded-full bg-(--placeholder)" />
+						</div>
+					))}
+				</div>
+			) : !cards.length ? (
+				<div className="flex flex-col items-center gap-2.5 px-4 py-14 text-center">
+					{items?.length ? (
+						<Search size={44} strokeWidth={1.5} className="text-muted" />
+					) : (
+						<Package size={44} strokeWidth={1.5} className="text-muted" />
+					)}
+					<h2 className="m-0 font-display text-xl/6 font-normal">
+						{items?.length
+							? ru
+								? "Товар не найден"
+								: "Mahsulot topilmadi"
+							: ru
+								? "Товаров нет"
+								: "Mahsulot yo‘q"}
+					</h2>
+					<p className="m-0 max-w-70 text-muted">
+						{items?.length
+							? ru
+								? "Введите другое слово или сбросьте фильтр."
+								: "Boshqa so‘z yozing yoki filtrni olib tashlang."
+							: ru
+								? "Магазин ещё не добавил товары. Загляните позже."
+								: "Do‘kon hali mahsulot qo‘shmagan. Keyinroq kirib ko‘ring."}
+					</p>
+					{!!items?.length && (
+						<Action
+							className={quietAction}
+							onClick={() => {
+								setQuery("");
+								setMode(0);
+							}}
+						>
+							{ru ? "Сбросить фильтр" : "Filtrni tozalash"}
+						</Action>
+					)}
+				</div>
+			) : (
+				<div className={list ? "rounded-lg bg-panel px-3 py-1" : grid}>
+					{cards}
+				</div>
+			)}
+			{items && cursor && (
+				<Action
+					className={quietAction + " mt-1.5"}
+					busy={busy}
 					onClick={async () => {
 						setBusy(true);
 						setFailed(false);
@@ -480,24 +623,25 @@ function Catalog({
 				>
 					{failed
 						? ru
-							? "Повторить"
+							? "Попробовать снова"
 							: "Qayta urinish"
 						: ru
 							? "Показать ещё"
 							: "Yana ko‘rsatish"}
-				</Button>
+				</Action>
 			)}
-			{!!lines.length && (
-				<div className={bar}>
-					<Button size="block" onClick={openCart}>
-						<ShoppingBag size={19} />
-						{ru ? "Корзина" : "Savatcha"} ·{" "}
-						{lines.reduce((n, l) => n + l.qty, 0)}
-						<span className="ms-auto">{money(total(lines), ru)}</span>
-					</Button>
-				</div>
+			{!!lines.length && items && (
+				<BottomBar>
+					<Action className="justify-between" onClick={openCart}>
+						<span>
+							{ru ? "Корзина" : "Savatcha"} ·{" "}
+							{lines.reduce((n, l) => n + l.qty, 0)}
+						</span>
+						<span className="tabular-nums">{money(total(lines), ru)}</span>
+					</Action>
+				</BottomBar>
 			)}
-		</section>
+		</>
 	);
 }
 function Buyer({ ru, page }: { ru: boolean; page: string }) {
@@ -510,12 +654,13 @@ function Buyer({ ru, page }: { ru: boolean; page: string }) {
 		const timer = setTimeout(() => setCovered(0), 400);
 		return () => clearTimeout(timer);
 	}, [covered]);
-	const go = (to: string) => {
-		setCovered((n) => n + 1);
-		void navigate({ to });
+	const cover = () => setCovered((n) => n + 1);
+	const go = (to: string, replace?: boolean) => {
+		cover();
+		void navigate({ to, replace });
 	};
 	const basket = useBasket(slug ?? "");
-	const shop = useShop(slug && !slug.includes("--") ? slug : "");
+	const shop = useShop(valid ? slug : "");
 	const scheme = useDocumentScheme();
 	const color = shop?.color;
 	useEffect(() => {
@@ -534,7 +679,7 @@ function Buyer({ ru, page }: { ru: boolean; page: string }) {
 				openCart={() => go("/cart")}
 				add={(line) => {
 					basket.add(line);
-					go("/cart");
+					cover();
 				}}
 			/>
 		) : (
@@ -546,12 +691,17 @@ function Buyer({ ru, page }: { ru: boolean; page: string }) {
 				slug={slug ?? ""}
 				// A browser keeps only drafts, so the rules of the store do not apply.
 				store={(canOrder && shop) || undefined}
+				shopName={shop?.name}
 			/>
 		);
 	return (
 		<>
 			{step}
-			{covered > 0 && <div aria-hidden="true" className="fixed inset-0 z-50" />}
+			{covered > 0 &&
+				createPortal(
+					<div aria-hidden="true" className="fixed inset-0 z-50" />,
+					document.body,
+				)}
 		</>
 	);
 }
@@ -566,5 +716,5 @@ mount(
 		"/history": "history",
 	},
 	(ru, page) => <Buyer ru={ru} page={page} />,
-	{ backTo: slug && id ? "/?startapp=" + slug : undefined },
+	{ home: valid ? "/?startapp=" + slug : undefined, product: valid && !!id },
 );

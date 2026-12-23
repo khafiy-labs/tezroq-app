@@ -1,0 +1,434 @@
+import { BottomBar } from "@tezroq/ui/shop-shell";
+import { Action } from "@tezroq/ui/storefront";
+import { haptic } from "@tezroq/ui/telegram";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+	asError,
+	type BuyerError,
+	buyerRequest,
+	canOrder,
+	placeOrder,
+} from "./buyer";
+import { delivers, deliveryFee } from "./checkout";
+import type { Product } from "./main";
+import { problemText } from "./problems";
+import {
+	amount,
+	heading,
+	type Line,
+	LineList,
+	load,
+	money,
+	type Props,
+	panel,
+	place,
+	row,
+	total,
+} from "./purchase";
+
+type Change = { line: Line; price?: string };
+type Quote = {
+	pricing_revision: string;
+	merchandise_minor: string;
+	delivery_minor: string;
+	total_minor: string;
+	advance_minor: string;
+};
+type Alert = {
+	title: string;
+	text: string;
+	danger?: boolean;
+	button?: string;
+	act?: () => void;
+};
+
+/** Reads every product again and returns the lines whose price is different now. */
+async function compare(slug: string, lines: Line[], signal: AbortSignal) {
+	const changes: Change[] = [];
+	for (const line of lines) {
+		const item: Product | null = await load(
+			"/api/v1/shop/" + slug + "/products/" + encodeURIComponent(line.id),
+			{ signal, cache: "no-store" },
+		);
+		const price =
+			item?.variants?.find((v) => v.id === line.variant)?.price_minor ??
+			undefined;
+		if (price !== line.price) changes.push({ line, price });
+	}
+	return changes;
+}
+
+/** Checks the prices, shows the server total and sends the order. A browser keeps a draft instead. */
+export function Confirm({ basket, slug, ru, go, store }: Props) {
+	const { lines, form } = basket;
+	const [changes, setChanges] = useState<Change[]>();
+	const [quote, setQuote] = useState<Quote>();
+	const [error, setError] = useState<BuyerError>();
+	const [attempt, setAttempt] = useState(0);
+	const [busy, setBusy] = useState(false);
+	const sending = useRef(false);
+	const delivery = delivers(form, store);
+	const order = useMemo(
+		() => ({
+			lines: lines.map((l) => ({
+				variant_id: l.variant,
+				quantity: String(l.qty),
+			})),
+			name: form.name,
+			phone: form.phone,
+			delivery: form.delivery
+				? { address: form.address, zone: form.zone }
+				: undefined,
+			recipient: form.other
+				? { name: form.recipient, phone: form.recipientPhone }
+				: undefined,
+			comment: form.comment.trim() || undefined,
+		}),
+		[lines, form],
+	);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new attempt repeats the check
+	useEffect(() => {
+		const controller = new AbortController();
+		const { signal } = controller;
+		setChanges(undefined);
+		setQuote(undefined);
+		setError(undefined);
+		async function check() {
+			const found = await compare(slug, lines, signal);
+			if (signal.aborted) return;
+			setChanges(found);
+			if (found.length || !canOrder) return;
+			const priced = await buyerRequest<Quote>(
+				"shop/" + slug + "/checkout/preview",
+				{ body: JSON.stringify(order) },
+			);
+			if (!signal.aborted) setQuote(priced);
+		}
+		check().catch((e) => {
+			if (!signal.aborted) setError(asError(e));
+		});
+		return () => controller.abort();
+	}, [order, slug, attempt]);
+	const ready = canOrder ? !!quote : changes?.length === 0;
+	const checking = !ready && !error && !changes?.length;
+	const again = () => setAttempt((n) => n + 1);
+
+	async function submit() {
+		// A second tap can come before the button is disabled.
+		if (!quote || sending.current) return;
+		sending.current = true;
+		setBusy(true);
+		setError(undefined);
+		try {
+			await placeOrder(
+				slug,
+				JSON.stringify({ ...order, pricing_revision: quote.pricing_revision }),
+			);
+			haptic.success();
+			basket.clear();
+			go("/status");
+		} catch (e) {
+			haptic.error();
+			setError(asError(e));
+			// Only a lost answer may be repeated as it is.
+			if (asError(e).status !== 0) setQuote(undefined);
+		} finally {
+			sending.current = false;
+			setBusy(false);
+		}
+	}
+	function save() {
+		basket.save();
+		go("/status");
+	}
+	/** Changes the basket here, so the buyer keeps the contact and stays on this step. */
+	function correct(next: Line[]) {
+		basket.replace(next);
+		basket.setChecked(true);
+	}
+
+	function alertOf(): Alert | undefined {
+		if (changes?.length)
+			return {
+				title: ru ? "Корзина изменилась" : "Savatchada o‘zgarish bor",
+				text: changes.every((c) => c.price)
+					? ru
+						? "Цена изменилась после того, как вы выбрали товар."
+						: "Siz tanlaganingizdan keyin narx o‘zgardi."
+					: ru
+						? "Некоторых товаров больше нет в продаже. Они исчезнут из корзины."
+						: "Ayrim mahsulotlar endi sotuvda yo‘q. Ular savatchadan olinadi.",
+				button: ru ? "Обновить корзину" : "Savatchani yangilash",
+				act: () =>
+					correct(
+						lines.flatMap((line) => {
+							const change = changes.find((c) => c.line === line);
+							if (!change) return [line];
+							return change.price ? [{ ...line, price: change.price }] : [];
+						}),
+					),
+			};
+		if (!error) return;
+		if (error.code === "INSUFFICIENT_STOCK") {
+			const short = error.fields.flatMap((f) => {
+				const line = lines.find((l) => l.variant === f.variant_id);
+				const left = Math.max(0, Math.floor(Number(f.available ?? 0)) || 0);
+				return line ? [{ line, left }] : [];
+			});
+			const [only] = short;
+			return {
+				title: ru ? "Товара недостаточно" : "Mahsulot yetarli emas",
+				text: short.length
+					? short
+							.map(({ line, left }) =>
+								left
+									? ru
+										? `${line.name}: осталось ${left} шт.`
+										: `${line.name}: faqat ${left} ta qoldi.`
+									: ru
+										? `${line.name}: закончился.`
+										: `${line.name}: tugagan.`,
+							)
+							.join(" ")
+					: problemText(error, ru),
+				button: !only
+					? ru
+						? "Открыть корзину"
+						: "Savatchani ochish"
+					: short.length === 1 && only.left
+						? ru
+							? `Оставить ${only.left} шт.`
+							: `Sonini ${only.left} taga tushirish`
+						: ru
+							? "Обновить корзину"
+							: "Savatchani yangilash",
+				act: only
+					? () =>
+							correct(
+								lines.flatMap((line) => {
+									const found = short.find((s) => s.line === line);
+									if (!found) return [line];
+									return found.left ? [{ ...line, qty: found.left }] : [];
+								}),
+							)
+					: () => go("/cart"),
+			};
+		}
+		const repeat = ru ? "Проверить снова" : "Qayta tekshirish";
+		if (error.code === "STORE_CLOSED")
+			return {
+				title: ru ? "Магазин сейчас закрыт" : "Do‘kon hozir yopiq",
+				text: ru
+					? "Заказ можно будет отправить, когда магазин откроется. Корзина сохранится."
+					: "Buyurtmani do‘kon ochilganda yuborasiz. Savatcha saqlanib turadi.",
+				button: repeat,
+				act: again,
+			};
+		if (error.code === "PRICE_CHANGED")
+			return {
+				title: ru ? "Условия изменились" : "Shartlar o‘zgardi",
+				text: problemText(error, ru),
+				button: repeat,
+				act: again,
+			};
+		if (error.code === "PRODUCT_UNAVAILABLE")
+			return {
+				title: ru ? "Товара нет в продаже" : "Mahsulot sotuvda yo‘q",
+				text: problemText(error, ru),
+				button: ru ? "Открыть корзину" : "Savatchani ochish",
+				act: () => go("/cart"),
+			};
+		if (error.code === "INVALID_FIELD")
+			return {
+				title: ru ? "Проверьте данные" : "Ma’lumotni tekshiring",
+				text: problemText(error, ru),
+				button: ru ? "Изменить данные" : "Ma’lumotni o‘zgartirish",
+				act: () => go("/checkout"),
+			};
+		return {
+			title:
+				error.status === 0
+					? ru
+						? "Нет подключения к интернету"
+						: "Internetga ulanib bo‘lmadi"
+					: ru
+						? "Заказ не отправлен"
+						: "Buyurtma yuborilmadi",
+			// The order can exist after a lost answer. The key stops a second one.
+			text:
+				problemText(error, ru) +
+				(error.status === 0 && quote
+					? ru
+						? " Повторная отправка не создаст второй заказ."
+						: " Qayta yuborsangiz, ikkinchi buyurtma ochilmaydi."
+					: ""),
+			danger: true,
+		};
+	}
+	const alert = alertOf();
+	const retry = error && !alert?.act && error.status !== 401;
+	const goods = quote ? BigInt(quote.merchandise_minor) : total(lines);
+	const fee = quote
+		? BigInt(quote.delivery_minor)
+		: deliveryFee(form, lines, store);
+	const advance = BigInt(quote?.advance_minor ?? "0");
+	const zone = store?.delivery?.zones.length ? form.zone : "";
+	const person: [string, string][] = [
+		[ru ? "Имя" : "Ism", form.other ? form.recipient : form.name],
+		[ru ? "Телефон" : "Telefon", form.other ? form.recipientPhone : form.phone],
+		delivery
+			? [
+					ru ? "Адрес" : "Manzil",
+					[zone, form.address.trim()].filter(Boolean).join(", "),
+				]
+			: [
+					ru ? "Способ получения" : "Olish usuli",
+					ru ? "Самовывоз" : "Olib ketish",
+				],
+		[ru ? "Комментарий" : "Izoh", form.comment.trim()],
+	];
+	return (
+		<>
+			{alert && (
+				<div
+					role="alert"
+					className={
+						"grid gap-2.5 rounded-lg p-4 " +
+						(alert.danger
+							? "bg-danger-soft text-danger"
+							: "bg-warning-soft text-warning")
+					}
+				>
+					<strong className="font-bold">{alert.title}</strong>
+					<p className="m-0 text-[15px]/5.5">{alert.text}</p>
+					{changes?.map(({ line, price }) => (
+						<div key={line.variant} className="text-[15px]/5.5">
+							<div>{[line.name, line.option].filter(Boolean).join(", ")}</div>
+							<div className="tabular-nums">
+								<s>{money(BigInt(line.price), ru)}</s> →{" "}
+								<b>
+									{price
+										? money(BigInt(price), ru)
+										: ru
+											? "нет в продаже"
+											: "sotuvda yo‘q"}
+								</b>
+							</div>
+						</div>
+					))}
+					{alert.button && (
+						<button
+							type="button"
+							className="min-h-12 cursor-pointer rounded-[14px] bg-ink px-4 font-semibold text-panel"
+							onClick={alert.act}
+						>
+							{alert.button}
+						</button>
+					)}
+				</div>
+			)}
+			<LineList lines={lines} ru={ru} />
+			<section className={panel + " gap-2.5"}>
+				<div className="flex items-center justify-between gap-4">
+					<h2 className={heading}>{ru ? "Получатель" : "Qabul qiluvchi"}</h2>
+					<button
+						type="button"
+						className="-my-2.5 -mr-2 min-h-(--size-tap) cursor-pointer px-2 font-semibold underline underline-offset-3"
+						onClick={() => go("/checkout")}
+					>
+						{ru ? "Изменить" : "O‘zgartirish"}
+					</button>
+				</div>
+				{person.map(
+					([key, value]) =>
+						value && (
+							<div key={key}>
+								<div className="text-sm text-muted">{key}</div>
+								<div className="whitespace-pre-wrap">{value}</div>
+							</div>
+						),
+				)}
+			</section>
+			<section className={panel + " gap-2.5"}>
+				<div className={row}>
+					<span className="text-muted">{ru ? "Товары" : "Mahsulotlar"}</span>
+					<span className={amount}>{money(goods, ru)}</span>
+				</div>
+				<div className={row}>
+					<span className="text-muted">{ru ? "Доставка" : "Yetkazish"}</span>
+					<span className="text-end tabular-nums">
+						{!delivery
+							? ru
+								? "Самовывоз"
+								: "Olib ketish"
+							: store
+								? fee
+									? money(fee, ru)
+									: ru
+										? "Бесплатно"
+										: "Bepul"
+								: ru
+									? "Стоимость не включена"
+									: "Narxi kiritilmagan"}
+					</span>
+				</div>
+				<div
+					className={
+						row + " border-t border-divider pt-2.5 text-lg/6 font-bold"
+					}
+				>
+					{ru ? "Итого" : "Jami"}
+					<span className={amount}>
+						{money(quote ? BigInt(quote.total_minor) : goods + fee, ru)}
+					</span>
+				</div>
+				{advance > 0n && (
+					<div className={row}>
+						{ru ? "Аванс" : "Avans"}
+						<span className={amount + " font-semibold"}>
+							{money(advance, ru)}
+						</span>
+					</div>
+				)}
+			</section>
+			<p className="m-0 px-1 text-[15px]/5.5 text-muted">
+				{canOrder
+					? ru
+						? "В приложении оплата не принимается. Способ оплаты магазин согласует с вами."
+						: "Ilovada to‘lov olinmaydi. To‘lov usulini do‘kon siz bilan kelishadi."
+					: ru
+						? `Заказ можно отправить только в Telegram. Черновик останется ${place.ru} без контактных данных.`
+						: `Buyurtma faqat Telegram ichida yuboriladi. Qoralama ${place.uz}, kontakt va manzilsiz saqlanadi.`}
+			</p>
+			<BottomBar>
+				{retry ? (
+					<Action onClick={quote ? () => void submit() : again}>
+						{ru ? "Попробовать снова" : "Qayta urinish"}
+					</Action>
+				) : (
+					<Action
+						busy={checking || busy}
+						disabled={!ready || !!alert}
+						onClick={canOrder ? () => void submit() : save}
+					>
+						{checking
+							? ru
+								? "Проверяем цены…"
+								: "Narxlar tekshirilmoqda…"
+							: busy
+								? ru
+									? "Отправляем…"
+									: "Yuborilmoqda…"
+								: canOrder
+									? ru
+										? "Оформить заказ"
+										: "Buyurtma berish"
+									: ru
+										? "Сохранить черновик"
+										: "Qoralamani saqlash"}
+					</Action>
+				)}
+			</BottomBar>
+		</>
+	);
+}

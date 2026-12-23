@@ -1,27 +1,20 @@
-import { useState, useEffect } from "react";
-import { Button } from "@tezroq/ui/button";
-import { controlClass, fieldLabel, Select } from "@tezroq/ui/components";
-import { formatMoney } from "@tezroq/ui/format";
 import {
-	ArrowLeft,
-	ArrowRight,
-	Clock,
-	Check,
-	ShoppingBag,
-	Quantity,
-	Truck,
-	Store,
-	Package,
-	Trash2,
-	FileText,
-	Wallet,
-	UserRound,
 	ChevronRight,
+	Quantity,
+	ReceiptText,
+	ShoppingBag,
+	Trash2,
 } from "@tezroq/ui/buyer-controls";
+import { formatMoney } from "@tezroq/ui/format";
+import { BottomBar, PageTitle, useShopShell } from "@tezroq/ui/shop-shell";
+import { Action, Message, ProductImage } from "@tezroq/ui/storefront";
 import { webApp } from "@tezroq/ui/telegram";
-import { canOrder, type Shop } from "./buyer";
-import type { Product } from "./main";
-import { OrderHistory, OrderStatus, Submit } from "./order";
+import { useEffect, useState } from "react";
+import { BuyerError, canOrder, type Shop } from "./buyer";
+import { Checkout } from "./checkout";
+import { Confirm } from "./confirm";
+import { OrderHistory, OrderStatus } from "./order";
+
 export type Line = {
 	id: string;
 	variant: string;
@@ -32,18 +25,20 @@ export type Line = {
 	image?: string;
 };
 type Draft = { time: number; lines: Line[]; delivery: boolean };
-export const bar =
-	"fixed left-[calc(var(--tg-safe-left,0px)+1rem)] right-[calc(var(--tg-safe-right,0px)+1rem)] md:sticky md:inset-x-auto bottom-[calc(4.5rem+max(env(safe-area-inset-bottom),var(--tg-safe-bottom,0px)))] z-10 flex items-center gap-2 rounded-lg border border-divider bg-panel-raised p-2 shadow-pop md:bottom-[calc(1rem+var(--tg-safe-bottom,0px))]";
-export const panel =
-	"grid min-w-0 gap-4 rounded-lg border border-divider bg-panel shadow-card p-4";
-export const row = "flex items-center justify-between gap-3";
+/** Column of one page of the purchase. */
+export const column = "mx-auto flex w-full max-w-2xl flex-1 flex-col gap-3";
+export const panel = "grid min-w-0 rounded-lg bg-panel p-4";
+export const row = "flex justify-between gap-4";
+export const amount = "shrink-0 tabular-nums whitespace-nowrap";
+export const heading = "m-0 font-display text-lg/6 font-normal";
 export const total = (lines: Line[]) =>
 	lines.reduce((sum, line) => sum + BigInt(line.price) * BigInt(line.qty), 0n);
 export const money = (v: bigint, ru: boolean) =>
 	formatMoney({ amount_minor: String(v), currency: "UZS" }, ru ? "ru" : "uz");
 /**
  * Reads public JSON, or null when it does not exist (404). A stalled
- * connection fails after 20 seconds, so the buyer can retry.
+ * connection fails after 20 seconds, so the buyer can retry. Status 0 of the
+ * error means that no answer came.
  */
 export async function load(path: string, init: RequestInit = {}) {
 	const limit = new AbortController();
@@ -59,8 +54,13 @@ export async function load(path: string, init: RequestInit = {}) {
 			signal: limit.signal,
 		});
 		if (response.status === 404) return null;
-		if (!response.ok) throw new Error();
+		if (!response.ok) throw new BuyerError(response.status);
 		return await response.json();
+	} catch (e) {
+		// Without an answer there is no connection.
+		throw e instanceof BuyerError || e instanceof SyntaxError
+			? e
+			: new BuyerError(0);
 	} finally {
 		clearTimeout(timer);
 		init.signal?.removeEventListener("abort", stop);
@@ -70,7 +70,7 @@ export async function load(path: string, init: RequestInit = {}) {
 // device there, apart for each Telegram account. A browser keeps it for the tab.
 const account = webApp()?.initDataUnsafe?.user?.id;
 const kept = account ? "localStorage" : "sessionStorage";
-const place = account
+export const place = account
 	? { uz: "shu qurilmada", ru: "на этом устройстве" }
 	: { uz: "shu oynada", ru: "в этой вкладке" };
 function valid(line: Line) {
@@ -104,6 +104,7 @@ function restore(shop: string): { lines: Line[]; drafts: Draft[] } {
 	}
 	return { lines: [], drafts: [] };
 }
+export type Form = typeof emptyForm;
 const emptyForm = {
 	name: "",
 	phone: "",
@@ -179,652 +180,368 @@ export function useBasket(slug: string) {
 		volatile,
 	};
 }
-type Props = {
+export type Props = {
 	basket: ReturnType<typeof useBasket>;
 	slug: string;
 	page: string;
 	ru: boolean;
-	go: (path: string) => void;
+	go: (path: string, replace?: boolean) => void;
 	/** Rules of the store, or undefined when they are unknown. */
 	store?: Shop;
+	shopName?: string;
 };
-function LineItem({
-	line,
-	ru,
-	update,
-}: {
-	line: Line;
-	ru: boolean;
-	update?: (n: number) => void;
-}) {
+
+const lineTotal = (line: Line) => BigInt(line.price) * BigInt(line.qty);
+/** Order lines without controls. */
+export function LineList({ lines, ru }: { lines: Line[]; ru: boolean }) {
 	return (
-		<div className="flex items-start gap-3 border-b border-divider pb-4 last:border-0 last:pb-0">
-			<span
-				className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-md bg-panel-sunken text-link"
-				aria-hidden="true"
-			>
-				{line.image ? (
-					<img className="size-full object-cover" alt="" src={line.image} />
-				) : (
-					<Package size={26} />
-				)}
-			</span>
-			<div className="grid min-w-0 flex-1 gap-1">
-				<strong>{line.name}</strong>
-				<span className="type-small text-muted">
-					{line.option}
-					{!update && " × " + line.qty}
-				</span>
-				<strong className="text-link tabular-nums">
-					{money(BigInt(line.price) * BigInt(line.qty), ru)}
-				</strong>
-				{update && (
-					<div className={row}>
-						<Quantity ru={ru} value={line.qty} onChange={update} />
-						<Button
-							variant="ghost"
-							className="size-11 p-0 text-danger"
-							aria-label={(ru ? "Удалить " : "Olib tashlash ") + line.name}
-							onClick={() => update(0)}
-						>
-							<Trash2 size={19} />
-						</Button>
+		<section className={panel + " divide-y divide-divider px-3.5 py-1"}>
+			{lines.map((line) => (
+				<div key={line.variant} className="flex items-center gap-3 py-3">
+					<ProductImage src={line.image} className="size-14 rounded-[14px]" />
+					<div className="min-w-0 flex-1">
+						<div className="leading-snug font-medium">{line.name}</div>
+						<div className="text-sm text-muted">
+							{(line.option + " × " + line.qty).trim()}
+						</div>
 					</div>
-				)}
-			</div>
-		</div>
-	);
-}
-function Summary({
-	lines,
-	delivery,
-	ru,
-}: {
-	lines: Line[];
-	delivery?: boolean;
-	ru: boolean;
-}) {
-	return (
-		<section className={panel}>
-			<div className={row}>
-				<span className="text-muted">{ru ? "Товары" : "Mahsulotlar"}</span>
-				<strong>
-					{lines.reduce((n, l) => n + l.qty, 0)} {ru ? "шт." : "dona"}
-				</strong>
-			</div>
-			<div className={row + " type-small text-muted"}>
-				<span>{ru ? "Получение" : "Qabul qilish"}</span>
-				<span className="text-end">
-					{delivery === undefined
-						? ru
-							? "На следующем шаге"
-							: "Keyingi bosqichda"
-						: delivery
-							? ru
-								? "Доставка не включена"
-								: "Yetkazish narxi kiritilmagan"
-							: ru
-								? "Самовывоз"
-								: "Olib ketish"}
-				</span>
-			</div>
-			<div className={row + " border-t border-divider pt-3 type-heading"}>
-				{ru ? "Сумма товаров" : "Mahsulotlar jami"}
-				<strong className="text-end tabular-nums">
-					{money(total(lines), ru)}
-				</strong>
-			</div>
+					<span className={amount + " font-semibold"}>
+						{money(lineTotal(line), ru)}
+					</span>
+				</div>
+			))}
 		</section>
 	);
 }
-function Review({ basket, slug, ru, go }: Props) {
-	const { lines, form } = basket;
-	const [result, setResult] = useState<{ line: Line; price?: string }[]>();
-	const [failed, setFailed] = useState(false);
-	const [attempt, setAttempt] = useState(0);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: a new attempt repeats the check
-	useEffect(() => {
-		const controller = new AbortController();
-		async function verify() {
-			const changes = [];
-			for (const line of lines) {
-				const item: Product | null = await load(
-					"/api/v1/shop/" + slug + "/products/" + encodeURIComponent(line.id),
-					{ signal: controller.signal, cache: "no-store" },
-				);
-				const price =
-					item?.variants?.find((v) => v.id === line.variant)?.price_minor ??
-					undefined;
-				if (price !== line.price) changes.push({ line, price });
-			}
-			if (!controller.signal.aborted) setResult(changes);
-		}
-		verify().catch(() => {
-			if (!controller.signal.aborted) setFailed(true);
-		});
-		return () => controller.abort();
-	}, [lines, slug, attempt]);
+
+function Cart({ basket, ru, go }: Props) {
+	const { lines } = basket;
+	const update = (line: Line, qty: number) =>
+		basket.replace(
+			lines.flatMap((l) => (l !== line ? [l] : qty ? [{ ...l, qty }] : [])),
+		);
 	return (
 		<>
-			{failed ? (
-				<div
-					role="alert"
-					className="grid gap-3 rounded-md bg-danger-soft p-4 text-danger"
-				>
-					{ru
-						? "Не удалось проверить цены. Проверьте интернет."
-						: "Narxlar tekshirilmadi. Internetni tekshiring."}
-					<Button
-						variant="secondary"
-						onClick={() => {
-							setFailed(false);
-							setAttempt((n) => n + 1);
-						}}
-					>
-						{ru ? "Повторить" : "Qayta urinish"}
-					</Button>
-				</div>
-			) : !result ? (
-				<output>{ru ? "Проверка цен…" : "Narxlar tekshirilmoqda…"}</output>
-			) : (
-				result.length > 0 && (
-					<section
-						role="alert"
-						className="grid gap-3 rounded-md bg-warning-soft p-4 text-warning"
-					>
-						<strong>
-							{ru ? "Корзина изменилась" : "Savatchada o‘zgarish bor"}
-						</strong>
-						{result.map(({ line, price }) => (
-							<div key={line.variant}>
-								{line.name} · {line.option} ·{" "}
-								{price
-									? money(BigInt(line.price), ru) +
-										" → " +
-										money(BigInt(price), ru)
-									: ru
-										? "Недоступно"
-										: "Mavjud emas"}
+			<section className={panel + " divide-y divide-divider px-3.5 py-1"}>
+				{lines.map((line) => (
+					<div key={line.variant} className="flex gap-3.5 py-3.5">
+						<ProductImage src={line.image} className="size-19 rounded-md" />
+						<div className="grid min-w-0 flex-1 gap-1">
+							<div className="flex justify-between gap-1">
+								<span className="leading-snug font-medium">{line.name}</span>
+								<button
+									type="button"
+									aria-label={(ru ? "Удалить: " : "O‘chirish: ") + line.name}
+									className="-m-2.5 ml-0 grid size-(--size-tap) shrink-0 cursor-pointer place-items-center rounded-[14px] text-muted"
+									onClick={() => update(line, 0)}
+								>
+									<Trash2 aria-hidden="true" size={20} strokeWidth={1.75} />
+								</button>
 							</div>
-						))}
-						<Button
-							variant="secondary"
-							onClick={() => {
-								basket.replace(
-									lines.flatMap((line) => {
-										const change = result.find((c) => c.line === line);
-										return !change
-											? [line]
-											: change.price
-												? [{ ...line, price: change.price }]
-												: [];
-									}),
-								);
-								go("/cart");
-							}}
-						>
-							{ru ? "Обновить корзину" : "Savatchani yangilash"}
-						</Button>
-					</section>
-				)
-			)}
-			<section className={panel}>
-				{lines.map((l) => (
-					<LineItem key={l.variant} line={l} ru={ru} />
+							<span className="text-sm text-muted">{line.option}</span>
+							<div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+								<span className={amount + " font-bold"}>
+									{money(lineTotal(line), ru)}
+								</span>
+								<Quantity
+									ru={ru}
+									value={line.qty}
+									onChange={(qty) => update(line, qty)}
+								/>
+							</div>
+						</div>
+					</div>
 				))}
 			</section>
-			<section className={panel}>
+			<section className={panel + " gap-2.5"}>
 				<div className={row}>
-					<strong>{ru ? "Получатель" : "Qabul qiluvchi"}</strong>
-					<Button variant="ghost" size="sm" onClick={() => go("/checkout")}>
-						{ru ? "Изменить" : "O‘zgartirish"}
-					</Button>
+					<span className="text-muted">
+						{ru ? "Количество товаров" : "Mahsulotlar soni"}
+					</span>
+					<span className={amount}>
+						{lines.reduce((n, l) => n + l.qty, 0)} {ru ? "шт." : "ta"}
+					</span>
 				</div>
-				<div>
-					{form.other ? form.recipient : form.name} ·{" "}
-					{form.other ? form.recipientPhone : form.phone}
+				<div className={row}>
+					<span className="text-muted">
+						{ru ? "Получение" : "Qabul qilish"}
+					</span>
+					<span className="text-end">
+						{ru ? "На следующем шаге" : "Keyingi bosqichda"}
+					</span>
 				</div>
-				{form.delivery && <div>{form.address}</div>}
-				{form.comment.trim() && (
-					<div className="wrap-anywhere whitespace-pre-wrap">
-						<span className="type-small text-muted">
-							{ru ? "Комментарий" : "Izoh"}
-						</span>
-						<br />
-						{form.comment.trim()}
-					</div>
-				)}
+				<div className={row + " border-t border-divider pt-2.5 font-bold"}>
+					{ru ? "Итого за товары" : "Mahsulotlar jami"}
+					<span className={amount}>{money(total(lines), ru)}</span>
+				</div>
 			</section>
-			{canOrder ? (
-				<Submit
-					basket={basket}
-					slug={slug}
-					ru={ru}
-					go={go}
-					ready={!!result && !result.length}
-				/>
-			) : (
-				<>
-					<Summary lines={lines} delivery={form.delivery} ru={ru} />
-					<p className="rounded-md bg-accent-soft p-4 type-small text-link">
-						{ru
-							? `Заказ можно отправить только в Telegram. Черновик останется ${place.ru} без контактных данных.`
-							: `Buyurtma faqat Telegram ichida yuboriladi. Qoralama ${place.uz}, kontakt va manzilsiz saqlanadi.`}
-					</p>
-					<div className={bar}>
-						<Button
-							size="block"
-							disabled={!result || !!result.length}
-							onClick={() => {
-								basket.save();
-								go("/status");
-							}}
-						>
-							<FileText size={19} />
-							{ru ? "Сохранить черновик" : "Qoralamani saqlash"}
-						</Button>
-					</div>
-				</>
+			{!canOrder && (
+				<p className="m-0 px-1 text-[15px]/5.5 text-muted">
+					{ru
+						? "В браузере можно сохранить только черновик. Чтобы заказать, откройте ссылку в Telegram."
+						: "Brauzerda faqat qoralama saqlanadi. Buyurtma berish uchun havolani Telegramda oching."}
+				</p>
 			)}
+			<BottomBar>
+				<Action onClick={() => go("/checkout")}>
+					{ru ? "Перейти к оформлению" : "Rasmiylashtirish"}
+					<span aria-hidden="true">→</span>
+				</Action>
+			</BottomBar>
 		</>
 	);
 }
-export function Flow(props: Props) {
-	const { basket, ru, page, go, slug, store } = props;
-	const { lines, form, setForm, drafts } = basket;
-	const draft = drafts.find((d) => d.time === basket.selected) ?? drafts[0];
-	const [past, setPast] = useState(false);
-	const zones = store?.delivery?.zones ?? [];
-	const catalog = slug ? "/?startapp=" + slug : "/";
-	const back = (path: string, label: string) => (
+
+const draftTime = (value: number) => shortTime(new Date(value));
+/** Day and time without seconds: 23.12.2026, 13:05. */
+export function shortTime(at: Date) {
+	const two = (n: number) => String(n).padStart(2, "0");
+	return `${two(at.getDate())}.${two(at.getMonth() + 1)}.${at.getFullYear()}, ${two(at.getHours())}:${two(at.getMinutes())}`;
+}
+const chips = {
+	warning: "bg-warning-soft text-warning",
+	success: "bg-success-soft text-success",
+	danger: "bg-danger-soft text-danger",
+	muted: "bg-neutral-soft text-muted",
+	plain: "bg-neutral-soft text-ink",
+};
+/** One order or draft in a list. */
+export function OrderCard({
+	tone,
+	status,
+	names,
+	date,
+	sum,
+	onOpen,
+}: {
+	tone: keyof typeof chips;
+	status: string;
+	names: string;
+	date: string;
+	sum: string;
+	onOpen: () => void;
+}) {
+	return (
 		<button
 			type="button"
-			className="flex min-h-10 w-fit cursor-pointer items-center gap-2 type-small font-semibold text-link"
-			onClick={() => (path === catalog ? location.assign(path) : go(path))}
+			className="flex w-full cursor-pointer items-center gap-3 rounded-lg bg-panel p-4 text-start motion-safe:transition-[scale] motion-safe:duration-200 motion-safe:active:scale-98"
+			onClick={onOpen}
 		>
-			<ArrowLeft size={18} />
-			{label}
+			<span className="grid min-w-0 flex-1 justify-items-start gap-2">
+				<span
+					className={
+						"rounded-[10px] px-2.5 py-1 text-sm font-semibold " + chips[tone]
+					}
+				>
+					{status}
+				</span>
+				<span className="line-clamp-2 leading-snug">{names}</span>
+				<span className="flex w-full flex-wrap items-baseline justify-between gap-x-4">
+					<span className="text-sm text-muted tabular-nums">{date}</span>
+					<span className={amount + " font-bold"}>{sum}</span>
+				</span>
+			</span>
+			<ChevronRight
+				aria-hidden="true"
+				size={20}
+				className="shrink-0 text-muted"
+			/>
 		</button>
 	);
-	const shop = back(catalog, ru ? "В магазин" : "Do‘konga");
-	const empty = (text: string) => (
-		<section className={panel + " justify-items-center py-10 text-center"}>
-			<span className="rounded-full bg-accent-soft p-4 text-link">
-				<ShoppingBag size={28} />
-			</span>
-			<strong>{text}</strong>
-			{shop}
-		</section>
+}
+/** "Futbolka × 2, Kepka" */
+export const namesOf = (lines: { name: string; quantity: string }[]) =>
+	lines
+		.map((l) => (l.quantity === "1" ? l.name : l.name + " × " + l.quantity))
+		.join(", ");
+
+function Drafts({ basket, ru, go }: Props) {
+	return (
+		<>
+			<h2 className={heading + " pt-1.5"}>
+				{ru ? "Черновики" : "Qoralamalar"}
+			</h2>
+			{basket.drafts.map((d) => (
+				<OrderCard
+					key={d.time}
+					tone="plain"
+					status={ru ? "Черновик" : "Qoralama"}
+					names={namesOf(
+						d.lines.map((l) => ({ name: l.name, quantity: String(l.qty) })),
+					)}
+					date={draftTime(d.time)}
+					sum={money(total(d.lines), ru)}
+					onOpen={() => {
+						basket.select(d.time);
+						go("/status");
+					}}
+				/>
+			))}
+		</>
 	);
-	if (canOrder && slug && (page === "history" || page === "status"))
-		return (
-			<div className="grid gap-4">
-				{page === "history" ? (
-					<>
-						{shop}
-						<OrderHistory slug={slug} ru={ru} go={go} />
-					</>
-				) : (
-					<>
-						{back("/history", ru ? "Мои заказы" : "Buyurtmalarim")}
-						<OrderStatus slug={slug} ru={ru} />
-					</>
-				)}
-			</div>
-		);
+}
+function DraftStatus({ draft, basket, ru, go }: Props & { draft: Draft }) {
+	return (
+		<>
+			<section className={panel + " gap-2.5 p-5"}>
+				<span className="text-[15px] text-muted tabular-nums">
+					{draftTime(draft.time)}
+				</span>
+				<h1 className="m-0 font-display text-2xl/7.5 font-normal">
+					{ru ? "Черновик" : "Qoralama"}
+				</h1>
+				<p className="m-0 text-muted">
+					{ru
+						? "Заказ не отправлен, товары не зарезервированы. Чтобы отправить его, откройте магазин в Telegram."
+						: "Buyurtma yuborilmagan, mahsulotlar band qilinmagan. Yuborish uchun do‘konni Telegramda oching."}
+				</p>
+			</section>
+			<LineList lines={draft.lines} ru={ru} />
+			<section className={panel + " gap-2.5"}>
+				<div className={row}>
+					<span className="text-muted">
+						{ru ? "Получение" : "Qabul qilish"}
+					</span>
+					<span className="text-end">
+						{draft.delivery
+							? ru
+								? "Доставка"
+								: "Yetkazish"
+							: ru
+								? "Самовывоз"
+								: "Olib ketish"}
+					</span>
+				</div>
+				<div className={row + " border-t border-divider pt-2.5 font-bold"}>
+					{ru ? "Итого за товары" : "Mahsulotlar jami"}
+					<span className={amount}>{money(total(draft.lines), ru)}</span>
+				</div>
+			</section>
+			<BottomBar>
+				<Action
+					onClick={() => {
+						const merged = [...basket.lines];
+						for (const line of draft.lines) {
+							if (!merged.some((l) => l.variant === line.variant))
+								merged.push(line);
+						}
+						basket.replace(merged);
+						go("/cart");
+					}}
+				>
+					{ru ? "Вернуть в корзину" : "Savatchaga qaytarish"}
+				</Action>
+			</BottomBar>
+		</>
+	);
+}
+
+export function Flow(props: Props) {
+	const { basket, ru, page, go, slug } = props;
+	const { home } = useShopShell();
+	const { lines, drafts } = basket;
+	const draft = drafts.find((d) => d.time === basket.selected) ?? drafts[0];
+	// A reload loses the contact, so the last step needs the form again.
+	const unchecked = page === "confirm" && !basket.checked && lines.length > 0;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `go` changes on every render
+	useEffect(() => {
+		if (unchecked) go("/checkout", true);
+	}, [unchecked]);
+	const shop = (
+		<Action className="mt-1.5 px-7" onClick={home}>
+			{ru ? "В магазин" : "Do‘konga"}
+		</Action>
+	);
+	const orders = ru ? "Мои заказы" : "Buyurtmalarim";
+	const online = canOrder && slug;
 	if (page === "history")
 		return (
-			<div className="grid gap-4">
-				{shop}
-				<div className="flex gap-2">
-					{[
-						ru ? "Черновики" : "Qoralamalar",
-						ru ? "Завершённые" : "Yakunlangan",
-					].map((label, i) => (
-						<Button
-							key={label}
-							onClick={() => setPast(!!i)}
-							variant={past === !!i ? "primary" : "secondary"}
-							aria-pressed={past === !!i}
-							className="rounded-full border-divider"
-						>
-							{label} {!i && " · " + drafts.length}
-						</Button>
-					))}
-				</div>
-				{past ? (
-					<p className={panel}>
-						{ru
-							? "История магазина пока недоступна."
-							: "Do‘kon buyurtmalari tarixi hali ulanmagan."}
-					</p>
-				) : !drafts.length ? (
-					<p className={panel}>
-						{ru ? "Черновиков пока нет." : "Hali qoralama yo‘q."}
-					</p>
+			<div className={column}>
+				{online ? (
+					<OrderHistory slug={slug} ru={ru} go={go} home={shop} />
+				) : drafts.length ? (
+					<>
+						<PageTitle>{orders}</PageTitle>
+						<Drafts {...props} />
+					</>
 				) : (
-					drafts.map((d) => (
-						<button
-							type="button"
-							key={d.time}
-							className={
-								panel + " cursor-pointer text-start hover:border-accent"
-							}
-							onClick={() => {
-								basket.select(d.time);
-								go("/status");
-							}}
-						>
-							<span className={row}>
-								<span className="flex items-center gap-2 font-semibold">
-									<FileText size={18} />
-									{ru ? "Черновик" : "Qoralama"}
-								</span>
-								<ChevronRight size={19} />
-							</span>
-							<span className="line-clamp-2">
-								{d.lines.map((l) => l.name + " × " + l.qty).join(", ")}
-							</span>
-							<span className={row}>
-								<span className="type-small text-muted">
-									{new Date(d.time).toLocaleString(ru ? "ru" : "uz")}
-								</span>
-								<strong>{money(total(d.lines), ru)}</strong>
-							</span>
-						</button>
-					))
+					<Message
+						icon={ReceiptText}
+						title={ru ? "Заказов пока нет." : "Hali buyurtma yo‘q."}
+						text={
+							ru
+								? "Ваш первый заказ появится здесь."
+								: "Birinchi buyurtmangiz shu yerda ko‘rinadi."
+						}
+						action={shop}
+					/>
 				)}
 			</div>
 		);
 	if (page === "status")
 		return (
-			<div className="grid gap-4">
-				{back("/history", ru ? "Мои заказы" : "Buyurtmalarim")}
-				{draft ? (
-					<>
-						<section className={panel}>
-							<div className="flex items-center gap-3 text-link">
-								<Check size={22} />
-								<strong>
-									{ru ? "Черновик сохранён" : "Qoralama saqlandi"}
-								</strong>
-							</div>
-							<p className="flex items-center gap-3 text-muted">
-								<Clock size={20} className="shrink-0" />
-								{ru
-									? "Не отправлен продавцу. Товары не зарезервированы."
-									: "Do‘konga yuborilmadi. Mahsulotlar bron qilinmadi."}
-							</p>
-						</section>
-						<section className={panel}>
-							{draft.lines.map((l) => (
-								<LineItem key={l.variant} line={l} ru={ru} />
-							))}
-						</section>
-						<Summary lines={draft.lines} delivery={draft.delivery} ru={ru} />
-						<Button
-							size="block"
-							onClick={() => {
-								const merged = [...lines];
-								for (const line of draft.lines) {
-									if (!merged.some((l) => l.variant === line.variant))
-										merged.push(line);
-								}
-								basket.replace(merged);
-								go("/cart");
-							}}
-						>
-							{ru ? "Вернуть в корзину" : "Savatchaga qaytarish"}
-						</Button>
-					</>
+			<div className={column}>
+				{online ? (
+					<OrderStatus slug={slug} ru={ru} go={go} shopName={props.shopName} />
+				) : draft ? (
+					<DraftStatus {...props} draft={draft} />
 				) : (
-					empty(ru ? "Нет черновика" : "Qoralama topilmadi")
+					<Message
+						icon={ReceiptText}
+						title={ru ? "Черновик не найден" : "Qoralama topilmadi"}
+						text={
+							ru ? "Откройте список заказов." : "Buyurtmalar ro‘yxatini oching."
+						}
+						action={
+							<Action className="mt-1.5 px-7" onClick={() => go("/history")}>
+								{orders}
+							</Action>
+						}
+					/>
 				)}
 			</div>
 		);
-	if (!lines.length) return empty(ru ? "Корзина пуста" : "Savatcha bo‘sh");
-	const checkout =
-		page === "checkout" || (page === "confirm" && !basket.checked);
-	const step = page === "cart" ? 1 : checkout ? 2 : 3;
-	function field(
-		key: "name" | "phone" | "address" | "recipient" | "recipientPhone",
-		label: string,
-		tel = false,
-		required = true,
-	) {
+	if (!lines.length)
 		return (
-			<label className={fieldLabel}>
-				{label}
-				<input
-					type={tel ? "tel" : "text"}
-					required={required}
-					pattern={tel ? "[+]?(?:[0-9] *){7,15}" : ".*\\S.*"}
-					maxLength={tel ? 21 : 220}
-					className={controlClass + " scroll-mb-48"}
-					value={form[key]}
-					onChange={(e) => {
-						basket.setChecked(false);
-						setForm({ ...form, [key]: e.target.value });
-					}}
+			<div className={column}>
+				<Message
+					icon={ShoppingBag}
+					title={ru ? "Корзина пуста" : "Savatcha bo‘sh"}
+					text={
+						ru
+							? "Добавьте понравившийся товар, он появится здесь."
+							: "Yoqqan mahsulotni qo‘shing, u shu yerda turadi."
+					}
+					action={shop}
 				/>
-			</label>
+			</div>
 		);
-	}
+	const [title, step] =
+		page === "cart"
+			? [ru ? "Корзина" : "Savatcha", <Cart key="cart" {...props} />]
+			: page === "checkout" || unchecked
+				? [
+						ru ? "Оформление" : "Rasmiylashtirish",
+						<Checkout key="checkout" {...props} />,
+					]
+				: [
+						ru ? "Подтверждение" : "Tasdiqlash",
+						<Confirm key="confirm" {...props} />,
+					];
 	return (
-		<div className="mx-auto grid max-w-2xl gap-4 max-md:pb-16">
-			<div className={row}>
-				{step === 1
-					? shop
-					: step === 2
-						? back("/cart", ru ? "Корзина" : "Savatcha")
-						: back("/checkout", ru ? "Оформление" : "Rasmiylashtirish")}
-				<span className="type-small font-semibold text-link">{step} / 3</span>
-			</div>
-			<div className="flex gap-1.5">
-				{[1, 2, 3].map((n) => (
-					<span
-						key={n}
-						className={
-							"h-1 flex-1 rounded-full " +
-							(n <= step ? "bg-accent" : "bg-divider")
-						}
-					/>
-				))}
-			</div>
+		<div className={column}>
+			<PageTitle>{title}</PageTitle>
 			{basket.volatile && (
-				<p role="alert">
+				<p
+					role="alert"
+					className="m-0 rounded-md bg-warning-soft px-4 py-3.5 text-warning"
+				>
 					{ru
 						? "Данные исчезнут при перезагрузке."
 						: "Sahifa yangilansa ma’lumotlar yo‘qoladi."}
 				</p>
 			)}
-			{step === 1 ? (
-				<>
-					<section className={panel}>
-						{lines.map((line) => (
-							<LineItem
-								key={line.variant}
-								line={line}
-								ru={ru}
-								update={(qty) =>
-									basket.replace(
-										lines.flatMap((l) =>
-											l !== line ? [l] : qty ? [{ ...l, qty }] : [],
-										),
-									)
-								}
-							/>
-						))}
-					</section>
-					<Summary lines={lines} ru={ru} />
-					{!canOrder && (
-						<p className="flex items-start gap-2 rounded-md bg-accent-soft p-3 type-small text-link">
-							<FileText size={18} className="shrink-0" />
-							{ru
-								? "В браузере можно сохранить только черновик. Чтобы заказать, откройте ссылку в Telegram."
-								: "Brauzerda faqat qoralama saqlanadi. Buyurtma berish uchun havolani Telegramda oching."}
-						</p>
-					)}
-					<div className={bar}>
-						<Button size="block" onClick={() => go("/checkout")}>
-							{ru ? "Оформить" : "Rasmiylashtirish"}
-							<ArrowRight size={19} />
-						</Button>
-					</div>
-				</>
-			) : checkout ? (
-				<form
-					className="grid gap-3 [&>section]:gap-3 [&>section]:p-3"
-					onSubmit={(e) => {
-						e.preventDefault();
-						basket.setChecked(true);
-						go("/confirm");
-					}}
-				>
-					{store?.open === false && (
-						<p
-							role="alert"
-							className="rounded-md bg-warning-soft p-4 text-warning"
-						>
-							{ru
-								? "Магазин сейчас не принимает заказы."
-								: "Do‘kon hozir buyurtma qabul qilmayapti."}
-						</p>
-					)}
-					<section className={panel}>
-						<strong className="flex items-center gap-2">
-							<UserRound size={19} />
-							{ru ? "Контакты" : "Kontakt"}
-						</strong>
-						{field(
-							"name",
-							ru ? "Ваше имя" : "Ismingiz",
-							false,
-							store?.require_name,
-						)}
-						{field(
-							"phone",
-							ru ? "Телефон" : "Telefon",
-							true,
-							!store || store.require_phone || form.delivery,
-						)}
-						<label className="flex items-center gap-3 type-small font-semibold">
-							<input
-								className="size-5 accent-accent"
-								type="checkbox"
-								checked={form.other}
-								onChange={(e) => {
-									basket.setChecked(false);
-									setForm({ ...form, other: e.target.checked });
-								}}
-							/>
-							{ru ? "Другой получатель" : "Boshqa odam qabul qiladi"}
-						</label>
-						{form.other && (
-							<>
-								{field("recipient", ru ? "Имя получателя" : "Qabul qiluvchi")}
-								{field(
-									"recipientPhone",
-									ru ? "Телефон получателя" : "Qabul qiluvchi telefoni",
-									true,
-								)}
-							</>
-						)}
-					</section>
-					<section className={panel}>
-						<strong>{ru ? "Как получить?" : "Qanday olasiz?"}</strong>
-						<div className="grid grid-cols-2 gap-2">
-							{[false, true].map((delivery) => (
-								<Button
-									key={String(delivery)}
-									variant="secondary"
-									disabled={delivery && store?.delivery === null}
-									aria-pressed={form.delivery === delivery}
-									className="min-h-16 flex-col whitespace-normal border-divider px-2 aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-link"
-									onClick={() => {
-										basket.setChecked(false);
-										setForm({ ...form, delivery });
-									}}
-								>
-									{delivery ? <Truck /> : <Store />}
-									{delivery
-										? ru
-											? "Доставка"
-											: "Yetkazish"
-										: ru
-											? "Самовывоз"
-											: "Olib ketish"}
-								</Button>
-							))}
-						</div>
-						{store?.delivery === null && (
-							<span className="type-small text-muted">
-								{ru
-									? "Магазин пока не указал цену доставки. Доступен самовывоз."
-									: "Do‘kon yetkazish narxini hali kiritmagan. Olib ketish mumkin."}
-							</span>
-						)}
-						{form.delivery && zones.length > 0 && (
-							<label className={fieldLabel} htmlFor="zone">
-								{ru ? "Район доставки" : "Yetkazish hududi"}
-								<Select
-									id="zone"
-									required
-									value={form.zone}
-									onChange={(e) => {
-										basket.setChecked(false);
-										setForm({ ...form, zone: e.target.value });
-									}}
-								>
-									<option value="">{ru ? "Выберите" : "Tanlang"}</option>
-									{zones.map((z) => (
-										<option key={z.zone} value={z.zone}>
-											{z.zone} · {money(BigInt(z.fee_minor), ru)}
-										</option>
-									))}
-								</Select>
-							</label>
-						)}
-						{form.delivery &&
-							field("address", ru ? "Адрес доставки" : "Yetkazish manzili")}
-					</section>
-					{store?.comment && (
-						<section className={panel}>
-							<label className={fieldLabel}>
-								{ru ? "Комментарий к заказу" : "Buyurtmaga izoh"}
-								<textarea
-									rows={3}
-									maxLength={300}
-									placeholder={ru ? "Необязательно" : "Ixtiyoriy"}
-									className={controlClass + " scroll-mb-48"}
-									value={form.comment}
-									onChange={(e) => {
-										basket.setChecked(false);
-										setForm({ ...form, comment: e.target.value });
-									}}
-								/>
-							</label>
-						</section>
-					)}
-					<section className="flex items-center gap-3 rounded-md bg-accent-soft p-3 type-small text-link">
-						<Wallet className="shrink-0" size={19} />
-						{canOrder
-							? ru
-								? "Оплату согласует магазин после заказа."
-								: "To‘lovni do‘kon buyurtmadan keyin kelishadi."
-							: ru
-								? "В черновике оплата не производится."
-								: "Qoralama uchun to‘lov olinmaydi."}
-					</section>
-					<div className={bar}>
-						<Button type="submit" size="block">
-							{ru ? "Продолжить" : "Davom etish"} · {money(total(lines), ru)}
-						</Button>
-					</div>
-				</form>
-			) : (
-				<Review {...props} />
-			)}
+			{step}
 		</div>
 	);
 }

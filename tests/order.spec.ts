@@ -1,4 +1,5 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { back } from "./telegram-mock";
 
 // The API here follows contracts/openapi/buyer.yaml. database/buyer_test.go runs
 // the same flow against the real API, and real phones are a separate manual check.
@@ -19,6 +20,7 @@ async function shop(
 ) {
 	await page.addInitScript(
 		({ data, user }) => {
+			const clicks: (() => void)[] = [];
 			const button = {
 				show() {},
 				hide() {},
@@ -29,6 +31,7 @@ async function shop(
 				hideProgress() {},
 			};
 			Object.assign(window, {
+				__tg: { click: () => clicks.at(-1)?.() },
 				Telegram: {
 					WebApp: {
 						platform: "android",
@@ -39,7 +42,10 @@ async function shop(
 						expand() {},
 						onEvent() {},
 						offEvent() {},
-						BackButton: button,
+						BackButton: {
+							...button,
+							onClick: (f: () => void) => clicks.push(f),
+						},
 						MainButton: button,
 						SettingsButton: button,
 					},
@@ -93,6 +99,8 @@ async function shop(
 					],
 				},
 			});
+		if (path.endsWith("/products"))
+			return route.fulfill({ json: { items: [] } });
 		if (path.endsWith("/shop/atlas"))
 			return route.fulfill({
 				json: {
@@ -166,16 +174,18 @@ async function review(page: Page, delivery = true) {
 	await page.getByText("XL").click();
 	await page.getByLabel("Ko‘paytirish").click();
 	await page.getByText("Savatchaga qo‘shish").click();
+	await page.getByText("Savatchani ochish").click();
 	await contact(page, delivery);
 }
 /** Fills the checkout form from the cart. */
 async function contact(page: Page, delivery = true) {
-	await page.getByText("Rasmiylashtirish").click();
+	await page.getByRole("button", { name: "Rasmiylashtirish" }).click();
 	await page.getByLabel("Ismingiz").fill("Ali");
 	await page.getByLabel("Telefon").fill("+998 90 123 45 67");
 	if (delivery) {
 		await page.getByRole("button", { name: "Yetkazish" }).click();
-		await page.getByLabel("Yetkazish hududi").selectOption("Chilonzor");
+		await page.getByText("Chilonzor", { exact: true }).click();
+		await expect(page.getByRole("radio", { name: /Chilonzor/ })).toBeChecked();
 		await page.getByLabel("Yetkazish manzili").fill("Chilonzor 9");
 	}
 	await page.getByText(/Davom etish/).click();
@@ -214,7 +224,8 @@ test("product link to a confirmed order in the history", async ({ page }) => {
 		),
 	).not.toContain("Chilonzor 9");
 	state.status = "confirmed";
-	await page.getByRole("link", { name: "Buyurtmalarim" }).click();
+	await expect(page.getByRole("listitem").nth(1)).toHaveText("Tasdiqlandi");
+	await back(page);
 	await expect(page.getByText("Tasdiqlandi")).toBeVisible();
 	await page.getByRole("button", { name: /Atlas × 2/ }).click();
 	await expect(page.getByText("Chilonzor 9")).toBeVisible();
@@ -225,6 +236,7 @@ test("product link to a confirmed order in the history", async ({ page }) => {
 	);
 	// The signed data is used once, even after a reload.
 	expect(state.auth).toEqual(["telegram"]);
+	await back(page);
 	await page.getByRole("link", { name: "Savatcha" }).click();
 	await expect(page.getByText("Savatcha bo‘sh")).toBeVisible();
 	expect(errors).toEqual([]);
@@ -236,7 +248,8 @@ test("the store can ask for a comment", async ({ page }) => {
 	await page.goto(`${origin}/?tgWebAppStartParam=atlas_${id}`);
 	await page.getByText("XL").click();
 	await page.getByText("Savatchaga qo‘shish").click();
-	await page.getByText("Rasmiylashtirish").click();
+	await page.getByText("Savatchani ochish").click();
+	await page.getByRole("button", { name: "Rasmiylashtirish" }).click();
 	await page.getByLabel("Ismingiz").fill("Ali");
 	await page.getByLabel("Telefon").fill("+998 90 123 45 67");
 	await page.getByLabel("Buyurtmaga izoh").fill(" Qo‘ng‘iroq qiling ");
@@ -253,7 +266,7 @@ test("a retry after a lost answer repeats the key", async ({ page }) => {
 	await review(page);
 	await send(page).click();
 	await expect(page.getByRole("alert")).toContainText("Javob kelmadi");
-	await send(page).click();
+	await page.getByRole("button", { name: "Qayta urinish" }).click();
 	await expect(page).toHaveURL(`${origin}/status`);
 	expect(state.orders).toHaveLength(2);
 	expect(state.orders[1]).toEqual(state.orders[0]);
@@ -275,7 +288,7 @@ test("a retry after the Mini App was closed repeats the key", async ({
 	await expect(page.getByRole("alert")).toContainText("Javob kelmadi");
 	await page.close();
 	const reopened = await context.newPage();
-	await reopened.goto(`${origin}/?tgWebAppStartParam=atlas_${id}`);
+	await reopened.goto(`${origin}/?tgWebAppStartParam=atlas`);
 	await reopened.getByRole("link", { name: "Savatcha" }).click();
 	await contact(reopened);
 	await send(reopened).click();
@@ -298,13 +311,18 @@ test("refusals are explained and keep the basket", async ({ page }) => {
 	await send(page).click();
 	await expect(page.getByRole("alert")).toContainText("o‘zgardi");
 	await expect(send(page)).toBeDisabled();
-	await page.getByRole("button", { name: "Qayta urinish" }).click();
+	await page.getByRole("button", { name: "Qayta tekshirish" }).click();
 	await send(page).click();
-	await expect(page.getByRole("alert")).toContainText("1 dona bor");
+	await expect(page.getByRole("alert")).toContainText("faqat 1 ta qoldi");
+	// The buyer corrects the quantity without a new form.
+	await page.getByRole("button", { name: "Sonini 1 taga tushirish" }).click();
+	await expect(page.getByText("XL × 1")).toBeVisible();
+	await expect(send(page)).toBeEnabled();
 	state.session = false;
-	await page.getByRole("button", { name: "Qayta urinish" }).click();
+	await send(page).click();
 	await expect(page.getByRole("alert")).toContainText("qayta oching");
-	await page.getByRole("link", { name: "Savatcha" }).click();
+	await back(page);
+	await back(page);
 	await expect(page.getByText("Atlas")).toBeVisible();
 });
 
@@ -318,11 +336,11 @@ test("a closed store without delivery says so in the form", async ({
 		json: { error: { code: "STORE_CLOSED", fields: [] } },
 	};
 	await review(page, false);
-	await expect(page.getByRole("alert")).toContainText("qabul qilmayapti");
+	await expect(page.getByRole("alert")).toContainText("hozir yopiq");
 	await expect(send(page)).toBeDisabled();
 	await page.getByRole("button", { name: "O‘zgartirish" }).click();
 	await expect(page.getByRole("button", { name: "Yetkazish" })).toBeDisabled();
-	await expect(page.getByRole("alert")).toContainText("qabul qilmayapti");
+	await expect(page.getByRole("alert")).toContainText("hozir yopiq");
 });
 
 test("the seller confirms and cancels an order", async ({ page }) => {
@@ -413,4 +431,48 @@ test("the seller confirms and cancels an order", async ({ page }) => {
 	});
 	await dialog.getByRole("button", { name: "Yopish" }).click();
 	await expect(page.locator("tbody")).toContainText("Bekor qilingan");
+});
+
+test("the form marks wrong fields and a load failure can be retried", async ({
+	page,
+}) => {
+	const state = await shop(page);
+	await page.setViewportSize({ width: 360, height: 800 });
+	await page.goto(`${origin}/?tgWebAppStartParam=atlas_${id}`);
+	await page.getByText("XL").click();
+	await page.getByText("Savatchaga qo‘shish").click();
+	await page.getByText("Savatchani ochish").click();
+	await page.getByRole("button", { name: "Rasmiylashtirish" }).click();
+	await page.getByRole("button", { name: "Yetkazish" }).click();
+	await page.getByText("Boshqa odam qabul qiladi").click();
+	const next = page.getByRole("button", { name: /Davom etish/ });
+	await next.click();
+	await expect(page.getByLabel("Ismingiz")).toBeFocused();
+	await expect(page.getByRole("alert")).toHaveCount(6);
+	await expect(page.getByText("Hududni tanlang.")).toBeVisible();
+	await page.getByLabel("Ismingiz").fill("Ali");
+	await page.getByLabel("Telefon", { exact: true }).fill("+998 90 123 45");
+	await next.click();
+	await expect(page.getByLabel("Telefon", { exact: true })).toBeFocused();
+	await page.getByLabel("Telefon", { exact: true }).fill("90 123-45-67");
+	await page.getByText("Boshqa odam qabul qiladi").click();
+	// The fee of the zone is in the total before the server answers.
+	await page.getByText("Chilonzor", { exact: true }).click();
+	await expect(next).toContainText(/140\s000/);
+	await page.getByLabel("Yetkazish manzili").fill("Chilonzor 9");
+	await next.click();
+	await send(page).click();
+	await expect(page).toHaveURL(`${origin}/status`);
+	expect(state.orders).toHaveLength(1);
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+		360,
+	);
+
+	await back(page);
+	await page.route("**/me/orders", (route) => route.abort());
+	await page.reload();
+	await expect(page.getByRole("alert")).toContainText("Buyurtmalar yuklanmadi");
+	await page.unroute("**/me/orders");
+	await page.getByRole("button", { name: "Qayta urinish" }).click();
+	await expect(page.getByRole("button", { name: /Atlas × 2/ })).toBeVisible();
 });

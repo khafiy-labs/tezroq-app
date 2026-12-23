@@ -1,33 +1,39 @@
 import { Minus, Plus } from "lucide-react";
+import { cn } from "./cn";
+
 export {
-	ShoppingBag,
-	Package,
-	Store,
-	Truck,
-	Wallet,
-	ArrowLeft,
-	ArrowRight,
 	Check,
-	Search,
-	Trash2,
-	Clock,
-	FileText,
 	ChevronRight,
-	UserRound,
+	Link as LinkIcon,
+	Package,
+	ReceiptText,
+	Search,
+	ShoppingBag,
+	Store,
+	Trash2,
+	Truck,
+	WifiOff,
 } from "lucide-react";
 export function Quantity({
 	value,
 	onChange,
 	ru,
+	tall,
 }: {
 	value: number;
 	onChange: (v: number) => void;
 	ru: boolean;
+	/** Same height as the main action beside it. */
+	tall?: boolean;
 }) {
+	const button = cn(
+		"grid w-(--size-tap) cursor-pointer place-items-center rounded-[14px] disabled:cursor-default disabled:text-muted disabled:opacity-50",
+		tall ? "h-13.5" : "h-(--size-tap)",
+	);
 	return (
-		<div className="inline-flex shrink-0 items-center rounded-md bg-panel-sunken type-body-strong tabular-nums">
+		<div className="inline-flex shrink-0 items-center rounded-[14px] bg-panel-sunken font-bold tabular-nums">
 			<button
-				className="grid size-(--size-tap) cursor-pointer place-items-center text-link disabled:text-muted disabled:opacity-40"
+				className={button}
 				type="button"
 				disabled={value <= 1}
 				aria-label={ru ? "Уменьшить" : "Kamaytirish"}
@@ -35,9 +41,11 @@ export function Quantity({
 			>
 				<Minus size={18} />
 			</button>
-			<span className="min-w-5 text-center">{value}</span>
+			<span aria-live="polite" className="min-w-5.5 text-center">
+				{value}
+			</span>
 			<button
-				className="grid size-(--size-tap) cursor-pointer place-items-center text-link disabled:opacity-40"
+				className={button}
 				type="button"
 				disabled={value >= 99}
 				aria-label={ru ? "Увеличить" : "Ko‘paytirish"}

@@ -1,101 +1,165 @@
-import { useEffect, useState } from "react";
-import mark from "./assets/tijoratchi-symbol.svg";
+import { type LucideIcon, Package } from "lucide-react";
+import {
+	type ComponentProps,
+	type ReactNode,
+	useEffect,
+	useState,
+} from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { formatMoney, type Locale, type Money } from "./format";
 import { badgeVariants } from "./components";
 import type { Scheme } from "./store-theme";
 
-/** Catalogue card: image, name, price and an optional tag. Sold-out items stay visible. `row` puts the image beside the text. */
+/** Main action of a buyer page. While `busy` it shows a spinner and takes no taps. */
+export function Action({
+	busy,
+	className,
+	children,
+	type = "button",
+	disabled,
+	...props
+}: ComponentProps<"button"> & { busy?: boolean }) {
+	return (
+		<button
+			type={type}
+			disabled={disabled || busy}
+			aria-busy={busy}
+			className={cn(
+				"flex min-h-13.5 min-w-0 cursor-pointer items-center justify-center gap-2.5 rounded-md bg-accent px-4.5 py-2 text-base/5 font-semibold text-on-accent motion-safe:transition-[background-color,color,scale] motion-safe:duration-200 motion-safe:enabled:active:scale-96 disabled:cursor-default disabled:bg-panel-sunken disabled:text-muted",
+				className,
+			)}
+			{...props}
+		>
+			{busy && (
+				<span
+					aria-hidden="true"
+					className="size-5 shrink-0 rounded-full border-[2.5px] border-current border-e-transparent motion-safe:animate-spin"
+				/>
+			)}
+			{children}
+		</button>
+	);
+}
+/** Second action of a buyer page, on the ground color. */
+export const quietAction = "bg-panel text-ink disabled:bg-panel";
+
+/** Full page state: what happened and the next step. */
+export function Message({
+	icon: Icon,
+	title,
+	text,
+	action,
+	problem,
+	dead,
+}: {
+	icon: LucideIcon;
+	title: string;
+	text?: string;
+	action?: ReactNode;
+	/** Announces a failure. */
+	problem?: boolean;
+	/** Hides the menu, because no page of the store can open. */
+	dead?: boolean;
+}) {
+	return (
+		<section
+			role={problem ? "alert" : undefined}
+			data-message=""
+			data-no-nav={dead ? "" : undefined}
+			className="flex flex-1 flex-col items-center justify-center gap-3.5 px-3 pt-6 pb-15 text-center motion-safe:transition-[opacity,translate] motion-safe:duration-400 starting:translate-y-6 starting:opacity-0"
+		>
+			<span
+				aria-hidden="true"
+				className="grid size-24 place-items-center rounded-[30px] bg-panel"
+			>
+				<Icon size={42} strokeWidth={1.5} />
+			</span>
+			<h1 className="m-0 pt-1.5 font-display text-[22px]/7 font-normal">
+				{title}
+			</h1>
+			{text && <p className="m-0 max-w-72.5 text-muted">{text}</p>}
+			{action}
+		</section>
+	);
+}
+
+/** Product image, or a box when the product has none. The parent sets the size. */
+export function ProductImage({
+	src,
+	alt = "",
+	className,
+}: {
+	src?: string;
+	alt?: string;
+	className?: string;
+}) {
+	return (
+		<span
+			className={cn(
+				"grid shrink-0 place-items-center overflow-hidden bg-(--placeholder,var(--panel-sunken)) text-muted",
+				className,
+			)}
+		>
+			{src ? (
+				<img
+					src={src}
+					alt={alt}
+					loading="lazy"
+					className="size-full object-cover"
+				/>
+			) : (
+				<Package
+					aria-hidden="true"
+					strokeWidth={1}
+					className="size-[42%] max-h-24 max-w-24"
+				/>
+			)}
+		</span>
+	);
+}
+
+/** Catalogue card. `row` puts the image beside the text, for a list inside one panel. */
 export function ProductCard({
 	href,
 	name,
-	price,
-	oldPrice,
 	priceText,
 	image,
-	imageAlt = "",
-	tag,
-	soldOut,
 	row,
-	locale = "uz",
 }: {
 	href: string;
 	name: string;
-	price?: Money;
-	oldPrice?: Money;
-	/** Used instead of a price, e.g. "Narx so‘rov bo‘yicha". */
-	priceText?: string;
+	/** Price, or a text such as "Narx so‘rov bo‘yicha". */
+	priceText: string;
 	image?: string;
-	imageAlt?: string;
-	/** Short label such as "−20%", "Tugagan" or "Buyurtmaga · 1 kun". */
-	tag?: string;
-	soldOut?: boolean;
 	row?: boolean;
-	locale?: Locale;
 }) {
 	return (
 		<a
 			href={href}
 			className={cn(
-				"min-w-0 gap-1 overflow-hidden rounded-md border border-divider bg-panel shadow-card text-ink no-underline hover:shadow-pop",
+				"flex min-w-0 text-ink no-underline motion-safe:transition-[scale] motion-safe:duration-200 motion-safe:active:scale-96",
 				row
-					? "grid min-h-24 grid-cols-[6rem_1fr] grid-rows-[1fr_1fr]"
-					: "flex flex-col pb-3.5",
+					? "items-center gap-3.5 border-t border-divider py-3 first:border-t-0"
+					: "flex-col gap-2.25 rounded-lg",
 			)}
 		>
-			<span
-				className={cn(
-					"relative block overflow-hidden bg-panel-sunken",
-					row ? "row-span-2 aspect-square" : "aspect-4/5",
-				)}
-			>
-				{!image && (
-					<img
-						src={mark}
-						alt=""
-						className="absolute inset-0 m-auto w-1/3 opacity-45"
-					/>
-				)}
-				{image && (
-					<img
-						src={image}
-						alt={imageAlt}
-						loading="lazy"
-						className={cn("size-full object-cover", soldOut && "opacity-45")}
-					/>
-				)}
-				{tag && (
-					<span
-						className={cn(
-							badgeVariants({ tone: soldOut ? "neutral" : "danger" }),
-							"absolute start-2 top-2",
-						)}
-					>
-						{tag}
-					</span>
-				)}
-			</span>
-			<span
-				className={cn(
-					"mx-3 mt-1 line-clamp-2 type-table text-ink",
-					row && "self-end",
-				)}
-			>
-				{name}
-			</span>
-			<span
-				className={cn(
-					"mx-3 font-semibold tabular-nums",
-					soldOut ? "text-muted" : "text-ink",
-				)}
-			>
-				{price ? formatMoney(price, locale) : priceText}
-				{oldPrice && (
-					<s className="ms-1.5 font-normal text-muted">
-						{formatMoney(oldPrice, locale)}
-					</s>
-				)}
+			<ProductImage
+				src={image}
+				className={row ? "size-21 rounded-md" : "aspect-4/5 w-full rounded-lg"}
+			/>
+			<span className={cn("min-w-0", row ? "flex-1" : "grid gap-2.25 px-0.5")}>
+				<span
+					className={cn(
+						"line-clamp-2",
+						row ? "text-base/5.5" : "text-[15px]/5",
+					)}
+				>
+					{name}
+				</span>
+				<span className={cn("block font-bold tabular-nums", row && "pt-1.25")}>
+					{priceText}
+				</span>
 			</span>
 		</a>
 	);
@@ -126,20 +190,26 @@ export function VariantPicker({
 	unavailable: string;
 }) {
 	return (
-		<div className="flex flex-col gap-4">
+		<div className="flex flex-col gap-3">
 			{options.map((o) => {
 				const chosen = o.values.find((v) => v.value === selected[o.name]);
 				return (
-					<fieldset key={o.name} className="m-0 border-0 p-0">
-						<legend className="mb-2 p-0 type-small font-semibold text-muted">
+					<fieldset
+						key={o.name}
+						className="m-0 min-w-0 rounded-lg border-0 bg-panel p-4"
+					>
+						{/* A floated legend keeps its place inside the panel. */}
+						<legend className="float-start mb-3 flex w-full justify-between gap-4 p-0 font-semibold">
 							{o.label}
-							{chosen && <span className="text-ink">: {chosen.label}</span>}
+							{chosen && (
+								<span className="font-normal text-muted">{chosen.label}</span>
+							)}
 						</legend>
-						<div className="flex flex-wrap gap-2">
+						<div className="clear-both flex flex-wrap gap-2">
 							{o.values.map((v) => (
 								<label
 									key={v.value}
-									className="inline-flex min-h-(--size-tap) min-w-13 cursor-pointer items-center justify-center gap-2 rounded-sm border border-divider bg-panel-sunken px-3 type-body font-semibold text-ink has-checked:border-accent has-checked:bg-accent-soft has-checked:text-link has-disabled:cursor-not-allowed has-disabled:border-dashed has-disabled:text-muted has-disabled:line-through has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus"
+									className="relative inline-flex min-h-11.5 min-w-13 cursor-pointer items-center justify-center gap-2 rounded-[14px] bg-panel-sunken px-4 font-semibold text-ink has-checked:bg-accent has-checked:text-on-accent has-disabled:cursor-not-allowed has-disabled:text-muted has-disabled:line-through has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus"
 								>
 									<input
 										type="radio"

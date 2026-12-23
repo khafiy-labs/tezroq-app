@@ -62,6 +62,7 @@ async function addToCart(page: Page) {
 	await page.goto(`${origin}/?tgWebAppStartParam=atlas_${id}`);
 	await page.getByText("XL").click();
 	await button(page, "Savatchaga qo‘shish").click();
+	await button(page, "Savatchani ochish").click();
 	await expect(page).toHaveURL(`${origin}/cart`);
 }
 async function contact(page: Page) {
@@ -86,6 +87,7 @@ test("catalogue to history, then back step by step", async ({ page }) => {
 	await page.getByRole("link", { name: /Atlas/ }).click();
 	await page.getByText("XL").click();
 	await button(page, "Savatchaga qo‘shish").click();
+	await button(page, "Savatchani ochish").click();
 	await button(page, "Rasmiylashtirish").click();
 	await contact(page);
 	await button(page, "Yetkazish").click();
@@ -101,7 +103,7 @@ test("catalogue to history, then back step by step", async ({ page }) => {
 	await button(page, "Rasmiylashtirish").click();
 	await button(page, /Davom etish/).click();
 	await button(page, "Qoralamani saqlash").click();
-	await expect(page.getByText("Qoralama saqlandi")).toBeVisible();
+	await expect(page.getByRole("heading", { name: "Qoralama" })).toBeVisible();
 	await back(page);
 	await expect(page).toHaveURL(`${origin}/history`);
 	await expect(button(page, /Qoralama .*Atlas/)).toHaveCount(1);
@@ -127,7 +129,10 @@ test("controls stay inside the safe area", async ({ page }) => {
 	const link = await inside(page.getByRole("link", { name: "Savatcha" }));
 	const next = await inside(button(page, "Rasmiylashtirish"));
 	expect(next.y + next.height).toBeLessThanOrEqual(link.y);
-	await inside(button(page, "Do‘konga"));
+	// Telegram shows its own back button and title.
+	await expect(page.getByText("Do‘konga")).toHaveCount(0);
+	await expect(page.getByRole("img", { name: "Tijoratchi" })).toHaveCount(0);
+	await inside(page.getByText("1 / 3").filter({ visible: true }));
 	// The last line of the page can be scrolled clear of the fixed bar.
 	await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
 	const note = await page.getByText(/^Brauzerda faqat/).boundingBox();
@@ -178,8 +183,10 @@ test("a double tap adds once and never skips a step", async ({ page }) => {
 	await page.getByText("XL").click();
 	await doubleTap(page, button(page, "Savatchaga qo‘shish"));
 	await page.waitForTimeout(500);
+	await button(page, "Savatchani ochish").click();
 	await expect(page).toHaveURL(`${origin}/cart`);
-	await expect(page.getByText("1 dona")).toBeVisible();
+	await expect(page.getByText("1 ta", { exact: true })).toBeVisible();
+	await page.waitForTimeout(500);
 
 	await doubleTap(page, button(page, "Rasmiylashtirish"));
 	await contact(page);
@@ -197,34 +204,34 @@ test("a double tap adds once and never skips a step", async ({ page }) => {
 test("a slow network waits and a lost one can be retried", async ({ page }) => {
 	network.delay = 1500;
 	await page.goto(`${origin}/?tgWebAppStartParam=atlas`);
-	await expect(page.getByText("Yuklanmoqda…")).toBeVisible();
+	await expect(page.getByText("Yuklanmoqda…")).toBeAttached();
 	await expect(page.getByRole("link", { name: /Atlas/ })).toBeVisible();
 
 	network.delay = 0;
 	network.down = true;
 	await page.reload();
 	// The link is fine, so the buyer is not told that it is broken.
-	await expect(page.getByRole("alert")).toContainText("Yuklab bo‘lmadi");
+	await expect(page.getByRole("alert")).toContainText("Internet yo‘q");
 	network.down = false;
 	await button(page, "Qayta urinish").click();
 	await page.getByRole("link", { name: /Atlas/ }).click();
 	await page.getByText("XL").click();
 	await button(page, "Savatchaga qo‘shish").click();
+	await button(page, "Savatchani ochish").click();
 	await button(page, "Rasmiylashtirish").click();
 	await contact(page);
 
 	network.delay = 1500;
 	await button(page, /Davom etish/).click();
-	await expect(page.getByText("Narxlar tekshirilmoqda…")).toBeVisible();
-	await expect(button(page, "Qoralamani saqlash")).toBeDisabled();
+	await expect(button(page, "Narxlar tekshirilmoqda…")).toBeDisabled();
 	await expect(button(page, "Qoralamani saqlash")).toBeEnabled();
 
 	network.delay = 0;
 	network.down = true;
 	await back(page);
 	await button(page, /Davom etish/).click();
-	await expect(page.getByRole("alert")).toContainText("Narxlar tekshirilmadi");
-	await expect(button(page, "Qoralamani saqlash")).toBeDisabled();
+	await expect(page.getByRole("alert")).toContainText("Javob kelmadi");
+	await expect(button(page, "Qoralamani saqlash")).toHaveCount(0);
 	network.down = false;
 	await button(page, "Qayta urinish").click();
 	await expect(button(page, "Qoralamani saqlash")).toBeEnabled();
@@ -234,9 +241,9 @@ test("a stalled request ends with a retry", async ({ page }) => {
 	await page.clock.install();
 	network.stalled = true;
 	await page.goto(`${origin}/?tgWebAppStartParam=atlas`);
-	await expect(page.getByText("Yuklanmoqda…")).toBeVisible();
+	await expect(page.getByText("Yuklanmoqda…")).toBeAttached();
 	await page.clock.runFor(21_000);
-	await expect(page.getByRole("alert")).toContainText("Yuklab bo‘lmadi");
+	await expect(page.getByRole("alert")).toContainText("Internet yo‘q");
 	network.stalled = false;
 	await button(page, "Qayta urinish").click();
 	await expect(page.getByRole("link", { name: /Atlas/ })).toBeVisible();
@@ -256,9 +263,8 @@ test("landscape keeps the cart clear of side cutouts", async ({
 		await page.getByText("XL").click();
 		for (const target of [
 			button(page, "Savatchaga qo‘shish"),
-			page.getByRole("link", { name: "Katalog" }),
-			page.getByRole("link", { name: "Buyurtmalarim" }),
-			page.getByRole("link", { name: "Do‘konga qaytish" }),
+			button(page, "Ko‘paytirish"),
+			page.getByRole("heading", { name: "Atlas" }),
 		]) {
 			const box = await target.boundingBox();
 			expect(box?.x).toBeGreaterThanOrEqual(59);
