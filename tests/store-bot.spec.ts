@@ -135,6 +135,14 @@ for (const size of [390, 1440])
 		const save = button(page, "Saqlash");
 		await expect(save).toBeDisabled();
 		await page.getByLabel("Bot nomi (o‘zbekcha)").fill("  Atlas kiyim ");
+		await expect(page.getByLabel("/start xabari (o‘zbekcha)")).toHaveAttribute(
+			"placeholder",
+			"Assalomu alaykum! Atlas do‘koniga xush kelibsiz.",
+		);
+		await expect(page.getByLabel("/start xabari (ruscha)")).toHaveAttribute(
+			"placeholder",
+			"Здравствуйте! Добро пожаловать в магазин «Atlas».",
+		);
 		await page.getByLabel("/start xabari (ruscha)").fill("Привет 👋");
 		await expect(page.getByText("8/1000")).toBeVisible();
 		await save.click();

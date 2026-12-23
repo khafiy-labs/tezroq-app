@@ -102,8 +102,8 @@ const welcome = {
 	rows: 5,
 	label: ["/start xabari", "Сообщение на /start"],
 	hint: [
-		"Bo‘sh bo‘lsa, oddiy salomlashuv yuboriladi",
-		"Если пусто, бот отправит обычное приветствие",
+		"Bo‘sh qoldirsangiz, maydonda ko‘ringan matn yuboriladi",
+		"Если оставить пустым, бот отправит текст, который виден в поле",
 	],
 } as const;
 type Pair = (typeof pairs)[number] | typeof welcome;
@@ -276,6 +276,13 @@ function Fields({
 			fields.every((field) => !problem(field, limit)),
 		) && !problem("menu_text", maxMenu);
 
+	/** The same texts as in the webhook of the server. */
+	const greetings: Partial<Record<Text, string>> = {
+		welcome_uz: `Assalomu alaykum! ${store.name} do‘koniga xush kelibsiz.`,
+		welcome_ru:
+			(draft.welcome_uz ?? bot.welcome_uz).trim() ||
+			`Здравствуйте! Добро пожаловать в магазин «${store.name}».`,
+	};
 	function control(
 		field: Text,
 		label: string,
@@ -287,6 +294,7 @@ function Fields({
 		const props = {
 			name: field,
 			value,
+			placeholder: greetings[field],
 			onChange: (e: { target: { value: string } }) => {
 				setDraft({ ...draft, [field]: e.target.value });
 				save.reset();
@@ -333,7 +341,7 @@ function Fields({
 					}`,
 					pair.limit,
 					pair.rows,
-					russian
+					russian && pair !== welcome
 						? ru
 							? "Если пусто, виден узбекский текст"
 							: "Bo‘sh bo‘lsa, o‘zbekcha matn chiqadi"
