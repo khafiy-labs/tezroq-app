@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/catalog"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/chat"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
@@ -141,7 +142,14 @@ func main() {
 	svc.BotBuyer = func(ctx context.Context, id, raw string, now time.Time) (string, []byte, error) {
 		return bots.Buyer(ctx, bot.ParseID(id), raw, now)
 	}
-	routes(handler, &svc, stores, bots, api)
+	chats := &chat.Service{On: api.chat, Bots: bots}
+	// Without its webhook the shared bot cannot receive /start.
+	if api.bot != "" && api.bot == strconv.FormatInt(bots.Shared, 10) {
+		chats.Token = cfg.Token
+	} else if api.chat {
+		log.Print("buyer chats disabled in the shared bot")
+	}
+	routes(handler, &svc, stores, bots, chats, api)
 	server := newServer(ctx, handler)
 
 	startup.Go(&tasks, stop, func() {
@@ -161,14 +169,15 @@ func main() {
 
 // routes mounts every API route. contract_test.go compares them with
 // contracts/openapi.
-func routes(r chi.Router, svc *login.Service, stores store.Handler, bots *bot.Service, api apiConfig) {
+func routes(r chi.Router, svc *login.Service, stores store.Handler, bots *bot.Service, chats *chat.Service, api apiConfig) {
 	svc.Register(r)
-	r.Post("/api/v1/webhooks/telegram/{bot_ref}", webhook.Telegram(stores.DB, api.bot, api.secret, bots))
+	r.Post("/api/v1/webhooks/telegram/{bot_ref}", webhook.Telegram(stores.DB, api.bot, api.secret, bots, chats))
 	r.Post("/api/v1/organizations", organization.Create(stores.DB, stores.Origin))
 	stores.Register(r)
 	bot.Register(r, stores, bots)
 	catalog.Register(r, stores)
 	cart.Register(r, stores)
+	chat.Register(r, stores, chats)
 	quote.Register(r, stores)
 	inventory.Register(r, stores)
 	payment.Register(r, stores, api.sandbox)
@@ -194,6 +203,8 @@ type apiConfig struct {
 	providers                            map[string]login.Provider
 	bucket                               *integrations.Bucket
 	sandbox                              payment.Sandbox
+	// chat turns on the buyer chats of the bots.
+	chat bool
 }
 
 func loadAPI(ctx context.Context, c startup.Config) (apiConfig, error) {
@@ -240,6 +251,13 @@ func loadAPI(ctx context.Context, c startup.Config) (apiConfig, error) {
 	}
 	if a.bot == "" {
 		log.Print("Telegram webhook disabled")
+	}
+	switch os.Getenv("BUYER_CHAT") {
+	case "":
+	case "on":
+		a.chat = true
+	default:
+		return a, errors.New("invalid BUYER_CHAT")
 	}
 	if raw := os.Getenv("PAYMENT_SANDBOX"); raw != "" {
 		if c.Env == "production" || c.Env == "" || json.Unmarshal([]byte(raw), &a.sandbox) != nil || len(a.sandbox.Secret) < 32 || a.sandbox.Store == "" {

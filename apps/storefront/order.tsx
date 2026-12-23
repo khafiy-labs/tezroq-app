@@ -15,6 +15,7 @@ import {
 	openedOrder,
 	openOrder,
 } from "./buyer";
+import { ChatLink } from "./chat";
 import { problemText } from "./problems";
 import {
 	amount,
@@ -436,6 +437,7 @@ export function OrderStatus({
 					</p>
 				</div>
 				<Timeline order={order} ru={ru} />
+				<ChatLink slug={slug} order={order.order_id} ru={ru} />
 				{order.status === "pending" && order.advance_minor !== "0" && (
 					<p className="m-0 rounded-[14px] bg-warning-soft px-3.5 py-3 text-[15px]/5.5 text-warning">
 						{ru ? "Аванс: " : "Avans: "}

@@ -15,6 +15,7 @@ import { formatMoney } from "./format";
 import { NavIcon } from "./icons";
 import { useLoading } from "./loader";
 import { type Invitation, Invitations } from "./invitations";
+import { OrderChat } from "./order-chat";
 import { isPaid, OrderPayment } from "./order-payment";
 import { useWarehouses } from "./product-stock";
 import { ApiError, request, type Store } from "./session";
@@ -428,6 +429,13 @@ export function OrderLink({
 											<div className="break-words">{value}</div>
 										</div>
 									),
+							)}
+							{/* The API sends the contact only to a member who can read customers. */}
+							{detail.data.contact !== undefined && (
+								<OrderChat
+									path={path + "/" + encodeURIComponent(id) + "/chat"}
+									ru={ru}
+								/>
 							)}
 							<OrderPayment
 								order={detail.data}

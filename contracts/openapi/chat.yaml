@@ -1,0 +1,125 @@
+openapi: 3.1.0
+info:
+  title: Tezroq buyer chats
+  description: >
+    A buyer opens a Telegram bot from the Mini App. The link connects the Telegram account to one store and order.
+    The API does not send messages here. No response says that the buyer read or got a message.
+  version: 1.0.0
+servers: [{url: /api/v1}]
+paths:
+  /shop/{slug}/me/chat:
+    parameters:
+      - {name: slug, in: path, required: true, schema: {type: string}, example: atlas-chilonzor}
+      - name: X-Telegram-User
+        in: header
+        required: true
+        description: Telegram ID of the open account. A session of another account gets 401. The header never identifies the buyer
+        schema: {type: string}
+    get:
+      operationId: getMyChat
+      summary: Chat of the buyer with the bot that opened the Mini App (no pagination)
+      security: [{buyer: []}]
+      responses:
+        '200':
+          description: State of the chat
+          content: {application/json: {schema: {$ref: '#/components/schemas/Chat'}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: openMyChat
+      summary: Create a link to the bot. It works once, for ten minutes and for this account only
+      security: [{buyer: []}]
+      parameters:
+        - {name: Origin, in: header, required: true, description: Must equal LOGIN_ORIGIN, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                order_id: {type: string, description: Own order in this store. Empty for a general question}
+      responses:
+        '201':
+          description: Open the address with openTelegramLink
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, expires_at]
+                properties:
+                  url: {type: string, format: uri, example: 'https://t.me/atlas_bot?start=K7ZQ2M4X5A6BCDEFGHIJKLMNOP'}
+                  expires_at: {type: string, format: date-time}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/orders/{id}/chat:
+    parameters:
+      - {$ref: '#/components/parameters/Store'}
+      - {$ref: '#/components/parameters/Order'}
+    get:
+      operationId: getOrderChat
+      summary: Whether a bot can write to the buyer of the order (order.read and customer.read, no pagination)
+      security: [{seller: []}]
+      responses:
+        '200':
+          description: State of the chat
+          content: {application/json: {schema: {$ref: '#/components/schemas/Chat'}}}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/orders/{id}/chat/check:
+    parameters:
+      - {$ref: '#/components/parameters/Store'}
+      - {$ref: '#/components/parameters/Order'}
+      - {name: Origin, in: header, required: true, description: Must equal LOGIN_ORIGIN, schema: {type: string}}
+    post:
+      operationId: checkOrderChat
+      summary: Ask Telegram whether the bot can write to the buyer now. The buyer gets no message
+      security: [{seller: []}]
+      responses:
+        '200':
+          description: Answer of Telegram
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [state, sent, error]
+                properties:
+                  state: {$ref: '#/components/schemas/State'}
+                  sent: {type: boolean, description: True only when Telegram accepted the call}
+                  error: {type: string, enum: ['', BOT_BLOCKED, BOT_TOKEN_REVOKED, BOT_RATE_LIMITED, BOT_REJECTED, BOT_UNAVAILABLE]}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    buyer: {type: apiKey, in: cookie, name: __Host-session, description: Cookie from /auth/telegram. A seller session is refused}
+    seller: {type: apiKey, in: cookie, name: __Host-session}
+  parameters:
+    Store: {name: store_id, in: path, required: true, description: The active store of the session, schema: {type: string, format: uuid}}
+    Order: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+  schemas:
+    State:
+      type: string
+      enum: [no_telegram, not_started, linked, blocked]
+      description: >
+        no_telegram - the order did not come from the Mini App. not_started - the buyer did not open the bot, so the bot
+        cannot write. linked - the bot can write. blocked - the buyer blocked the bot
+    Chat:
+      type: object
+      required: [enabled, state]
+      properties:
+        enabled: {type: boolean, description: False without BUYER_CHAT. Then hide the chat}
+        state: {$ref: '#/components/schemas/State'}
+  responses:
+    Error:
+      description: >
+        INVALID_JSON (400), UNAUTHORIZED (401), INVALID_ORIGIN, FORBIDDEN or STORE_SUSPENDED (403), NOT_FOUND, STORE_NOT_FOUND,
+        ORDER_NOT_FOUND or BOT_NOT_FOUND (404), CHAT_DISABLED, CHAT_NOT_STARTED or STORE_NOT_SELECTED (409), TOO_MANY_LINKS
+        or RATE_LIMITED (429), BOTS_DISABLED or BOT_UNAVAILABLE (503)
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error:
+                type: object
+                required: [code]
+                properties:
+                  code: {type: string, example: TOO_MANY_LINKS}
