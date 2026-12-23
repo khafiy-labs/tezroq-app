@@ -7,11 +7,11 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { plainClick } from "./shop-shell";
 import { Button } from "./button";
 import { cn } from "./cn";
-import { formatMoney, type Locale, type Money } from "./format";
 import { badgeVariants } from "./components";
+import { formatMoney, type Locale, type Money } from "./format";
+import { plainClick } from "./shop-shell";
 import { Skeleton } from "./states";
 import type { Scheme } from "./store-theme";
 
@@ -186,7 +186,10 @@ const cardShape = (row?: boolean) =>
 const cardImage = (row?: boolean) =>
 	row ? "size-21 rounded-md" : "aspect-4/5 w-full rounded-lg";
 const cardText = (row?: boolean) =>
-	cn("min-w-0", row ? "flex-1" : "grid gap-2.25 px-0.5");
+	cn(
+		"min-w-0",
+		row ? "flex-1" : "grid grow grid-rows-[1fr_auto] gap-2.25 px-0.5",
+	);
 
 /** Has the same size as a `ProductCard` with a short name. */
 export function CardSkeleton({ row }: { row?: boolean }) {
