@@ -23,7 +23,7 @@ import {
 } from "./session";
 import { useDocumentScheme } from "./storefront";
 
-const errors: Record<number, [string, string]> = {
+export const errors: Record<number, [string, string]> = {
 	401: ["Qayta kiring", "Войдите снова"],
 	403: ["Ruxsat yo‘q", "Нет доступа"],
 	409: ["Ma’lumot o‘zgardi. Yangilang", "Данные изменились. Обновите страницу"],
