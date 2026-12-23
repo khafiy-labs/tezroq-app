@@ -351,16 +351,20 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 
 	// Slugs are unique across stores and tenants; settings are validated.
 	for body, want := range map[string]string{
-		`{"slug":"beta"}`:              "SLUG_TAKEN/slug",
-		`{"slug":"gamma"}`:             "SLUG_TAKEN/slug",
-		`{"slug":"Bad Slug"}`:          "INVALID_SETTING/slug",
-		`{"slug":"a--b"}`:              "INVALID_SETTING/slug",
-		`{"time_zone":"Mars/Base"}`:    "INVALID_SETTING/time_zone",
-		`{"locale":"en"}`:              "INVALID_SETTING/locale",
-		`{"currency":"usd"}`:           "INVALID_SETTING/currency",
-		`{"store_id":"` + gamma + `"}`: "INVALID_JSON/",
+		`{"slug":"beta"}`:                                     "SLUG_TAKEN/slug",
+		`{"slug":"gamma"}`:                                    "SLUG_TAKEN/slug",
+		`{"slug":"Bad Slug"}`:                                 "INVALID_SETTING/slug",
+		`{"slug":"a--b"}`:                                     "INVALID_SETTING/slug",
+		`{"time_zone":"Mars/Base"}`:                           "INVALID_SETTING/time_zone",
+		`{"locale":"en"}`:                                     "INVALID_SETTING/locale",
+		`{"currency":"usd"}`:                                  "INVALID_SETTING/currency",
+		`{"store_id":"` + gamma + `"}`:                        "INVALID_JSON/",
+		`{"name":" "}`:                                        "INVALID_SETTING/name",
+		`{"name":"a\u0000b"}`:                                 "INVALID_SETTING/name",
+		`{"name":"` + strings.Repeat("o", 121) + `"}`:         "INVALID_SETTING/name",
+		`{"name":"Wrong","expected_store_id":"` + beta + `"}`: "STORE_NOT_SELECTED/",
 	} {
-		status := map[string]int{"SLUG_TAKEN/slug": 409, "INVALID_JSON/": 400}[want]
+		status := map[string]int{"SLUG_TAKEN/slug": 409, "STORE_NOT_SELECTED/": 409, "INVALID_JSON/": 400}[want]
 		if status == 0 {
 			status = 422
 		}
@@ -372,6 +376,21 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 	got = call("PATCH", "/api/v1/store", cookieA, origin, `{"slug":"alpha-shop","time_zone":"Europe/Moscow","locale":"ru","currency":"USD"}`, 200)
 	if got["slug"] != "alpha-shop" || got["time_zone"] != "Europe/Moscow" || got["locale"] != "ru" || got["currency"] != "USD" || got["store_id"] != alpha {
 		t.Fatalf("update: %v", got)
+	}
+
+	// A rename trims the name, keeps the other settings and reaches the audit log.
+	long := strings.Repeat("ў", 120)
+	for _, name := range []string{long, "Alpha"} {
+		got = call("PATCH", "/api/v1/store", cookieA, origin, `{"name":"  `+name+` ","expected_store_id":"`+alpha+`"}`, 200)
+		if got["name"] != name || got["slug"] != "alpha-shop" || got["currency"] != "USD" {
+			t.Fatalf("rename: %v", got)
+		}
+	}
+	var renamed int
+	if err := admin.QueryRow(ctx, `SELECT count(*) FROM tezroq.audit_log WHERE store_id=$1 AND actor_id=$2
+ AND resource='stores' AND diff->'name' IN (jsonb_build_object('before','Alpha','after',$3::text), jsonb_build_object('before',$3::text,'after','Alpha'))`,
+		alpha, sellerA, long).Scan(&renamed); err != nil || renamed != 2 {
+		t.Fatalf("rename audit: %d %v", renamed, err)
 	}
 
 	// After switching to Beta only Beta's data is visible; Alpha keeps its settings.

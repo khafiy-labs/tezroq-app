@@ -295,12 +295,15 @@ export function mount(
 						className={cn(
 							"flex min-w-0 items-center gap-2",
 							showStore ? "shrink-0" : "me-auto",
+							admin && "md:h-full md:w-(--rail) md:border-e md:border-divider",
 							admin &&
-								"md:h-full md:w-(--rail) md:justify-center md:border-e md:border-divider",
+								(compact
+									? "md:justify-center md:gap-1"
+									: "md:justify-between md:ps-6 md:pe-3"),
 						)}
 					>
 						{admin && compact && (
-							<img src={mark} className="hidden size-9 md:block" alt="Tezroq" />
+							<img src={mark} className="hidden size-7 md:block" alt="Tezroq" />
 						)}
 						{showStore && (
 							<img src={mark} className="size-8 md:hidden" alt="Tezroq" />
@@ -322,6 +325,19 @@ export function mount(
 								className="hidden h-8 w-auto max-[355px]:h-6 dark:block"
 							/>
 						</span>
+						{admin && (
+							<button
+								type="button"
+								aria-pressed={compact}
+								aria-label={
+									lang === "ru" ? "Свернуть меню" : "Menyuni ixchamlash"
+								}
+								onClick={() => setCompact(!compact)}
+								className="hidden size-9 shrink-0 place-items-center rounded-sm text-muted hover:bg-panel-sunken hover:text-ink md:grid"
+							>
+								<NavIcon name={compact ? "expand" : "panel"} />
+							</button>
+						)}
 						{!admin && (
 							<span className="hidden type-heading text-muted sm:inline">
 								/ {t[app]}
@@ -363,7 +379,6 @@ export function mount(
 					<div className={form ? "contents max-md:hidden" : "contents"}>
 						<Navigation
 							compact={compact}
-							onToggle={() => setCompact(!compact)}
 							admin={admin}
 							t={t}
 							ru={lang === "ru"}

@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -78,6 +80,13 @@ var (
 	uuidPattern     = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	locales         = map[string]bool{"uz-Latn": true, "ru": true}
 )
+
+// maxName is the longest store name in characters, as in the admin panel.
+const maxName = 120
+
+func validName(v string) bool {
+	return v != "" && utf8.RuneCountInString(v) <= maxName && !strings.ContainsFunc(v, unicode.IsControl)
+}
 
 func fail(w http.ResponseWriter, err error) {
 	if transaction.Retryable(err) {
@@ -277,6 +286,10 @@ func (h Handler) get(w http.ResponseWriter, r *http.Request) {
 
 func (h Handler) update(w http.ResponseWriter, r *http.Request) {
 	var input struct {
+		// Expected is the store the client shows. Another tab can switch the
+		// session. It never selects a store.
+		Expected *string `json:"expected_store_id"`
+		Name     *string `json:"name"`
 		Slug     *string `json:"slug"`
 		TimeZone *string `json:"time_zone"`
 		Locale   *string `json:"locale"`
@@ -286,11 +299,15 @@ func (h Handler) update(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
+	if input.Name != nil {
+		*input.Name = strings.TrimSpace(*input.Name)
+	}
 	for _, c := range []struct {
 		value *string
 		ok    func(string) bool
 		field string
 	}{
+		{input.Name, validName, "name"},
 		{input.Slug, func(v string) bool { return slugPattern.MatchString(v) && !doubleHyphen.MatchString(v) }, "slug"},
 		{input.TimeZone, func(v string) bool { return v != "" && len(v) <= 64 }, "time_zone"},
 		{input.Locale, func(v string) bool { return locales[v] }, "locale"},
@@ -306,10 +323,14 @@ func (h Handler) update(w http.ResponseWriter, r *http.Request) {
 		if _, err := active(ctx, tx, userID, s, access.StoreSettingsUpdate); err != nil {
 			return nil, err
 		}
+		if input.Expected != nil && *input.Expected != s.StoreID {
+			return nil, errNoStore
+		}
 		_, err := tx.Exec(ctx, `UPDATE tezroq.stores SET slug = coalesce($1, slug),
- time_zone = coalesce($2, time_zone), locale = coalesce($3, locale), currency = coalesce($4, currency)
- WHERE organization_id = $5::uuid AND id = $6::uuid`,
-			input.Slug, input.TimeZone, input.Locale, input.Currency, s.OrganizationID, s.StoreID)
+ time_zone = coalesce($2, time_zone), locale = coalesce($3, locale), currency = coalesce($4, currency),
+ name = coalesce($5, name)
+ WHERE organization_id = $6::uuid AND id = $7::uuid`,
+			input.Slug, input.TimeZone, input.Locale, input.Currency, input.Name, s.OrganizationID, s.StoreID)
 		var pg *pgconn.PgError
 		if errors.As(err, &pg) {
 			switch {

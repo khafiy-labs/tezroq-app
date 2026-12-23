@@ -191,7 +191,7 @@ paths:
         '409': {$ref: '#/components/responses/NotSelected'}
     patch:
       operationId: updateStore
-      summary: Change slug, time zone, locale or currency of the active store
+      summary: Change name, slug, time zone, locale or currency of the active store
       description: Needs store.settings_update (owner and admin).
       parameters: [{$ref: '#/components/parameters/Origin'}]
       requestBody:
@@ -202,6 +202,8 @@ paths:
               type: object
               additionalProperties: false
               properties:
+                expected_store_id: {type: string, format: uuid, description: 'The store that the client shows. The request changes nothing if another store is active.'}
+                name: {type: string, minLength: 1, maxLength: 120, description: 'Trimmed. Without control characters.', example: Atlas}
                 slug: {type: string}
                 time_zone: {type: string}
                 locale: {type: string, enum: [uz-Latn, ru]}
@@ -216,7 +218,7 @@ paths:
           description: INVALID_ORIGIN or FORBIDDEN
           content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
         '409':
-          description: SLUG_TAKEN (field slug) or STORE_NOT_SELECTED
+          description: SLUG_TAKEN (field slug) or STORE_NOT_SELECTED (also when expected_store_id is not the active store)
           content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
         '422':
           description: INVALID_SETTING with the offending field

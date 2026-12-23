@@ -7,7 +7,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type CSSProperties, useRef, useState } from "react";
+import { type CSSProperties, useId, useRef, useState } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { controlClass, Select, StatusBadge } from "./components";
@@ -15,6 +15,8 @@ import { formatMoney } from "./format";
 import { NavIcon } from "./icons";
 import { useLoading } from "./loader";
 import { type Invitation, Invitations } from "./invitations";
+import { useWarehouses } from "./product-stock";
+import { StoreForm } from "./store-form";
 import { ApiError, request, type Store } from "./session";
 
 type Row = Record<string, unknown>;
@@ -453,17 +455,31 @@ export function Workspace({ page, t, ru, store, waiting }: Props) {
 				</Link>
 			</section>
 		);
+	const editable =
+		page === "settings" &&
+		!waiting &&
+		(store?.permissions?.includes("store.settings_update") ?? true);
 	return (
-		<QueryClientProvider client={client}>
-			<Records
-				page={page}
-				ru={ru}
-				t={t}
-				source={sources[page]}
-				store={store}
-				waiting={waiting}
-			/>
-		</QueryClientProvider>
+		<div className="grid min-w-0 gap-4">
+			{/* Outside of the provider: a save changes the store list of the shell. */}
+			{editable && store && (
+				<StoreForm
+					store={store}
+					ru={ru}
+					onSaved={() => void client.invalidateQueries()}
+				/>
+			)}
+			<QueryClientProvider client={client}>
+				<Records
+					page={page}
+					ru={ru}
+					t={t}
+					source={sources[page]}
+					store={store}
+					waiting={waiting}
+				/>
+			</QueryClientProvider>
+		</div>
 	);
 }
 function Records({
@@ -487,17 +503,25 @@ function Records({
 	const cursor = history.at(-1) ?? "";
 	const [query, setQuery] = useState("");
 	const [filter, setFilter] = useState("");
-	const ready = warehouse
-		? /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(field)
-		: !report || !!field;
+	const warehouseId = useId();
+	const warehouses = useWarehouses(store, warehouse && !waiting);
+	const places = warehouses.data;
+	// A link can name a warehouse that is not open to the employee. Only a listed one is selected.
+	const picked = places?.some(({ id }) => id === field)
+		? field
+		: !field && places?.length === 1
+			? places[0].id
+			: "";
+	const value = warehouse ? picked : field;
+	const ready = warehouse || report ? !!value : true;
 	const records = useQuery<Result>({
-		queryKey: [page, field, cursor, ru],
+		queryKey: [page, value, cursor, ru],
 		enabled: ready && !waiting,
 		retry: false,
 		gcTime: 0,
 		// Keep the rows during a page or language change. Rows of another warehouse or day do not stay.
 		placeholderData: (old, query) =>
-			query?.queryKey[1] === field ? old : undefined,
+			query?.queryKey[1] === value ? old : undefined,
 		queryFn: async ({ signal }) => {
 			const init = {
 				signal,
@@ -507,8 +531,8 @@ function Records({
 			if (!store && !settings) throw new ApiError(409);
 			const params = new URLSearchParams();
 			if (cursor) params.set("cursor", cursor);
-			if (warehouse) params.set("warehouse_id", field);
-			if (report) params.set("day", field);
+			if (warehouse) params.set("warehouse_id", value);
+			if (report) params.set("day", value);
 			const path =
 				page === "staff"
 					? "staff"
@@ -529,14 +553,21 @@ function Records({
 		},
 	});
 	const data = records.error ? undefined : records.data?.data;
-	const loading = waiting || (ready && !data && !records.error);
+	const loading =
+		waiting ||
+		(warehouse && !!store && warehouses.isPending) ||
+		(ready && !data && !records.error);
 	useLoading(loading);
+	const noWarehouses = warehouse && !!warehouses.error && !places;
+	const failure = !warehouse
+		? records.error
+		: !store
+			? new ApiError(409)
+			: noWarehouses
+				? warehouses.error
+				: records.error;
 	const error =
-		records.error instanceof ApiError
-			? records.error.status
-			: records.error
-				? 500
-				: undefined;
+		failure instanceof ApiError ? failure.status : failure ? 500 : undefined;
 	const rows = (data?.[source.list ?? "items"] ?? []) as Row[];
 	const next = typeof data?.next_cursor === "string" ? data.next_cursor : "";
 	const index = ru ? 2 : 1;
@@ -559,11 +590,36 @@ function Records({
 	const search = ru ? "Поиск на странице" : "Sahifada qidirish";
 	return (
 		<div className="grid min-w-0 gap-4">
-			{(warehouse || report) && (
+			{warehouse && !!places?.length && (
+				<div className="grid min-w-0 gap-2 sm:max-w-80">
+					<label htmlFor={warehouseId} className="type-small font-semibold">
+						{ru ? "Склад" : "Ombor"}
+					</label>
+					<Select
+						id={warehouseId}
+						value={value}
+						onChange={(e) => {
+							setHistory([]);
+							setFilter("");
+							setField(e.target.value);
+						}}
+					>
+						<option value="" disabled>
+							{ru ? "Выберите склад" : "Omborni tanlang"}
+						</option>
+						{places.map(({ id, name, branch_name }) => (
+							<option key={id} value={id}>
+								{branch_name} › {name}
+							</option>
+						))}
+					</Select>
+				</div>
+			)}
+			{report && (
 				<label className="flex min-w-0 flex-wrap items-center gap-2 type-small font-semibold">
-					{warehouse ? (ru ? "ID склада" : "Ombor ID") : ru ? "Дата" : "Sana"}
+					{ru ? "Дата" : "Sana"}
 					<input
-						type={warehouse ? "text" : "date"}
+						type="date"
 						className={controlClass + " mt-0 w-auto"}
 						value={field}
 						onChange={(e) => {
@@ -775,19 +831,7 @@ function Records({
 						<span className="rounded-md bg-accent-soft p-3 text-link">
 							<NavIcon name={page} />
 						</span>
-						{!ready ? (
-							warehouse ? (
-								ru ? (
-									"Введите UUID склада"
-								) : (
-									"Ombor UUID raqamini kiriting"
-								)
-							) : ru ? (
-								"Выберите дату"
-							) : (
-								"Sanani tanlang"
-							)
-						) : error === 401 || error === 409 ? (
+						{error === 401 || error === 409 ? (
 							<Link className="text-link" to="/">
 								{ru ? "Войти и выбрать магазин" : "Kirish va do‘kon tanlash"} →
 							</Link>
@@ -797,11 +841,42 @@ function Records({
 							) : (
 								"Ruxsat yo‘q"
 							)
+						) : noWarehouses ? (
+							<>
+								{ru
+									? "Не удалось загрузить список складов"
+									: "Omborlar ro‘yxati yuklanmadi"}
+								<Button
+									variant="secondary"
+									size="sm"
+									onClick={() => void warehouses.refetch()}
+								>
+									{ru ? "Повторить" : "Qayta urinish"}
+								</Button>
+							</>
 						) : error ? (
 							ru ? (
 								"Не удалось загрузить данные"
 							) : (
 								"Ma’lumotlarni yuklab bo‘lmadi"
+							)
+						) : warehouse && !places?.length ? (
+							ru ? (
+								"Нет доступного склада"
+							) : (
+								"Siz uchun ochiq ombor yo‘q"
+							)
+						) : !ready ? (
+							warehouse ? (
+								ru ? (
+									"Выберите склад"
+								) : (
+									"Omborni tanlang"
+								)
+							) : ru ? (
+								"Выберите дату"
+							) : (
+								"Sanani tanlang"
 							)
 						) : query || filter ? (
 							ru ? (
