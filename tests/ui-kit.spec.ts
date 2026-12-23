@@ -116,7 +116,7 @@ test("variant rows for one, two and three attributes", () => {
 });
 
 test("store colours stay readable in both schemes", () => {
-	const panel = { light: "#ffffff", dark: "#17212b" };
+	const panel = { light: "#ffffff", dark: "#1e2026" };
 	const levels = ["00", "33", "66", "99", "cc", "ff"];
 	for (const r of levels)
 		for (const g of levels)

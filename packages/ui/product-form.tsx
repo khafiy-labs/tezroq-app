@@ -218,7 +218,7 @@ export const ru: typeof uz = {
 	optional: "Необязательно",
 	main: "Основное",
 	name: "Название",
-	nameExample: "Например, хлопковая рубашка",
+	nameExample: "Например, рубашка",
 	category: "Категория",
 	pickCategory: "Выберите категорию",
 	noCategory: "В магазине пока нет категорий",

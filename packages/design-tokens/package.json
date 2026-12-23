@@ -13,6 +13,7 @@
 		"check": "node build.mjs --check"
 	},
 	"dependencies": {
-		"@fontsource-variable/manrope": "5.3.2"
+		"@fontsource-variable/onest": "5.3.2",
+		"@fontsource/days-one": "5.3.1"
 	}
 }

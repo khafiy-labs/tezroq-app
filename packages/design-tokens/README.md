@@ -1,6 +1,6 @@
 # Design tokens
 
-`tokens.json` is the only place where colours, type, spacing, radii and shadows are defined. Values come from brand package A (`06-Colors/tezroq.json`). This file is the source of truth: change tokens here first, then update the Tezroq design-system reference from it, never the other way round.
+`tokens.json` is the only place where colours, type, spacing, radii and shadows are defined. Values come from the [Tijoratchi brand canvas](https://claude.ai/artifact/5edcxTeDuuVjNNnUVKRb6f). Headings use Days One. All other text uses Onest. This file is the source of truth: change tokens here first, then update the Tezroq design-system reference from it, never the other way round.
 
 Packages: `@tezroq/design-tokens` (this folder), `@tezroq/ui` (components, imports `@tezroq/design-tokens/theme.css`) and `@tezroq/i18n`. Apps import only these package names, never relative `../../packages/...` paths.
 

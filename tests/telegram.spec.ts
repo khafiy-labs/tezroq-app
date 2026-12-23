@@ -28,9 +28,9 @@ test("storefront follows Telegram: theme, safe area, back and settings", async (
 		expect.arrayContaining([
 			"expand",
 			"disableVerticalSwipes",
-			"header #0e1621",
-			"background #0e1621",
-			"bottomBar #17212b",
+			"header #15161a",
+			"background #15161a",
+			"bottomBar #1e2026",
 			"settings.show",
 		]),
 	);
@@ -75,7 +75,7 @@ test("storefront follows Telegram: theme, safe area, back and settings", async (
 		tg.__tg.emit("themeChanged");
 	});
 	await expect(html).toHaveAttribute("data-theme", "light");
-	expect(await last(page, "header ")).toBe("header #f6f9f7");
+	expect(await last(page, "header ")).toBe("header #f5f6f8");
 	await page.screenshot({ path: test.info().outputPath("telegram-light.png") });
 });
 
@@ -84,7 +84,11 @@ test("a product opened by link goes back to the store catalogue", async ({
 }) => {
 	await page.addInitScript(mockTelegram);
 	const id = "11111111-2222-3333-4444-555555555555";
+	await page.route(`${origin}/api/v1/shop/atlas/products/${id}`, (route) =>
+		route.fulfill({ json: { id, name: "Futbolka", variants: [] } }),
+	);
 	await page.goto(`${origin}/?tgWebAppStartParam=atlas_${id}`);
+	await expect(page.getByText("Futbolka").first()).toBeVisible();
 	await expect.poll(() => last(page, "back.")).toBe("back.show");
 	await page.evaluate(() =>
 		(window as unknown as { __tg: Probe }).__tg.click("BackButton"),

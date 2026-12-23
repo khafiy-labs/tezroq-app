@@ -231,9 +231,12 @@ importers:
 
   packages/design-tokens:
     dependencies:
-      '@fontsource-variable/manrope':
+      '@fontsource-variable/onest':
         specifier: 5.3.2
         version: 5.3.2
+      '@fontsource/days-one':
+        specifier: 5.3.1
+        version: 5.3.1
 
   packages/i18n: {}
 
@@ -386,8 +389,11 @@ packages:
   '@floating-ui/utils@0.2.13':
     resolution: {integrity: sha512-5dSoJ3TQsGLtUbvINWs/cpQv8VIzMF7s3axJYsYdhE7D8CFVwT60c3RTEuXZVCmwlIp36dqaeBQ5mvy4c0A2jg==}
 
-  '@fontsource-variable/manrope@5.3.2':
-    resolution: {integrity: sha512-j5bkPIJfdCdwLbeqxTn+/eCWEA5MYDC47nQTQI55OaXT6JfjjeHZpSkFpVsEVHaZC9DU63RITWnw0UDoro6raw==}
+  '@fontsource-variable/onest@5.3.2':
+    resolution: {integrity: sha512-rxvxSvCVTwzIX8tg6GCrvhlumgTmLF1ehIVlUXrw+uiX4neFgS5g8eT3zalksoXjlUzY3igg9Rr72h3hKbwc4w==}
+
+  '@fontsource/days-one@5.3.1':
+    resolution: {integrity: sha512-9WfobPfPEgqkSoB1CPYxvI/3ua6qHIr0/90vqiy4qhdP4WPz/5CX7D9huFWn3F+wGbqSLjns2O7nbkG6tF9AXg==}
 
   '@hookform/resolvers@7.0.12':
     resolution: {integrity: sha512-2sEml326+/Ha5OuiqXQOfpTxIAx2Y+FDhvgoI9cbiNjb6aWqBkj0KWnhP0DHuj5VoG/WXtNabWjykknfLCIy5Q==}
@@ -1099,7 +1105,9 @@ snapshots:
 
   '@floating-ui/utils@0.2.13': {}
 
-  '@fontsource-variable/manrope@5.3.2': {}
+  '@fontsource-variable/onest@5.3.2': {}
+
+  '@fontsource/days-one@5.3.1': {}
 
   '@hookform/resolvers@7.0.12(react-hook-form@7.93.0(@types/react@19.3.4)(react@19.3.1))(zod@4.6.7)':
     dependencies:

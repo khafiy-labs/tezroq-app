@@ -28,18 +28,18 @@ export function useAnyLoading() {
 /** A store that is ready before this time opens without the loader. */
 const patience = 300;
 const fade = 200;
-/** The part of the animation at which the smile is complete. */
-const smiled = 0.7;
+/** The part of the animation at which the two drops become the symbol again. */
+const drawn = 0.64;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let covered = true;
 /**
  * Controls the loader of apps/admin/index.html. It is open from the first paint,
- * and it closes after the smile, also when the data arrives earlier.
+ * and it closes after the mark is complete, also when the data arrives earlier.
  * `screen` opens it. `part` only keeps it open, so a new page does not open it.
  */
 export function useScreenLoader(
 	{ screen, part }: { screen: boolean; part: boolean },
-	{ dark, label }: { dark: boolean; label: string },
+	label: string,
 ) {
 	useLayoutEffect(() => {
 		const loader = document.getElementById("loader");
@@ -50,8 +50,7 @@ export function useScreenLoader(
 			delete loader.dataset.closing;
 			if (loader.hidden)
 				timer = setTimeout(() => {
-					loader.dataset.look = dark ? "dark" : "light";
-					loader.dataset.fast = "";
+					loader.dataset.reopened = "";
 					const status = loader.querySelector("[role=status]");
 					if (status) status.textContent = label;
 					loader.hidden = false;
@@ -60,9 +59,12 @@ export function useScreenLoader(
 		}
 		if (loader.hidden) return;
 		// Reduced motion has no animation and no wait.
-		const smile = loader.querySelector(".ld-smile")?.getAnimations()[0];
-		const length = Number(smile?.effect?.getComputedTiming().duration ?? 0);
-		const wait = length * smiled - Number(smile?.currentTime ?? 0);
+		const mark = loader.querySelector(".splash-mark")?.getAnimations()[0];
+		const timing = mark?.effect?.getComputedTiming();
+		// The delay is negative, so the animation starts after its first frames.
+		const complete =
+			Number(timing?.duration ?? 0) * drawn + (timing?.delay ?? 0);
+		const wait = complete - Number(mark?.currentTime ?? 0);
 		timer = setTimeout(
 			() => {
 				loader.dataset.closing = "";
@@ -71,10 +73,10 @@ export function useScreenLoader(
 						loader.hidden = true;
 						delete loader.dataset.closing;
 					},
-					smile ? fade : 0,
+					mark ? fade : 0,
 				);
 			},
 			Math.max(0, wait),
 		);
-	}, [screen, part, dark, label]);
+	}, [screen, part, label]);
 }

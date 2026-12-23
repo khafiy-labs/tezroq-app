@@ -24,7 +24,7 @@ func (t target) deliver(ctx context.Context, bot string, email integrations.Send
 		if !integrations.TelegramMessage(ctx, bot, t.chat, body) {
 			return &body, nil
 		}
-	} else if !integrations.Address(t.address) || email == nil || email(t.address, "Tezroq", body) != nil {
+	} else if !integrations.Address(t.address) || email == nil || email(t.address, "Tijoratchi", body) != nil {
 		return nil, errors.New("notification email unavailable")
 	}
 	return nil, nil

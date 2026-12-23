@@ -206,33 +206,35 @@ test("a failed switch keeps the store", async ({ page }) => {
 
 test.describe("with motion", () => {
 	test.use({ contextOptions: { reducedMotion: "no-preference" } });
-	test("the loader closes after the smile", async ({ page }) => {
+	test("the loader closes after the mark is complete", async ({ page }) => {
 		let time = 0;
 		await serve(page, undefined, () => time);
-		// Keeps the shape of the smile at the moment when the loader starts to close.
+		// Keeps the time of the animation at the moment when the loader starts to close.
 		await page.addInitScript(() => {
-			const smiles: string[] = [];
-			Object.assign(window, { smiles });
+			const times: number[] = [];
+			Object.assign(window, { times });
 			new MutationObserver(() => {
-				const smile = document.querySelector("[data-closing] .ld-smile");
-				if (smile) smiles.push(getComputedStyle(smile).clipPath);
+				const mark = document.querySelector("[data-closing] .splash-mark");
+				if (mark) times.push(Number(mark.getAnimations()[0].currentTime));
 			}).observe(document, {
 				subtree: true,
 				attributeFilter: ["data-closing"],
 			});
 		});
-		const smiles = () =>
-			page.evaluate(() => (window as unknown as { smiles: string[] }).smiles);
+		const times = () =>
+			page.evaluate(() => (window as unknown as { times: number[] }).times);
 		await page.goto(origin + "/orders");
 		await expect(page.locator("tbody tr")).toHaveCount(6);
 		await expect(loader(page)).toBeVisible();
-		expect(await smiles()).toEqual([]);
+		expect(await times()).toEqual([]);
 		await expect(loader(page)).toBeHidden();
-		expect(await smiles()).toEqual(["inset(0px)"]);
+		expect(await times()).toHaveLength(1);
 		time = 500;
 		await page.getByRole("banner").getByLabel("Do‘kon").selectOption("b");
 		await expect(loader(page)).toBeVisible();
 		await expect(loader(page)).toBeHidden();
-		expect(await smiles()).toEqual(["inset(0px)", "inset(0px)"]);
+		const closed = await times();
+		expect(closed).toHaveLength(2);
+		for (const at of closed) expect(at).toBeGreaterThanOrEqual(1440);
 	});
 });

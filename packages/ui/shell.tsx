@@ -38,9 +38,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { messages } from "@tezroq/i18n";
 import "@tezroq/design-tokens/theme.css";
-import mark from "./assets/tezroq-symbol-primary.svg";
-import logoDark from "./assets/tezroq-horizontal-reverse.svg";
-import logo from "./assets/tezroq-horizontal-primary.svg";
+import "./splash.css";
+import mark from "./assets/tijoratchi-symbol.svg";
+import logoDark from "./assets/tijoratchi-wordmark-reverse.svg";
+import logo from "./assets/tijoratchi-wordmark-primary.svg";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { Select } from "./components";
@@ -138,7 +139,7 @@ export function mount(
 		useLayoutEffect(() => {
 			document.documentElement.lang = lang;
 			document.documentElement.dataset.theme = dark ? "dark" : "light";
-			document.title = `${title} · ${messages[lang][app]} · Tezroq`;
+			document.title = `${title} · ${messages[lang][app]} · Tijoratchi`;
 			if (previous.current !== path) {
 				window.scrollTo(0, 0);
 				main.current?.focus({ preventScroll: true });
@@ -191,7 +192,7 @@ export function mount(
 		const screen = admin && (leave || opening || (!signedOut && switching));
 		const loading = screen || (admin && !signedOut && partLoading);
 		const label = lang === "ru" ? "Загрузка…" : "Yuklanmoqda…";
-		useScreenLoader({ screen, part: partLoading }, { dark, label });
+		useScreenLoader({ screen, part: partLoading }, label);
 		const [compact, setCompact] = useState(false);
 		// The form has its own heading and, on a phone, its own bottom panel.
 		const form = page === "product-new" || page === "product";
@@ -302,24 +303,31 @@ export function mount(
 									: "md:justify-between md:ps-6 md:pe-3"),
 						)}
 					>
-						{showStore && (
-							<img src={mark} className="size-8 md:hidden" alt="Tezroq" />
-						)}
+						{/* The wordmark must not be narrower than 90px, so tight places show the symbol. */}
+						<img
+							src={mark}
+							className={cn(
+								"size-8 md:hidden",
+								!showStore && "min-[356px]:hidden",
+							)}
+							alt="Tijoratchi"
+						/>
 						<span
 							className={cn(
+								"max-[355px]:hidden",
 								showStore && "max-md:hidden",
 								admin && compact && "md:hidden",
 							)}
 						>
 							<img
 								src={logo}
-								alt="Tezroq"
-								className="h-8 w-auto max-[355px]:h-6 dark:hidden"
+								alt="Tijoratchi"
+								className="h-auto w-26.5 md:w-40 dark:hidden"
 							/>
 							<img
 								src={logoDark}
-								alt="Tezroq"
-								className="hidden h-8 w-auto max-[355px]:h-6 dark:block"
+								alt="Tijoratchi"
+								className="hidden h-auto w-26.5 md:w-40 dark:block"
 							/>
 						</span>
 						{admin && (
