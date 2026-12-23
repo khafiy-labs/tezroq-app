@@ -61,6 +61,7 @@ func checkBots(t *testing.T, p *pgxpool.Pool, url string) {
 		seller = "bots-seller"
 		staff  = "bots-staff"
 		staffU = "30000000-0000-4000-8000-0000000000e9"
+		branch = "40000000-0000-4000-8000-0000000000e9"
 	)
 	ctx := t.Context()
 	admin, err := pgx.Connect(ctx, url)
@@ -77,6 +78,9 @@ func checkBots(t *testing.T, p *pgxpool.Pool, url string) {
 	exec("SELECT tezroq.add_platform_admin('bots-root@example.org')")
 	exec("INSERT INTO tezroq.users(id,email) VALUES ($1,'bots-staff@example.org')", staffU)
 	exec("INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role) VALUES ($1,$2,$3,'seller')", platOrg, platShop, staffU)
+	// The Mini App opens only a store with a default warehouse.
+	exec("INSERT INTO tezroq.branches(organization_id,store_id,id,name) VALUES ($1,$2,$3,'Main')", platOrg, platOther, branch)
+	exec("INSERT INTO tezroq.warehouses(organization_id,store_id,branch_id,name,is_default) VALUES ($1,$2,$3,'Main',true)", platOrg, platOther, branch)
 	for cookie, email := range map[string]string{root: "bots-root@example.org", seller: "plat-owner@example.org", staff: "bots-staff@example.org"} {
 		h := sha256.Sum256([]byte(cookie))
 		if cookie == root {
@@ -225,6 +229,11 @@ func checkBots(t *testing.T, p *pgxpool.Pool, url string) {
 			t.Fatalf("orders of %s: got %d want %d: %s", slug, w.Code, want, w.Body)
 		}
 	}
+	// A session of the shared bot works in both stores.
+	common := sha256.Sum256([]byte("bots-common"))
+	exec("INSERT INTO tezroq.sessions(digest,provider,external_id) VALUES ($1,'telegram','7101')", common[:])
+	orders("bots-common", slugA, 200)
+	orders("bots-common", slugB, 200)
 	buyer := enter(tokenA, "9101")
 	orders(buyer, slugA, 200)
 	orders(buyer, slugB, 401)
