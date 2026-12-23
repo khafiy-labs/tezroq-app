@@ -330,7 +330,7 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 					)}
 				</div>
 			)}
-			<LineList lines={lines} ru={ru} />
+			<LineList lines={lines} images={basket.images} ru={ru} />
 			<section className={panel + " gap-2.5"}>
 				<div className="flex items-center justify-between gap-4">
 					<h2 className={heading}>{ru ? "Получатель" : "Qabul qiluvchi"}</h2>
