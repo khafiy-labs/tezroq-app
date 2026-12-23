@@ -158,6 +158,7 @@ func sellerRequest(w http.ResponseWriter, r *http.Request, tx pgx.Tx, user strin
 }
 
 func Register(router chi.Router, h store.Handler) {
+	importRoute(router, h)
 	const base = "/api/v1/stores/{store_id}/"
 	for _, kind := range []string{"products", "categories", "variants", "attributes", "images", "prices/calculate", "prices/confirm", "products/{id}/copy"} {
 		for _, method := range []string{"GET", "POST", "PATCH", "DELETE"} {
