@@ -15,6 +15,7 @@ import { formatMoney } from "./format";
 import { NavIcon } from "./icons";
 import { useLoading } from "./loader";
 import { type Invitation, Invitations } from "./invitations";
+import { KpiCard } from "./order";
 import { isPaid, OrderPayment } from "./order-payment";
 import { useWarehouses } from "./product-stock";
 import { ApiError, request, type Store } from "./session";
@@ -731,9 +732,77 @@ function Records({
 					)}
 				</>
 			)}
+			{page === "orders" && data && !records.error && (
+				<section
+					aria-label={ru ? "Заказы на странице" : "Sahifadagi buyurtmalar"}
+				>
+					<div className="mb-3 type-small font-medium text-muted">
+						{ru ? "Заказы на этой странице" : "Sahifadagi buyurtmalar"}
+					</div>
+					<div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+						{[
+							{ status: "", label: ru ? "Все" : "Barchasi", icon: "orders" },
+							{
+								status: "pending",
+								label: localized("pending", ru),
+								icon: "orders",
+							},
+							{
+								status: "processing",
+								label: localized("processing", ru),
+								icon: "inventory",
+							},
+							{
+								status: "completed",
+								label: localized("completed", ru),
+								icon: "delivery",
+							},
+						].map((metric) => (
+							<KpiCard
+								key={metric.status}
+								label={metric.label}
+								value={
+									metric.status
+										? rows.filter((row) => row.status === metric.status).length
+										: rows.length
+								}
+								icon={<NavIcon name={metric.icon} />}
+								pressed={filter === metric.status}
+								onOpen={() => setFilter(metric.status)}
+							/>
+						))}
+					</div>
+				</section>
+			)}
 			<section className="min-w-0 overflow-hidden rounded-md border border-divider bg-panel">
-				<div className="flex flex-wrap items-center gap-3 p-4">
-					<strong className="me-auto type-heading">
+				{page === "orders" && statuses.length > 0 && (
+					<fieldset className="m-0 flex min-w-0 gap-4 overflow-x-auto border-0 border-b border-divider px-4 py-0">
+						<legend className="sr-only">
+							{ru ? "Фильтр заказов" : "Buyurtma filtri"}
+						</legend>
+						{["", ...statuses].map((state) => (
+							<button
+								key={state}
+								type="button"
+								aria-pressed={filter === state}
+								className={cn(
+									"flex min-h-(--size-tap) shrink-0 items-center gap-1.5 border-b-2 border-transparent px-1 type-small font-semibold text-muted hover:text-ink",
+									filter === state && "border-accent text-link",
+								)}
+								onClick={() => setFilter(state)}
+							>
+								{state ? localized(state, ru) : ru ? "Все" : "Barchasi"}
+								<span className="rounded-xs bg-neutral-soft px-1.5 py-0.5 type-caption text-muted">
+									{state
+										? rows.filter((row) => row.status === state).length
+										: rows.length}
+								</span>
+							</button>
+						))}
+					</fieldset>
+				)}
+				<div className="flex flex-wrap items-center gap-2 border-b border-divider px-4 py-3">
+					<strong className="me-auto type-body-strong">
 						{report
 							? t.customers
 							: page === "transactions"
@@ -774,7 +843,7 @@ function Records({
 									type="search"
 									aria-label={search}
 									placeholder={search}
-									className="min-h-(--size-control) w-full rounded-sm border border-divider bg-canvas ps-10 pe-3 type-small"
+									className="min-h-(--size-control) w-full rounded-sm border border-divider bg-panel ps-10 pe-3 type-small"
 									value={query}
 									onChange={(e) => setQuery(e.target.value)}
 								/>
@@ -813,7 +882,7 @@ function Records({
 								{source.columns.map((c) => (
 									<th
 										key={c[0]}
-										className="px-4 py-3 text-start whitespace-nowrap"
+										className="px-3 py-2.5 text-start type-caption whitespace-nowrap"
 									>
 										{c[index]}
 									</th>
@@ -835,7 +904,7 @@ function Records({
 											row.store_id ??
 											row.variant_id ?? [row.source_id, row.kind, row.debit],
 									)}
-									className="border-b border-divider hover:bg-accent-soft max-sm:grid max-sm:gap-2 max-sm:p-4 max-sm:first:border-t"
+									className="border-b border-divider last:border-b-0 hover:bg-panel-sunken max-sm:grid max-sm:gap-2 max-sm:p-3"
 								>
 									{source.columns.map((column) => {
 										const k = column[0];
@@ -866,7 +935,7 @@ function Records({
 										return (
 											<td
 												key={k}
-												className="sm:px-4 sm:py-4 tabular-nums first:font-semibold max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-4 max-sm:text-end"
+												className="sm:px-3 sm:py-3 tabular-nums first:font-semibold max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-4 max-sm:text-end"
 											>
 												<span
 													aria-hidden="true"
@@ -1006,7 +1075,7 @@ function Records({
 					</div>
 				)}
 				{(next || cursor) && (
-					<div className="flex items-center justify-end gap-3 p-4">
+					<div className="flex items-center justify-end gap-2 border-t border-divider px-4 py-3">
 						<Button
 							variant="secondary"
 							disabled={!cursor || records.isPlaceholderData}

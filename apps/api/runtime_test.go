@@ -61,7 +61,7 @@ func TestShutdownStream(t *testing.T) {
 }
 
 func TestProductionConfig(t *testing.T) {
-	for _, key := range strings.Fields("LOGIN_ORIGIN ADMIN_PATH PLATFORM_PATH TRUSTED_PROXIES GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET TELEGRAM_CLIENT_ID TELEGRAM_CLIENT_SECRET TELEGRAM_BOT_ID TELEGRAM_WEBHOOK_SECRET PAYMENT_SANDBOX MEDIA_ENDPOINT MEDIA_BUCKET MEDIA_ACCESS_KEY MEDIA_SECRET_KEY") {
+	for _, key := range strings.Fields("LOGIN_ORIGIN ADMIN_PATH PLATFORM_PATH STOREFRONT_PATH TRUSTED_PROXIES GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET TELEGRAM_CLIENT_ID TELEGRAM_CLIENT_SECRET TELEGRAM_BOT_ID TELEGRAM_WEBHOOK_SECRET PAYMENT_SANDBOX MEDIA_ENDPOINT MEDIA_BUCKET MEDIA_ACCESS_KEY MEDIA_SECRET_KEY") {
 		t.Setenv(key, "")
 	}
 	cfg := startup.Config{Env: "production"}
@@ -76,7 +76,7 @@ func TestProductionConfig(t *testing.T) {
 	if w.Code != 404 {
 		t.Fatal(w.Code)
 	}
-	for _, key := range []string{"PAYMENT_SANDBOX", "MEDIA_ENDPOINT", "LOGIN_ORIGIN", "ADMIN_PATH", "PLATFORM_PATH", "TRUSTED_PROXIES", "GOOGLE_CLIENT_ID", "TELEGRAM_CLIENT_SECRET"} {
+	for _, key := range []string{"PAYMENT_SANDBOX", "MEDIA_ENDPOINT", "LOGIN_ORIGIN", "ADMIN_PATH", "PLATFORM_PATH", "STOREFRONT_PATH", "TRUSTED_PROXIES", "GOOGLE_CLIENT_ID", "TELEGRAM_CLIENT_SECRET"} {
 		t.Setenv(key, "invalid")
 		if _, err := loadAPI(t.Context(), cfg); err == nil {
 			t.Fatal(key)
@@ -87,7 +87,7 @@ func TestProductionConfig(t *testing.T) {
 	if _, err := loadAPI(t.Context(), cfg); err == nil {
 		t.Fatal("production accepts an HTTP origin")
 	}
-	if a, err := loadAPI(t.Context(), startup.Config{Env: "local"}); err != nil || a.admin != "/admin/" || len(a.providers) != 0 {
+	if a, err := loadAPI(t.Context(), startup.Config{Env: "local"}); err != nil || a.admin != "/" || a.storefront != "/app/" || len(a.providers) != 0 {
 		t.Fatal("local origin", err)
 	}
 	t.Setenv("GOOGLE_CLIENT_ID", "id")
@@ -95,5 +95,26 @@ func TestProductionConfig(t *testing.T) {
 	a, err = loadAPI(t.Context(), startup.Config{Env: "local"})
 	if err != nil || len(a.providers) != 1 || !strings.Contains(a.providers["google"].URL("s", "n", "v"), url.QueryEscape("http://localhost:5173/api/v1/auth/google/callback")) {
 		t.Fatal("google login", err)
+	}
+}
+
+func TestAppPaths(t *testing.T) {
+	t.Setenv("ADMIN_PATH", "")
+	t.Setenv("PLATFORM_PATH", "")
+	t.Setenv("STOREFRONT_PATH", "")
+	a, err := loadAPI(t.Context(), startup.Config{Env: "local"})
+	if err != nil || a.admin != "/" || a.storefront != "/app/" || a.platform != "/platform/" {
+		t.Fatal(a.admin, a.storefront, a.platform, err)
+	}
+	t.Setenv("ADMIN_PATH", "/admin/")
+	a, err = loadAPI(t.Context(), startup.Config{Env: "local"})
+	if err != nil || a.storefront != "/" {
+		t.Fatal("legacy deployment", a.storefront, err)
+	}
+	for _, value := range []string{"/admin/", "/platform/", "/api/v1/", "/login/", "/health/", "https://example.org/"} {
+		t.Setenv("STOREFRONT_PATH", value)
+		if _, err := loadAPI(t.Context(), startup.Config{Env: "local"}); err == nil {
+			t.Errorf("invalid path accepted: %s", value)
+		}
 	}
 }

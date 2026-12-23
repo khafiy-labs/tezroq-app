@@ -160,3 +160,14 @@ func TestSquare(t *testing.T) {
 		t.Fatal("accepted text")
 	}
 }
+
+func TestAppURL(t *testing.T) {
+	s := Service{Origin: "https://app.example.org", AppPath: "/app/"}
+	if u := s.AppURL(77); u != "https://app.example.org/app/?bot=77" {
+		t.Fatal(u)
+	}
+	s.AppPath = "/"
+	if u := s.AppURL(77); u != "https://app.example.org/?bot=77" {
+		t.Fatal(u)
+	}
+}

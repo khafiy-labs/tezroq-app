@@ -230,5 +230,5 @@ test("without a session the panel opens the seller login", async ({ page }) => {
 		route.fulfill({ status: 401, json: { error: { code: "UNAUTHORIZED" } } }),
 	);
 	await page.goto(origin + "/platform/");
-	await expect(page).toHaveURL(origin + "/admin/sign-in");
+	await expect(page).toHaveURL(origin + "/sign-in");
 });

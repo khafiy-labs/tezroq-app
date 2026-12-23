@@ -6,6 +6,7 @@
 			"apps/**",
 			"packages/**",
 			"!!apps/*/dist",
+			"!!apps/storefront/dist-app",
 			"!packages/design-tokens/tokens.css"
 		]
 	},

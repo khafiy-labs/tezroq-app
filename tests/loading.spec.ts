@@ -206,35 +206,26 @@ test("a failed switch keeps the store", async ({ page }) => {
 
 test.describe("with motion", () => {
 	test.use({ contextOptions: { reducedMotion: "no-preference" } });
-	test("the loader closes after the mark is complete", async ({ page }) => {
-		let time = 0;
+	test("the screen loader uses a small spinner and hides as soon as data is ready", async ({
+		page,
+	}) => {
+		let time = 450;
 		await serve(page, undefined, () => time);
-		// Keeps the time of the animation at the moment when the loader starts to close.
-		await page.addInitScript(() => {
-			const times: number[] = [];
-			Object.assign(window, { times });
-			new MutationObserver(() => {
-				const mark = document.querySelector("[data-closing] .splash-mark");
-				if (mark) times.push(Number(mark.getAnimations()[0].currentTime));
-			}).observe(document, {
-				subtree: true,
-				attributeFilter: ["data-closing"],
-			});
-		});
-		const times = () =>
-			page.evaluate(() => (window as unknown as { times: number[] }).times);
 		await page.goto(origin + "/orders");
-		await expect(page.locator("tbody tr")).toHaveCount(6);
 		await expect(loader(page)).toBeVisible();
-		expect(await times()).toEqual([]);
+		await expect(loader(page).locator(".splash-spinner")).toHaveCSS(
+			"width",
+			"24px",
+		);
+		await expect(
+			loader(page).locator(".splash-mark, .splash-pattern, .splash-wordmark"),
+		).toHaveCount(0);
 		await expect(loader(page)).toBeHidden();
-		expect(await times()).toHaveLength(1);
+		await expect(page.locator("tbody tr")).toHaveCount(6);
 		time = 500;
 		await page.getByRole("banner").getByLabel("Do‘kon").selectOption("b");
 		await expect(loader(page)).toBeVisible();
+		await expect(page.getByTitle("b-order-0")).toBeVisible();
 		await expect(loader(page)).toBeHidden();
-		const closed = await times();
-		expect(closed).toHaveLength(2);
-		for (const at of closed) expect(at).toBeGreaterThanOrEqual(1440);
 	});
 });

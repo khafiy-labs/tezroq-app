@@ -775,7 +775,7 @@ export function DataTable<T extends { id: string }>({
 	);
 }
 export const badgeVariants = cva(
-	"inline-flex h-6 items-center gap-1.5 rounded-full ps-2 pe-2.5 type-caption whitespace-nowrap before:size-1.5 before:rounded-full before:bg-current",
+	"status-badge inline-flex h-6 items-center gap-1.5 rounded-full ps-2 pe-2.5 type-caption whitespace-nowrap before:size-1.5 before:rounded-full before:bg-current",
 	{
 		variants: {
 			tone: {

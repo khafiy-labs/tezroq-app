@@ -1,0 +1,38 @@
+# Example for the seller origin. Set each directory to the published Vite output.
+# Use the existing TLS certificate, upstream and logging policy on the host.
+{$TEZROQ_HOST} {
+	handle /api/* {
+		reverse_proxy {$TEZROQ_API_UPSTREAM}
+	}
+	handle /login {
+		reverse_proxy {$TEZROQ_API_UPSTREAM}
+	}
+	handle /health/* {
+		reverse_proxy {$TEZROQ_API_UPSTREAM}
+	}
+	# Legacy seller paths keep query + fragment (browser keeps the fragment).
+	@legacyAdmin path /admin /admin/*
+	handle @legacyAdmin {
+		route {
+			uri strip_prefix /admin
+			redir {$TEZROQ_PUBLIC_ORIGIN}{uri} 308
+		}
+	}
+	redir /app /app/?{query} 308
+	handle_path /app/* {
+		root * {$TEZROQ_STOREFRONT_DIST}
+		try_files {path} /index.html
+		file_server
+	}
+	redir /platform /platform/?{query} 308
+	handle_path /platform/* {
+		root * {$TEZROQ_PLATFORM_DIST}
+		try_files {path} /index.html
+		file_server
+	}
+	handle {
+		root * {$TEZROQ_ADMIN_DIST}
+		try_files {path} /index.html
+		file_server
+	}
+}
