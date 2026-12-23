@@ -45,7 +45,12 @@ func checkCheckout(t *testing.T, dsn string) {
 	must(err)
 	defer pool.Close()
 	var variant, warehouse string
-	must(admin.QueryRow(ctx, `SELECT variant_id,warehouse_id FROM tezroq.stock_balances WHERE store_id=$1 AND on_hand>reserved LIMIT 1`, seedChil).Scan(&variant, &warehouse))
+	// The reservation tests also leave two variants with 50+ units for
+	// calendar contention. The checkout suite must use the one-unit balance
+	// restored by checkExpiry, not an arbitrary available variant.
+	must(admin.QueryRow(ctx, `SELECT b.variant_id,b.warehouse_id
+ FROM tezroq.stock_balances b JOIN tezroq.stock_movements m USING(organization_id,store_id,warehouse_id,variant_id)
+ WHERE b.store_id=$1 AND b.on_hand=1 AND b.reserved=0 AND m.kind='release' AND m.request_key LIKE 'expiry/%'`, seedChil).Scan(&variant, &warehouse))
 	publish := func() {
 		must(execOK(admin.Exec(ctx, `UPDATE tezroq.products SET status='published' WHERE id=(SELECT product_id FROM tezroq.variants WHERE id=$1)`, variant)))
 	}
@@ -823,6 +828,12 @@ func checkCheckout(t *testing.T, dsn string) {
 		t.Fatal("missing audited merge")
 	}
 	// T02. Race independent orders for the one physically returned unit.
+	// Assert the fixture before contention so a surplus cannot masquerade as
+	// overselling (and missing stock cannot masquerade as safe rejection).
+	must(admin.QueryRow(ctx, `SELECT on_hand-reserved=1 FROM tezroq.stock_balances WHERE variant_id=$1 AND warehouse_id=$2`, variant, warehouse).Scan(&ok))
+	if !ok {
+		t.Fatal("last-unit fixture must have exactly one available unit")
+	}
 	const attempts = 50
 	start := make(chan struct{})
 	outcomes := make(chan error, attempts)
