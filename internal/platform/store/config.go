@@ -64,6 +64,18 @@ func (v storefront) valid() bool {
 		(v.Layout == "" || v.Layout == "grid" || v.Layout == "list")
 }
 
+// options returns the fields that schema 1 did not have at first.
+func (v storefront) options() map[string]any {
+	return map[string]any{"logo_media": v.LogoMedia, "description": v.Description, "layout": v.layout(), "comment": v.Comment}
+}
+
+func (v storefront) layout() string {
+	if v.Layout == "" {
+		return "grid"
+	}
+	return v.Layout
+}
+
 // logoURL returns an address that the browser can load, or an empty text.
 func (v storefront) logoURL(ctx context.Context, media Objects, org, shop string) string {
 	if v.LogoMedia == "" {
@@ -253,8 +265,10 @@ func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 		look, org, shop = storefront{}, s.OrganizationID, s.StoreID
 		if data.Storefront != nil {
 			look = *data.Storefront
+			// The closed response layer keeps only its original fields.
+			data.Storefront = &storefront{Color: look.Color, Logo: look.Logo, Open: look.Open, Name: look.Name, Phone: look.Phone, Product: look.Product}
 		}
-		return map[string]any{"prepayments": policies, "version": version, "schema_version": 1, "layers": data, "effective": effective, "capabilities": capabilities(member, entitled, effective)}, nil
+		return map[string]any{"prepayments": policies, "version": version, "schema_version": 1, "layers": data, "storefront_options": look.options(), "effective": effective, "capabilities": capabilities(member, entitled, effective)}, nil
 	})
 	if err != nil {
 		fail(w, err)

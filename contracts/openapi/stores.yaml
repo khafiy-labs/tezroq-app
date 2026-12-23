@@ -45,10 +45,6 @@ components:
             require_name: {type: boolean}
             require_phone: {type: boolean}
             product_link: {type: string, pattern: '^(https://t[.]me/[a-zA-Z0-9_]+(/[a-zA-Z0-9_]+)?[?]startapp=[a-zA-Z0-9_-]{1,512})?$'}
-            logo_media: {type: string, format: uuid, description: 'Finished upload of the caller, or the current logo. It takes precedence over logo'}
-            description: {type: string, maxLength: 160, description: One line about the store}
-            layout: {type: string, enum: [grid, list], default: grid, description: Product list in the Mini App}
-            comment: {type: boolean, default: false, description: Show an optional comment field in the order form}
           required: [color]
         template: {$ref: '#/components/schemas/Layer'}
         store: {$ref: '#/components/schemas/Layer'}
@@ -298,6 +294,14 @@ paths:
                   schema_version: {const: 1}
                   layers: {$ref: '#/components/schemas/Layers'}
                   effective: {$ref: '#/components/schemas/Layer'}
+                  storefront_options:
+                    type: object
+                    description: Newer storefront fields. Supply them in the storefront layer of a PATCH.
+                    properties:
+                      logo_media: {type: string, description: Uploaded logo. Empty without an upload}
+                      description: {type: string}
+                      layout: {type: string, enum: [grid, list]}
+                      comment: {type: boolean}
                   logo_url: {type: string, description: 'Address of the logo. For an upload it is valid for five minutes. Empty without a logo'}
                   prepayments:
                     type: object

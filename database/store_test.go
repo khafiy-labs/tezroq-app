@@ -389,7 +389,10 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 	exec("UPDATE tezroq.media SET owner_id=$2 WHERE id=$1", logoID, sellerB)
 	// Another employee keeps the current logo when the other settings change.
 	kept := edit(strings.Replace(look(logoID), `"expected_version":3`, `"expected_version":4`, 1), 200)
-	if v := kept["layers"].(map[string]any)["storefront"].(map[string]any); v["logo_media"] != logoID || v["layout"] != "list" || v["comment"] != true || v["description"] != "Bolalar kiyimi" {
+	if len(kept["layers"].(map[string]any)["storefront"].(map[string]any)) != 6 {
+		t.Fatal("the closed response layer changed", kept)
+	}
+	if v := kept["storefront_options"].(map[string]any); v["logo_media"] != logoID || v["layout"] != "list" || v["comment"] != true || v["description"] != "Bolalar kiyimi" {
 		t.Fatal(kept)
 	}
 	denyInvite()

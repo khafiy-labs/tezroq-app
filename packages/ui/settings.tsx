@@ -137,6 +137,8 @@ export type Storefront = typeof storefrontDefaults;
 type Settings = {
 	version: number;
 	layers: { storefront?: Partial<Storefront> };
+	/** Newer fields. The response layer is closed, but a PATCH takes them in it. */
+	storefront_options?: Partial<Storefront>;
 	/** Address of the saved logo. */
 	logo_url?: string;
 };
@@ -154,6 +156,7 @@ export function useStorefront(store: Store) {
 	const values: Storefront = {
 		...storefrontDefaults,
 		...query.data?.layers.storefront,
+		...query.data?.storefront_options,
 	};
 	async function save(changes: Partial<Storefront>) {
 		const result = await request<Settings>(path, {
