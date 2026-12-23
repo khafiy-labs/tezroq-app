@@ -16,6 +16,15 @@ export type Store = {
 	slug?: string;
 	role?: string;
 	permissions?: string[];
+	/** Set while a platform admin keeps the store suspended. */
+	suspended_reason?: string;
+	/** Set only for the store that a platform admin opened for a limited time. */
+	support_until?: string;
+};
+export type MyStores = {
+	stores: Store[];
+	/** Path of the platform panel. Only a platform admin gets it. */
+	platform_path?: string;
 };
 export class ApiError extends Error {
 	constructor(
@@ -238,7 +247,7 @@ export function useStores(enabled = true) {
 	return useQuery({
 		queryKey: ["my-stores"],
 		enabled,
-		queryFn: ({ signal }) => request<{ stores: Store[] }>("stores", { signal }),
+		queryFn: ({ signal }) => request<MyStores>("stores", { signal }),
 	});
 }
 
@@ -253,10 +262,11 @@ export async function openStore(
 		body: JSON.stringify({ organization_id, store_id }),
 	});
 	rememberStore(store_id);
-	client.setQueriesData<{ stores: Store[] }>(
+	client.setQueriesData<MyStores>(
 		{ queryKey: ["my-stores"] },
 		(data) =>
 			data && {
+				...data,
 				stores: data.stores.map((s) => ({
 					...s,
 					active: s.store_id === store_id,

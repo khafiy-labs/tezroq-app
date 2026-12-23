@@ -3,6 +3,7 @@
 Set `LOGIN_ORIGIN` to the public HTTPS origin without a trailing slash.
 Serve `/login`, `/api/v1/*` and the admin panel on that origin.
 Set `ADMIN_PATH` to the path of the admin panel. The default is `/admin/`.
+Set `PLATFORM_PATH` to the path of the [platform panel](platform.md). The default is `/platform/`.
 Never log request bodies or cookies.
 
 ## Seller session

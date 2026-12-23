@@ -1734,7 +1734,10 @@ export function ProductForm({
 
 					{!isLive && (
 						<aside
-							className={cn(card, "hidden gap-3 md:grid xl:sticky xl:top-24")}
+							className={cn(
+								card,
+								"hidden gap-3 md:grid xl:sticky xl:top-[calc(var(--bar)+1.5rem)]",
+							)}
 						>
 							<h2 className="m-0 type-heading text-ink">{t.needed}</h2>
 							<ul className="m-0 grid list-none gap-2.5 p-0">

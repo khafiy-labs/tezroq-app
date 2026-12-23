@@ -7,7 +7,13 @@ import { controlClass, FormField, Select } from "./components";
 import { ImagePicker, useOneImage } from "./image-picker";
 import { useLoading } from "./loader";
 import { Card } from "./product-form";
-import { ApiError, request, type Store, type useSwitchStore } from "./session";
+import {
+	ApiError,
+	request,
+	type Store,
+	type MyStores,
+	type useSwitchStore,
+} from "./session";
 import {
 	canEditStore,
 	changed,
@@ -345,10 +351,11 @@ function Fields({
 				client.setQueryData(["store", saved.store_id], result);
 				setDraft({});
 				// The header and the list show the new name at once.
-				client.setQueriesData<{ stores: Store[] }>(
+				client.setQueriesData<MyStores>(
 					{ queryKey: ["my-stores"] },
 					(data) =>
 						data && {
+							...data,
 							stores: data.stores.map((s) =>
 								s.store_id === result.store_id
 									? { ...s, name: result.name, slug: result.slug }
