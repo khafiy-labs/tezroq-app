@@ -670,6 +670,31 @@ func checkCheckout(t *testing.T, dsn string) {
 	must(err)
 	checkDay("2026-01-01", `{"sales_minor":"0","receipts_minor":"45000000","journal_warning":false}`)
 	checkDay("2026-01-02", `{"sales_minor":"45000000","receipts_minor":"0","refunds_minor":"5000000","expenses_minor":"0","cost_minor":"123","cost_incomplete":false,"customers":[{"orders":1,"sales_minor":"45000000"}],"journal_warning":false}`)
+	// The platform totals equal the store report on both sides of midnight, also after a repeated run.
+	for _, day := range []string{"2026-01-01", "2026-01-02", "2026-01-02"} {
+		_, err = txReport.Exec(ctx, "SELECT tezroq.refresh_store_day($1,$2,(now() AT TIME ZONE 'Asia/Tashkent')::date-$3::text::date)", seedAtlas, seedChil, day)
+		must(err)
+	}
+	must(txReport.QueryRow(ctx, `SELECT count(*)=2 AND bool_and((d.sales_minor::text,d.receipts_minor::text,d.refunds_minor::text)
+ =(r->>'sales_minor',r->>'receipts_minor',r->>'refunds_minor')) FROM tezroq.store_days d
+ CROSS JOIN LATERAL tezroq.daily_report(d.organization_id,d.store_id,d.day) r
+ WHERE d.store_id=$1 AND d.day IN ('2026-01-01','2026-01-02')`, seedChil).Scan(&ok))
+	if !ok {
+		t.Fatal("platform totals differ from the store report")
+	}
+	// The amounts in the old currency stay when the store changes its currency.
+	_, err = txReport.Exec(ctx, "SELECT set_config('app.actor_id','',true)")
+	must(err)
+	_, err = txReport.Exec(ctx, "UPDATE tezroq.stores SET currency='USD' WHERE id=$1", seedChil)
+	must(err)
+	_, err = txReport.Exec(ctx, "SELECT tezroq.refresh_store_day($1,$2,(now() AT TIME ZONE 'Asia/Tashkent')::date-'2026-01-02'::date)", seedAtlas, seedChil)
+	must(err)
+	must(txReport.QueryRow(ctx, "SELECT sum(sales_minor)=45000000 AND bool_and(currency='UZS') FROM tezroq.store_days WHERE store_id=$1 AND day='2026-01-02'", seedChil).Scan(&ok))
+	if !ok {
+		t.Fatal("a currency change altered the old totals")
+	}
+	_, err = txReport.Exec(ctx, "UPDATE tezroq.stores SET currency='UZS' WHERE id=$1", seedChil)
+	must(err)
 	_, err = txReport.Exec(ctx, `INSERT INTO tezroq.sales_exports(organization_id,store_id,requester,business_day)
  SELECT $1,$2,id,'2026-01-02' FROM tezroq.users LIMIT 1`, seedAtlas, seedChil)
 	must(err)
