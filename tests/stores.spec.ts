@@ -162,7 +162,10 @@ test("seller storefront preview and versioned save", async ({ page }) => {
 		"src",
 		"https://cdn.test/logo.png",
 	);
-	await expect(page.locator("main a")).toHaveAttribute("href", link);
+	await expect(page.locator('main a[href^="https://t.me"]')).toHaveAttribute(
+		"href",
+		link,
+	);
 	await expect(page.locator("input[type=tel]")).toBeEnabled();
 	await expect(page.locator("input[type=tel]")).toHaveAttribute("required", "");
 	expect(body).toBeUndefined();

@@ -22,9 +22,21 @@ for (const [app, link, title, missing] of [
 			);
 			if (app === "admin") {
 				const links = nav.getByRole("link");
-				await expect(links).toHaveCount(width < 768 ? 5 : 15);
+				await expect(links).toHaveCount(width < 768 ? 5 : 10);
+				if (width >= 768) {
+					for (const name of ["Menyu", "Yaratish"])
+						await expect(nav.getByRole("link", { name })).toBeHidden();
+					// Every page fits a laptop window without a scroll.
+					await page.setViewportSize({ width, height: 720 });
+					const list = nav.locator("> div");
+					expect(
+						await list.evaluate((el) => el.scrollHeight - el.clientHeight),
+					).toBe(0);
+					await page.setViewportSize({ width, height: 800 });
+				}
 				if (width < 768) {
-					await expect(nav.getByRole("link", { name: "Menyu" })).toBeVisible();
+					for (const name of ["Menyu", "Yaratish"])
+						await expect(nav.getByRole("link", { name })).toBeVisible();
 					await expect(links.locator("span:last-child")).toHaveCount(5);
 					const positions = await links.evaluateAll((items) =>
 						items.map((item) => {
@@ -54,7 +66,7 @@ for (const [app, link, title, missing] of [
 				page.locator("header svg.lucide[aria-hidden=true]"),
 			).toHaveCount(3);
 			await expect(nav.locator("a svg.lucide")).toHaveCount(
-				app === "admin" ? 15 : 3,
+				app === "admin" ? 12 : 3,
 			);
 			const press = (key: string) => page.keyboard.press(key);
 			await press("Tab");

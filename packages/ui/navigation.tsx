@@ -1,5 +1,5 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import { canOpen, groups } from "./admin";
+import { canOpen, groups, settingsPages } from "./admin";
 import { cn } from "./cn";
 
 import { NavIcon } from "./icons";
@@ -30,17 +30,22 @@ export function Navigation({
 		const classes = cn(
 			"group flex min-w-0 items-center gap-2 rounded-sm type-small font-medium text-muted no-underline hover:bg-panel-sunken hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-link aria-[current=page]:font-semibold",
 			admin
-				? "justify-center max-md:min-h-(--size-nav-bottom) max-md:aria-[current=page]:bg-transparent md:flex-row md:justify-start md:gap-3 md:px-3 md:py-2 md:text-start md:type-small"
+				? "justify-center max-md:min-h-(--size-nav-bottom) max-md:aria-[current=page]:bg-transparent md:flex-row md:justify-start md:gap-3 md:px-3 md:py-1.5 md:pointer-coarse:py-2 md:text-start md:type-small"
 				: "flex-1 justify-center px-3 py-3 max-md:min-h-(--size-tap)",
 			!admin &&
 				((key === "cart" && ["/checkout", "/confirm"].includes(path)) ||
 					(key === "history" && path === "/status")) &&
 				"bg-accent-soft text-link",
+			// Its other tabs have no link here.
+			admin &&
+				key === "settings" &&
+				settingsPages.includes(path.slice(1)) &&
+				"bg-accent-soft font-semibold text-link",
 			compact && "md:justify-center",
 			waiting && "invisible",
 			admin && !primary.includes(key) && "hidden md:flex",
-			key === "create" &&
-				"md:order-first md:mb-3 md:justify-center md:bg-accent md:text-on-accent md:hover:bg-accent-hover",
+			// The sidebar shows every page, and the pages have their own create buttons.
+			["menu", "create"].includes(key) && "md:hidden",
 		);
 		const content = (
 			<>
@@ -104,12 +109,12 @@ export function Navigation({
 		>
 			{admin ? (
 				<>
-					<div className="contents md:flex md:flex-1 md:flex-col md:gap-1 md:overflow-y-auto md:overscroll-contain md:px-3 md:[scrollbar-width:thin] md:[&_a]:shrink-0">
+					<div className="contents md:flex md:flex-1 md:flex-col md:gap-0.5 md:overflow-y-auto md:overscroll-contain md:px-3 md:[&_a]:shrink-0">
 						{sections.map(([uz, rus, keys]) => (
 							<div key={uz} className="contents">
 								<strong
 									className={cn(
-										"hidden px-3 pt-3 pb-1 type-caption text-muted md:block",
+										"hidden px-3 pt-2 pb-0.5 type-caption text-muted md:block",
 										compact && "md:hidden",
 										waiting && "invisible",
 									)}

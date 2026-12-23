@@ -83,7 +83,6 @@ const sources: Record<string, Source> = {
 		],
 	},
 	transactions: journal,
-	finance: journal,
 	reports: {
 		path: "reports/sales",
 		list: "customers",
@@ -613,7 +612,7 @@ function Records({
 					<strong className="me-auto type-heading">
 						{report
 							? t.customers
-							: page === "finance"
+							: page === "transactions"
 								? t.transactions
 								: ru
 									? "На странице"

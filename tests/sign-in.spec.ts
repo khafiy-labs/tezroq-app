@@ -427,6 +427,42 @@ test("the menu follows the permissions of the role", async ({ page }) => {
 	).toBeVisible();
 });
 
+test("the settings have the staff and the design as tabs", async ({ page }) => {
+	let permissions = ["staff.manage", "store.settings_update"];
+	await serve(page, (path) => {
+		if (path === "stores")
+			return { json: { stores: [{ ...atlas, permissions }] } };
+	});
+	await page.setViewportSize({ width: 360, height: 800 });
+	await page.goto(`${origin}/admin/menu`);
+	await expect(page.getByRole("link", { name: "Xodimlar" })).toHaveCount(0);
+	await page.getByRole("link", { name: "Sozlamalar" }).last().click();
+	const tabs = page.getByRole("navigation", { name: "Sozlamalar" });
+	await expect(tabs.getByRole("link")).toHaveText([
+		"Do‘konlar",
+		"Xodimlar",
+		"Do‘kon dizayni",
+	]);
+	for (const [name, path] of [
+		["Xodimlar", "staff"],
+		["Do‘kon dizayni", "design"],
+	]) {
+		await tabs.getByRole("link", { name }).click();
+		await expect(page).toHaveURL(`${origin}/admin/${path}`);
+		await expect(tabs.getByRole("link", { name })).toHaveAttribute(
+			"aria-current",
+			"page",
+		);
+		await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+	}
+	permissions = ["store.read"];
+	await page.goto(`${origin}/admin/settings`);
+	await expect(
+		page.getByRole("heading", { level: 1, name: "Sozlamalar" }),
+	).toBeVisible();
+	await expect(tabs).toHaveCount(0);
+});
+
 test("the admin keeps the language and theme after a reload", async ({
 	page,
 }) => {
@@ -457,9 +493,10 @@ test("the menus hide screens without a working API", async ({ page }) => {
 	});
 	await page.goto(`${origin}/admin/menu`);
 	await expect(
-		page.getByRole("navigation").getByRole("link", { name: "Xodimlar" }),
+		page.getByRole("navigation").getByRole("link", { name: "Tranzaksiyalar" }),
 	).toBeVisible();
 	for (const name of [
+		"Moliya",
 		"Manzillar",
 		"Refundlar",
 		"Integratsiyalar",

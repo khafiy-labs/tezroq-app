@@ -14,7 +14,7 @@ export type StoreTheme = {
 	adjusted: boolean;
 };
 
-const panel: Record<Scheme, string> = { light: "#ffffff", dark: "#14261d" };
+const panel: Record<Scheme, string> = { light: "#ffffff", dark: "#17212b" };
 const inks = ["#ffffff", "#002514"];
 
 function rgb(hex: string) {
