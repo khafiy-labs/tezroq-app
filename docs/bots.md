@@ -191,6 +191,8 @@ An order opens its conversation with **Mijozga yozish**. A chat never changes th
   It writes only to a buyer who opened the bot, and it does not give the cancel reason.
   A repeated request for the same change sends nothing, also when the chats were off during the change.
   These notices do not move a conversation up in the list. Their idempotency key starts with `order-status:`, which the API refuses from clients.
+- Committed new orders, confirmed receipts (not a checkout attempt or sandbox fake), rejected transfer evidence, the current unexpired buyer offer and physical pickup/courier handover produce transactional notice facts (migration 099). The buyer must have opened that exact store's bot; the worker rechecks the recipient and current offer before queuing. A fact, recipient and Telegram channel only create one message. Unreachable or stale facts are marked skipped; a full queue waits and tries again. Messages older than 24 hours are skipped. No marketing messages use this flow. A transport failure cannot undo the order or financial record; “Telegram qabul qildi” is not a read receipt. An uncertain send is never automatically repeated.
+
 
 ### Photos
 
@@ -209,14 +211,14 @@ The audit log keeps who sent, repeated or deleted, but never the text.
 
 To turn the chats on, do these steps:
 
-1. Apply migrations 063 and 069 and set `BUYER_CHAT=on` in the environment of the API.
+1. Apply migrations 063, 069 and 099 and set `BUYER_CHAT=on` in the environment of the API.
 2. Press **Qayta tekshirish** for each store bot in the platform panel. The webhook then also gets buttons and blocks.
 3. For the shared bot, set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_ID` and `TELEGRAM_WEBHOOK_SECRET`.
    Its webhook must allow `message`, `callback_query` and `my_chat_member`.
 
 To roll back, remove `BUYER_CHAT` and restart the API. Then the previous API can also run on the new schema.
 The bot then also stops the order notices. The queue and automatic history expiry then stop. Only unlinked expired photos are cleaned while the API has `MEDIA_*`. The previous API does not know the messages.
-Down of 069 refuses to run while messages or photos exist. Do not delete them for a rollback.
+Down of 099 refuses to erase notice facts, including skipped events; roll forward. Down of 069 refuses to run while messages or photos exist. Do not delete them for a rollback.
 Down of 063 deletes the links and the chats. The buyers must then open the bot again.
 
 ## Saved checkout data
