@@ -141,6 +141,13 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 			return 0, err
 		}
 	}
+	if e.Status == "completed" {
+		returned, err := q.GetApprovedReturnsTotal(ctx, dbsql.GetApprovedReturnsTotalParams{OrganizationID: org, StoreID: shop, OrderID: e.OrderID})
+		if err != nil {
+			return 0, err
+		}
+		total = max(0, total-returned)
+	}
 	if !f.permits(from, e.Status, total) {
 		return 409, nil
 	}

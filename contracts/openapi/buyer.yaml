@@ -411,6 +411,9 @@ components:
         due_minor: {type: string}
         paid_minor: {type: string}
         refunded_minor: {type: string}
+        payable_minor: {type: string, description: Original total less approved returns; zero on cancellation}
+        return_approved_minor: {type: string}
+        refund_due_minor: {type: string, description: Actual net receipts above payable amount}
     OrderPayment:
       type: object
       description: Independent of the order status. The terms are those of the checkout, also after the store changes its settings
@@ -424,6 +427,9 @@ components:
         due_minor: {type: string}
         paid_minor: {type: string, description: Receipts without refunds}
         refunded_minor: {type: string}
+        payable_minor: {type: string, description: Original total less approved returns; zero on cancellation}
+        return_approved_minor: {type: string}
+        refund_due_minor: {type: string, description: Actual net receipts above payable amount}
         instruction: {type: string}
         details: {$ref: '#/components/schemas/PaymentDetails'}
         attempt:

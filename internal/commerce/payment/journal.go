@@ -53,6 +53,7 @@ func (r Recorder) post(ctx context.Context, t pgx.Tx, d Disbursement, mode posti
 	}
 	account := "expense"
 	var available int64
+	var orderID string
 	switch d.Kind {
 	case "expense":
 		if d.Payment != "" || d.Original != "" || d.Minor <= 0 || d.Currency != "UZS" || (d.Register != "cash" && d.Register != "bank") {
@@ -62,10 +63,10 @@ func (r Recorder) post(ctx context.Context, t pgx.Tx, d Disbursement, mode posti
 		if d.Payment == "" || d.Original != "" || d.Minor <= 0 {
 			return "", ErrInvalid
 		}
-		err = t.QueryRow(ctx, `SELECT o.branch_id,p.method,p.currency,p.amount_minor,
+		err = t.QueryRow(ctx, `SELECT o.branch_id,p.method,p.currency,p.amount_minor,o.id::text,
  CASE WHEN EXISTS(SELECT FROM tezroq.order_handovers h WHERE (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id)) THEN 'returns' ELSE 'advance' END
  FROM tezroq.payments p JOIN tezroq.orders o ON (o.organization_id,o.store_id,o.id)=(p.organization_id,p.store_id,p.order_id)
- WHERE p.organization_id=$1 AND p.store_id=$2 AND p.id=$3 FOR UPDATE OF o,p`, org, shop, d.Payment).Scan(&d.Branch, &d.Register, &d.Currency, &available, &account)
+ WHERE p.organization_id=$1 AND p.store_id=$2 AND p.id=$3 FOR UPDATE OF o,p`, org, shop, d.Payment).Scan(&d.Branch, &d.Register, &d.Currency, &available, &orderID, &account)
 	case "reversal":
 		if d.Original == "" || d.Payment != "" || d.Minor != 0 {
 			return "", ErrInvalid
@@ -137,6 +138,29 @@ func (r Recorder) post(ctx context.Context, t pgx.Tx, d Disbursement, mode posti
 		}
 		if d.Minor > available-used {
 			return "", ErrConflict
+		}
+		// A physical sale can only be refunded against approved, frozen
+		// return value. The locked order serializes refunds across receipts.
+		// Legacy and pre-handover corrective refunds retain their existing rules.
+		f, err := load(ctx, t, org, shop, orderID)
+		if err != nil {
+			return "", err
+		}
+		var physical bool
+		if err = t.QueryRow(ctx, `SELECT EXISTS(SELECT FROM tezroq.pickup_fulfillments WHERE organization_id=$1 AND store_id=$2 AND order_id=$3 AND handed_at IS NOT NULL)`, org, shop, orderID).Scan(&physical); err != nil {
+			return "", err
+		}
+		if f.Order == "cancelled" || f.Returned > 0 || physical {
+			var held int64
+			err = t.QueryRow(ctx, `SELECT coalesce(sum(h.amount_minor),0)::bigint FROM tezroq.refund_holds h JOIN tezroq.payments p ON (p.organization_id,p.store_id,p.id)=(h.organization_id,h.store_id,h.payment_id)
+ WHERE h.organization_id=$1 AND h.store_id=$2 AND p.order_id=$3 AND h.source<>$4 AND h.cancelled_at IS NULL AND h.created_at+interval '15 minutes'>clock_timestamp()
+ AND NOT EXISTS(SELECT FROM tezroq.disbursements d WHERE d.organization_id=$1 AND d.store_id=$2 AND d.kind='refund' AND d.source=h.source AND d.payment_id=h.payment_id)`, org, shop, orderID, d.Source).Scan(&held)
+			if err != nil {
+				return "", err
+			}
+			if d.Minor > f.Received-f.Refunded-f.payable()-held {
+				return "", ErrConflict
+			}
 		}
 		if mode == holdRefund {
 			err = t.QueryRow(ctx, `INSERT INTO tezroq.refund_holds(organization_id,store_id,source,actor_id,payment_id,amount_minor,reason)

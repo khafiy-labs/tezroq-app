@@ -10,12 +10,19 @@ type Balance = {
 	total_minor: string;
 	paid_minor: string;
 	required_advance_minor?: string;
-	payment?: { status: string; method?: string | null };
+	payment?: {
+		status: string;
+		method?: string | null;
+		payable_minor?: string;
+		refund_due_minor?: string;
+		return_approved_minor?: string;
+	};
 };
 const closed = ["draft", "completed", "cancelled"];
 
 export const isPaid = (order: Balance) =>
-	BigInt(order.paid_minor) >= BigInt(order.total_minor);
+	BigInt(order.paid_minor) >=
+	BigInt(order.payment?.payable_minor ?? order.total_minor);
 
 /** Shows the paid amount of an order and records a cash or bank receipt. */
 export function OrderPayment({
@@ -43,7 +50,7 @@ export function OrderPayment({
 	if (order.currency !== "UZS") return null;
 
 	const paid = BigInt(order.paid_minor);
-	const left = BigInt(order.total_minor) - paid;
+	const left = BigInt(order.payment?.payable_minor ?? order.total_minor) - paid;
 	const advance = BigInt(order.required_advance_minor ?? "0") - paid;
 	const due = order.status === "pending" && advance > 0n ? advance : left;
 	const money = (minor: bigint) =>
@@ -121,10 +128,20 @@ export function OrderPayment({
 					<dt className="text-muted">{ru ? "Оплачено" : "To‘langan"}</dt>
 					<dd className="m-0 font-semibold tabular-nums">{money(paid)}</dd>
 				</div>
-				{left > 0n && (
+				{left > 0n && !closed.includes(order.status) && (
 					<div className="flex justify-between gap-4">
 						<dt className="text-muted">{ru ? "Осталось" : "Qoldi"}</dt>
 						<dd className="m-0 font-semibold tabular-nums">{money(left)}</dd>
+					</div>
+				)}
+				{BigInt(order.payment?.refund_due_minor ?? "0") > 0n && (
+					<div className="flex justify-between gap-4">
+						<dt className="text-muted">
+							{ru ? "К возврату" : "Qaytarilishi kerak"}
+						</dt>
+						<dd className="m-0 font-semibold tabular-nums">
+							{money(BigInt(order.payment?.refund_due_minor ?? "0"))}
+						</dd>
 					</div>
 				)}
 			</dl>

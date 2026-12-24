@@ -158,6 +158,11 @@ func (r Recorder) save(ctx context.Context, t pgx.Tx, key, method, source string
 		}
 	}
 
+	var returned int64
+	if err = t.QueryRow(ctx, `SELECT coalesce(sum(amount_minor),0)::bigint FROM tezroq.order_returns WHERE organization_id=$1 AND store_id=$2 AND order_id=$3`, org, shop, a.Order).Scan(&returned); err != nil {
+		return "", err
+	}
+	total = max(0, total-returned)
 	err = t.QueryRow(ctx, `INSERT INTO tezroq.payments
  (organization_id,store_id,actor_id,order_id,amount_minor,method,source,request_key,currency)
  SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9

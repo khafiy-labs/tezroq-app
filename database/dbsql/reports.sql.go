@@ -77,7 +77,7 @@ calendar AS (
  AND created_at >= ((today-59)::timestamp AT TIME ZONE $4::text)
  AND created_at < ((today+1)::timestamp AT TIME ZONE $4::text) GROUP BY 1
 ), items AS (
- SELECT id,status,total FROM tezroq.orders WHERE organization_id= $1::uuid AND store_id= $2::uuid AND $7::bool AND currency= $5::text AND status NOT IN ('completed','cancelled')
+ SELECT o.id,o.status,greatest(0,o.total-coalesce((SELECT sum(r.amount_minor) FROM tezroq.order_returns r WHERE (r.organization_id,r.store_id,r.order_id)=(o.organization_id,o.store_id,o.id)),0)) AS total FROM tezroq.orders o WHERE organization_id= $1::uuid AND store_id= $2::uuid AND $7::bool AND currency= $5::text AND status NOT IN ('completed','cancelled')
 ), balances AS (
  SELECT order_id,sum(CASE WHEN kind='refund' THEN -amount_minor ELSE amount_minor END) paid
  FROM journal WHERE kind IN ('receipt','refund','reversal') GROUP BY order_id

@@ -7,10 +7,11 @@ import { Button } from "./button";
 import { controlClass, StatusBadge, type Tone, toneOf } from "./components";
 import { AddressEditor, DeliveryPoint } from "./delivery-point";
 import type { DeliveryLocation } from "./geo";
+import { parseMoney } from "./format";
 import { dateTime, Thumb } from "./list";
 import { OrderChat } from "./order-chat";
 import { isPaid, OrderPayment } from "./order-payment";
-import { ApiError, request } from "./session";
+import { ApiError, request, requestAll } from "./session";
 import { Skeleton } from "./states";
 import { stockQuantity } from "./stock-dialog";
 import { display, localized } from "./workspace";
@@ -43,6 +44,7 @@ const methods: Record<string, [string, string]> = {
 	fake: ["Sinov to‘lovi", "Тестовая оплата"],
 };
 type Line = {
+	line_no?: number;
 	sku: string;
 	name: string;
 	quantity: string;
@@ -75,9 +77,34 @@ type OrderDetail = {
 		cancelled_at?: string | null;
 	} | null;
 	required_advance_minor?: string;
-	payment?: { status: string; method?: string | null };
+	payment?: {
+		status: string;
+		method?: string | null;
+		payable_minor?: string;
+		return_approved_minor?: string;
+		refund_due_minor?: string;
+	};
+	returns?: {
+		id: string;
+		line_no: number;
+		name: string;
+		unit: string;
+		quantity: string;
+		amount_minor: string;
+		reason: string;
+		received_at?: string | null;
+		good_quantity?: string;
+		warehouse_id?: string;
+	}[];
+	can_receive_returns?: boolean;
+	can_refund_returns?: boolean;
 	history?: { status: string; at: string }[] | null;
-	receipts?: { method: string; amount_minor: string; at: string }[];
+	receipts?: {
+		id?: string;
+		method: string;
+		amount_minor: string;
+		at: string;
+	}[];
 	customer_name?: string | null;
 	contact?: string;
 	recipient_name?: string;
@@ -570,6 +597,429 @@ function Lines({ order, ru }: { order: OrderDetail; ru: boolean }) {
 		</Part>
 	);
 }
+function ReturnPanel({
+	order,
+	path,
+	ru,
+	editable,
+	done,
+}: {
+	order: OrderDetail;
+	path: string;
+	ru: boolean;
+	editable: boolean;
+	done: () => Promise<unknown>;
+}) {
+	const [line, setLine] = useState("");
+	const [qty, setQty] = useState("1");
+	const [reason, setReason] = useState("");
+	const [receive, setReceive] = useState("");
+	const [warehouse, setWarehouse] = useState("");
+	const [good, setGood] = useState("");
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState(false);
+	const [open, setOpen] = useState(false);
+	const sent = useRef({ body: "", key: "" });
+	const rows = order.returns ?? [];
+	const warehouses = useQuery({
+		queryKey: [path, "return-warehouses"],
+		enabled: !!receive && !!order.can_receive_returns,
+		queryFn: ({ signal }) =>
+			requestAll<{ id: string; name: string; branch_name: string }>(
+				path.split("/orders/")[0] + "/inventory/warehouses",
+				signal,
+			),
+		retry: false,
+	});
+	if (
+		!rows.length &&
+		(!editable || !(order.status === "completed" || order.pickup?.handed_at))
+	)
+		return null;
+	const money = (minor: string) =>
+		display(minor, "amount_minor", order.currency, ru);
+	async function save(endpoint: string, body: object) {
+		const raw = JSON.stringify(body);
+		if (sent.current.body !== endpoint + raw)
+			sent.current = { body: endpoint + raw, key: crypto.randomUUID() };
+		setBusy(true);
+		setError(false);
+		try {
+			await request(endpoint, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": sent.current.key,
+				},
+				body: raw,
+			});
+			sent.current = { body: "", key: "" };
+			setOpen(false);
+			setReceive("");
+			setReason("");
+			setQty("1");
+			await done();
+		} catch {
+			setError(true);
+		} finally {
+			setBusy(false);
+		}
+	}
+	return (
+		<Part title={ru ? "Возврат товаров" : "Mahsulot qaytarish"}>
+			{rows.map((r) => (
+				<div
+					key={r.id}
+					className="grid gap-2 rounded-md border border-divider p-3"
+				>
+					<div className="flex flex-wrap justify-between gap-2">
+						<strong>
+							{r.name} · {stockQuantity(r.quantity, r.unit, ru)}
+						</strong>
+						<span>{money(r.amount_minor)}</span>
+					</div>
+					<span className="type-small text-muted">{r.reason}</span>
+					{r.received_at ? (
+						<span className="type-small">
+							{ru ? "Принято на склад: " : "Omborga qabul qilindi: "}
+							{r.good_quantity}
+						</span>
+					) : (
+						<>
+							<span className="type-small text-muted">
+								{ru
+									? "Ожидает физического приёма"
+									: "Jismoniy qaytarilishi kutilmoqda"}
+							</span>
+							{order.can_receive_returns && (
+								<Button
+									variant="secondary"
+									disabled={busy}
+									onClick={() => {
+										setReceive(r.id);
+										setGood(r.quantity);
+										setWarehouse("");
+										setOpen(false);
+									}}
+								>
+									{ru ? "Принять товар" : "Qabul qilish"}
+								</Button>
+							)}
+						</>
+					)}
+					{receive === r.id && (
+						<form
+							className="grid gap-2"
+							onSubmit={(e) => {
+								e.preventDefault();
+								void save(path + "/returns/" + r.id + "/receive", {
+									warehouse_id: warehouse,
+									good_quantity: good,
+								});
+							}}
+						>
+							<label>
+								{ru ? "Склад" : "Ombor"}
+								<select
+									className={controlClass}
+									required
+									value={warehouse}
+									onChange={(e) => setWarehouse(e.target.value)}
+								>
+									<option value="">
+										{ru ? "Выберите склад" : "Omborni tanlang"}
+									</option>
+									{warehouses.data?.map((w) => (
+										<option key={w.id} value={w.id}>
+											{w.branch_name} · {w.name}
+										</option>
+									))}
+								</select>
+							</label>
+							<label>
+								{ru
+									? "Годное количество (0, если всё повреждено)"
+									: "Sotishga yaroqli miqdor (hammasi shikastlangan bo‘lsa 0)"}
+								<input
+									className={controlClass}
+									inputMode="decimal"
+									required
+									value={good}
+									onChange={(e) => setGood(e.target.value)}
+								/>
+							</label>
+							<Button type="submit" disabled={busy || !warehouse}>
+								{ru
+									? "Подтвердить фактический приём"
+									: "Haqiqiy qabulni tasdiqlash"}
+							</Button>
+							<Button variant="secondary" onClick={() => setReceive("")}>
+								{ru ? "Отмена" : "Bekor qilish"}
+							</Button>
+						</form>
+					)}
+				</div>
+			))}
+			{editable &&
+				(order.status === "completed" || order.pickup?.handed_at) &&
+				(!open ? (
+					<Button
+						variant="secondary"
+						disabled={busy}
+						onClick={() => {
+							setOpen(true);
+							setReceive("");
+							setLine(String(order.lines?.[0]?.line_no ?? ""));
+						}}
+					>
+						{ru ? "Оформить возврат" : "Qaytarishni rasmiylashtirish"}
+					</Button>
+				) : (
+					<form
+						className="grid gap-2"
+						onSubmit={(e) => {
+							e.preventDefault();
+							void save(path + "/returns", {
+								line_no: Number(line),
+								quantity: qty,
+								reason,
+							});
+						}}
+					>
+						<label>
+							{ru ? "Товар" : "Mahsulot"}
+							<select
+								className={controlClass}
+								required
+								value={line}
+								onChange={(e) => setLine(e.target.value)}
+							>
+								{order.lines
+									.filter((l) => l.line_no)
+									.map((l) => (
+										<option key={l.line_no} value={l.line_no}>
+											{l.name} · {l.quantity} {l.unit}
+										</option>
+									))}
+							</select>
+						</label>
+						<label>
+							{ru ? "Количество" : "Miqdor"}
+							<input
+								className={controlClass}
+								inputMode="decimal"
+								required
+								value={qty}
+								onChange={(e) => setQty(e.target.value)}
+							/>
+						</label>
+						<label>
+							{ru ? "Причина" : "Sabab"}
+							<input
+								className={controlClass}
+								required
+								maxLength={500}
+								value={reason}
+								onChange={(e) => setReason(e.target.value)}
+							/>
+						</label>
+						<p className="m-0 type-small text-muted">
+							{ru
+								? "Сумма рассчитывается по исходной цене со скидкой. Деньги и товар возвращаются отдельно."
+								: "Summa asl chegirmali narxdan hisoblanadi. Pul va mahsulot alohida qaytariladi."}
+						</p>
+						<Button type="submit" disabled={busy || !line || !reason.trim()}>
+							{ru ? "Утвердить возврат" : "Qaytarishni tasdiqlash"}
+						</Button>
+						<Button variant="secondary" onClick={() => setOpen(false)}>
+							{ru ? "Отмена" : "Bekor qilish"}
+						</Button>
+					</form>
+				))}
+			{error && (
+				<p role="alert" className="m-0 text-danger">
+					{ru
+						? "Не сохранено. Проверьте сумму, доступ или обновите заказ."
+						: "Saqlanmadi. Miqdor va ruxsatni tekshiring yoki buyurtmani yangilang."}
+				</p>
+			)}
+		</Part>
+	);
+}
+function RefundPanel({
+	order,
+	path,
+	ru,
+	done,
+}: {
+	order: OrderDetail;
+	path: string;
+	ru: boolean;
+	done: () => Promise<unknown>;
+}) {
+	const [open, setOpen] = useState(false);
+	const [payment, setPayment] = useState("");
+	const [amount, setAmount] = useState("");
+	const [reason, setReason] = useState("");
+	const [hold, setHold] = useState<{
+		endpoint: string;
+		key: string;
+		body: string;
+	} | null>(null);
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState(false);
+	const pending = useRef({ endpoint: "", key: "", body: "" });
+	const due = BigInt(order.payment?.refund_due_minor ?? "0");
+	const receipts =
+		order.receipts?.filter(
+			(r) => r.id && ["cash", "bank"].includes(r.method),
+		) ?? [];
+	if (!order.can_refund_returns || (!hold && (due <= 0n || !receipts.length)))
+		return null;
+	async function action(kind: "reserve" | "confirm" | "cancel") {
+		const minor = parseMoney(amount);
+		if (
+			kind === "reserve" &&
+			(!minor ||
+				BigInt(minor) <= 0n ||
+				BigInt(minor) > due ||
+				!payment ||
+				!reason.trim())
+		) {
+			setError(true);
+			return;
+		}
+		const endpoint =
+			path.split("/orders/")[0] + "/payments/" + payment + "/refunds";
+		const body = JSON.stringify({
+			currency: order.currency,
+			amount_minor: minor,
+			reason: reason.trim(),
+		});
+		if (
+			kind === "reserve" &&
+			(pending.current.endpoint !== endpoint || pending.current.body !== body)
+		)
+			pending.current = { endpoint, body, key: crypto.randomUUID() };
+		const data = kind === "reserve" ? pending.current : hold;
+		if (!data) return;
+		setBusy(true);
+		setError(false);
+		try {
+			await request(data.endpoint + (kind === "reserve" ? "" : "/" + kind), {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": data.key,
+				},
+				body: data.body,
+			});
+			if (kind === "reserve") {
+				setHold(data);
+			} else {
+				setHold(null);
+				setOpen(false);
+				pending.current = { endpoint: "", body: "", key: "" };
+				await done();
+			}
+		} catch {
+			setError(true);
+		} finally {
+			setBusy(false);
+		}
+	}
+	return (
+		<div className="grid gap-2">
+			{hold ? (
+				<>
+					<p className="m-0 type-small text-muted">
+						{ru
+							? "Сумма зарезервирована на 15 минут. Передайте деньги клиенту и подтвердите только фактический возврат."
+							: "Summa 15 daqiqaga band qilindi. Pulni mijozga qaytaring va faqat haqiqiy qaytarishni tasdiqlang."}
+					</p>
+					<Button disabled={busy} onClick={() => void action("confirm")}>
+						{ru ? "Деньги возвращены" : "Pul qaytarildi"}
+					</Button>
+					<Button
+						variant="secondary"
+						disabled={busy}
+						onClick={() => void action("cancel")}
+					>
+						{ru
+							? "Отменить резерв (деньги не переданы)"
+							: "Bandni bekor qilish (pul berilmagan)"}
+					</Button>
+				</>
+			) : open ? (
+				<form
+					className="grid gap-2"
+					onSubmit={(e) => {
+						e.preventDefault();
+						void action("reserve");
+					}}
+				>
+					<label>
+						{ru ? "Исходный платёж" : "Asl to‘lov"}
+						<select
+							className={controlClass}
+							required
+							value={payment}
+							onChange={(e) => setPayment(e.target.value)}
+						>
+							<option value="">
+								{ru ? "Выберите платёж" : "To‘lovni tanlang"}
+							</option>
+							{receipts.map((r) => (
+								<option key={r.id} value={r.id}>
+									{methods[r.method]?.[ru ? 1 : 0]} ·{" "}
+									{display(r.amount_minor, "amount_minor", order.currency, ru)}{" "}
+									· {dateTime(r.at)}
+								</option>
+							))}
+						</select>
+					</label>
+					<label>
+						{ru ? "Сумма (сум)" : "Summa (so‘m)"}
+						<input
+							className={controlClass}
+							inputMode="decimal"
+							required
+							value={amount}
+							onChange={(e) => setAmount(e.target.value)}
+						/>
+					</label>
+					<label>
+						{ru ? "Причина" : "Sabab"}
+						<input
+							className={controlClass}
+							maxLength={128}
+							required
+							value={reason}
+							onChange={(e) => setReason(e.target.value)}
+						/>
+					</label>
+					<Button type="submit" disabled={busy}>
+						{ru ? "Зарезервировать возврат" : "Qaytarish summasini band qilish"}
+					</Button>
+					<Button variant="secondary" onClick={() => setOpen(false)}>
+						{ru ? "Назад" : "Orqaga"}
+					</Button>
+				</form>
+			) : (
+				<Button variant="secondary" onClick={() => setOpen(true)}>
+					{ru ? "Вернуть деньги" : "Pul qaytarish"}
+				</Button>
+			)}
+			{error && (
+				<p role="alert" className="m-0 text-danger">
+					{ru
+						? "Не подтверждено. Проверьте сумму и повторите ту же операцию."
+						: "Tasdiqlanmadi. Summani tekshiring va aynan shu amalni qayta urining."}
+				</p>
+			)}
+		</div>
+	);
+}
 function Payments({ order, ru }: { order: OrderDetail; ru: boolean }) {
 	const method = methods[order.payment?.method ?? ""];
 	if (!order.payment && !order.receipts?.length) return null;
@@ -798,6 +1248,13 @@ export function OrderDrawer({
 						) : (
 							<>
 								<Lines order={order} ru={ru} />
+								<ReturnPanel
+									order={order}
+									path={address}
+									ru={ru}
+									editable={editable}
+									done={done}
+								/>
 								<PickupPanel
 									order={order}
 									path={address}
@@ -814,6 +1271,12 @@ export function OrderDrawer({
 								/>
 								<Part title={ru ? "Оплата" : "To‘lov"}>
 									<Payments order={order} ru={ru} />
+									<RefundPanel
+										order={order}
+										path={address}
+										ru={ru}
+										done={done}
+									/>
 									<OrderPayment
 										order={order}
 										path={address}

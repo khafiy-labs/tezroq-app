@@ -691,4 +691,121 @@ func checkAtomicOrder(t *testing.T, dsn string) {
 	expect(foreignSeller, "GET", foreignSeat+"/reports/sales?day="+day, "", "", 200, requiredReport...)
 	expect(foreignSeller, "GET", foreignSeat+"/reports/sales/range?from="+day+"&to="+day, "", "", 200, requiredReport...)
 
+	// C09/C10/D18: actual synthetic five-unit sale, frozen line return, two
+	// finance actors and distinct receipts compete for a single entitlement.
+	publish(org, shop, owner, "Return fixture", "return-a", "return-b")
+	receive(org, shop, owner, warehouse, "return-a", "10")
+	receive(org, shop, owner, warehouse, "return-b", "10")
+	exec(`UPDATE tezroq.variants SET price_minor=6250000 WHERE id=$1`, variants["return-a"])
+	exec(`UPDATE tezroq.variants SET price_minor=7000000 WHERE id=$1`, variants["return-b"])
+	buyerReturn := enter("7604")
+	sale := placed(expect(buyerReturn, "POST", "shop/atom"+checkout, "return-order", quote(buyerReturn, "atom", shop, "", "return-a 4", "return-b 1"), 201))
+	rp := seat + "/orders/" + sale
+	expect(seller, "POST", rp+"/returns", "too-early", `{"line_no":1,"quantity":"1","reason":"early"}`, 409)
+	expect(seller, "POST", rp+"/transitions", "return-confirm", `{"expected_version":1,"status":"confirmed","reason":"fixture"}`, 200)
+	expect(seller, "POST", rp+"/transitions", "return-ready", `{"expected_version":2,"status":"ready","reason":"fixture"}`, 200)
+	expect(seller, "POST", rp+"/transitions", "return-handed", `{"expected_version":3,"status":"handed_over","reason":"fixture"}`, 200)
+	receipt := func(c caller, key string) string {
+		var p map[string]string
+		must(json.Unmarshal([]byte(expect(c, "POST", rp+"/payments", key, fmt.Sprintf(`{"amount_minor":"16000000","currency":"UZS","method":"cash","reference":%q,"confirmed":true}`, key), 201)), &p))
+		return p["id"]
+	}
+	financeID := "30000000-0000-4000-8000-0000000e6004"
+	exec(`INSERT INTO tezroq.users(id,email) VALUES($1,'refund-finance@example.org')`, financeID)
+	exec(`INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role) VALUES($1,$2,$3,'finance')`, org, shop, financeID)
+	digest := sha256.Sum256([]byte("refund-finance"))
+	exec(`INSERT INTO tezroq.sessions(digest,provider,external_id,organization_id,store_id) VALUES($1,'email','refund-finance@example.org',$2,$3)`, digest[:], org, shop)
+	cashier := caller{cookie: "refund-finance"}
+	p1, p2 := receipt(seller, "return-money-a"), receipt(cashier, "return-money-b")
+	expect(seller, "POST", rp+"/transitions", "return-complete", `{"expected_version":4,"status":"completed","reason":"fixture"}`, 200)
+	line := number(`SELECT line_no FROM tezroq.order_items WHERE order_id=$1 AND variant_id=$2`, sale, variants["return-b"])
+	stock := func() int {
+		return number(`SELECT on_hand::int FROM tezroq.stock_balances WHERE store_id=$1 AND warehouse_id=$2 AND variant_id=$3`, shop, warehouse, variants["return-b"])
+	}
+	initial := stock()
+	approval := fmt.Sprintf(`{"line_no":%d,"quantity":"1","reason":"fixture return"}`, line)
+	var ret map[string]any
+	must(json.Unmarshal([]byte(expect(seller, "POST", rp+"/returns", "return-line", approval, 200)), &ret))
+	rid := ret["return_id"].(string)
+	expect(seller, "POST", rp+"/returns", "return-line", approval, 200)
+	expect(seller, "POST", rp+"/returns", "extra-return", approval, 409)
+	expect(seller, "GET", rp, "", "", 200, `"return_approved_minor":"7000000"`, `"refund_due_minor":"7000000"`, `"due_minor":"0"`)
+	if stock() != initial {
+		t.Fatal("approval restocked unreceived item")
+	}
+	type refundResult struct {
+		c         caller
+		path, key string
+		code      int
+	}
+	refunds := make(chan refundResult, 2)
+	rb := `{"amount_minor":"7000000","currency":"UZS","reason":"fixture return"}`
+	for _, x := range []refundResult{{seller, seat + "/payments/" + p1 + "/refunds", "refund-c09-a", 0}, {cashier, seat + "/payments/" + p2 + "/refunds", "refund-c09-b", 0}} {
+		go func() { x.code = call(x.c, "POST", x.path, x.key, rb).Code; refunds <- x }()
+	}
+	a, b := <-refunds, <-refunds
+	if a.code != 201 {
+		a, b = b, a
+	}
+	if a.code != 201 || b.code != 409 {
+		t.Fatalf("return refund race: %d %d", a.code, b.code)
+	}
+	expect(a.c, "POST", a.path+"/confirm", a.key, rb, 201)
+	expect(a.c, "POST", a.path+"/confirm", a.key, rb, 201)
+	expect(seller, "GET", rp, "", "", 200, `"paid_minor":"25000000"`, `"payable_minor":"25000000"`, `"refund_due_minor":"0"`, `"due_minor":"0"`, `"status":"completed"`)
+	if stock() != initial {
+		t.Fatal("refund restocked unreceived item")
+	}
+	receiveBody := fmt.Sprintf(`{"warehouse_id":%q,"good_quantity":"1"}`, warehouse)
+	received := make(chan int, 2)
+	for range 2 {
+		go func() {
+			received <- call(seller, "POST", rp+"/returns/"+rid+"/receive", "physical-return", receiveBody).Code
+		}()
+	}
+	if x, y := <-received, <-received; x != 200 || y != 200 {
+		t.Fatalf("return receive race %d %d", x, y)
+	}
+	expect(seller, "POST", rp+"/returns/"+rid+"/receive", "physical-other", receiveBody, 409)
+	if stock() != initial+1 {
+		t.Fatal("returned stock not added exactly once")
+	}
+	expect(seller, "GET", rp, "", "", 200, `"good_quantity":"1.000000"`)
+	// A13/A27 paid cancellation releases only its reservation; inventory
+	// does not increase, money remains an explicit refund obligation.
+	cancelSale := placed(expect(buyerReturn, "POST", "shop/atom"+checkout, "cancel-paid-order", quote(buyerReturn, "atom", shop, "", "return-b 1"), 201))
+	cp := seat + "/orders/" + cancelSale
+	beforeStock := stock()
+	expect(seller, "POST", cp+"/payments", "cancel-paid-money", `{"amount_minor":"7000000","currency":"UZS","method":"cash","reference":"cancel-paid-money","confirmed":true}`, 201)
+	expect(seller, "POST", cp+"/transitions", "cancel-paid-transition", `{"expected_version":1,"status":"cancelled","reason":"fixture"}`, 200)
+	expect(seller, "GET", cp, "", "", 200, `"refund_due_minor":"7000000"`, `"due_minor":"0"`, `"status":"cancelled"`)
+	if stock() != beforeStock {
+		t.Fatal("cancelled unissued order invented physical stock")
+	}
+
+	// D18: same line of exactly five pieces; one physical return retried
+	// twice, then a damaged piece accepted without any physical stock credit.
+	five := placed(expect(buyerReturn, "POST", "shop/atom"+checkout, "five-items", quote(buyerReturn, "atom", shop, "", "return-a 5"), 201))
+	fp := seat + "/orders/" + five
+	expect(seller, "POST", fp+"/transitions", "five-confirm", `{"expected_version":1,"status":"confirmed","reason":"fixture"}`, 200)
+	expect(seller, "POST", fp+"/transitions", "five-ready", `{"expected_version":2,"status":"ready","reason":"fixture"}`, 200)
+	expect(seller, "POST", fp+"/transitions", "five-handed", `{"expected_version":3,"status":"handed_over","reason":"fixture"}`, 200)
+	expect(seller, "POST", fp+"/returns", "fractional", `{"line_no":1,"quantity":"0.5","reason":"fixture"}`, 409)
+	fiveBefore := number(`SELECT on_hand::int FROM tezroq.stock_balances WHERE store_id=$1 AND warehouse_id=$2 AND variant_id=$3`, shop, warehouse, variants["return-a"])
+	retOne := `{"line_no":1,"quantity":"1","reason":"fixture"}`
+	var one map[string]any
+	must(json.Unmarshal([]byte(expect(seller, "POST", fp+"/returns", "five-one", retOne, 200)), &one))
+	expect(seller, "POST", fp+"/returns", "five-one", retOne, 200)
+	expect(seller, "GET", fp, "", "", 200, `"return_approved_minor":"6250000"`, `"refund_due_minor":"0"`)
+	onePath := fp + "/returns/" + one["return_id"].(string) + "/receive"
+	expect(seller, "POST", onePath, "five-good", receiveBody, 200)
+	expect(seller, "POST", onePath, "five-good", receiveBody, 200)
+	var damage map[string]any
+	must(json.Unmarshal([]byte(expect(seller, "POST", fp+"/returns", "five-damaged", retOne, 200)), &damage))
+	expect(seller, "POST", fp+"/returns/"+damage["return_id"].(string)+"/receive", "five-zero", fmt.Sprintf(`{"warehouse_id":%q,"good_quantity":"0"}`, warehouse), 200)
+	if number(`SELECT on_hand::int FROM tezroq.stock_balances WHERE store_id=$1 AND warehouse_id=$2 AND variant_id=$3`, shop, warehouse, variants["return-a"]) != fiveBefore+1 {
+		t.Fatal("D18 damaged or duplicate return changed stock")
+	}
+	expect(seller, "POST", fp+"/returns", "five-too-many", `{"line_no":1,"quantity":"4","reason":"fixture"}`, 409)
+
 }
