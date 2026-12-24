@@ -212,7 +212,8 @@ test("product link to a confirmed order in the history", async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 800 });
 	const state = await shop(page);
 	await review(page);
-	await expect(page.getByText(/265\s000/)).toBeVisible();
+	// The total and the payment at the receipt.
+	await expect(page.getByText(/265\s000/)).toHaveCount(2);
 	// Two taps in one frame.
 	await send(page).evaluate((b: HTMLButtonElement) => {
 		b.click();
