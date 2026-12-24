@@ -5,6 +5,8 @@ import { X } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { Button } from "./button";
 import { controlClass, StatusBadge, type Tone, toneOf } from "./components";
+import { AddressEditor, DeliveryPoint } from "./delivery-point";
+import type { DeliveryLocation } from "./geo";
 import { dateTime, Thumb } from "./list";
 import { OrderChat } from "./order-chat";
 import { isPaid, OrderPayment } from "./order-payment";
@@ -70,6 +72,9 @@ type OrderDetail = {
 	recipient_phone?: string;
 	comment?: string;
 	address?: string;
+	delivery?: boolean;
+	/** Null for a pickup. Missing without the permission to see customers. */
+	location?: DeliveryLocation | null;
 };
 /** Moves an order to its next status or cancels it. */
 function OrderActions({
@@ -336,7 +341,19 @@ function History({ order, ru }: { order: OrderDetail; ru: boolean }) {
 		</Part>
 	);
 }
-function Customer({ order, ru }: { order: OrderDetail; ru: boolean }) {
+function Customer({
+	order,
+	path,
+	ru,
+	editable,
+	done,
+}: {
+	order: OrderDetail;
+	path: string;
+	ru: boolean;
+	editable: boolean;
+	done: () => Promise<unknown>;
+}) {
 	const facts = [
 		[ru ? "Клиент" : "Mijoz", order.customer_name],
 		[
@@ -361,6 +378,19 @@ function Customer({ order, ru }: { order: OrderDetail; ru: boolean }) {
 					</div>
 				))}
 			</dl>
+			<DeliveryPoint location={order.location} ru={ru} />
+			{/* The API changes the address only before the confirmation. */}
+			{editable && order.delivery && order.status === "pending" && (
+				<AddressEditor
+					key={order.version}
+					path={path}
+					version={order.version}
+					address={order.address ?? ""}
+					location={order.location}
+					ru={ru}
+					done={done}
+				/>
+			)}
 		</Part>
 	);
 }
@@ -488,7 +518,13 @@ export function OrderDrawer({
 									/>
 								</Part>
 								<div className="grid gap-6 sm:grid-cols-2">
-									<Customer order={order} ru={ru} />
+									<Customer
+										order={order}
+										path={address}
+										ru={ru}
+										editable={editable}
+										done={done}
+									/>
 									<History order={order} ru={ru} />
 								</div>
 								{/* The API sends the contact only to a member who can read customers. */}

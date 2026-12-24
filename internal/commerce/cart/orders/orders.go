@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/location"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/events/outbox"
 )
 
@@ -30,6 +31,8 @@ type Order struct {
 	// Reason and Address belong to the first history entry.
 	Reason  string
 	Address *string
+	// Location is the confirmed point of the address, or nil.
+	Location *location.Point
 }
 
 // Place inserts the order with its first history entry and publishes
@@ -42,7 +45,7 @@ func Place(ctx context.Context, tx pgx.Tx, org, shop string, o Order) (string, e
 	if err != nil {
 		return "", err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO tezroq.order_history(organization_id,store_id,order_id,version,actor_id,status,reason,address) VALUES($1,$2,$3,1,$4,'pending',$5,$6)`, org, shop, id, o.Actor, o.Reason, o.Address)
+	_, err = tx.Exec(ctx, `INSERT INTO tezroq.order_history(organization_id,store_id,order_id,version,actor_id,status,reason,address,location) VALUES($1,$2,$3,1,$4,'pending',$5,$6,$7::jsonb)`, org, shop, id, o.Actor, o.Reason, o.Address, o.Location)
 	if err != nil {
 		return "", err
 	}
@@ -67,8 +70,8 @@ func RequireStockReview(ctx context.Context, tx pgx.Tx, org, shop, order string)
 // ReceiptReviewed appends a financial audit event without changing fulfillment.
 // The caller owns the order lock, so a concurrent status change cannot race it.
 func ReceiptReviewed(ctx context.Context, tx pgx.Tx, org, shop, order, actor, decision string) error {
-	_, err := tx.Exec(ctx, `INSERT INTO tezroq.order_history(organization_id,store_id,order_id,version,actor_id,status,previous_status,reason,address,assignee,internal_note,refund_required)
- SELECT organization_id,store_id,order_id,version+1,$4,status,status,$5,address,assignee,internal_note,refund_required
+	_, err := tx.Exec(ctx, `INSERT INTO tezroq.order_history(organization_id,store_id,order_id,version,actor_id,status,previous_status,reason,address,location,assignee,internal_note,refund_required)
+ SELECT organization_id,store_id,order_id,version+1,$4,status,status,$5,address,location,assignee,internal_note,refund_required
  FROM tezroq.order_history WHERE organization_id=$1 AND store_id=$2 AND order_id=$3 ORDER BY version DESC LIMIT 1`, org, shop, order, actor, "receipt_"+decision)
 	return err
 }

@@ -116,8 +116,8 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 		}
 	}
 	tag, err := t.Exec(ctx, `INSERT INTO tezroq.order_history
- (organization_id,store_id,order_id,version,actor_id,previous_status,status,reason,address,internal_note,assignee,refund_required,transition_key,transition_hash)
- SELECT organization_id,store_id,order_id,version+1,$5,status,coalesce(nullif($6,''),status),$7,address,nullif($8,''),coalesce(nullif($9,'')::uuid,assignee),$10,$11,$12
+ (organization_id,store_id,order_id,version,actor_id,previous_status,status,reason,address,location,internal_note,assignee,refund_required,transition_key,transition_hash)
+ SELECT organization_id,store_id,order_id,version+1,$5,status,coalesce(nullif($6,''),status),$7,address,location,nullif($8,''),coalesce(nullif($9,'')::uuid,assignee),$10,$11,$12
  FROM tezroq.order_history WHERE organization_id=$1 AND store_id=$2 AND order_id=$3 AND version=$4 AND status=$13
  ON CONFLICT DO NOTHING`, org, shop, e.OrderID, e.ExpectedVersion, actor, e.Status, e.Reason, e.Note, e.Assignee, e.Status == "cancelled" && f.Paid > 0, key, hash[:], from)
 	if err != nil {

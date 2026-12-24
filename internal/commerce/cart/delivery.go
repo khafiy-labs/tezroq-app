@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/location"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
@@ -70,7 +71,11 @@ func (s Service) QuoteCheckout(r CheckoutRequest, now time.Time) (pricing.Estima
 	return s.Book.Estimate(terms, now)
 }
 
-type CourierContact struct{ Phone, Address, Name string }
+type CourierContact struct {
+	Phone, Address, Name string
+	// Location belongs to the current address. It is nil after an edit without a point.
+	Location *location.Point
+}
 
 // AssignedContact returns only the current task destination for the session actor.
 func (s Service) AssignedContact(ctx context.Context, t pgx.Tx, actor, id string) (CourierContact, error) {
@@ -84,12 +89,12 @@ func (s Service) AssignedContact(ctx context.Context, t pgx.Tx, actor, id string
 		return c, err
 	}
 	var branch string
-	err = t.QueryRow(ctx, `SELECT o.branch_id,o.recipient_phone,h.address,coalesce(o.recipient_name,'') FROM tezroq.orders o
- CROSS JOIN LATERAL (SELECT assignee,address FROM tezroq.order_history
+	err = t.QueryRow(ctx, `SELECT o.branch_id,o.recipient_phone,h.address,coalesce(o.recipient_name,''),h.location FROM tezroq.orders o
+ CROSS JOIN LATERAL (SELECT assignee,address,location FROM tezroq.order_history
  WHERE (organization_id,store_id,order_id)=(o.organization_id,o.store_id,o.id)
  ORDER BY version DESC LIMIT 1) h
  WHERE o.organization_id=$1 AND o.store_id=$2 AND o.id=$3 AND h.assignee=$4
- AND o.recipient_phone IS NOT NULL AND o.status NOT IN ('completed','cancelled')`, org, shop, id, actor).Scan(&branch, &c.Phone, &c.Address, &c.Name)
+ AND o.recipient_phone IS NOT NULL AND o.status NOT IN ('completed','cancelled')`, org, shop, id, actor).Scan(&branch, &c.Phone, &c.Address, &c.Name, &c.Location)
 	if err != nil {
 		return CourierContact{}, err
 	}

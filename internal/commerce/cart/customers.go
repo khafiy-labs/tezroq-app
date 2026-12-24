@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/location"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 )
 
@@ -59,7 +60,7 @@ func (s Service) customerHTTP(r *http.Request, t pgx.Tx, m access.Member, path, 
 		}
 		if id != "" {
 			contact, err := s.AssignedContact(ctx, t, m.UserID, id)
-			return result{"phone": contact.Phone, "address": contact.Address, "name": contact.Name}, err
+			return result{"phone": contact.Phone, "address": contact.Address, "name": contact.Name, "location": location.Show(contact.Location, true)}, err
 		}
 		all := r.URL.Query().Get("all") == "true"
 		if all && (m.Permissions[access.DeliveryRead] == access.ScopeAssigned || !m.Allows(access.CustomerRead)) {

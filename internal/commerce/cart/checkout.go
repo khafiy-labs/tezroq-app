@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/location"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
 
@@ -30,13 +31,15 @@ var (
 // CheckoutRequest includes the server-prepared draft. Only its selections and
 // source participate in the request hash, never a freshly computed estimate.
 type CheckoutRequest struct {
-	Slot                                *inventory.SlotRequest `json:",omitempty"`
-	httpHash                            *[32]byte
-	Delivery                            *Delivery         `json:",omitempty"`
-	CustomerID                          string            `json:",omitempty"`
-	Profile                             *customer.Profile `json:",omitempty"`
-	Draft                               Draft
-	Address                             string `json:",omitempty"`
+	Slot       *inventory.SlotRequest `json:",omitempty"`
+	httpHash   *[32]byte
+	Delivery   *Delivery         `json:",omitempty"`
+	CustomerID string            `json:",omitempty"`
+	Profile    *customer.Profile `json:",omitempty"`
+	Draft      Draft
+	Address    string `json:",omitempty"`
+	// Location is the point of a delivery that the buyer confirmed.
+	Location                            *location.Point `json:",omitempty"`
 	Warehouse, Contact, PricingRevision string
 	SettingsVersion                     int64
 	Media                               []string
@@ -136,6 +139,9 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		}
 		var phone, zone string
 		buyerAddress := r.Address
+		if r.Delivery == nil && r.Location != nil {
+			return ErrDelivery
+		}
 		if r.Delivery != nil {
 			phone, err = customer.NormalizePhone(r.Delivery.Phone)
 			if err != nil {
@@ -168,7 +174,7 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		_, err = orders.Place(ctx, t, org, shop, orders.Order{
 			ID: id, Actor: actor, Key: key, Hash: hash[:], Contact: r.Contact, Currency: currency, Total: estimate.Total, Advance: advance,
 			Reservation: reservation, Media: r.Media, Source: r.Draft.Source, PolicyVersion: version, PricingRevision: estimate.Version, Branch: branch,
-			Phone: phone, Zone: zone, Delivery: estimate.Delivery, Recipient: r.Recipient, Comment: r.Comment, Reason: "checkout", Address: &r.Address,
+			Phone: phone, Zone: zone, Delivery: estimate.Delivery, Recipient: r.Recipient, Comment: r.Comment, Reason: "checkout", Address: &r.Address, Location: r.Location,
 			PaymentMethod: r.PaymentMethod, PaymentSnapshot: terms,
 		})
 		if err != nil {

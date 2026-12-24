@@ -12,6 +12,9 @@ The worker waits for shutdown until job processing is added in B07.
 
 Local login emails appear in .local-mail. Read docs/login.md for the steps.
 
+The checkout map needs a local map file: `make maps MAP_BUILD=YYYYMMDD` (docs/maps.md).
+Without it the map buttons stay hidden.
+
 Only use disposable test data. PostgreSQL trusts the private Compose
 network and has no published port. SeaweedFS S3 accepts anonymous requests
 at http://127.0.0.1:18333. Neither service is configured for durable storage.

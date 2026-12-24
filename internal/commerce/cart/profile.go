@@ -85,7 +85,7 @@ func (s Service) keep(ctx context.Context, t pgx.Tx, session login.Buyer, id str
 		}
 		d := customer.Details{Name: b.Name, Phone: b.Phone, Verified: shared != "" && shared == b.Phone}
 		if b.Delivery != nil {
-			d.Address = customer.Address{Address: b.Delivery.Address, Zone: b.Delivery.Zone}
+			d.Address = customer.Address{Address: b.Delivery.Address, Zone: b.Delivery.Zone, Location: b.point}
 		}
 		if p := b.Recipient; p != nil {
 			d.Recipient = &customer.Recipient{Name: p.Name, Phone: p.Phone}

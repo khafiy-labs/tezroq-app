@@ -52,6 +52,8 @@ type Detail = Omit<Order, "created_at" | "payment"> & {
 	delivery_minor: string;
 	advance_minor: string;
 	address: string | null;
+	/** Null for a pickup. An older server sends none. */
+	location?: { status: string } | null;
 	comment?: string | null;
 	history: { status: string; at: string }[] | null;
 };
@@ -511,6 +513,11 @@ export function OrderStatus({
 										: "Olib ketish"}
 							</div>
 							{place && <div className="text-sm text-muted">{place}</div>}
+							{order.location && order.location.status !== "unconfirmed" && (
+								<div className="text-sm text-muted">
+									{ru ? "Точка на карте отмечена" : "Xaritada belgilangan"}
+								</div>
+							)}
 						</div>
 						{order.delivery && (
 							<span className={amount}>

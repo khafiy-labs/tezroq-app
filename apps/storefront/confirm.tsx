@@ -14,6 +14,7 @@ import {
 import { delivers, deliveryFee } from "./checkout";
 import type { Product } from "./main";
 import { MethodPicker } from "./payment";
+import { orderPin, pinFits } from "./point";
 import { problemText } from "./problems";
 import {
 	amount,
@@ -88,6 +89,7 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 						address: form.address,
 						// A saved address can have a zone from before the store removed them.
 						zone: zoned ? form.zone : "",
+						location: orderPin(form),
 					}
 				: undefined,
 			recipient: form.other
@@ -333,6 +335,18 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 					ru ? "Способ получения" : "Olish usuli",
 					ru ? "Самовывоз" : "Olib ketish",
 				],
+		[
+			ru ? "Точка на карте" : "Xaritadagi nuqta",
+			delivery && form.pin
+				? pinFits(form)
+					? ru
+						? "Отмечена"
+						: "Belgilandi"
+					: ru
+						? "Не подтверждена. Магазин уточнит адрес"
+						: "Tasdiqlanmagan. Do‘kon manzilni aniqlashtiradi"
+				: "",
+		],
 		[ru ? "Комментарий" : "Izoh", form.comment.trim()],
 	];
 	return (

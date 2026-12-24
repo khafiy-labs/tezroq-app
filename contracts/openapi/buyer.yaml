@@ -133,6 +133,9 @@ paths:
                   advance_minor: {type: string}
                   delivery: {type: boolean}
                   address: {type: [string, 'null']}
+                  location:
+                    description: Null for pickup
+                    oneOf: [{$ref: '#/components/schemas/DeliveryLocation'}, {type: 'null'}]
                   comment: {type: [string, 'null']}
                   history:
                     type: array
@@ -323,12 +326,45 @@ components:
         attempt:
           description: Last attempt that is not cancelled
           oneOf: [{$ref: '#/components/schemas/PaymentAttempt'}, {type: 'null'}]
+    LocationInput:
+      type: object
+      description: Point that a person confirmed on the map. The server sets the time and keeps six decimals. 0,0 is refused
+      required: [lat, lng, source, confirmed]
+      additionalProperties: false
+      properties:
+        lat: {type: number, minimum: -90, maximum: 90, example: 41.311}
+        lng: {type: number, minimum: -180, maximum: 180, example: 69.28}
+        source: {type: string, enum: [gps, manual], description: gps is a device position that the person did not move}
+        accuracy: {type: number, minimum: 0, maximum: 1000000, description: Radius in meters. Only for gps}
+        confirmed: {type: boolean, const: true}
+    DeliveryLocation:
+      type: object
+      description: Point of the current address. Without a confirmed point only status is present
+      required: [status]
+      properties:
+        status: {type: string, enum: [confirmed, approximate, unconfirmed], description: approximate is a device position with an accuracy above 100 meters}
+        lat: {type: number}
+        lng: {type: number}
+        source: {type: string, enum: [gps, manual]}
+        accuracy: {type: number, description: Radius in meters}
+        confirmed_at: {type: string, format: date-time}
+    SavedLocation:
+      description: Point that the buyer confirmed for this address. Null without one. The form uses it only after a tap
+      type: [object, 'null']
+      required: [lat, lng, source, confirmed_at]
+      properties:
+        lat: {type: number}
+        lng: {type: number}
+        source: {type: string, enum: [gps, manual]}
+        accuracy: {type: number}
+        confirmed_at: {type: string, format: date-time}
     Address:
       type: object
       required: [address, zone]
       properties:
         address: {type: string, example: Chilonzor 9}
         zone: {type: string, description: Empty when the store had no zones. The zone can be gone now}
+        location: {$ref: '#/components/schemas/SavedLocation'}
     Profile:
       type: object
       required: [saved, name, phone, phone_verified, username, telegram_phone, can_request_contact, addresses, recipients]
@@ -356,6 +392,7 @@ components:
               phone: {type: string}
               address: {type: string, description: Empty when the person only had pickup orders}
               zone: {type: string}
+              location: {$ref: '#/components/schemas/SavedLocation'}
     OrderID: {type: object, required: [order_id], properties: {order_id: {type: string, format: uuid}}}
     Lines:
       type: array
@@ -395,6 +432,7 @@ components:
           properties:
             address: {type: string, maxLength: 1000}
             zone: {type: string, description: Required when the store has zones}
+            location: {$ref: '#/components/schemas/LocationInput', description: Omit it when the buyer confirmed no point. An invalid point gets 422 with the field delivery.location. It does not change the zone or the fee}
         recipient:
           type: [object, 'null']
           description: Another person who receives the order

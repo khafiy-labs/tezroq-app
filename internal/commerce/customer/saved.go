@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/location"
 )
 
 // maxSaved limits the addresses and the recipients of one buyer. The oldest go first.
@@ -21,6 +22,8 @@ const Held = `coalesce((SELECT granted FROM tezroq.consents WHERE organization_i
 type Address struct {
 	Address string `json:"address"`
 	Zone    string `json:"zone"`
+	// Location is the point that the buyer confirmed for this address, or nil.
+	Location *location.Point `json:"location"`
 }
 
 // Recipient is another person who receives an order of the buyer.
@@ -53,19 +56,19 @@ func Load(ctx context.Context, tx pgx.Tx, org, id string) (Saved, error) {
 	if s.Name == s.Phone || s.Name == unnamed {
 		s.Name = ""
 	}
-	rows, err := tx.Query(ctx, "SELECT address,zone FROM tezroq.addresses WHERE organization_id=$1 AND customer_id=$2 ORDER BY used_at DESC,id", org, id)
+	rows, err := tx.Query(ctx, "SELECT address,zone,location FROM tezroq.addresses WHERE organization_id=$1 AND customer_id=$2 ORDER BY used_at DESC,id", org, id)
 	if err != nil {
 		return s, err
 	}
 	if s.Addresses, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Address]); err != nil {
 		return s, err
 	}
-	rows, err = tx.Query(ctx, "SELECT name,phone,address,zone FROM tezroq.recipients WHERE organization_id=$1 AND customer_id=$2 ORDER BY used_at DESC,id", org, id)
+	rows, err = tx.Query(ctx, "SELECT name,phone,address,zone,location FROM tezroq.recipients WHERE organization_id=$1 AND customer_id=$2 ORDER BY used_at DESC,id", org, id)
 	if err != nil {
 		return s, err
 	}
 	s.Recipients, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (r Recipient, err error) {
-		return r, row.Scan(&r.Name, &r.Phone, &r.Address.Address, &r.Zone)
+		return r, row.Scan(&r.Name, &r.Phone, &r.Address.Address, &r.Zone, &r.Location)
 	})
 	return s, err
 }
@@ -103,10 +106,11 @@ func Save(ctx context.Context, tx pgx.Tx, org, id string, d Details) error {
 	}
 	if r := d.Recipient; r != nil {
 		// An order for pickup keeps the address of the last delivery.
-		if _, err := exec(`INSERT INTO tezroq.recipients AS r(organization_id,customer_id,name,phone,address,zone,used_at) VALUES($1,$2,$3,$4,$5,$6,clock_timestamp())
+		if _, err := exec(`INSERT INTO tezroq.recipients AS r(organization_id,customer_id,name,phone,address,zone,location,used_at) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,clock_timestamp())
  ON CONFLICT(organization_id,customer_id,name,phone) DO UPDATE SET used_at=excluded.used_at,
  address=CASE WHEN excluded.address='' THEN r.address ELSE excluded.address END,
- zone=CASE WHEN excluded.address='' THEN r.zone ELSE excluded.zone END`, r.Name, r.Phone, d.Address.Address, d.Zone); err != nil {
+ zone=CASE WHEN excluded.address='' THEN r.zone ELSE excluded.zone END,
+ location=CASE WHEN excluded.address='' OR excluded.location IS NULL AND (r.address,r.zone)=(excluded.address,excluded.zone) THEN r.location ELSE excluded.location END`, r.Name, r.Phone, d.Address.Address, d.Zone, d.Location); err != nil {
 			return err
 		}
 		if _, err := exec(`DELETE FROM tezroq.recipients WHERE organization_id=$1 AND customer_id=$2 AND id NOT IN
@@ -114,12 +118,12 @@ func Save(ctx context.Context, tx pgx.Tx, org, id string, d Details) error {
 			return err
 		}
 	} else if d.Address.Address != "" {
-		n, err := exec("UPDATE tezroq.addresses SET used_at=clock_timestamp() WHERE organization_id=$1 AND customer_id=$2 AND address=$3 AND zone=$4", d.Address.Address, d.Zone)
+		n, err := exec("UPDATE tezroq.addresses SET used_at=clock_timestamp(),location=coalesce($5::jsonb,location) WHERE organization_id=$1 AND customer_id=$2 AND address=$3 AND zone=$4", d.Address.Address, d.Zone, d.Location)
 		if err != nil {
 			return err
 		}
 		if n == 0 {
-			if _, err = exec("INSERT INTO tezroq.addresses(organization_id,customer_id,address,zone,used_at) VALUES($1,$2,$3,$4,clock_timestamp())", d.Address.Address, d.Zone); err != nil {
+			if _, err = exec("INSERT INTO tezroq.addresses(organization_id,customer_id,address,zone,location,used_at) VALUES($1,$2,$3,$4,$5::jsonb,clock_timestamp())", d.Address.Address, d.Zone, d.Location); err != nil {
 				return err
 			}
 		}
