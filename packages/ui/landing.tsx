@@ -11,7 +11,7 @@ import { type ReactNode, useState } from "react";
 import logoLight from "./assets/tijoratchi-wordmark-primary.svg";
 import logo from "./assets/tijoratchi-wordmark-reverse.svg";
 import { cn } from "./cn";
-import { initials } from "./settings";
+import { initials } from "./format";
 
 /** Texts are pairs: Uzbek, then Russian. */
 type Text = [string, string];

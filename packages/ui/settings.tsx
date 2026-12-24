@@ -294,12 +294,6 @@ export function changed<T extends object>(saved: T, draft: Partial<T>) {
 		),
 	) as Partial<T>;
 }
-const words = (name: string) => name.trim().split(/\s+/).filter(Boolean);
-export const initials = (name: string) =>
-	words(name)
-		.slice(0, 2)
-		.map((word) => [...word][0].toUpperCase())
-		.join("") || "?";
 /** The server accepts the same addresses. */
 export const linkPattern =
 	/^https:\/\/t\.me\/\w+(\/\w+)?\?startapp=[\w-]{1,512}$/;

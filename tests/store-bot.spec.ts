@@ -22,6 +22,21 @@ const saved = {
 	sync_error: "",
 	retry_at: null as string | null,
 	pending: [] as string[],
+	default_fields: ["name_uz", "menu_text"],
+	defaults: {
+		name_uz: "Atlas",
+		name_ru: "",
+		short_uz: "Atlas — onlayn do‘kon.",
+		short_ru: "Atlas — онлайн-магазин.",
+		description_uz: "Atlas — onlayn do‘kon. Buyurtma bering.",
+		description_ru: "Atlas — онлайн-магазин. Оформляйте заказы.",
+		welcome_uz: "Assalomu alaykum! Atlas do‘koniga xush kelibsiz.",
+		welcome_ru: "Здравствуйте! Добро пожаловать в магазин «Atlas».",
+		menu_text: "Do‘konni ochish",
+		photo: "logo",
+		photo_media: "logo-1",
+		photo_url: "https://cdn.test/logo.png",
+	},
 };
 type Bot = typeof saved;
 type Refusal = { status: number; error: object };
@@ -36,6 +51,7 @@ async function open(
 		permissions = owner,
 		status,
 		settle = () => ({}),
+		live,
 	}: {
 		path?: string;
 		bot?: Bot | null;
@@ -44,6 +60,8 @@ async function open(
 		status?: number;
 		/** What Telegram did with a write: a change of the bot, or a refusal. */
 		settle?: (body: Record<string, unknown>) => Partial<Bot> | Refusal;
+		/** What Telegram has now, or a refusal. */
+		live?: { current: object; differs: string[] } | Refusal;
 	} = {},
 ) {
 	const state = { bot, reads: 0, status };
@@ -87,6 +105,10 @@ async function open(
 			return route.fulfill({ status: 201, json: { id: "media-1" } });
 		if (pathname === "/api/v1/stores/a/media/media-1/complete")
 			return route.fulfill({ json: { id: "media-1" } });
+		if (pathname === "/api/v1/stores/a/bot/telegram")
+			return live && "error" in live
+				? route.fulfill({ status: live.status, json: { error: live.error } })
+				: route.fulfill({ json: live });
 		if (pathname !== "/api/v1/stores/a/bot") return route.fulfill({ json: {} });
 		if (request.method() === "GET") {
 			state.reads++;
@@ -366,6 +388,95 @@ test("the page is in Russian too", async ({ page }) => {
 	]);
 	await expect(page.getByLabel("Имя бота (на узбекском)")).toHaveValue("Atlas");
 	await expect(button(page, "Отправить ещё раз")).toBeVisible();
+});
+
+for (const size of [390, 1440])
+	test(`the store data fills a field again ${size}`, async ({ page }, info) => {
+		await page.setViewportSize({ width: size, height: 900 });
+		const { bodies } = await open(page, {
+			settle: () => ({ default_fields: ["name_uz", "short_uz"] }),
+		});
+		await page.route("https://cdn.test/**", (route) =>
+			route.fulfill({ contentType: "image/svg+xml", body: "<svg/>" }),
+		);
+		const reset = (label: string) =>
+			page.locator(`button[aria-description="${label}"]`);
+		const short = page.getByLabel("Qisqa tavsif (o‘zbekcha)");
+		await expect(page.getByText("14/120 · O‘zgartirilgan")).toBeVisible();
+		await expect(page.getByText("5/64 · Standart")).toBeVisible();
+		await expect(reset("Bot nomi (o‘zbekcha)")).toHaveCount(0);
+		// The bot still has the old default, and the store data is new.
+		await expect(
+			page.getByText("6/32 · Do‘kon ma’lumoti o‘zgargan"),
+		).toBeVisible();
+		await reset("Qisqa tavsif (o‘zbekcha)").click();
+		await expect(short).toHaveValue("Atlas — onlayn do‘kon.");
+		await expect(reset("Qisqa tavsif (o‘zbekcha)")).toHaveCount(0);
+		await button(page, "Do‘kon logotipini qo‘yish").click();
+		await expect(page.locator("form img")).toHaveAttribute(
+			"src",
+			"https://cdn.test/logo.png",
+		);
+		await expect(page.getByText("Saqlanmagan o‘zgarishlar bor")).toBeVisible();
+		expect(bodies).toEqual([]);
+		expect(await width(page)).toBe(size);
+		await page.screenshot({
+			path: info.outputPath("defaults.png"),
+			fullPage: true,
+		});
+		await button(page, "Saqlash").click();
+		await expect(page.getByText("Saqlandi")).toBeVisible();
+		expect(bodies).toEqual([
+			{
+				expected_version: 3,
+				short_uz: "Atlas — onlayn do‘kon.",
+				default_photo: true,
+			},
+		]);
+	});
+
+test("the seller compares the bot with Telegram and applies the saved data", async ({
+	page,
+}, info) => {
+	const { bodies } = await open(page, {
+		live: {
+			current: { name_uz: "BotFather nomi", menu_text: "Do‘kon" },
+			differs: ["webhook", "name_uz"],
+		},
+	});
+	const main = page.locator("main");
+	await expect(main).toContainText("BotFather’da qo‘lda sozlash kerak");
+	await page.getByLabel("Qisqa tavsif (ruscha)").fill("Одежда");
+	await button(page, "Telegram bilan solishtirish").click();
+	await expect(main).toContainText("Telegramda: BotFather nomi");
+	await expect(main).toContainText("Bu yerda: Atlas");
+	await expect(main).toContainText("Telegramda boshqa ma’lumot");
+	expect(bodies).toEqual([]);
+	await page.screenshot({
+		path: info.outputPath("compare.png"),
+		fullPage: true,
+	});
+	await button(page, "Telegram’da qo‘llash").click();
+	await expect(button(page, "Telegram’da qo‘llash")).toHaveCount(0);
+	expect(bodies).toEqual([
+		{ expected_version: 3, apply: ["webhook", "name_uz"] },
+	]);
+	// A text that is not saved yet stays.
+	await expect(page.getByLabel("Qisqa tavsif (ruscha)")).toHaveValue("Одежда");
+});
+
+test("a comparison without a difference or an answer", async ({ page }) => {
+	await open(page, { live: { current: {}, differs: [] } });
+	await button(page, "Telegram bilan solishtirish").click();
+	await expect(page.getByText("Hammasi mos")).toBeVisible();
+	await page.unrouteAll();
+	await open(page, {
+		live: { status: 409, error: { code: "BOT_TOKEN_REVOKED" } },
+	});
+	await button(page, "Telegram bilan solishtirish").click();
+	await expect(page.getByRole("alert")).toContainText(
+		"Bot tokeni ishlamayapti",
+	);
 });
 
 const ready = { ...saved, has_main_app: true };

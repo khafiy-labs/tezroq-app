@@ -88,6 +88,37 @@ func (b Bot) SetMenu(ctx context.Context, text, url string) error {
 	return b.call(ctx, "setChatMenuButton", map[string]any{"menu_button": button}, nil)
 }
 
+// Menu reads the default menu button. The url is empty for a button of Telegram.
+func (b Bot) Menu(ctx context.Context) (text, url string, err error) {
+	var out struct {
+		Text string `json:"text"`
+		App  struct {
+			URL string `json:"url"`
+		} `json:"web_app"`
+	}
+	err = b.call(ctx, "getChatMenuButton", nil, &out)
+	return out.Text, out.App.URL, err
+}
+
+// Webhook returns an empty address for a bot without a webhook.
+func (b Bot) Webhook(ctx context.Context) (string, error) {
+	var out struct {
+		URL string `json:"url"`
+	}
+	err := b.call(ctx, "getWebhookInfo", nil, &out)
+	return out.URL, err
+}
+
+// HasPhoto reports whether the user or the bot with this ID has a photo. It
+// also returns true with an error, because the photo is then unknown.
+func (b Bot) HasPhoto(ctx context.Context, id int64) (bool, error) {
+	var out struct {
+		Total int `json:"total_count"`
+	}
+	err := b.call(ctx, "getUserProfilePhotos", map[string]any{"user_id": id, "limit": 1}, &out)
+	return err != nil || out.Total > 0, err
+}
+
 func (b Bot) SetWebhook(ctx context.Context, url, secret string, drop bool) error {
 	return b.call(ctx, "setWebhook", map[string]any{"url": url, "secret_token": secret, "allowed_updates": []string{"message", "callback_query", "my_chat_member"}, "drop_pending_updates": drop}, nil)
 }

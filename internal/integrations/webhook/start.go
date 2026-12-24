@@ -98,7 +98,7 @@ func welcome(bots *bot.Service, chats *chat.Service, limit *flood, w http.Respon
 			return tx.QueryRow(ctx, "SELECT name FROM tezroq.stores WHERE organization_id=$1 AND id=$2", c.Org, c.Shop).Scan(&name)
 		}
 		v.greet = func(language string) map[string]any {
-			text, button := greeting(b.Texts, name, language)
+			text, button := greeting(b.Texts, name, language, true)
 			return map[string]any{"text": text, "reply_markup": appButton(bots, id, button)}
 		}
 		finish(w, v.serve(w, r, u))
@@ -114,7 +114,7 @@ func welcome(bots *bot.Service, chats *chat.Service, limit *flood, w http.Respon
 		finish(w, err)
 		return
 	}
-	text, button := greeting(b.Texts, name, m.From.Language)
+	text, button := greeting(b.Texts, name, m.From.Language, false)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"method": "sendMessage", "chat_id": m.Chat.ID, "text": text,
@@ -151,19 +151,19 @@ func receive(ctx context.Context, bots *bot.Service, id int64, secret string, up
 	return first, name, err
 }
 
-func greeting(t bot.Texts, store, language string) (text, button string) {
+func greeting(t bot.Texts, store, language string, chat bool) (text, button string) {
 	if strings.HasPrefix(language, "ru") {
 		button = "Открыть магазин"
 		if text = t.WelcomeRu; text == "" {
 			text = t.WelcomeUz
 		}
 		if text == "" {
-			text = "Здравствуйте! Добро пожаловать в магазин «" + store + "»."
+			text = bot.Greeting(store, true, chat)
 		}
 		return text, button
 	}
 	if text = t.WelcomeUz; text == "" {
-		text = "Assalomu alaykum! " + store + " do‘koniga xush kelibsiz."
+		text = bot.Greeting(store, false, chat)
 	}
 	return text, "Do‘konni ochish"
 }

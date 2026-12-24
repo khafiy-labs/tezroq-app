@@ -4,17 +4,11 @@ import { useState } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { controlClass, fieldLabel } from "./components";
-import { formatMoney, type Money } from "./format";
+import { formatMoney, initials, type Money } from "./format";
 import { Switch } from "./inputs";
 import { Card } from "./product-form";
 import { type Language, request, type Store } from "./session";
-import {
-	changed,
-	initials,
-	SaveBar,
-	type Storefront,
-	useStorefront,
-} from "./settings";
+import { changed, SaveBar, type Storefront, useStorefront } from "./settings";
 import { storePreviewStyle, storeTheme } from "./store-theme";
 import { useDocumentScheme } from "./storefront";
 import { Failure } from "./stores";

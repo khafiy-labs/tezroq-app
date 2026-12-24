@@ -71,7 +71,7 @@ func TestInspect(t *testing.T) {
 		return 200, `{"ok":true,"result":{}}`
 	})}
 	f, err := s.Inspect(t.Context(), testToken)
-	if err != nil || f.info.ID != 77 || !f.info.HasMainApp || f.texts != (Texts{NameUz: "Atlas", ShortRu: "Одежда", Menu: defaultMenu}) {
+	if err != nil || f.info.ID != 77 || !f.info.HasMainApp || f.live != (Live{Texts: Texts{NameUz: "Atlas", ShortRu: "Одежда"}}) || !f.live.used() {
 		t.Fatalf("%+v %v", f, err)
 	}
 	s.Shared = 77
@@ -112,7 +112,7 @@ func TestDeliver(t *testing.T) {
 		return 200, `{"ok":true,"result":{"username":"new_name"}}`
 	})}
 	b := func() *Bot {
-		return &Bot{ID: "77", number: 77, org: "org", shop: "shop", sealed: sealed, Pending: []string{"webhook", "menu", "name_uz", "photo"}}
+		return &Bot{ID: "77", number: 77, org: "org", shop: "shop", sealed: sealed, Texts: Texts{Photo: "m"}, Pending: []string{"webhook", "menu", "name_uz", "photo"}}
 	}
 	got := b()
 	sent, code, retry := s.deliver(t.Context(), got)

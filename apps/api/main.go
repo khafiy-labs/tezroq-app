@@ -140,7 +140,7 @@ func main() {
 			}
 		})
 	}
-	bots := &bot.Service{DB: pool, Key: cfg.BotKey, Origin: origin, AppPath: api.storefront, Shared: sharedBot(cfg.Token), Media: stores.Media}
+	bots := &bot.Service{DB: pool, Key: cfg.BotKey, Origin: origin, AppPath: api.storefront, Shared: sharedBot(cfg.Token), Media: stores.Media, Chat: api.chat}
 	svc.BotBuyer = func(ctx context.Context, id, raw string, now time.Time) (login.Account, []byte, error) {
 		return bots.Buyer(ctx, bot.ParseID(id), raw, now)
 	}

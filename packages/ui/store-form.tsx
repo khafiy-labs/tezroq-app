@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { controlClass, FormField, Select } from "./components";
+import { initials } from "./format";
 import { ImagePicker, useOneImage } from "./image-picker";
 import { useLoading } from "./loader";
 import { Card } from "./product-form";
@@ -17,7 +18,6 @@ import {
 import {
 	canEditStore,
 	changed,
-	initials,
 	LinkActions,
 	linkPattern,
 	SaveBar,

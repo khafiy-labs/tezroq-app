@@ -39,8 +39,10 @@ func (h handler) inStore(r *http.Request, write bool, fn func(tx pgx.Tx, org, sh
 func (h handler) bot(w http.ResponseWriter, r *http.Request) {
 	var found *bot.Bot
 	_, err := h.inStore(r, false, func(tx pgx.Tx, org, shop string) (err error) {
-		found, err = bot.Load(r.Context(), tx, org, shop)
-		return err
+		if found, err = bot.Load(r.Context(), tx, org, shop); err != nil {
+			return err
+		}
+		return h.bots.Describe(r.Context(), tx, found)
 	})
 	if err != nil {
 		store.Fail(w, err)
@@ -49,24 +51,50 @@ func (h handler) bot(w http.ResponseWriter, r *http.Request) {
 	api.JSON(w, http.StatusOK, h.bots.View(r.Context(), found))
 }
 
-func (h handler) connect(w http.ResponseWriter, r *http.Request) {
+// inspect authorizes the request before it reaches Telegram.
+func (h handler) inspect(r *http.Request, input any, token *string) (bot.Found, error) {
+	_, err := h.inStore(r, true, func(pgx.Tx, string, string) error { return nil })
+	if err == nil {
+		err = decode(r, input)
+	}
+	if err != nil {
+		return bot.Found{}, err
+	}
+	return h.bots.Inspect(r.Context(), *token)
+}
+
+// preview changes nothing in Telegram or in the store.
+func (h handler) preview(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Token string `json:"token"`
 	}
-	// Authorize before the request reaches Telegram.
-	_, err := h.inStore(r, true, func(pgx.Tx, string, string) error { return nil })
+	found, err := h.inspect(r, &input, &input.Token)
+	var out *bot.Preview
 	if err == nil {
-		err = decode(r, &input)
+		_, err = h.inStore(r, true, func(tx pgx.Tx, org, shop string) (err error) {
+			out, err = h.bots.Preview(r.Context(), tx, org, shop, found)
+			return err
+		})
 	}
-	var next bot.Found
-	if err == nil {
-		next, err = h.bots.Inspect(r.Context(), input.Token)
+	if err != nil {
+		store.Fail(w, err)
+		return
 	}
+	out.Sign(r.Context(), h.bots.Media)
+	api.JSON(w, http.StatusOK, out)
+}
+
+func (h handler) connect(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Token string `json:"token"`
+		bot.Choice
+	}
+	next, err := h.inspect(r, &input, &input.Token)
 	var old *bot.Bot
 	var org string
 	if err == nil {
 		org, err = h.inStore(r, true, func(tx pgx.Tx, org, shop string) (err error) {
-			old, err = h.bots.Connect(r.Context(), tx, org, shop, next)
+			old, err = h.bots.Connect(r.Context(), tx, org, shop, next, input.Choice)
 			return err
 		})
 	}
