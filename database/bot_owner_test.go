@@ -23,6 +23,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/catalog"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations/webhook"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
@@ -139,6 +140,7 @@ func checkBotOwner(t *testing.T, dsn string) {
 		}}
 		service.Register(router)
 		cart.Register(router, stores)
+		payment.Register(router, stores, payment.Sandbox{})
 		stores.Register(router)
 		bot.Register(router, stores, bots)
 		router.Post("/api/v1/webhooks/telegram/{bot_ref}", webhook.Telegram(pool, "9200", "shared-secret", bots, nil))
@@ -434,6 +436,69 @@ func checkBotOwner(t *testing.T, dsn string) {
 	// Mini App data works once, and its time has whole seconds.
 	time.Sleep(1100 * time.Millisecond)
 	check(buyer(renewed, tester)("GET", "me/orders", "", ""), 200, `"status":"pending"`)
+
+	// D20: a connected existing bot, isolated fake transport and real signed
+	// Mini App login. This sale uses v2.2 pickup, not the legacy delivery order.
+	// No provider or real Telegram network is invoked.
+	exec(`INSERT INTO tezroq.sales_policies(organization_id,store_id,version,terms,actor_id,activated_at) VALUES($1,$2,1,
+ '{"path":"direct","consultation":false,"pickup":true,"delivery":false,"payments":[{"method":"cash","timing":"receipt","fulfillments":["pickup"]}],"deadlines":{"cash_hold_minutes":1440,"transfer_minutes":15,"receipt_review_minutes":1440,"quote_minutes":4320,"individual_payment_minutes":1440,"pickup_minutes":2880}}',$3,now())`, org, shop, user(1))
+	exec(`INSERT INTO tezroq.settings_versions(organization_id,store_id,version,schema_version,layers,actor_id) VALUES($1,$2,3,1,'{"storefront":{"color":"#126755","logo":"","open":true,"require_name":true,"require_phone":true,"product_link":"","pickup_address":"Markaz 1","pickup_hours":"09:00–18:00"}}',$3)`, org, shop, user(1))
+	exec(`INSERT INTO tezroq.sales_states(organization_id,store_id,version,state,actor_id) VALUES($1,$2,1,'live',$3)`, org, shop, user(1))
+	check(start(telegram.secrets["9201"], "8103", "/start"), 200, "/?bot=9201")
+	full := buyer(renewed, "8103")
+	pickupBody := func(rev string) string {
+		return `{"lines":[{"variant_id":"` + variant + `","quantity":"1"}],"name":"Sinov xaridor","phone":"901112234"` + options(shop, "cash", "pickup") + `,"pricing_revision":"` + rev + `"}`
+	}
+	snapshot := func() string {
+		var data string
+		must(admin.QueryRow(ctx, `SELECT concat_ws('/',on_hand,reserved,(SELECT count(*) FROM tezroq.orders WHERE store_id=$1),(SELECT count(*) FROM tezroq.reservations WHERE store_id=$1)) FROM tezroq.stock_balances WHERE store_id=$1 AND variant_id=$2 AND warehouse_id=$3`, shop, variant, warehouse).Scan(&data))
+		return data
+	}
+	stockBefore := snapshot()
+	fullRev := price(full("POST", "checkout/preview", "", pickupBody("")), `"total_minor":"24900000"`)
+	if snapshot() != stockBefore {
+		t.Fatal("D20 preview reserved stock")
+	}
+	var placed map[string]string
+	must(json.Unmarshal([]byte(check(full("POST", "checkout", "d20-order", pickupBody(fullRev)), 201)), &placed))
+	id := placed["order_id"]
+	if id == "" {
+		t.Fatal("D20 no order ID")
+	}
+	check(full("POST", "checkout", "d20-order", pickupBody(fullRev)), 200, id)
+	op := "stores/" + shop + "/orders/" + id
+	move := func(version int, status string, want int) {
+		body := fmt.Sprintf(`{"expected_version":%d,"status":%q,"reason":"D20 isolated sale"}`, version, status)
+		key := "d20-" + status
+		check(send(enabled, "bot-owner", "POST", op+"/transitions", body, "Idempotency-Key", key), want)
+		if want == 200 {
+			check(send(enabled, "bot-owner", "POST", op+"/transitions", body, "Idempotency-Key", key), 200)
+		}
+	}
+	move(1, "confirmed", 200)
+	move(2, "ready", 200)
+	move(3, "completed", 409)
+	move(3, "handed_over", 200)
+	check(full("GET", "me/orders/"+id, "", ""), 200, `"status":"ready"`, `"handed_at":`, `"paid_minor":"0"`)
+	move(4, "completed", 409)
+	cash := `{"amount_minor":"24900000","currency":"UZS","method":"cash","reference":"d20-cash","confirmed":true}`
+	for range 2 {
+		check(send(enabled, "bot-owner", "POST", op+"/payments", cash, "Idempotency-Key", "d20-cash"), 201)
+	}
+	move(4, "completed", 200)
+	check(full("GET", "me/orders/"+id, "", ""), 200, `"status":"completed"`, `"paid_minor":"24900000"`, `"due_minor":"0"`)
+	var once bool
+	must(admin.QueryRow(ctx, `SELECT o.status='completed' AND r.status='consumed'
+ AND (SELECT count(*) FROM tezroq.reservations WHERE id=o.reservation_id)=1
+ AND (SELECT count(*) FROM tezroq.payments WHERE order_id=o.id)=1
+ AND (SELECT count(*) FROM tezroq.journal_entries WHERE order_id=o.id AND kind='handover')=1
+ AND (SELECT count(*) FROM tezroq.journal_entries WHERE order_id=o.id AND kind='receipt')=1
+ AND (SELECT count(*) FROM tezroq.stock_movements m JOIN tezroq.reservation_items i ON (i.organization_id,i.store_id)=(m.organization_id,m.store_id) AND m.request_key='order/'||i.movement_id::text WHERE i.reservation_id=r.id AND m.kind='handover' AND m.hand_delta=-1)=1
+ FROM tezroq.orders o JOIN tezroq.reservations r ON r.id=o.reservation_id WHERE o.id=$1`, id).Scan(&once))
+	if !once {
+		t.Fatal("D20 sale did not have exactly one reservation, handover and receipt")
+	}
+	t.Log("D20: existing fake bot + signed buyer auth; 249000 UZS; one reservation, one receipt, one physical handover; repeated requests and unpaid completion verified")
 
 	var audited, leaked bool
 	must(admin.QueryRow(ctx, `SELECT EXISTS(SELECT FROM tezroq.audit_log WHERE resource='bot_test_links' AND action='INSERT' AND store_id=$1 AND actor_id=$2),
