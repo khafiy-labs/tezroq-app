@@ -7,7 +7,7 @@ A store without a row uses the default.
 |---|---|---|
 | `cash` | on | always. It also means payment on receipt |
 | `transfer` | off | after a member with `finance.settings` enters and confirms the details |
-| `click` | off | never yet. Only test identifiers can be saved, and there is no field for a secret |
+| `click` | off | never yet, see Payment providers. Only test identifiers can be saved, and there is no field for a secret |
 
 `finance.settings` belongs to the owner and finance roles. Reading needs
 `finance.read`. No seller answer has the full account, also not for the member
@@ -68,9 +68,87 @@ The status is calculated, not stored. It is independent of the order status.
 `due_minor` is the rest of the advance while the order is pending, then the
 rest of the total. A closed order has nothing due.
 
+## Payment providers
+
+A provider is an `Adapter` in `internal/commerce/payment`. It speaks one protocol
+and never sees the database. `Connection` owns the rest: the order lock, the
+attempt, the transaction and the money. A new provider needs an adapter, its
+method in the CHECK constraints and a connection. Checkout does not change.
+
+| Capability | Transfer to a card | CLICK |
+|---|---|---|
+| start | the attempt, details in the order | the attempt, `Start` gives the payment link |
+| verify | the seller reviews the receipt | `Verify` checks the signature |
+| settle | review, method `bank` | Complete, method `click` |
+| status | the review queue | `Reconcile` asks the provider |
+| refund | recorded by hand | `Return` asks the provider, then records |
+
+Both use the same orders, attempts and `payments`. `Start`, `Reconcile` and
+`Return` have no route or job yet. They become reachable with the live method.
+
+### CLICK
+
+Off, and it cannot be turned on: the settings answer `PROVIDER_UNAVAILABLE`, and
+the constraint `payment_method_usable` refuses the row. Only the callback can
+run, outside production, with `CLICK_SANDBOX`. The API does not start with this
+variable in production. It is JSON, all values are for tests:
+
+```json
+{"organization_id":"…","store_id":"…","actor_id":"…","merchant_id":"12","service_id":"34","secret_key":"at least 16 characters","pay_url":"https://pay.example.test/services/pay"}
+```
+
+`actor_id` is a member with `finance.record`. The receipts get this actor. The
+address of CLICK itself is refused as `pay_url`. The secret stays in the server
+configuration, and its type prints `[redacted]`.
+
+`POST /api/v1/webhooks/payments/click/{merchant_id}` takes Prepare and Complete.
+`merchant_trans_id` is the ID of the attempt.
+
+| Case | Answer |
+|---|---|
+| wrong signature | `-1` |
+| amount other than that of the attempt, to the tiyin | `-2` |
+| unknown action | `-3` |
+| the order or the transaction is paid, also a repeated Complete | `-4` |
+| attempt of another store, or unknown | `-5` |
+| Complete without its Prepare | `-6` |
+| missing or repeated field, wrong service, changed settings | `-8` |
+| CLICK gave up, order closed, amount changed, older than one hour | `-9` |
+| failure of our server | HTTP 503, nothing recorded |
+
+A repeated Prepare gets the same `merchant_prepare_id`. Several transactions can
+be prepared for one attempt, but only one can be paid. A refused Complete ends
+its transaction. The attempt stays open, so the buyer can try again.
+
+The return of the buyer from the payment page is not a payment. The order shows
+the state from `payments` only.
+
+`Reconcile` is for a Complete that did not arrive. No answer or a timeout changes
+nothing. When CLICK and the store disagree, it returns `ErrMismatch`, and a person
+decides. `Return` refunds a whole receipt. It holds the amount first. After a
+timeout, a retry with the same source asks for the state before it refunds again.
+The hold lasts 15 minutes. After that, use a new source.
+
+Before CLICK can be live:
+
+1. The store has a contract with CLICK, a permission and an agreed settlement.
+2. CLICK gives test credentials, and its test tool passes against the callback.
+3. Someone compares the adapter with <https://docs.click.uz/>. The field tables of
+   that site could not be read when this was written. Fields, signature and codes
+   follow the commonly published Shop API. Check above all the answer to a
+   repeated Complete, what CLICK does after `-4`, `-9` and 503, and how long it
+   repeats a request.
+4. A `Gateway` calls the Merchant API for the state and the refund.
+5. Secrets of several stores get encrypted storage, and `Start` gets its route.
+6. A migration changes `payment_method_usable`.
+
 ## Rollback
 
 Turn a method off to stop new orders with it. The previous API works with
 migrations 060 to 062 applied, so go back to its image and keep the schema.
 Down removes the settings, the attempts and the terms of the orders. Take a
 backup before it.
+
+Without `CLICK_SANDBOX` the callback of CLICK does not exist, so removing the
+variable turns it off. The previous API works with migration 067. Its Down
+refuses to run when a provider transaction exists.

@@ -72,13 +72,18 @@ const (
 	reverse    = "journal/{id}/reversals"
 )
 
-func Register(router chi.Router, h store.Handler, s Sandbox) {
+// Register mounts the payment routes. Without a connection no provider has a
+// callback, which is the default.
+func Register(router chi.Router, h store.Handler, s Sandbox, providers ...Connection) {
 	slots := api.NewLimiter(64)
 	limited := func(next http.HandlerFunc) http.HandlerFunc {
 		return slots.Wrap("payment", "", next)
 	}
 	registerMethods(router, h, limited)
 	registerReviews(router, h, limited)
+	for _, c := range providers {
+		registerProvider(router, h, c, limited)
+	}
 	if len(s.Secret) >= 32 {
 		router.Post("/api/v1/webhooks/payments/sandbox/{merchant_ref}", limited(func(w http.ResponseWriter, r *http.Request) {
 			sig, err := hex.DecodeString(r.Header.Get("X-Signature"))

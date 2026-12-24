@@ -1,0 +1,30 @@
+{
+  "merchant_id": "12",
+  "service_id": "34",
+  "secret_key": "sandbox-key-not-real",
+  "prepare": {
+    "click_trans_id": "900001",
+    "service_id": "34",
+    "click_paydoc_id": "700001",
+    "merchant_trans_id": "a0000000-0000-4000-8000-000000000125",
+    "amount": "450000.00",
+    "action": "0",
+    "error": "0",
+    "error_note": "Success",
+    "sign_time": "2026-12-24 10:00:00",
+    "sign_string": "c60aa2c55c304e76eb5283bea71b8dbe"
+  },
+  "complete": {
+    "click_trans_id": "900001",
+    "service_id": "34",
+    "click_paydoc_id": "700001",
+    "merchant_trans_id": "a0000000-0000-4000-8000-000000000125",
+    "amount": "450000.00",
+    "action": "1",
+    "error": "0",
+    "error_note": "Success",
+    "sign_time": "2026-12-24 10:00:00",
+    "sign_string": "b0ebf9335792c6d49f7bf0a714f1bc6b",
+    "merchant_prepare_id": "17"
+  }
+}

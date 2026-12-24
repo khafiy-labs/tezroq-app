@@ -157,6 +157,7 @@ const labels = new Map<string, [string, string]>([
 	["reversal", ["Amalni bekor qilish", "Сторно"]],
 	["cash", ["Naqd", "Наличные"]],
 	["bank", ["Bank", "Банк"]],
+	["click", ["CLICK", "CLICK"]],
 	["fake", ["Sinov to‘lovi", "Тестовая оплата"]],
 	["advance", ["Avans", "Аванс"]],
 	["receivable", ["Mijoz qarzi", "Долг клиента"]],
