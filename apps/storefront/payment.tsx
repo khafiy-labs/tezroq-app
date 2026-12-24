@@ -20,8 +20,8 @@ import {
 	type BuyerError,
 	type OrderPayment,
 	type PaymentAttempt,
-	type PaymentChoice,
 	type PaymentDetails,
+	type PaymentOption,
 	receiptLinks,
 	sendReceipt,
 	startPayment,
@@ -34,9 +34,11 @@ export const methodName = (method: string, ru: boolean) =>
 		? ru
 			? "Перевод на карту или счёт"
 			: "Karta yoki hisobga o‘tkazma"
-		: ru
-			? "Наличными"
-			: "Naqd pul";
+		: method === "click"
+			? "CLICK"
+			: ru
+				? "Наличными"
+				: "Naqd pul";
 
 const states: Record<
 	OrderPayment["status"],
@@ -73,23 +75,23 @@ export function MethodPicker({
 	ru,
 	onChange,
 }: {
-	methods: PaymentChoice[];
-	value: PaymentChoice;
+	methods: PaymentOption[];
+	value: PaymentOption;
 	total: bigint;
 	/** The order may exist already, so its content must not change. */
 	locked: boolean;
 	ru: boolean;
-	onChange: (method: PaymentChoice["method"]) => void;
+	onChange: (option: string) => void;
 }) {
 	const title = useId();
 	const due = BigInt(value.due_minor);
-	const name = (choice: PaymentChoice) => {
-		const Icon = choice.method === "transfer" ? CreditCard : Banknote;
+	const name = (choice: PaymentOption) => {
+		const Icon = choice.type === "cash" ? Banknote : CreditCard;
 		return (
 			<>
 				<Icon aria-hidden="true" size={24} strokeWidth={1.75} />
 				<span className="min-w-0 flex-1 font-medium">
-					{methodName(choice.method, ru)}
+					{methodName(choice.type, ru)}
 				</span>
 			</>
 		);
@@ -107,17 +109,17 @@ export function MethodPicker({
 				<div role="radiogroup" aria-labelledby={title} className="grid">
 					{methods.map((choice) => (
 						<label
-							key={choice.method}
+							key={choice.option_id}
 							className="flex min-h-13 cursor-pointer items-center gap-3 border-b border-divider py-2 last:border-b-0 has-disabled:cursor-default"
 						>
 							<input
 								type="radio"
 								name="payment"
-								value={choice.method}
-								checked={choice.method === value.method}
+								value={choice.option_id}
+								checked={choice.option_id === value.option_id}
 								disabled={locked}
 								className="peer sr-only"
-								onChange={() => onChange(choice.method)}
+								onChange={() => onChange(choice.option_id)}
 							/>
 							<span
 								aria-hidden="true"
@@ -128,7 +130,7 @@ export function MethodPicker({
 					))}
 				</div>
 			)}
-			{value.method === "transfer" && value.details && (
+			{value.type === "transfer" && value.details && (
 				<Details details={value.details} ru={ru} />
 			)}
 			{value.instruction && (
@@ -136,7 +138,7 @@ export function MethodPicker({
 			)}
 			<div className="grid gap-2 border-t border-divider pt-3">
 				<div className={row + " font-semibold"}>
-					{value.method === "transfer"
+					{value.type === "transfer"
 						? ru
 							? "Перевести после заказа"
 							: "Buyurtmadan keyin o‘tkazasiz"
@@ -156,7 +158,7 @@ export function MethodPicker({
 					</div>
 				)}
 			</div>
-			{value.method === "transfer" && (
+			{value.type === "transfer" && (
 				<p className={note}>
 					{ru
 						? "Полный номер откроется после заказа. Затем вы отправите фото чека."

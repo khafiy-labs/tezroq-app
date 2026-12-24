@@ -62,6 +62,7 @@ var tableOwners = map[string]string{
 	"commerce/cart":        "carts orders order_items order_history",
 	"commerce/chat":        "buyer_chats chat_links chat_conversations chat_messages chat_photos",
 	"commerce/payment":     "payments refund_holds disbursements payment_methods payment_attempts receipt_reviews provider_transactions",
+	"commerce/policy":      "sales_policies",
 	"modules/quote":        "quotes quote_versions production_tasks",
 	"integrations/webhook": "telegram_updates",
 }
@@ -122,7 +123,7 @@ func text(e ast.Expr) string {
 
 // generated lists the packages without SQL in Go. Their queries are in
 // database/queries. Add a package here after its conversion.
-var generated = []string{"platform/login", "platform/access", "platform/organization", "platform/store", "commerce/cart"}
+var generated = []string{"platform/login", "platform/access", "platform/organization", "platform/store", "commerce/cart", "commerce/policy"}
 
 const dbsqlPath = "github.com/khafiy-labs/tezroq-app/database/dbsql"
 

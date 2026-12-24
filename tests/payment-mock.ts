@@ -1,4 +1,11 @@
 import type { Page } from "@playwright/test";
+import {
+	cash,
+	offered as options,
+	pickup,
+	sells,
+	transfer,
+} from "./options-mock";
 import { mockTelegram } from "./telegram-mock";
 
 export const origin = "https://pay.test";
@@ -8,25 +15,6 @@ const attempt = "77777777-2222-3333-4444-555555555555";
 /** A synthetic card number. */
 export const card = "0000111122223333";
 
-const cash = {
-	method: "cash",
-	version: 0,
-	instruction: "",
-	due_minor: "0",
-	details: null,
-};
-const transfer = {
-	method: "transfer",
-	version: 3,
-	instruction: "Izohga buyurtma raqamini yozing",
-	due_minor: "13250000",
-	details: {
-		kind: "card",
-		holder: "ALI VALIYEV",
-		account_mask: "•••• 3333",
-		bank: "Sinov bank",
-	},
-};
 export const methods = { cash, transfer };
 
 /** The buyer API of contracts/openapi/buyer.yaml with one order and its payment. */
@@ -107,7 +95,7 @@ export async function payShop(
 					require_name: true,
 					require_phone: true,
 					comment: false,
-					delivery: null,
+					...sells(pickup),
 				},
 			});
 		if (path.endsWith("/checkout/preview"))
@@ -117,8 +105,7 @@ export async function payShop(
 					merchandise_minor: state.total,
 					delivery_minor: "0",
 					total_minor: state.total,
-					advance_minor: "0",
-					payment_methods: state.offered,
+					...options(request.postDataJSON(), state.offered),
 				},
 			});
 		if (path.endsWith("/checkout")) {
@@ -127,7 +114,8 @@ export async function payShop(
 				key: request.headers()["idempotency-key"] ?? "",
 				body,
 			});
-			state.method = body.payment_method;
+			state.method =
+				body.payment_option_id === transfer.option_id ? "transfer" : "cash";
 			if (state.method === "cash") state.due = state.total;
 			if (state.lostCheckout) {
 				state.lostCheckout = false;

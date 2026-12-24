@@ -1,0 +1,5 @@
+GET /shop/{slug} removed the required property `delivery` from the response with the `200` status [response-required-property-removed].
+POST /shop/{slug}/checkout removed the request property `payment_method` [request-property-removed]. The object has `additionalProperties: false`, so a request that still sends the property is rejected.
+POST /shop/{slug}/checkout removed the request property `payment_version` [request-property-removed]. The object has `additionalProperties: false`, so a request that still sends the property is rejected.
+POST /shop/{slug}/checkout/preview removed the request property `payment_method` [request-property-removed]. The object has `additionalProperties: false`, so a request that still sends the property is rejected.
+POST /shop/{slug}/checkout/preview removed the request property `payment_version` [request-property-removed]. The object has `additionalProperties: false`, so a request that still sends the property is rejected.

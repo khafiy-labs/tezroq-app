@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -28,12 +29,25 @@ const (
 
 var methods = []string{Cash, Transfer, Click}
 
-var (
-	// ErrMethod means that the store does not take the selected method.
-	ErrMethod = errors.New("payment method is not available")
-	// ErrMethodChanged means that the settings changed after the buyer saw them.
-	ErrMethodChanged = errors.New("payment method settings changed")
-)
+// ErrMethod means that the order was not placed with the method of this request.
+var ErrMethod = errors.New("payment method is not available")
+
+// capability is what a method can do. Every method is manual except the ones of
+// a payment provider.
+type capability struct {
+	provider           string
+	onReceipt, prepaid bool
+}
+
+var capabilities = map[string]capability{
+	Cash: {provider: "manual", onReceipt: true},
+	// The seller confirms an order with a transfer only after the payment.
+	Transfer: {provider: "manual", prepaid: true},
+	Click:    {provider: "click", prepaid: true},
+}
+
+// Known reports whether a store can have the method.
+func Known(method string) bool { return slices.Contains(methods, method) }
 
 // Details is where a transfer goes. Account is complete only in the database,
 // in an order snapshot and in the answer to the buyer who must pay.
@@ -93,8 +107,6 @@ func (s setting) issue() string {
 	return ""
 }
 
-func (s setting) offered() bool { return s.Enabled && s.issue() == "" }
-
 // settings returns every method in a fixed order, with defaults for missing rows.
 func settings(ctx context.Context, tx pgx.Tx, org, shop string) ([]setting, error) {
 	rows, err := tx.Query(ctx, `SELECT method,version,enabled,instruction,kind,holder,account,bank,bank_code,confirmed_at,merchant_ref,service_ref
@@ -130,70 +142,64 @@ func settings(ctx context.Context, tx pgx.Tx, org, shop string) ([]setting, erro
 	return out, rows.Err()
 }
 
-// Choice is a method that the store takes for one order.
-type Choice struct {
-	Method      string `json:"method"`
-	Version     int64  `json:"version"`
-	Instruction string `json:"instruction"`
-	// Due is the payment that the seller needs before the order goes on.
-	Due int64 `json:"due_minor,string"`
+// Method is a payment method of a store for the sales policy and the checkout.
+type Method struct {
+	Name, Provider string
+	// Connection is the provider account of the store. A manual method has none.
+	Connection string
+	Version    int64
+	// Issue is why the store cannot take this method now. Empty means that it can.
+	Issue              string
+	OnReceipt, Prepaid bool
+	Instruction        string
 	// Details has a masked account. The buyer reads all of it in the order.
-	Details *Details `json:"details"`
+	Details *Details
 	full    *Details
 }
 
+// Methods returns every method in a fixed order. The transaction already has
+// the tenant context of the store.
+func Methods(ctx context.Context, tx pgx.Tx, org, shop string) ([]Method, error) {
+	all, err := settings(ctx, tx, org, shop)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Method, len(all))
+	for i, s := range all {
+		can := capabilities[s.Method]
+		m := Method{Name: s.Method, Provider: can.provider, Version: s.Version, Issue: s.issue(), OnReceipt: can.onReceipt, Prepaid: can.prepaid, Instruction: s.Instruction, full: s.Details}
+		if m.Issue == "" && !s.Enabled {
+			m.Issue = "METHOD_OFF"
+		}
+		if s.Details != nil {
+			m.Details = s.Details.masked()
+		}
+		out[i] = m
+	}
+	return out, nil
+}
+
+// Agreement is what the buyer accepted together with the method.
+type Agreement struct {
+	Option string `json:"option_id"`
+	Policy int64  `json:"policy_version"`
+	Timing string `json:"timing"`
+}
+
 // Snapshot is the JSON that the order keeps.
-func (c Choice) Snapshot() ([]byte, error) {
-	return json.Marshal(terms{c.Version, c.Instruction, c.full})
+func (m Method) Snapshot(a Agreement) ([]byte, error) {
+	return json.Marshal(struct {
+		terms
+		Agreement
+		Provider   string `json:"provider_code"`
+		Connection string `json:"connection_id,omitempty"`
+	}{terms{m.Version, m.Instruction, m.full}, a, m.Provider, m.Connection})
 }
 
 type terms struct {
 	Version     int64    `json:"version"`
 	Instruction string   `json:"instruction"`
 	Details     *Details `json:"details,omitempty"`
-}
-
-// Choices lists the methods that the store takes for an order with this total
-// and advance. The transaction already has the tenant context of the store.
-func Choices(ctx context.Context, tx pgx.Tx, org, shop string, total, advance int64) ([]Choice, error) {
-	all, err := settings(ctx, tx, org, shop)
-	if err != nil {
-		return nil, err
-	}
-	out := []Choice{}
-	for _, s := range all {
-		c := Choice{Method: s.Method, Version: s.Version, Instruction: s.Instruction, Due: advance, full: s.Details}
-		if s.Details != nil {
-			c.Details = s.Details.masked()
-		}
-		// Nothing shows that a transfer will come later, so without an advance
-		// the whole total is due.
-		if s.Method != Cash && advance == 0 {
-			c.Due = total
-		}
-		if s.offered() && (s.Method == Cash || c.Due > 0) {
-			out = append(out, c)
-		}
-	}
-	return out, nil
-}
-
-// Select returns the method for a checkout. A version, when the buyer sends
-// one, must still be the current version of the settings.
-func Select(ctx context.Context, tx pgx.Tx, org, shop, method string, version *int64, total, advance int64) (Choice, error) {
-	all, err := Choices(ctx, tx, org, shop, total, advance)
-	if err != nil {
-		return Choice{}, err
-	}
-	for _, c := range all {
-		if c.Method == method {
-			if version != nil && *version != c.Version {
-				return Choice{}, ErrMethodChanged
-			}
-			return c, nil
-		}
-	}
-	return Choice{}, ErrMethod
 }
 
 var (

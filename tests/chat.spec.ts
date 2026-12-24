@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { pickup, sells } from "./options-mock";
 
 // The API here follows contracts/openapi/chat.yaml. database/chat_test.go runs
 // the same states against the real API and a fake Telegram.
@@ -97,7 +98,7 @@ async function buyer(page: Page, chat: { enabled: boolean; state: string }) {
 				history: [{ status: "pending", at: "2026-12-22T10:00:00Z" }],
 			};
 		if (path.startsWith("auth/")) return { http: 204 };
-		return { name: "Atlas", open: true, items: [], delivery: null };
+		return { name: "Atlas", open: true, items: [], ...sells(pickup) };
 	});
 	await page.goto("https://chat.test/?tgWebAppStartParam=atlas");
 	await expect(page.getByRole("link", { name: "Savatcha" })).toBeVisible();

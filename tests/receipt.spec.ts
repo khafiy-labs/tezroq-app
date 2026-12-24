@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { pickup } from "./options-mock";
 import { card, methods, origin, payShop, toConfirm } from "./payment-mock";
 import { back } from "./telegram-mock";
 
@@ -45,8 +46,8 @@ for (const size of [360, 1440])
 		await button(page, "Buyurtma berish").click();
 		await expect(page).toHaveURL(`${origin}/status`);
 		expect(state.checkouts[0].body).toMatchObject({
-			payment_method: "transfer",
-			payment_version: 3,
+			payment_option_id: methods.transfer.option_id,
+			fulfillment_option_id: pickup.option_id,
 		});
 
 		await expect(page.getByText("0000 1111 2222 3333")).toBeVisible();
@@ -189,12 +190,8 @@ test("a lost answer and a changed amount do not confuse the buyer", async ({
 	await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
-test("checkout shows only working methods and keeps the cash flow", async ({
-	page,
-}) => {
-	const state = await payShop(page, {
-		offered: [methods.cash, { ...methods.transfer, method: "click" }],
-	});
+test("cash with pickup shows one method and no choice", async ({ page }) => {
+	const state = await payShop(page, { offered: [methods.cash] });
 	await toConfirm(page);
 	await expect(
 		page.getByRole("heading", { name: "To‘lov usuli" }),
@@ -205,8 +202,8 @@ test("checkout shows only working methods and keeps the cash flow", async ({
 	await button(page, "Buyurtma berish").click();
 	await expect(page).toHaveURL(`${origin}/status`);
 	expect(state.checkouts[0].body).toMatchObject({
-		payment_method: "cash",
-		payment_version: 0,
+		payment_option_id: methods.cash.option_id,
+		fulfillment_option_id: pickup.option_id,
 	});
 	await expect(
 		page.getByText("Do‘kon tasdig‘i kutilmoqda").first(),

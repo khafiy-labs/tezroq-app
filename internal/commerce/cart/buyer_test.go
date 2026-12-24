@@ -62,6 +62,10 @@ func TestBuyerFailure(t *testing.T) {
 		{ErrConfig, 409, "PRICE_CHANGED"},
 		{fmt.Errorf("wrapped: %w", pricing.ErrPriceChanged), 409, "PRICE_CHANGED"},
 		{inventory.ErrStock, 409, "INSUFFICIENT_STOCK"},
+		{errPaymentOption, 409, "PAYMENT_METHOD_UNAVAILABLE"},
+		{errFulfillmentOption, 409, "FULFILLMENT_UNAVAILABLE"},
+		{errOfferChanged, 409, "SALES_TERMS_CHANGED"},
+		{errQuotePath, 409, "QUOTE_REQUIRED"},
 		{errors.New("secret detail"), 500, "INTERNAL_ERROR"},
 	} {
 		if got := buyerFailure(c.err); got.status != c.status || got.code != c.code {

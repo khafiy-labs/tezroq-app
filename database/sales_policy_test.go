@@ -1,0 +1,435 @@
+package database
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/catalog"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/policy"
+	"github.com/khafiy-labs/tezroq-app/internal/integrations"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
+	"github.com/pressly/goose/v3"
+)
+
+// options selects a payment method and a way to receive an order of the shop,
+// as fields of a checkout body.
+func options(shop, method, way string) string {
+	return `,"fulfillment_option_id":"` + policy.OptionID(shop, "fulfillment", way) + `","payment_option_id":"` + policy.OptionID(shop, "payment", method) + `"`
+}
+
+// way is how a checkout body with these fields receives the order.
+func way(fields string) string {
+	if strings.Contains(fields, `"delivery":`) {
+		return "delivery"
+	}
+	return "pickup"
+}
+
+// checkSalesPolicy covers the versions of the sales terms and what they allow
+// at checkout: D03, A04 and A29 of docs/product.md. No money moves.
+func checkSalesPolicy(t *testing.T, dsn string) {
+	const (
+		org, other        = "10000000-0000-4000-8000-0000000e4001", "10000000-0000-4000-8000-0000000e4002"
+		shop, foreign     = "20000000-0000-4000-8000-0000000e4001", "20000000-0000-4000-8000-0000000e4002"
+		branch, warehouse = "d0000000-0000-4000-8000-0000000e4001", "e0000000-0000-4000-8000-0000000e4001"
+		token             = "1:test"
+		preview, checkout = "shop/shart/checkout/preview", "shop/shart/checkout"
+		seat              = "stores/" + shop
+		read              = seat + "/sales-policy"
+		draft, activate   = read + "/draft", read + "/activate"
+	)
+	ctx := t.Context()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	admin, err := pgx.Connect(ctx, dsn)
+	must(err)
+	defer admin.Close(ctx)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		must(execOK(admin.Exec(ctx, sql, args...)))
+	}
+	u, err := url.Parse(dsn)
+	must(err)
+	u.User = url.User(API)
+	pool, err := Open(ctx, u.String(), API, "2", 2*time.Second)
+	must(err)
+	defer pool.Close()
+
+	for i, id := range []string{org, other} {
+		s, slug := []string{shop, foreign}[i], []string{"shart", "shart-ikki"}[i]
+		exec(`INSERT INTO tezroq.organizations(id,name) VALUES ($1,$2)`, id, slug)
+		exec(`INSERT INTO tezroq.stores(organization_id,id,name,slug) VALUES ($1,$2,$3,$3)`, id, s, slug)
+		exec(`INSERT INTO tezroq.branches(organization_id,store_id,id,name) VALUES ($1,$2,$3,'Markaz')`, id, s, branch)
+		exec(`INSERT INTO tezroq.warehouses(organization_id,store_id,branch_id,id,name,is_default) VALUES ($1,$2,$3,$4,'Ombor',true)`, id, s, branch, warehouse)
+	}
+	users := map[string]string{}
+	for i, role := range []string{"owner", "seller", "finance", "stranger"} {
+		id, o, s, r := fmt.Sprintf("30000000-0000-4000-8000-0000000e400%d", i), org, shop, role
+		if role == "stranger" {
+			o, s, r = other, foreign, "owner"
+		}
+		users[role] = id
+		exec(`INSERT INTO tezroq.users(id,email) VALUES ($1,$2)`, id, "policy-"+role+"@example.org")
+		exec(`INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role) VALUES ($1,$2,$3,$4)`, o, s, id, r)
+		h := sha256.Sum256([]byte("policy-" + role))
+		exec(`INSERT INTO tezroq.sessions(digest,provider,external_id,organization_id,store_id) VALUES ($1,'email',$2,$3,$4)`, h[:], "policy-"+role+"@example.org", o, s)
+	}
+	var variant string
+	must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
+		w, err := catalog.Open(ctx, tx, users["owner"], org, shop)
+		if err != nil {
+			return err
+		}
+		category, err := w.Category(ctx, "Tortlar", nil)
+		if err != nil {
+			return err
+		}
+		product, err := w.Create(ctx, catalog.Product{Category: category, Name: "Tort", Unit: "pcs", Variants: []catalog.Variant{{SKU: "TORT", Options: map[string]string{"size": "M"}}}})
+		if err != nil {
+			return err
+		}
+		if err = w.Transition(ctx, product, "published"); err != nil {
+			return err
+		}
+		if err = tx.QueryRow(ctx, `SELECT id::text FROM tezroq.variants WHERE product_id=$1`, product).Scan(&variant); err != nil {
+			return err
+		}
+		return inventory.Apply(ctx, tx, users["owner"], org, shop, "policy-receipt", inventory.Movement{Kind: "receipt", Warehouse: warehouse, Variant: variant, Quantity: "50"})
+	}))
+	exec(`UPDATE tezroq.variants SET price_minor=45000000 WHERE id=$1`, variant)
+
+	router := chi.NewRouter()
+	service := login.Service{DB: pool, Origin: origin, Buyer: func(raw string, now time.Time) (login.Account, []byte) { return integrations.Telegram(token, raw, now) }}
+	service.Register(router)
+	stores := store.Handler{DB: pool, Origin: origin}
+	cart.Register(router, stores)
+	payment.Register(router, stores, payment.Sandbox{})
+	policy.Register(router, stores)
+	type caller struct{ cookie, telegram string }
+	call := func(c caller, method, path, key, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "/api/v1/"+path, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Idempotency-Key", key)
+		r.Header.Set("X-Telegram-User", c.telegram)
+		r.AddCookie(&http.Cookie{Name: "__Host-session", Value: c.cookie})
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		return w
+	}
+	expect := func(c caller, method, path, key, body string, status int, contains ...string) string {
+		t.Helper()
+		w := call(c, method, path, key, body)
+		if w.Code != status {
+			t.Fatalf("%s %s: got %d want %d: %s", method, path, w.Code, status, w.Body)
+		}
+		for _, part := range contains {
+			if !strings.Contains(w.Body.String(), part) {
+				t.Fatalf("%s %s: missing %s in %s", method, path, part, w.Body)
+			}
+		}
+		return w.Body.String()
+	}
+	absent := func(text string, parts ...string) {
+		t.Helper()
+		for _, part := range parts {
+			if strings.Contains(text, part) {
+				t.Fatalf("unexpected %s in %s", part, text)
+			}
+		}
+	}
+	owner, seller, finance, stranger := caller{cookie: "policy-owner"}, caller{cookie: "policy-seller"}, caller{cookie: "policy-finance"}, caller{cookie: "policy-stranger"}
+	login, err := json.Marshal(map[string]string{"initData": signedInitData(token, "7301")})
+	must(err)
+	entry := call(caller{}, "POST", "auth/telegram", "", string(login))
+	if entry.Code != 204 || len(entry.Result().Cookies()) != 1 {
+		t.Fatalf("Mini App login %d", entry.Code)
+	}
+	buyer := caller{entry.Result().Cookies()[0].Value, "7301"}
+
+	order := func(extra, revision string) string {
+		return `{"lines":[{"variant_id":"` + variant + `","quantity":"1"}],"name":"Ali","phone":"901112233"` + extra + `,"pricing_revision":"` + revision + `"}`
+	}
+	quote := func(extra string, contains ...string) (revision, text string) {
+		t.Helper()
+		text = expect(buyer, "POST", preview, "", order(extra, ""), 200, contains...)
+		var out struct {
+			Revision string `json:"pricing_revision"`
+		}
+		must(json.Unmarshal([]byte(text), &out))
+		return out.Revision, text
+	}
+	place := func(key, extra string) string {
+		t.Helper()
+		revision, _ := quote(extra)
+		var out map[string]string
+		must(json.Unmarshal([]byte(expect(buyer, "POST", checkout, key, order(extra, revision), 201)), &out))
+		return out["order_id"]
+	}
+	// refused proves that a refusal leaves no order, stock, payment or event.
+	rows := func() (n int) {
+		t.Helper()
+		must(admin.QueryRow(ctx, `SELECT (SELECT count(*) FROM tezroq.orders WHERE store_id=$1)+(SELECT count(*) FROM tezroq.reservations WHERE store_id=$1)
+ +(SELECT count(*) FROM tezroq.payment_attempts WHERE store_id=$1)+(SELECT count(*) FROM tezroq.payments WHERE store_id=$1)+(SELECT count(*) FROM tezroq.outbox WHERE store_id=$1)`, shop).Scan(&n))
+		return n
+	}
+	refused := func(key, extra, revision, code string) {
+		t.Helper()
+		before := rows()
+		expect(buyer, "POST", checkout, key, order(extra, revision), 409, code)
+		if after := rows(); after != before {
+			t.Fatalf("%s: a refused checkout wrote %d rows", key, after-before)
+		}
+	}
+	terms := func(version int, terms string) string {
+		return fmt.Sprintf(`{"expected_version":%d,"terms":%s}`, version, terms)
+	}
+	version := func(n int) string { return fmt.Sprintf(`{"expected_version":%d}`, n) }
+	const delivery = `,"delivery":{"address":"Chilonzor 9"}`
+
+	// A store without a policy keeps the default. Only cash is ready (A29).
+	expect(owner, "GET", read, "", "", 200, `"version":0`, `"active":null`, `"draft":null`)
+	expect(caller{}, "GET", "shop/shart", "", "", 200, `"sales_path":"direct"`)
+	revision, text := quote("", `"type":"cash"`, `"name":"Naqd pul"`, `"price_minor":"0"`, `"currency":"UZS"`, `"required_fields":[]`, `"expires_at":null`)
+	absent(text, "click", "transfer", "secret", "merchant")
+
+	// D03: options of another store and options that are off.
+	cash := options(shop, "cash", "pickup")
+	refused("foreign", options(foreign, "cash", "pickup"), revision, "FULFILLMENT_UNAVAILABLE")
+	refused("foreign-payment", strings.Replace(cash, policy.OptionID(shop, "payment", "cash"), policy.OptionID(foreign, "payment", "cash"), 1), revision, "PAYMENT_METHOD_UNAVAILABLE")
+	refused("click", options(shop, "click", "pickup"), revision, "PAYMENT_METHOD_UNAVAILABLE")
+	refused("transfer", options(shop, "transfer", "pickup"), revision, "PAYMENT_METHOD_UNAVAILABLE")
+	refused("no-delivery", options(shop, "cash", "delivery")+delivery, revision, "FULFILLMENT_UNAVAILABLE")
+	expect(buyer, "POST", preview, "", order(options(foreign, "cash", "pickup"), ""), 409, "FULFILLMENT_UNAVAILABLE")
+	expect(buyer, "POST", checkout, "none", order("", revision), 422, "fulfillment_option_id")
+	refused("price-only", cash, strings.Split(revision, ".")[0], "SALES_TERMS_CHANGED")
+	exec(`UPDATE tezroq.stores SET delivery_rates='{"Flat":1500000}' WHERE id=$1`, shop)
+	expect(buyer, "POST", preview, "", order(cash+delivery, ""), 422, `"path":"delivery"`)
+
+	// Roles and tenants.
+	const pickup = `{"path":"direct","consultation":false,"pickup":true,"delivery":false,"payments":[{"method":"cash","timing":"receipt","percent":null,"amount_minor":null,"fulfillments":["pickup"]}]}`
+	expect(seller, "GET", read, "", "", 200)
+	for _, c := range []caller{seller, finance} {
+		expect(c, "PUT", draft, "", terms(0, pickup), 403, "FORBIDDEN")
+		expect(c, "POST", activate, "", version(0), 403, "FORBIDDEN")
+	}
+	expect(stranger, "GET", read, "", "", 404)
+	expect(stranger, "PUT", draft, "", terms(0, pickup), 404)
+	expect(buyer, "GET", read, "", "", 401)
+
+	// An incomplete draft is saved with its issues, and it changes no sale.
+	expect(owner, "PUT", draft, "", terms(0, `{"path":"barter"}`), 422, `"path":"terms.path"`)
+	expect(owner, "PUT", draft, "", terms(0, `{"payments":[{"method":"barter","timing":"full"}]}`), 422, `terms.payments[0].method`)
+	expect(owner, "PUT", draft, "", `{"terms":{}}`, 422, "expected_version")
+	expect(owner, "PUT", draft, "", `{"expected_version":0,"terms":{},"actor":"x"}`, 400)
+	expect(owner, "POST", activate, "", version(0), 409, "STALE_CONFIG")
+	codes := make(chan int, 2)
+	for range 2 {
+		go func() { codes <- call(owner, "PUT", draft, "", terms(0, `{}`)).Code }()
+	}
+	if a, b := <-codes, <-codes; a+b != 200+409 {
+		t.Fatalf("parallel drafts got %d and %d", a, b)
+	}
+	expect(owner, "GET", read, "", "", 200, `"active":null`, "PATH_REQUIRED", "FULFILLMENT_REQUIRED")
+	expect(owner, "POST", activate, "", version(1), 422, "POLICY_NOT_READY", "PATH_REQUIRED", `"path":"terms.path"`)
+	place("before-policy", cash)
+
+	// Cash and pickup from the policy to the completed order.
+	expect(owner, "PUT", draft, "", terms(0, pickup), 409, "STALE_CONFIG")
+	expect(owner, "PUT", draft, "", terms(1, pickup), 200, `"version":2`, `"issues":[]`)
+	old, _ := quote(cash)
+	expect(owner, "POST", activate, "", version(2), 200, `"draft":null`, `"version":2`)
+	expect(owner, "POST", activate, "", version(2), 200, `"draft":null`)
+	refused("old-policy", cash, old, "SALES_TERMS_CHANGED")
+	absent(expect(caller{}, "GET", "shop/shart", "", "", 200, `"type":"pickup"`), `"type":"delivery"`)
+	refused("policy-delivery", options(shop, "cash", "delivery")+delivery, old, "FULFILLMENT_UNAVAILABLE")
+	id := place("cash", cash)
+	var method, snapshot string
+	var advance int64
+	must(admin.QueryRow(ctx, `SELECT payment_method,payment_snapshot::text,required_advance FROM tezroq.orders WHERE id=$1`, id).Scan(&method, &snapshot, &advance))
+	if method != "cash" || advance != 0 || !strings.Contains(snapshot, policy.OptionID(shop, "payment", "cash")) || !strings.Contains(snapshot, `"policy_version": 2`) || !strings.Contains(snapshot, `"timing": "receipt"`) {
+		t.Fatalf("the order keeps %s, %d, %s", method, advance, snapshot)
+	}
+	move := func(status string, version, want int) {
+		t.Helper()
+		expect(owner, "POST", seat+"/orders/"+id+"/transitions", "cash-"+status, fmt.Sprintf(`{"expected_version":%d,"status":"%s","reason":"ok"}`, version, status), want)
+	}
+	move("confirmed", 1, 200)
+	move("processing", 2, 200)
+	move("ready", 3, 200)
+	expect(owner, "POST", seat+"/orders/"+id+"/payments", "cash-paid", `{"amount_minor":"45000000","currency":"UZS","method":"cash","reference":"kassa","confirmed":true}`, 201)
+	move("completed", 4, 200)
+	expect(buyer, "GET", "shop/shart/me/orders/"+id, "", "", 200, `"status":"completed"`, `"method":"cash"`, `"status":"paid"`)
+
+	// A04: the terms do not fit the methods. The active version keeps working.
+	bad := `{"path":"direct","consultation":false,"pickup":true,"delivery":true,"payments":[
+ {"method":"cash","timing":"advance","percent":30,"amount_minor":null,"fulfillments":["pickup"]},
+ {"method":"transfer","timing":"full","percent":null,"amount_minor":null,"fulfillments":["pickup"]},
+ {"method":"click","timing":"full","percent":null,"amount_minor":null,"fulfillments":["pickup"]}]}`
+	issues := []string{"TIMING_NOT_SUPPORTED", "INCOMPLETE_DETAILS", "PROVIDER_UNAVAILABLE", "PAYMENT_REQUIRED"}
+	expect(owner, "PUT", draft, "", terms(2, bad), 200, append(issues, `"version":3`)...)
+	expect(owner, "POST", activate, "", version(3), 422, append(issues, "POLICY_NOT_READY")...)
+	expect(owner, "GET", read, "", "", 200, `"active":{"version":2`, `"draft":{"version":3`)
+	place("still-active", cash)
+
+	// An advance by transfer, and full payment for delivery.
+	exec(`INSERT INTO tezroq.payment_methods(organization_id,store_id,method,enabled,kind,holder,account,confirmed_at,confirmed_by)
+ VALUES ($1,$2,'transfer',true,'card','ALI VALIYEV','0000111122223333',now(),$3)`, org, shop, users["owner"])
+	mixed := `{"path":"direct","consultation":true,"pickup":true,"delivery":true,"payments":[
+ {"method":"cash","timing":"receipt","percent":null,"amount_minor":null,"fulfillments":["pickup"]},
+ {"method":"transfer","timing":"advance","percent":30,"amount_minor":null,"fulfillments":["pickup"]},
+ {"method":"transfer","timing":"full","percent":null,"amount_minor":null,"fulfillments":["delivery"]}]}`
+	expect(owner, "PUT", draft, "", terms(3, strings.Replace(mixed, `"delivery"]`, `"pickup"]`, 1)), 200, "DUPLICATE_RULE", "PAYMENT_REQUIRED")
+	expect(owner, "PUT", draft, "", terms(4, mixed), 200, `"issues":[]`)
+	expect(owner, "POST", activate, "", version(4), 409, "STALE_CONFIG")
+	expect(owner, "POST", activate, "", version(5), 200, `"active":{"version":5`)
+	expect(caller{}, "GET", "shop/shart", "", "", 200, `"consultation":true`, `"type":"delivery"`, `"price_minor":"1500000"`)
+	_, text = quote(cash, `"type":"cash"`, `"due_minor":"0"`, `"type":"transfer"`, `"due_minor":"13500000"`, "•••• 3333")
+	absent(text, "0000111122223333")
+	_, text = quote(options(shop, "transfer", "delivery")+delivery, `"due_minor":"46500000"`, `"total_minor":"46500000"`)
+	absent(text, `"type":"cash"`)
+	revision, _ = quote(options(shop, "transfer", "delivery") + delivery)
+	refused("cash-delivery", options(shop, "cash", "delivery")+delivery, revision, "PAYMENT_METHOD_UNAVAILABLE")
+	id = place("advance", options(shop, "transfer", "pickup"))
+	must(admin.QueryRow(ctx, `SELECT required_advance FROM tezroq.orders WHERE id=$1`, id).Scan(&advance))
+	if advance != 13500000 {
+		t.Fatalf("the advance is %d", advance)
+	}
+	move("confirmed", 1, 409)
+
+	// Staff can select the same options or sell without them.
+	basket := func(extra string) string {
+		return `{"lines":[{"id":"a","item":{"variantid":"` + variant + `","unit":"pcs","quantity":"1"}}],"warehouse":"` + warehouse + `","contact":"Ali"` + extra + `}`
+	}
+	text = expect(owner, "POST", seat+"/checkout/preview", "", basket(""), 200, `"payment_options":[`, `"fulfillment_options":[`, `"due_minor":"13500000"`)
+	var staff struct {
+		Revision string `json:"pricing_revision"`
+		Settings int64  `json:"settings_version"`
+	}
+	must(json.Unmarshal([]byte(text), &staff))
+	accepted := fmt.Sprintf(`,"pricing_revision":"%s","settings_version":%d`, staff.Revision, staff.Settings)
+	before := rows()
+	expect(owner, "POST", seat+"/checkout", "staff-foreign", basket(accepted+options(foreign, "cash", "pickup")), 409, "FULFILLMENT_UNAVAILABLE")
+	expect(owner, "POST", seat+"/checkout", "staff-click", basket(accepted+options(shop, "click", "pickup")), 409, "PAYMENT_METHOD_UNAVAILABLE")
+	expect(owner, "POST", seat+"/checkout", "staff-old", basket(accepted+`,"payment_method":"cash"`), 422)
+	if rows() != before {
+		t.Fatal("a refused sale of the staff wrote rows")
+	}
+	var sold map[string]string
+	must(json.Unmarshal([]byte(expect(owner, "POST", seat+"/checkout", "staff-cash", basket(accepted+cash), 201)), &sold))
+	expect(owner, "GET", seat+"/orders/"+sold["order_id"], "", "", 200, `"method":"cash"`)
+	expect(owner, "POST", seat+"/checkout", "staff-plain", basket(accepted), 201)
+
+	// A store that sells by a quote takes no direct order from a buyer.
+	revision, _ = quote(cash)
+	expect(owner, "PUT", draft, "", terms(5, `{"path":"quote"}`), 200, "CONSULTATION_REQUIRED")
+	expect(owner, "POST", activate, "", version(6), 422, "CONSULTATION_REQUIRED")
+	expect(owner, "PUT", draft, "", terms(6, `{"path":"quote","consultation":true}`), 200, `"issues":[]`)
+	expect(owner, "POST", activate, "", version(7), 200)
+	expect(caller{}, "GET", "shop/shart", "", "", 200, `"sales_path":"quote"`, `"fulfillment_options":[]`)
+	expect(buyer, "POST", preview, "", order("", ""), 409, "QUOTE_REQUIRED")
+	refused("quote", cash, revision, "QUOTE_REQUIRED")
+
+	// The database keeps activated terms, and no other tenant sees them.
+	var denied *pgconn.PgError
+	for _, sql := range []string{`UPDATE tezroq.sales_policies SET terms='{}'`, `DELETE FROM tezroq.sales_policies`,
+		`INSERT INTO tezroq.sales_policies(organization_id,store_id,version,terms,actor_id,activated_at) VALUES ('` + org + `','` + shop + `',9,'{}','` + users["owner"] + `',now())`} {
+		if _, err = pool.Exec(ctx, sql); !errors.As(err, &denied) || denied.Code != "42501" {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
+		if err := store.Scope(ctx, tx, users["owner"], org, shop); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE tezroq.sales_policies SET activated_at=now() WHERE activated_at IS NOT NULL`)
+		if err == nil && tag.RowsAffected() != 0 {
+			err = errors.New("an activated version was activated again")
+		}
+		return err
+	}))
+	var visible, trail int
+	must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
+		if err := store.Scope(ctx, tx, users["stranger"], other, foreign); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `SELECT count(*) FROM tezroq.sales_policies`).Scan(&visible)
+	}))
+	must(admin.QueryRow(ctx, `SELECT count(*) FROM tezroq.audit_log WHERE store_id=$1 AND resource='sales_policies'`, shop).Scan(&trail))
+	if visible != 0 || trail != 7+3 {
+		t.Fatalf("another tenant sees %d versions, the audit log has %d entries", visible, trail)
+	}
+}
+
+func TestSalesPolicyRollback(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set TEST_DATABASE_URL for a disposable PostgreSQL cluster")
+	}
+	ctx := t.Context()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	admin, err := pgx.Connect(ctx, dsn)
+	must(err)
+	defer admin.Close(ctx)
+	name := fmt.Sprintf("policy_%d", time.Now().UnixNano())
+	must(execOK(admin.Exec(ctx, "CREATE DATABASE "+name+" OWNER tezroq_migrate")))
+	defer func() { _, _ = admin.Exec(ctx, "DROP DATABASE "+name+" WITH (FORCE)") }()
+	u, err := url.Parse(dsn)
+	must(err)
+	u.Path, u.User = "/"+name, url.User(Migrator)
+	pool, err := Open(ctx, u.String(), Migrator, "1", 2*time.Second)
+	must(err)
+	defer pool.Close()
+	must(Migrate(ctx, pool))
+	db := stdlib.OpenDBFromPool(pool)
+	defer db.Close()
+	files, err := fs.Sub(migrations, "migrations")
+	must(err)
+	p, err := goose.NewProvider(goose.DialectPostgres, db, files)
+	must(err)
+	exists := func() (ok bool) {
+		t.Helper()
+		must(pool.QueryRow(ctx, `SELECT to_regclass('tezroq.sales_policies') IS NOT NULL`).Scan(&ok))
+		return ok
+	}
+	if !exists() {
+		t.Fatal("no table after Up")
+	}
+	if _, err = p.DownTo(ctx, 74); err != nil {
+		t.Fatal(err)
+	}
+	if exists() {
+		t.Fatal("the table stays after Down")
+	}
+	must(Migrate(ctx, pool))
+	if !exists() {
+		t.Fatal("no table after the second Up")
+	}
+}

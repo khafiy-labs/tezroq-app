@@ -22,6 +22,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/location"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/policy"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
@@ -61,10 +62,14 @@ func buyerFailure(err error) buyerError {
 		return buyerError{status: 409, code: "IDEMPOTENCY_KEY_REUSED"}
 	case errors.Is(err, ErrConfig), errors.Is(err, pricing.ErrPriceChanged):
 		return buyerError{status: 409, code: "PRICE_CHANGED"}
-	case errors.Is(err, payment.ErrMethod):
+	case errors.Is(err, errPaymentOption), errors.Is(err, payment.ErrMethod):
 		return buyerError{status: 409, code: "PAYMENT_METHOD_UNAVAILABLE"}
-	case errors.Is(err, payment.ErrMethodChanged):
-		return buyerError{status: 409, code: "PAYMENT_METHOD_CHANGED"}
+	case errors.Is(err, errFulfillmentOption):
+		return buyerError{status: 409, code: "FULFILLMENT_UNAVAILABLE"}
+	case errors.Is(err, errOfferChanged):
+		return buyerError{status: 409, code: "SALES_TERMS_CHANGED"}
+	case errors.Is(err, errQuotePath):
+		return buyerError{status: 409, code: "QUOTE_REQUIRED"}
 	case errors.Is(err, payment.ErrClosed):
 		return buyerError{status: 409, code: "ORDER_CLOSED"}
 	case errors.Is(err, payment.ErrNothingDue):
@@ -129,11 +134,10 @@ type buyerOrder struct {
 	} `json:"recipient"`
 	// Comment is omitted when empty, so the hash of an order without it is stable.
 	Comment string `json:"comment,omitempty"`
-	// Payment is empty for a client that does not know the methods. It means
-	// cash. Both fields are omitted when empty, like Comment.
-	Payment        string `json:"payment_method,omitempty"`
-	PaymentVersion *int64 `json:"payment_version,omitempty"`
-	Revision       string `json:"pricing_revision"`
+	// A preview can omit both options. An order needs them.
+	PaymentOption     string `json:"payment_option_id,omitempty"`
+	FulfillmentOption string `json:"fulfillment_option_id,omitempty"`
+	Revision          string `json:"pricing_revision"`
 	// Save keeps the contact and the address for the next order in this store.
 	Save bool `json:"save,omitempty"`
 	// point is the checked location with the time of the server.
@@ -314,31 +318,21 @@ func shopInfo(ctx context.Context, t pgx.Tx, slug string) (result, store.Shop, e
 	if err != nil {
 		return nil, shop, err
 	}
-	rates, offered, err := deliveryRates(ctx, t, shop)
+	current, err := shopOffer(ctx, t, shop)
 	if err != nil {
 		return nil, shop, err
 	}
-	out := result{"name": shop.Name, "open": shop.Open, "require_name": shop.RequireName, "require_phone": shop.RequirePhone, "currency": shop.Currency, "delivery": nil,
-		"color": shop.Color, "description": shop.Description, "layout": shop.Layout, "comment": shop.Comment}
-	if offered {
-		zones := []any{}
-		for zone, fee := range rates.Zones {
-			zones = append(zones, result{"zone": zone, "fee_minor": strconv.FormatInt(fee, 10)})
-		}
-		out["delivery"] = result{"flat_minor": strconv.FormatInt(rates.Flat, 10), "free_from_minor": strconv.FormatInt(rates.FreeFrom, 10), "zones": zones}
-	}
-	return out, shop, nil
+	return result{"name": shop.Name, "open": shop.Open, "require_name": shop.RequireName, "require_phone": shop.RequirePhone, "currency": shop.Currency,
+		"sales_path": current.path(), "consultation": current.policy.Terms.Consultation, "fulfillment_options": current.fulfillments(),
+		"color": shop.Color, "description": shop.Description, "layout": shop.Layout, "comment": shop.Comment}, shop, nil
 }
 
-// deliveryRates also reports whether the store offers delivery. Without rates
-// the fee is unknown, and a zero fee would promise free delivery.
-func deliveryRates(ctx context.Context, t pgx.Tx, shop store.Shop) (DeliveryRates, bool, error) {
-	var rates DeliveryRates
+func shopOffer(ctx context.Context, t pgx.Tx, shop store.Shop) (offer, error) {
 	row, err := dbsql.New(t).GetCheckoutStore(ctx, dbsql.GetCheckoutStoreParams{OrganizationID: shop.OrganizationID, ID: shop.StoreID})
-	if err == nil {
-		err = json.Unmarshal(row.DeliveryRates, &rates)
+	if err != nil {
+		return offer{}, err
 	}
-	return rates, row.Delivers, err
+	return loadOffer(ctx, t, Scope{shop.OrganizationID, shop.StoreID, shop.Currency}, row.DeliveryRates, row.Delivers)
 }
 
 // lockBuyer serializes the checkouts and the profile changes of one account.
@@ -383,16 +377,23 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, session login.Buye
 	if !shop.Open {
 		return nil, buyerError{status: 409, code: "STORE_CLOSED"}
 	}
+	current, err := shopOffer(ctx, t, shop)
+	if err != nil {
+		return nil, err
+	}
+	if current.path() == policy.Quote {
+		return nil, errQuotePath
+	}
+	if sale && b.FulfillmentOption == "" {
+		return nil, buyerInvalid("fulfillment_option_id")
+	}
+	if sale && b.PaymentOption == "" {
+		return nil, buyerInvalid("payment_option_id")
+	}
 	if err = b.check(shop); err != nil {
 		return nil, err
 	}
-	var offered bool
-	if s.Rates, offered, err = deliveryRates(ctx, t, shop); err != nil {
-		return nil, err
-	}
-	if b.Delivery != nil && !offered {
-		return nil, ErrDelivery
-	}
+	s.Rates = current.rates
 	if s.AdvanceBPS, s.AdvanceMinor, err = store.AdvancePolicy(ctx, t, org, shopID, shop.Settings); err != nil {
 		return nil, err
 	}
@@ -417,10 +418,8 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, session login.Buye
 	if err != nil {
 		return nil, buyerInvalid("lines")
 	}
-	req := CheckoutRequest{Draft: draft, Warehouse: shop.Warehouse, Contact: b.contact(), PricingRevision: b.Revision, SettingsVersion: shop.Settings, Comment: b.Comment, PaymentMethod: b.Payment, PaymentVersion: b.PaymentVersion, httpHash: &hash, buyer: true}
-	if req.PaymentMethod == "" {
-		req.PaymentMethod = payment.Cash
-	}
+	req := CheckoutRequest{Draft: draft, Warehouse: shop.Warehouse, Contact: b.contact(), PricingRevision: b.Revision, SettingsVersion: shop.Settings, Comment: b.Comment,
+		PaymentOption: b.PaymentOption, FulfillmentOption: b.FulfillmentOption, httpHash: &hash, buyer: true}
 	if d := b.Delivery; d != nil {
 		req.Location = b.point
 		req.Address, req.Delivery = d.Address, &Delivery{Zone: d.Zone, Phone: b.Phone}
@@ -433,6 +432,11 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, session login.Buye
 			req.Recipient = p.Name + ", " + p.Phone
 		}
 	}
+	// Without the option, the presence of the delivery details selects the way.
+	way, err := current.fulfillment(req)
+	if err != nil {
+		return nil, err
+	}
 	quote, err := s.QuoteCheckout(req, time.Now())
 	if err != nil {
 		return nil, err
@@ -441,14 +445,12 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, session login.Buye
 		if err = s.shortage(ctx, t, shop.Warehouse, variants, quantities); err != nil {
 			return nil, err
 		}
-		choices, err := payment.Choices(ctx, t, org, shopID, quote.Total, quote.Advance)
-		if err != nil {
-			return nil, err
-		}
-		return result{"payment_methods": choices, "pricing_revision": quote.Version, "currency": s.Scope.Currency, "merchandise_minor": strconv.FormatInt(quote.Merchandise.Total, 10),
-			"delivery_minor": strconv.FormatInt(quote.Delivery, 10), "total_minor": strconv.FormatInt(quote.Total, 10), "advance_minor": strconv.FormatInt(quote.Advance, 10)}, nil
+		payments := current.payments(way.Type, quote)
+		return result{"payment_options": payments, "fulfillment_options": current.fulfillments(), "fulfillment_option_id": way.ID,
+			"pricing_revision": current.revision(quote, payments), "currency": s.Scope.Currency, "merchandise_minor": strconv.FormatInt(quote.Merchandise.Total, 10),
+			"delivery_minor": strconv.FormatInt(quote.Delivery, 10), "total_minor": strconv.FormatInt(quote.Total, 10)}, nil
 	}
-	if quote.Version != b.Revision {
+	if priced, _, _ := strings.Cut(b.Revision, "."); quote.Version != priced {
 		return nil, pricing.ErrPriceChanged
 	}
 	buyer, err := customer.EnsureBuyer(ctx, t, org, shopID, session)

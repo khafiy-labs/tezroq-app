@@ -48,10 +48,10 @@ type CheckoutRequest struct {
 	Recipient string `json:",omitempty"`
 	// Comment is a wish of the buyer for this order.
 	Comment string `json:",omitempty"`
-	// PaymentMethod is empty for a sale without a selected method.
-	PaymentMethod string `json:",omitempty"`
-	// PaymentVersion is the version of the method settings that the buyer saw.
-	PaymentVersion *int64 `json:",omitempty"`
+	// PaymentOption and FulfillmentOption are what the server offered. Staff can
+	// sell without them, a buyer cannot.
+	PaymentOption     string `json:",omitempty"`
+	FulfillmentOption string `json:",omitempty"`
 	// buyer skips the membership check for a verified buyer session.
 	buyer bool
 }
@@ -121,21 +121,30 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		if err != nil {
 			return err
 		}
-		if estimate.Version != r.PricingRevision {
+		if priced, _, _ := strings.Cut(r.PricingRevision, "."); estimate.Version != priced {
 			return pricing.ErrPriceChanged
 		}
 		advance := estimate.Advance
+		var method string
 		var terms []byte
-		if r.PaymentMethod != "" {
-			choice, err := payment.Select(ctx, t, org, shop, r.PaymentMethod, r.PaymentVersion, estimate.Total, estimate.Advance)
+		if r.buyer || r.PaymentOption != "" || r.FulfillmentOption != "" {
+			// The offer is read again here, so an old screen cannot order by it.
+			current, err := loadOffer(ctx, t, s.Scope, settings.DeliveryRates, settings.Delivers)
 			if err != nil {
 				return err
 			}
-			if terms, err = choice.Snapshot(); err != nil {
+			choice, err := current.choose(r, estimate)
+			if err != nil {
 				return err
 			}
-			// The state machine confirms an order only after this payment.
-			advance = choice.Due
+			if choice != nil {
+				method = choice.method.Name
+				if terms, err = choice.method.Snapshot(payment.Agreement{Option: choice.ID, Policy: current.policy.Version, Timing: choice.timing}); err != nil {
+					return err
+				}
+				// The state machine confirms an order only after this payment.
+				advance = choice.Due
+			}
 		}
 		var phone, zone string
 		buyerAddress := r.Address
@@ -175,7 +184,7 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 			ID: id, Actor: actor, Key: key, Hash: hash[:], Contact: r.Contact, Currency: currency, Total: estimate.Total, Advance: advance,
 			Reservation: reservation, Media: r.Media, Source: r.Draft.Source, PolicyVersion: version, PricingRevision: estimate.Version, Branch: branch,
 			Phone: phone, Zone: zone, Delivery: estimate.Delivery, Recipient: r.Recipient, Comment: r.Comment, Reason: "checkout", Address: &r.Address, Location: r.Location,
-			PaymentMethod: r.PaymentMethod, PaymentSnapshot: terms,
+			PaymentMethod: method, PaymentSnapshot: terms,
 		})
 		if err != nil {
 			return err

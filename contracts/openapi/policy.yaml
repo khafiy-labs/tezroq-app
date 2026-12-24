@@ -1,0 +1,140 @@
+openapi: 3.1.0
+info: {title: Tezroq sales policy, version: 1.0.0}
+servers: [{url: /api/v1}]
+security: [{session: []}]
+paths:
+  /stores/{store_id}/sales-policy:
+    parameters: [{$ref: '#/components/parameters/Store'}]
+    get:
+      summary: Active sales terms and the newer draft (no pagination)
+      description: store.read. Without an active policy the store sells by the default, which is a direct order with every ready payment method.
+      responses:
+        '200': {$ref: '#/components/responses/Policy'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/sales-policy/draft:
+    parameters: [{$ref: '#/components/parameters/Store'}]
+    put:
+      summary: Save a new version of the terms. It changes no sale
+      description: >
+        store.settings_update. Incomplete or incompatible terms are saved, and issues lists what is wrong. A value that
+        does not exist gets 422 INVALID_FIELD. Another version than expected_version gets 409 STALE_CONFIG.
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_version, terms]
+              properties:
+                expected_version: {type: integer, minimum: 0, description: version of the last answer}
+                terms: {$ref: '#/components/schemas/Terms'}
+            example:
+              expected_version: 0
+              terms: {path: direct, consultation: false, pickup: true, delivery: false, payments: [{method: cash, timing: receipt, fulfillments: [pickup]}]}
+      responses:
+        '200': {$ref: '#/components/responses/Policy'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/sales-policy/activate:
+    parameters: [{$ref: '#/components/parameters/Store'}]
+    post:
+      summary: Sell by the latest version from now on
+      description: >
+        store.settings_update. With an issue the answer is 422 POLICY_NOT_READY with the issues in error.fields, and the
+        previous active version keeps working. A repeated request changes nothing. Orders keep the terms of their checkout.
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_version]
+              properties:
+                expected_version: {type: integer, minimum: 1, description: Must be the latest version}
+      responses:
+        '200': {$ref: '#/components/responses/Policy'}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    session: {type: apiKey, in: cookie, name: __Host-session}
+  parameters:
+    Store: {name: store_id, in: path, required: true, description: The selected store of the session. Another store gets 404, schema: {type: string, format: uuid}}
+    Origin: {name: Origin, in: header, required: true, description: Must equal LOGIN_ORIGIN, schema: {type: string}}
+  responses:
+    Policy:
+      description: Policies of the store
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [version, active, draft]
+            properties:
+              version: {type: integer, description: Latest version. Zero when nothing is saved}
+              active:
+                description: The policy that checkout follows. Null for the default
+                oneOf: [{$ref: '#/components/schemas/Policy'}, {type: 'null'}]
+              draft:
+                description: The latest version when it is not active
+                oneOf: [{$ref: '#/components/schemas/Policy'}, {type: 'null'}]
+    Error:
+      description: >
+        INVALID_JSON (400), UNAUTHORIZED (401), FORBIDDEN, INVALID_ORIGIN or STORE_SUSPENDED (403), NOT_FOUND (404), STALE_CONFIG,
+        CONFLICT or STORE_NOT_SELECTED (409), INVALID_FIELD or POLICY_NOT_READY (422), TOO_MANY_REQUESTS (429)
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                required: [code]
+                properties:
+                  code: {type: string, example: POLICY_NOT_READY}
+                  message_key: {type: string, example: policy.policy_not_ready}
+                  request_id: {type: string}
+                  fields:
+                    type: array
+                    items: {type: object, properties: {path: {type: string, example: 'terms.payments[0].method'}, code: {type: string, example: METHOD_OFF}}}
+  schemas:
+    Policy:
+      type: object
+      required: [version, terms, issues, created_at, activated_at]
+      properties:
+        version: {type: integer}
+        terms: {$ref: '#/components/schemas/Terms'}
+        issues:
+          type: array
+          description: Computed from the current payment methods and delivery rates, also for the active version
+          items: {$ref: '#/components/schemas/Issue'}
+        created_at: {type: string, format: date-time}
+        activated_at: {type: [string, 'null'], format: date-time}
+    Issue:
+      type: object
+      required: [code, path]
+      properties:
+        code:
+          type: string
+          enum: [PATH_REQUIRED, CONSULTATION_REQUIRED, FULFILLMENT_REQUIRED, DELIVERY_RATES_REQUIRED, PAYMENT_REQUIRED, DUPLICATE_RULE, INVALID_ADVANCE, TIMING_NOT_SUPPORTED, METHOD_OFF, INCOMPLETE_DETAILS, DETAILS_NOT_CONFIRMED, PROVIDER_UNAVAILABLE]
+        path: {type: string, example: terms.pickup}
+    Terms:
+      type: object
+      additionalProperties: false
+      properties:
+        path: {type: string, enum: ['', direct, quote], description: Empty while it is not selected. A buyer of a quote store cannot order directly}
+        consultation: {type: boolean, description: The buyer can ask the store first. A quote store needs it}
+        pickup: {type: boolean}
+        delivery: {type: boolean, description: Needs delivery rates}
+        payments: {type: array, maxItems: 20, items: {$ref: '#/components/schemas/Rule'}}
+    Rule:
+      type: object
+      additionalProperties: false
+      required: [method, timing]
+      properties:
+        method: {type: string, enum: [cash, transfer, click]}
+        timing: {type: string, enum: [receipt, advance, full], description: Cash is paid on receipt. Transfer and CLICK are paid before it}
+        percent: {type: [integer, 'null'], description: From 1 to 99 of the total. Only for an advance}
+        amount_minor: {type: [string, 'null'], description: Fixed advance in minor units instead of percent, example: '5000000'}
+        fulfillments: {type: array, uniqueItems: true, items: {type: string, enum: [pickup, delivery]}}

@@ -153,10 +153,11 @@ func checkBuyer(t *testing.T, dsn string) {
 
 	// The link opens the variants and gives no identity.
 	expect(caller{}, "GET", "shop/mini/products/"+product, "", "", 200, variant, `"M"`)
-	expect(caller{}, "GET", "shop/mini", "", "", 200, `"open":true`, `"delivery":null`)
+	expect(caller{}, "GET", "shop/mini", "", "", 200, `"open":true`, `"sales_path":"direct"`, `"consultation":false`, `"type":"pickup"`)
 	expect(caller{}, "GET", "shop/mini", "", "", 200, `"layout":"grid"`, `"comment":false`, `"color":""`, `"logo_url":""`)
 	expect(caller{}, "GET", "shop/yo-q", "", "", 404)
 	order := func(quantity, extra, revision string) string {
+		extra += options(shop, "cash", way(extra))
 		return `{"lines":[{"variant_id":"` + variant + `","quantity":"` + quantity + `"}],"name":"Ali","phone":"90 111 22 33"` + extra + `,"pricing_revision":"` + revision + `"}`
 	}
 	const preview, checkout, history = "shop/mini/checkout/preview", "shop/mini/checkout", "shop/mini/me/orders"
@@ -169,9 +170,9 @@ func checkBuyer(t *testing.T, dsn string) {
 
 	// Delivery is refused until the store sets a rate.
 	delivery := `,"comment":" Qo‘ng‘iroq qiling ","delivery":{"address":"Chilonzor 9"},"recipient":{"name":"Vali","phone":"901112244"}`
-	expect(first, "POST", preview, "", order("1", delivery, ""), 422, `"path":"delivery"`)
+	expect(first, "POST", preview, "", order("1", delivery, ""), 409, "FULFILLMENT_UNAVAILABLE")
 	exec(`UPDATE tezroq.stores SET delivery_rates='{"Flat":1500000}' WHERE id=$1`, shop)
-	expect(caller{}, "GET", "shop/mini", "", "", 200, `"flat_minor":"1500000"`)
+	expect(caller{}, "GET", "shop/mini", "", "", 200, `"type":"delivery"`, `"price_minor":"1500000"`)
 	quote := func(c caller, quantity, extra string) string {
 		t.Helper()
 		var out struct {

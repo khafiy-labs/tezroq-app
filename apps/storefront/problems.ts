@@ -30,9 +30,17 @@ const problems: Record<string, [string, string]> = {
 		"Do‘kon bu to‘lov usulini hozir qabul qilmaydi. Do‘kon bilan bog‘laning.",
 		"Магазин сейчас не принимает этот способ оплаты. Свяжитесь с магазином.",
 	],
-	PAYMENT_METHOD_CHANGED: [
-		"To‘lov ma’lumotlari o‘zgardi. Yangi ma’lumotni tekshiring.",
-		"Данные для оплаты изменились. Проверьте новые данные.",
+	SALES_TERMS_CHANGED: [
+		"To‘lov yoki olish shartlari o‘zgardi. Yangi ma’lumotni tekshiring.",
+		"Условия оплаты или получения изменились. Проверьте новые данные.",
+	],
+	FULFILLMENT_UNAVAILABLE: [
+		"Do‘kon buyurtmani hozir bu usulda bermaydi. Boshqa usulni tanlang.",
+		"Магазин сейчас не выдаёт заказы этим способом. Выберите другой.",
+	],
+	QUOTE_REQUIRED: [
+		"Bu do‘kon narxni avval kelishadi. Buyurtma uchun do‘kon bilan bog‘laning.",
+		"Этот магазин сначала согласует цену. Для заказа свяжитесь с магазином.",
 	],
 	AMOUNT_CHANGED: [
 		"To‘lov summasi o‘zgardi. Yangi summani tekshiring.",
@@ -73,7 +81,10 @@ const problems: Record<string, [string, string]> = {
 	],
 };
 /** Reason of a refused or lost request for the buyer. */
-export function problemText(error: BuyerError, ru: boolean) {
+export function problemText(
+	error: Pick<BuyerError, "code" | "status">,
+	ru: boolean,
+) {
 	const known = problems[error.code];
 	if (known) return known[ru ? 1 : 0];
 	if (error.status === 401)

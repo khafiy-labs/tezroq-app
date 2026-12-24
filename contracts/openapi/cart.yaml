@@ -35,7 +35,7 @@ paths:
     post:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Basket'}}}}
       responses:
-        '200': {description: 'Currency, total_minor and delivery_minor as strings, pricing_revision and settings_version'}
+        '200': {description: 'Currency, total_minor and delivery_minor as strings, pricing_revision, settings_version, payment_options and fulfillment_options as in the buyer preview'}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/checkout:
     parameters:
@@ -148,7 +148,8 @@ components:
         media: {type: array, items: {type: string, format: uuid}}
         pricing_revision: {type: string}
         settings_version: {type: integer}
-        payment_method: {type: string, enum: [cash, transfer, click], description: Optional. A method that the store does not take gets 409 PAYMENT_METHOD_UNAVAILABLE}
+        fulfillment_option_id: {type: string, format: uuid, description: Optional. An option that the store does not offer gets 409 FULFILLMENT_UNAVAILABLE}
+        payment_option_id: {type: string, format: uuid, description: Optional. An option that the store does not take gets 409 PAYMENT_METHOD_UNAVAILABLE. Changed sales terms get 409 SALES_TERMS_CHANGED}
         lines:
           type: array
           maxItems: 100

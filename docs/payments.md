@@ -16,15 +16,79 @@ clears the confirmation.
 
 ## Checkout
 
-The preview returns `payment_methods`: the methods that work for this total.
-The buyer sends back `payment_method` and `payment_version`. The server checks
-both again. A client that sends no method means cash. A transfer without an
-advance policy makes the whole total the required advance, so the order state
-machine refuses to confirm the order before the money is recorded.
+The server tells the buyer what the store offers. The client hides nothing by
+the name of a provider.
+
+- `GET /shop/{slug}` returns `fulfillment_options`: pickup, delivery or both.
+- The preview returns `payment_options` for the selected way and this total. A
+  method that is off or not ready is absent.
+- Each option has an `option_id`, a type, a name, a price, a currency, the
+  required fields and `expires_at`. `expires_at` is null when there is no limit.
+
+The ID of an option is a UUID that the server computes from the store, the kind
+of the option and the method or its connection. It is stable, and the ID of
+another store never matches. These values stay separate:
+
+| Value | Meaning | Where |
+|---|---|---|
+| method | how the buyer pays: `cash`, `transfer` or `click` | `orders.payment_method` |
+| `provider_code` | who runs the method: `manual` or `click` | `orders.payment_snapshot` |
+| `connection_id` | the provider account of the store. A manual method has none | `orders.payment_snapshot` |
+| external ID | the transaction at the provider | `provider_transactions` |
+
+The checkout needs `payment_option_id`, `fulfillment_option_id` and
+`pricing_revision`. In the transaction of the order, before a reservation or a
+payment, the server reads the policy and the methods again.
+
+| Case | Answer |
+|---|---|
+| the payment option is off, unknown or from another store | 409 `PAYMENT_METHOD_UNAVAILABLE` |
+| the same for the way to receive the order | 409 `FULFILLMENT_UNAVAILABLE` |
+| the price changed | 409 `PRICE_CHANGED` |
+| the policy, a method or its terms changed after the preview | 409 `SALES_TERMS_CHANGED` |
+| the store sells by a quote | 409 `QUOTE_REQUIRED` |
+
+A refused checkout writes no order, reservation, attempt or event. In the seller
+panel both options are optional, because staff can sell first and record any
+receipt.
 
 The order keeps `payment_method` and `payment_snapshot`. The API role cannot
 update them. A later change or switch-off of the method changes no order. Only
 the buyer of the order reads the full account, and only while a payment is due.
+
+## Sales policy
+
+`tezroq.sales_policies` holds the terms of a store: the path (`direct` or
+`quote`), the consultation, the ways to receive an order and the payment rules.
+A rule has a method, a timing (`receipt`, `advance` or `full`) and the ways that
+it applies to. An advance is a percent from 1 to 99 or a fixed amount.
+
+Each save adds a version, and a version never changes. The active policy is the
+highest activated version. Only the latest version can be activated. An
+incomplete draft is saved together with its issues. The activation of a draft
+with issues gets 422 `POLICY_NOT_READY`, and the active version keeps working.
+
+| Issue | Meaning |
+|---|---|
+| `PATH_REQUIRED`, `FULFILLMENT_REQUIRED` | nothing is selected |
+| `CONSULTATION_REQUIRED` | a quote needs the consultation |
+| `PAYMENT_REQUIRED` | a way to receive the order has no payment rule |
+| `DELIVERY_RATES_REQUIRED` | delivery is on, but the store has no rates |
+| `TIMING_NOT_SUPPORTED` | cash before the receipt, or a transfer after it |
+| `INVALID_ADVANCE` | the advance has no valid value, or another timing has one |
+| `DUPLICATE_RULE` | two rules for one method and one way |
+| `METHOD_OFF`, `INCOMPLETE_DETAILS`, `DETAILS_NOT_CONFIRMED`, `PROVIDER_UNAVAILABLE` | the method is not ready |
+
+A store without an active policy is version 0. It takes direct orders with every
+ready method. The advance then comes from the settings, and a transfer without
+an advance makes the whole total the required advance. With an active policy the
+advance comes from its rule. The percent applies to the total with the delivery.
+
+An active policy can become incomplete, for example when a method is turned off.
+The option then disappears from the checkout, and the policy shows the issue.
+
+Members with `store.read` read the policy. A change and an activation need
+`store.settings_update`. The routes are in `contracts/openapi/policy.yaml`.
 
 ## Attempts
 
@@ -157,6 +221,11 @@ Turn a method off to stop new orders with it. The previous API works with
 migrations 060 to 062 applied, so go back to its image and keep the schema.
 Down removes the settings, the attempts and the terms of the orders. Take a
 backup before it.
+
+The API and the Mini App change their contract together (KHA-139). Go back to the
+previous images of both at the same time, and keep migration 075. The previous
+API ignores the table. Down of 075 deletes every policy. After the rollback a
+store with a policy sells by the default, so a quote store takes direct orders.
 
 Without `CLICK_SANDBOX` the callback of CLICK does not exist, so removing the
 variable turns it off. The previous API works with migration 067. Its Down

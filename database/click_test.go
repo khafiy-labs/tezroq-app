@@ -197,7 +197,7 @@ func checkClick(t *testing.T, dsn string) {
 		orders++
 		n := strconv.Itoa(orders)
 		body := func(revision string) string {
-			return `{"lines":[{"variant_id":"` + variant + `","quantity":"1"}],"name":"Ali","phone":"901112233","pricing_revision":"` + revision + `"}`
+			return `{"lines":[{"variant_id":"` + variant + `","quantity":"1"}],"name":"Ali","phone":"901112233"` + options(shop, "cash", "pickup") + `,"pricing_revision":"` + revision + `"}`
 		}
 		revision := call("POST", "shop/klik/checkout/preview", "", body(""), 200)["pricing_revision"].(string)
 		order = call("POST", "shop/klik/checkout", "order-"+n, body(revision), 201)["order_id"].(string)

@@ -1,0 +1,179 @@
+package policy
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
+)
+
+// change is the body of both writes. An activation has no terms.
+type change struct {
+	Expected *int64 `json:"expected_version"`
+	Terms    *Terms `json:"terms"`
+}
+
+// Register mounts the sales policy routes of the seller panel.
+func Register(router chi.Router, h store.Handler) {
+	slots := api.NewLimiter(64)
+	for _, route := range []struct{ method, path string }{{"GET", ""}, {"PUT", "/draft"}, {"POST", "/activate"}} {
+		router.MethodFunc(route.method, "/api/v1/stores/{store_id}/sales-policy"+route.path, slots.Wrap("policy", "", func(w http.ResponseWriter, r *http.Request) {
+			write := route.method != http.MethodGet
+			h.SellerStatus(w, r, write, http.StatusOK, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
+				ctx := r.Context()
+				if s.StoreID != chi.URLParam(r, "store_id") {
+					return nil, api.NewProblem(r, "policy", http.StatusNotFound, "")
+				}
+				action := access.StoreRead
+				if write {
+					action = access.StoreSettingsUpdate
+				}
+				if err := store.Active(ctx, tx, user, s, action); err != nil {
+					return nil, err
+				}
+				e := editor{r, tx, s.OrganizationID, s.StoreID, user}
+				if !write {
+					return e.view(ctx)
+				}
+				var c change
+				d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16))
+				d.DisallowUnknownFields()
+				if d.Decode(&c) != nil || d.Decode(new(any)) != io.EOF {
+					return nil, api.NewProblem(r, "policy", http.StatusBadRequest, "INVALID_JSON")
+				}
+				if c.Expected == nil {
+					return nil, e.invalid("expected_version")
+				}
+				if (c.Terms == nil) != (route.method == http.MethodPost) {
+					return nil, e.invalid("terms")
+				}
+				if c.Terms != nil {
+					return e.save(ctx, *c.Expected, *c.Terms)
+				}
+				return e.activate(ctx, *c.Expected)
+			})
+		}))
+	}
+}
+
+type editor struct {
+	r               *http.Request
+	tx              pgx.Tx
+	org, shop, user string
+}
+
+func (e editor) invalid(path string) error {
+	p := api.NewProblem(e.r, "policy", http.StatusUnprocessableEntity, "INVALID_FIELD")
+	p.Fields = []any{map[string]string{"path": path}}
+	return p
+}
+
+func (e editor) stale() error {
+	return api.NewProblem(e.r, "policy", http.StatusConflict, "STALE_CONFIG")
+}
+
+// check sets the current issues of each policy.
+func (e editor) check(ctx context.Context, policies ...*Policy) error {
+	methods, err := payment.Methods(ctx, e.tx, e.org, e.shop)
+	if err != nil {
+		return err
+	}
+	settings, err := dbsql.New(e.tx).GetCheckoutStore(ctx, dbsql.GetCheckoutStoreParams{OrganizationID: e.org, ID: e.shop})
+	if err != nil {
+		return err
+	}
+	for _, p := range policies {
+		p.Issues = p.Terms.issues(methods, settings.Delivers)
+	}
+	return nil
+}
+
+// view is the active policy and the newer draft. Version is the latest one,
+// which the next edit must expect.
+func (e editor) view(ctx context.Context) (any, error) {
+	active, latest, err := load(ctx, e.tx, e.org, e.shop)
+	if err != nil {
+		return nil, err
+	}
+	if err = e.check(ctx, &active, &latest); err != nil {
+		return nil, err
+	}
+	out := struct {
+		Version int64   `json:"version"`
+		Active  *Policy `json:"active"`
+		Draft   *Policy `json:"draft"`
+	}{Version: latest.Version}
+	if active.Version > 0 {
+		out.Active = &active
+	}
+	if latest.Version > active.Version {
+		out.Draft = &latest
+	}
+	return out, nil
+}
+
+func (e editor) save(ctx context.Context, expected int64, t Terms) (any, error) {
+	if path := t.invalid(); path != "" {
+		return nil, e.invalid(path)
+	}
+	_, latest, err := load(ctx, e.tx, e.org, e.shop)
+	if err != nil {
+		return nil, err
+	}
+	if latest.Version != expected {
+		return nil, e.stale()
+	}
+	terms, err := json.Marshal(t)
+	if err != nil {
+		return nil, err
+	}
+	added, err := dbsql.New(e.tx).AddSalesPolicy(ctx, dbsql.AddSalesPolicyParams{OrganizationID: e.org, StoreID: e.shop, Version: expected + 1, Terms: terms, ActorID: e.user})
+	if err != nil {
+		return nil, err
+	}
+	if added != 1 {
+		return nil, e.stale()
+	}
+	return e.view(ctx)
+}
+
+func (e editor) activate(ctx context.Context, expected int64) (any, error) {
+	_, latest, err := load(ctx, e.tx, e.org, e.shop)
+	if err != nil {
+		return nil, err
+	}
+	if latest.Version == 0 || latest.Version != expected {
+		return nil, e.stale()
+	}
+	// A repeated request after a lost answer changes nothing.
+	if latest.Activated != nil {
+		return e.view(ctx)
+	}
+	if err = e.check(ctx, &latest); err != nil {
+		return nil, err
+	}
+	if len(latest.Issues) > 0 {
+		p := api.NewProblem(e.r, "policy", http.StatusUnprocessableEntity, "POLICY_NOT_READY")
+		for _, issue := range latest.Issues {
+			p.Fields = append(p.Fields, issue)
+		}
+		return nil, p
+	}
+	changed, err := dbsql.New(e.tx).ActivateSalesPolicy(ctx, dbsql.ActivateSalesPolicyParams{OrganizationID: e.org, StoreID: e.shop, Version: expected})
+	if err != nil {
+		return nil, err
+	}
+	if changed != 1 {
+		return nil, e.stale()
+	}
+	return e.view(ctx)
+}

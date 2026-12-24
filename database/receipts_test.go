@@ -213,10 +213,11 @@ func checkReceipts(t *testing.T, dsn string) {
 		return caller{w.Result().Cookies()[0].Value, telegram}
 	}
 	first, second, seller := enter("7201"), enter("7202"), caller{cookie: "chek-owner"}
+	shops := map[string]string{"chek": shop, "chek-b": shopB}
 	placeIn := func(slug string, c caller, key, method string) string {
 		t.Helper()
 		body := func(revision string) string {
-			return `{"lines":[{"variant_id":"` + variants[slug] + `","quantity":"1"}],"name":"Ali","phone":"901112233","payment_method":"` + method + `","pricing_revision":"` + revision + `"}`
+			return `{"lines":[{"variant_id":"` + variants[slug] + `","quantity":"1"}],"name":"Ali","phone":"901112233"` + options(shops[slug], method, "pickup") + `,"pricing_revision":"` + revision + `"}`
 		}
 		revision := call(c, "POST", "shop/"+slug+"/checkout/preview", "", body(""), 200)["pricing_revision"].(string)
 		return call(c, "POST", "shop/"+slug+"/checkout", key, body(revision), 201)["order_id"].(string)

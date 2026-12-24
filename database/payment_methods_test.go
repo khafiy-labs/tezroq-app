@@ -177,6 +177,8 @@ func checkPaymentMethods(t *testing.T, dsn string) {
 		revision = out.Revision
 		return text
 	}
+	// pick selects a method of this store together with pickup.
+	pick := func(method string) string { return options(shop, method, "pickup") }
 	place := func(c caller, key, extra string) string {
 		t.Helper()
 		var out map[string]string
@@ -184,12 +186,18 @@ func checkPaymentMethods(t *testing.T, dsn string) {
 		return out["order_id"]
 	}
 
-	// Without settings only cash is on, and an old client keeps its flow.
+	// Without settings only cash is on.
 	expect(owner, "GET", settings, "", "", 200, `"method":"cash","version":0,"enabled":true`, `"method":"transfer","version":0,"enabled":false`, `"method":"click","version":0,"enabled":false`)
-	if text := quote(`"method":"cash"`, `"due_minor":"0"`); strings.Contains(text, "transfer") || strings.Contains(text, "click") {
+	if text := quote(`"type":"cash"`, `"due_minor":"0"`); strings.Contains(text, "transfer") || strings.Contains(text, "click") {
 		t.Fatal("a method is on by default: " + text)
 	}
-	old := place(first, "old-client", "")
+	inCash := order(pick("cash"))
+	old := place(first, "cash", pick("cash"))
+	for _, body := range []string{order(""), order(pick("cash")[:strings.LastIndex(pick("cash"), ",")]), order(`,"payment_method":"cash"`)} {
+		if w := call(first, "POST", checkout, "no-option", body); w.Code != 422 && w.Code != 400 {
+			t.Fatalf("an order without options: %d %s", w.Code, w.Body)
+		}
+	}
 	expect(first, "GET", history+"/"+old, "", "", 200, `"method":"cash"`, `"status":"unpaid"`, `"due_minor":"45000000"`)
 	expect(first, "POST", history+"/"+old+"/payment-attempts", "cash", "{}", 409, "PAYMENT_METHOD_UNAVAILABLE")
 
@@ -234,24 +242,22 @@ func checkPaymentMethods(t *testing.T, dsn string) {
 		hidden("settings", expect(c, "GET", settings, "", "", 200, `"version":1,"enabled":true`, "•••• 3333"), card)
 	}
 	// The buyer sees the method and a masked account before the order.
-	text := quote(`"method":"transfer"`, `"version":1`, `"due_minor":"45000000"`, "•••• 3333", "Izohga buyurtma raqamini yozing")
+	text := quote(`"type":"transfer"`, `"due_minor":"45000000"`, "•••• 3333", "Izohga buyurtma raqamini yozing")
 	hidden("preview", text, card)
 	hidden("public settings", expect(caller{}, "GET", "shop/tolov", "", "", 200), card, "3333")
 
-	// The server refuses a method that is off or that changed since the preview.
-	expect(first, "POST", checkout, "click", order(`,"payment_method":"click"`), 409, "PAYMENT_METHOD_UNAVAILABLE")
-	expect(first, "POST", checkout, "other", order(`,"payment_method":"barter"`), 409, "PAYMENT_METHOD_UNAVAILABLE")
-	expect(first, "POST", checkout, "stale", order(`,"payment_method":"transfer","payment_version":0`), 409, "PAYMENT_METHOD_CHANGED")
-	id := place(first, "transfer", `,"payment_method":"transfer","payment_version":1`)
-	expect(first, "POST", checkout, "transfer", order(`,"payment_method":"transfer","payment_version":1`), 200, id)
-	expect(first, "POST", checkout, "transfer", order(`,"payment_method":"cash"`), 409, "IDEMPOTENCY_KEY_REUSED")
+	id := place(first, "transfer", pick("transfer"))
+	expect(first, "POST", checkout, "transfer", order(pick("transfer")), 200, id)
+	expect(first, "POST", checkout, "transfer", order(pick("cash")), 409, "IDEMPOTENCY_KEY_REUSED")
 
 	// A change of the details needs a new confirmation. The order keeps its terms.
 	expect(owner, "PATCH", transfer, "", `{"expected_version":0,"enabled":false}`, 409, "STALE_CONFIG")
 	expect(owner, "PATCH", transfer, "", `{"expected_version":1,`+details(newCard)+`}`, 422, "DETAILS_NOT_CONFIRMED")
 	expect(owner, "PATCH", transfer, "", `{"expected_version":1,"confirmed":true,`+details(newCard)+`}`, 200, `"version":2`, "•••• 6666")
+	// The buyer saw the details of version 1.
+	expect(first, "POST", checkout, "stale", order(pick("transfer")), 409, "SALES_TERMS_CHANGED")
 	expect(owner, "PATCH", transfer, "", `{"expected_version":2,"enabled":false}`, 200, `"version":3`)
-	expect(first, "POST", checkout, "off", order(`,"payment_method":"transfer"`), 409, "PAYMENT_METHOD_UNAVAILABLE")
+	expect(first, "POST", checkout, "off", order(pick("transfer")), 409, "PAYMENT_METHOD_UNAVAILABLE")
 	own := expect(first, "GET", history+"/"+id, "", "", 200, card, `"method":"transfer"`, `"status":"unpaid"`, `"due_minor":"45000000"`, `"advance_minor":"45000000"`)
 	hidden("order", own, newCard)
 	expect(second, "GET", history+"/"+id, "", "", 404)
@@ -321,11 +327,11 @@ func checkPaymentMethods(t *testing.T, dsn string) {
 	}
 	expect(owner, "GET", sellerOrder, "", "", 200, `"status":"refunded"`, `"refunded_minor":"45000000"`, `"paid_minor":"0"`)
 
-	// An old client means cash. When cash is off, it gets a clear refusal.
+	// Without a ready method the store takes no orders, but a repeat still finds its order.
 	expect(owner, "PATCH", settings+"/cash", "", `{"expected_version":0,"enabled":false}`, 200)
-	quote(`"payment_methods":[]`)
-	expect(first, "POST", checkout, "no-cash", order(""), 409, "PAYMENT_METHOD_UNAVAILABLE")
-	expect(first, "POST", checkout, "old-client", order(""), 200, old)
+	quote(`"payment_options":[]`)
+	expect(first, "POST", checkout, "no-cash", order(pick("cash")), 409, "PAYMENT_METHOD_UNAVAILABLE")
+	expect(first, "POST", checkout, "cash", inCash, 200, old)
 
 	// Nothing leaks through the audit log or another tenant, and terms are frozen.
 	var trail string
