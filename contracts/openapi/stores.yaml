@@ -377,8 +377,8 @@ paths:
                       required: [day]
                       properties:
                         day: {type: string, format: date}
-                        sales_minor: {type: string, description: Recognized handovers, in minor units}
-                        receipts_minor: {type: string, description: Gross receipts, in minor units}
+                        sales_minor: {type: string, description: 'Recognized handovers, in minor units'}
+                        receipts_minor: {type: string, description: 'Gross receipts, in minor units'}
                         orders: {type: string, description: Count of newly created orders}
                   actions:
                     type: object
