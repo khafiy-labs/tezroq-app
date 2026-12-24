@@ -162,6 +162,35 @@ HTTP xatolari va tashlangan iteratsiyalar 0 bo‘ldi.
 
 Kechikish o‘zgaruvchan. §7.1 staging ko‘rsatkichlari tasdiqlanmadi.
 
+### KHA-108 · 2026-12-24 · haqiqiy API yuklamasi
+
+Yuqoridagi KHA-42 va KHA-76 natijalari soxta adapterdan olingan. Endi
+`tests/load/run.sh` haqiqiy `api` binarini HTTP orqali sinaydi. Trafik
+ulushlari §7.1 bo‘yicha. Fixture — [v1](../tests/load/v1.sql) va
+[v2](../tests/load/v2.sql), 10 do‘kon. Server production bilan umumiy,
+shuning uchun faqat 55 soniyalik profil ishladi.
+
+| Har konteyner | So‘rov/s | Kutilmagan xato | Tashlangan | Barqaror davr p95, ms |
+| --- | --- | --- | --- | --- |
+| 1 CPU, 1 GiB | 20/40 | 0% | 0 | katalog 126, qidiruv 114, qoldiq 398, oddiy 99, checkout 341, dashboard 512, webhook 129 |
+| 1 CPU, 1 GiB | 40/80 | 8,8% | 0 | katalog 300, qidiruv 267, qoldiq 494, oddiy 212, checkout 1379, dashboard 1525, webhook 430 |
+| 2 CPU, 2 GiB | 100/200 | 10,7% | 381 | katalog 62, qidiruv 52, qoldiq 113, oddiy 43, checkout 166, dashboard 318, webhook 66 |
+
+Kutilmagan xatolar — katalog cheklovining 429 javobi va dashboardning 500
+javobi. 2 CPU bilan 100/s barqaror davrda xato bo‘lmadi. 200/s da PostgreSQL
+2 CPU ni to‘liq band qildi. Qoldiq, jurnal va buyurtma invariantlari mos.
+
+PostgreSQL vaqtining eng katta qismini dashboard hisoboti (yuklamasiz bitta
+chaqiruv taxminan 110 ms, 7800 blok) va `inventory?all=true` ro‘yxati (20 ms,
+1500 blok) oladi. §7.1 maqsadlari tasdiqlanmadi. To‘liq profil:
+
+```sh
+PROFILE=full STORES=100 LOAD_CPUS=4 LOAD_MEMORY=8g sh tests/load/run.sh
+```
+
+Uni production serverida ishga tushirmang. Alohida k6 mashinasi uchun
+`k6 run -e PROFILE=full -e STORES=100 -e BASE_URL=<staging> tests/load/profile.js`.
+
 ## B16 · KHA-17 · 2026-12-22 · havoladan buyurtma tasdig‘igacha
 
 Mini App buyurtmani [xaridor API](../contracts/openapi/buyer.yaml)si orqali

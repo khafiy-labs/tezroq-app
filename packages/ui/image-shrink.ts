@@ -77,3 +77,32 @@ export async function shrinkImage(file: File): Promise<File> {
 		bitmap?.close();
 	}
 }
+
+/** A JPEG or PNG for Telegram. A large photo or another type becomes a smaller JPEG. */
+export async function chatPhoto(file: File): Promise<File> {
+	const accepted = file.type === "image/jpeg" || file.type === "image/png";
+	if (accepted && file.size <= smallEnough) return file;
+	let bitmap: ImageBitmap | undefined;
+	try {
+		bitmap = await createImageBitmap(file);
+		const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+		const canvas = document.createElement("canvas");
+		canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+		canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+		const context = canvas.getContext("2d");
+		if (!context) return file;
+		context.fillStyle = "white";
+		context.fillRect(0, 0, canvas.width, canvas.height);
+		context.imageSmoothingQuality = "high";
+		context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+		const blob = await new Promise<Blob | null>((resolve) =>
+			canvas.toBlob(resolve, "image/jpeg", 0.85),
+		);
+		if (!blob || (accepted && blob.size >= file.size)) return file;
+		return new File([blob], "photo.jpg", { type: "image/jpeg" });
+	} catch {
+		return file;
+	} finally {
+		bitmap?.close();
+	}
+}

@@ -51,8 +51,7 @@ The API saves a change first and then sends it to Telegram. The column `pending`
 ## Buyer chats
 
 `BUYER_CHAT=on` lets a buyer connect to the seller through a bot. Without the variable, the bots only answer `/start`.
-The API then also stores the messages of the buyers and sends the answers of the store. The admin panel has no chat page yet (KHA-128).
-Keep the variable off in production until then, because nobody would see the messages.
+The API then also stores the messages of the buyers and sends the answers of the store.
 
 1. The buyer opens an order in the Mini App and presses **Botni ochish** or **Sotuvchiga yozish**.
 2. The API creates a link for this Telegram account, bot, store and order. It works once and for ten minutes.
@@ -103,6 +102,24 @@ The table `tezroq.chat_messages` is the queue. The API saves the message first, 
 - A process that stops during a send also leaves an `uncertain` message, after 90 seconds.
 - The messages of one conversation go out in their order. A `failed` or `uncertain` message does not stop the next one.
 
+### The page of the seller
+
+The admin page **Xabarlar** needs `chat.read`. To write, close or repeat, an account also needs `chat.write`.
+The page shows `sent` as "Telegram qabul qildi", never as read. Before it repeats an `uncertain` message, it warns about a possible duplicate.
+Search takes the name of the buyer or an order number with at least 6 characters.
+The events of the store are only a signal. After each signal and each reconnect, the page loads the missing messages and the newest page again.
+Without events, it asks every 30 seconds.
+
+An order opens its conversation with **Mijozga yozish**. A chat never changes the status of an order.
+
+### What the bot writes by itself
+
+- The buyer writes normal messages. When there are more orders, the bot asks which one the message is about.
+- `/menu` shows the choice again.
+- When an order becomes confirmed, ready or cancelled, the bot tells the buyer once, in Uzbek and Russian.
+  It writes only to a buyer who opened the bot, and it does not give the cancel reason.
+  These notices do not move a conversation up in the list. Their idempotency key starts with `order-status:`, which the API refuses from clients.
+
 ### Photos
 
 Photos need `MEDIA_*`. Without storage, the bot asks for text only.
@@ -126,7 +143,7 @@ To turn the chats on, do these steps:
    Its webhook must allow `message`, `callback_query` and `my_chat_member`.
 
 To roll back, remove `BUYER_CHAT` and restart the API. Then the previous API can also run on the new schema.
-The queue and automatic history expiry then stop. Only unlinked expired photos are cleaned while the API has `MEDIA_*`. The previous API does not know the messages.
+The bot then also stops the order notices. The queue and automatic history expiry then stop. Only unlinked expired photos are cleaned while the API has `MEDIA_*`. The previous API does not know the messages.
 Down of 069 refuses to run while messages or photos exist. Do not delete them for a rollback.
 Down of 063 deletes the links and the chats. The buyers must then open the bot again.
 

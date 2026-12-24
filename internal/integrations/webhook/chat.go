@@ -41,6 +41,9 @@ func (f *flood) admit(bot, sender int64, now time.Time) (ok, first bool) {
 	return n <= maxUpdates, n == maxUpdates+1
 }
 
+// menu is the command that shows the destinations again.
+var menu = regexp.MustCompile(`^/menu(?:@\w+)?\s*$`)
+
 var payload = regexp.MustCompile(`^/start(?:@\w+)? +(\S+)\s*$`)
 
 // admission checks the bot inside the transaction and sets app.telegram_bot.
@@ -174,7 +177,7 @@ func (v conversation) message(ctx context.Context, tx pgx.Tx, c chat.Sender, u u
 			return nil, err
 		}
 		if p != nil {
-			return v.reply(c, say(ru, "Bot ulandi: ", "Бот подключён: ")+label(*p, ru), ru), nil
+			return v.reply(c, say(ru, "Bot ulandi: ", "Бот подключён: ")+label(*p, ru)+hint(ru), ru), nil
 		}
 		if v.greet == nil {
 			return v.reply(c, say(ru, "Havola eskirgan yoki sizga tegishli emas. Do‘konni oching va tugmani qayta bosing.",
@@ -187,6 +190,18 @@ func (v conversation) message(ctx context.Context, tx pgx.Tx, c chat.Sender, u u
 			return nil, err
 		}
 		return v.greet(language), nil
+	}
+	if menu.MatchString(text) {
+		if c.Shop != "" {
+			if err := chat.Open(ctx, tx, c); err != nil {
+				return nil, err
+			}
+		}
+		places, err := chat.Choices(ctx, tx, c)
+		if err != nil || len(places) > 0 {
+			return v.choose(c, say(ru, "Nima haqida yozmoqchisiz? Tanlang, keyingi xabarlaringiz shu bo‘yicha yuboriladi.",
+				"О чём хотите написать? Выберите, и следующие сообщения уйдут по этой теме."), places, ru), err
+		}
 	}
 	route, err := chat.Find(ctx, tx, c)
 	if err != nil {
@@ -209,14 +224,8 @@ func (v conversation) message(ctx context.Context, tx pgx.Tx, c chat.Sender, u u
 	case known && !starts && in.File == "" && strings.TrimSpace(in.Text) == "":
 		return v.reply(c, say(ru, "Bu xabar sotuvchiga yuborilmadi. Faqat matn va rasm yuborish mumkin.", "Это сообщение не отправлено продавцу. Можно отправлять только текст и фото."), ru), nil
 	case len(route.Choices) > 0:
-		out := v.reply(c, say(ru, "Savolingiz qaysi do‘kon yoki buyurtma haqida? Tanlang va xabarni qayta yuboring.",
-			"О каком магазине или заказе ваш вопрос? Выберите и отправьте сообщение ещё раз."), ru)
-		rows := [][]any{}
-		for _, p := range route.Choices {
-			rows = append(rows, []any{map[string]string{"text": label(p, ru), "callback_data": p.Button()}})
-		}
-		out["reply_markup"] = map[string]any{"inline_keyboard": rows}
-		return out, nil
+		return v.choose(c, say(ru, "Savolingiz qaysi do‘kon yoki buyurtma haqida? Tanlang va xabarni qayta yuboring.",
+			"О каком магазине или заказе ваш вопрос? Выберите и отправьте сообщение ещё раз."), route.Choices, ru), nil
 	case route.Place == nil:
 		return v.reply(c, say(ru, "Avval do‘konni oching va buyurtma sahifasidagi tugma orqali botga kiring.",
 			"Сначала откройте магазин и перейдите в бот по кнопке на странице заказа."), ru), nil
@@ -228,7 +237,21 @@ func (v conversation) message(ctx context.Context, tx pgx.Tx, c chat.Sender, u u
 		return nil, err
 	}
 	// The message is in the inbox of the store. That does not mean that a person read it.
-	return v.reply(c, say(ru, "Xabar sotuvchiga yuborildi: ", "Сообщение отправлено продавцу: ")+label(*route.Place, ru), ru), nil
+	return v.reply(c, say(ru, "Xabar sotuvchiga yuborildi: ", "Сообщение отправлено продавцу: ")+label(*route.Place, ru)+hint(ru), ru), nil
+}
+
+// hint tells how to write about something else.
+func hint(ru bool) string {
+	return say(ru, "\nBoshqa buyurtma yoki savol uchun: /menu", "\nДругой заказ или вопрос: /menu")
+}
+
+// choose offers one button for each place.
+func (v conversation) choose(c chat.Sender, text string, places []chat.Place, ru bool) map[string]any {
+	rows := [][]any{}
+	for _, p := range places {
+		rows = append(rows, []any{map[string]string{"text": label(p, ru), "callback_data": p.Button()}})
+	}
+	return map[string]any{"text": text, "reply_markup": map[string]any{"inline_keyboard": rows}}
 }
 
 // reply adds the button of the Mini App in a store bot.

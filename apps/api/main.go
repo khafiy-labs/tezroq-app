@@ -185,7 +185,7 @@ func routes(r chi.Router, svc *login.Service, stores store.Handler, bots *bot.Se
 	stores.Register(r)
 	bot.Register(r, stores, bots)
 	catalog.Register(r, stores)
-	cart.Register(r, stores)
+	cart.Register(r, stores, chats.OrderStatus)
 	chat.Register(r, stores, chats)
 	quote.Register(r, stores)
 	inventory.Register(r, stores)

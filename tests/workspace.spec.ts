@@ -105,7 +105,7 @@ for (const width of [360, 768, 1440]) {
 		const paths = await nav
 			.locator("a")
 			.evaluateAll((links) => links.map((a) => a.getAttribute("href") ?? "/"));
-		expect(paths).toHaveLength(12);
+		expect(paths).toHaveLength(13);
 		const hidden = [
 			"/staff",
 			"/design",

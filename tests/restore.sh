@@ -15,7 +15,7 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir "$LOAD_BUILD"
-cp infra/Dockerfile "$LOAD_BUILD/"
+cp infra/Dockerfile /etc/ssl/certs/ca-certificates.crt "$LOAD_BUILD/"
 CGO_ENABLED=0 go build -trimpath -o "$LOAD_BUILD/" ./apps/{api,worker,migrate}
 compose run --rm --build migrate
 src=$(compose ps -q postgres)
