@@ -86,7 +86,7 @@ Tashkilot ma’lumotlarni ajratishning asosiy chegarasi. Ma’lumotlar modeli bi
 | Kirish | users, identities, sessions, invitations | Provider va external_id jufti yagona, taklif bir martalik |
 | Biznes | organizations, stores, branches, warehouses, memberships, role_bindings | Bir do‘kon boshqa tashkilot filialini ishlata olmaydi |
 | Huquq | roles, permissions, role_permissions, member_scopes | Oxirgi faol egani olib tashlab bo‘lmaydi |
-| Sozlama | settings_versions, sales_policies, feature_flags, plans, entitlements, quota_usage | Versiya nazorati, limit atomar tekshiriladi. Faollashtirilgan savdo siyosati o‘zgarmaydi |
+| Sozlama | settings_versions, sales_policies, store_setups, feature_flags, plans, entitlements, quota_usage | Versiya nazorati, limit atomar tekshiriladi. Faollashtirilgan savdo siyosati o‘zgarmaydi |
 | Infratuzilma | media, audit_log, outbox, inbox, idempotency_keys, deliveries_log | Har consumer va event jufti yagona |
 | Katalog | categories, products, variants, attributes, option_values, product_media | Do‘konda SKU yagona, option kombinatsiyasi takrorlanmaydi |
 | Narx | price_versions, discounts, custom_field_schemas | Valyuta va amaldagi versiya aniq |
@@ -326,6 +326,7 @@ API bazasi `/api/v1`. Quyida `S` sotuvchi uchun `/stores/{store_id}`, `P` xarido
 | Kirish | POST /auth/email/request, /auth/email/verify, /auth/telegram, /auth/logout, /auth/{provider}/start, GET /auth/{provider}/callback | Rate limit va tasdiq |
 | Profil | GET /me, /me/stores | Faol sessiya |
 | Do‘kon | POST /organizations, GET/PATCH S/settings, GET S/effective-config | Owner yoki tegishli ruxsat |
+| Dastlabki sozlash ([tartib](login.md#store-setup)) | GET/PUT S/setup, POST S/setup/finish | store.settings_update |
 | Xodim | POST S/invitations, PATCH S/members/{id} | members.manage |
 | Katalog | GET/POST S/products, GET/PATCH S/products/{id} | products.read yoki products.write |
 | Media | POST S/media/uploads, POST S/media/{id}/complete | media.write |

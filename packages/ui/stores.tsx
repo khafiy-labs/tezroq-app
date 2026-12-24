@@ -1,23 +1,24 @@
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Menu, Overview, type Snapshot } from "./admin";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
-import { Select, controlClass, fieldLabel } from "./components";
+import { Select } from "./components";
 
 import { NavIcon } from "./icons";
 import { mayLeave } from "./leave";
 import { useLoading } from "./loader";
-import { ErrorState } from "./states";
 import {
 	ApiError,
 	type Language,
-	rememberStore,
 	request,
 	type Store,
 	useStores,
 	type useSwitchStore,
 } from "./session";
+import { canEditStore } from "./settings";
+import { ErrorState } from "./states";
+import { FirstSteps, StoreSetup } from "./store-setup";
 
 export const errors: Record<number, [string, string]> = {
 	401: ["Qayta kiring", "Войдите снова"],
@@ -142,7 +143,7 @@ export function StorePanel({
 		);
 	if (list.isPending) return null;
 	const { stores } = list.data;
-	if (!stores.length) return <CreateStore lang={lang} />;
+	if (!stores.length) return <StoreSetup ru={lang === "ru"} />;
 	const store = stores.find((s) => s.active);
 	if (switching) return null;
 	if (!store)
@@ -153,55 +154,19 @@ export function StorePanel({
 					: "Sahifa tepasida do‘konni tanlang."}
 			</p>
 		);
+	const editable = canEditStore(store.permissions);
+	if (store.setup === "pending" && editable && !create)
+		return <StoreSetup key={store.store_id} ru={lang === "ru"} store={store} />;
 	return (
 		<section key={store.store_id}>
+			{store.setup === "done" && editable && !create && (
+				<FirstSteps store={store} ru={lang === "ru"} />
+			)}
 			<Dashboard store={store} lang={lang} t={t} create={create} />
 		</section>
 	);
 }
 
-/** Creates the own store. The server makes it the active one for the session. */
-function useCreateStore() {
-	const client = useQueryClient();
-	// A retry after a lost answer repeats the key, so the server returns the same store.
-	const sent = useRef({ name: "", key: "" });
-	return useMutation({
-		mutationFn: (value: string) => {
-			const name = value.trim();
-			if (sent.current.name !== name)
-				sent.current = { name, key: crypto.randomUUID() };
-			return request<{ store_id: string }>("organizations", {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					"Idempotency-Key": sent.current.key,
-				},
-				body: JSON.stringify({ name }),
-			});
-		},
-		onSuccess: ({ store_id }) => {
-			rememberStore(store_id);
-			return client.invalidateQueries({ queryKey: ["my-stores"] });
-		},
-		// Another tab has opened the store. The new list shows it.
-		onError: (error) =>
-			limited(error)
-				? client.invalidateQueries({ queryKey: ["my-stores"] })
-				: undefined,
-	});
-}
-const limited = (error: Error) =>
-	error instanceof ApiError && error.code === "STORE_LIMIT";
-function createError(error: Error, ru: boolean) {
-	if (limited(error))
-		return ru
-			? "Один аккаунт может открыть только один магазин. Этот аккаунт уже использовал эту возможность"
-			: "Bitta hisob faqat bitta do‘kon ocha oladi. Bu hisob imkoniyatdan foydalangan";
-	return (
-		(error instanceof ApiError && errors[error.status]?.[ru ? 1 : 0]) ||
-		(ru ? "Магазин не создан" : "Do‘kon yaratilmadi")
-	);
-}
 /** Lets an employee without an own store open one. */
 export function OwnStore({
 	stores,
@@ -218,7 +183,7 @@ export function OwnStore({
 	return (
 		<div className="mb-4">
 			{open ? (
-				<CreateStore lang={lang} employee />
+				<StoreSetup ru={lang === "ru"} employee />
 			) : (
 				<Button variant="secondary" size="block" onClick={() => setOpen(true)}>
 					<NavIcon name="store" />
@@ -226,59 +191,6 @@ export function OwnStore({
 				</Button>
 			)}
 		</div>
-	);
-}
-function CreateStore({
-	lang,
-	employee = false,
-}: {
-	lang: Language;
-	employee?: boolean;
-}) {
-	const ru = lang === "ru";
-	const [name, setName] = useState("");
-	const create = useCreateStore();
-	return (
-		<form
-			className="grid max-w-lg gap-4 rounded-md border border-divider bg-panel p-5 shadow-card"
-			onSubmit={(e) => {
-				e.preventDefault();
-				create.mutate(name);
-			}}
-		>
-			<strong className="type-heading">
-				{ru ? "Откройте магазин" : "Do‘kon oching"}
-			</strong>
-			<p className="m-0 type-small text-muted">
-				{employee
-					? ru
-						? "Это будет ваш отдельный магазин. Работа сотрудником в другом магазине сохранится."
-						: "Bu sizning alohida do‘koningiz bo‘ladi. Boshqa do‘kondagi xodimligingiz saqlanadi."
-					: ru
-						? "У вас пока нет магазина. Если вас пригласили как сотрудника, откройте ссылку из письма."
-						: "Sizda hali do‘kon yo‘q. Xodim sifatida taklif qilingan bo‘lsangiz, xatdagi havolani oching."}
-			</p>
-			<label className={fieldLabel}>
-				<span className="text-ink">{ru ? "Название" : "Nomi"}</span>
-				<input
-					className={controlClass}
-					name="name"
-					maxLength={120}
-					pattern=".*\S.*"
-					required
-					value={name}
-					onChange={(e) => setName(e.target.value)}
-				/>
-			</label>
-			<Button type="submit" disabled={create.isPending || create.isSuccess}>
-				{ru ? "Создать магазин" : "Do‘kon yaratish"}
-			</Button>
-			{create.error && (
-				<p role="alert" className="m-0 type-small text-danger">
-					{createError(create.error, ru)}
-				</p>
-			)}
-		</form>
 	);
 }
 function Dashboard({

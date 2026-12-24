@@ -10,6 +10,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/policy"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/setup"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations/webhook"
 	"github.com/khafiy-labs/tezroq-app/internal/modules/quote"
@@ -190,6 +191,7 @@ func routes(r chi.Router, svc *login.Service, stores store.Handler, bots *bot.Se
 	chat.Register(r, stores, chats)
 	quote.Register(r, stores)
 	policy.Register(r, stores)
+	setup.Register(r, stores)
 	inventory.Register(r, stores)
 	payment.Register(r, stores, api.sandbox, api.payments...)
 	operator.Register(r, stores, api.admin, bots)

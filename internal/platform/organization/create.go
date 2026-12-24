@@ -24,9 +24,10 @@ type result struct {
 	Store        string `json:"store_id"`
 }
 
-// Create opens a store for an account. An account at its limit gets the store
-// that it already owns. A repeated request with the same Idempotency-Key and
-// name gets the store of the first one.
+// Create opens a closed store with an unfinished setup for an account. An
+// account at its limit gets the store that it already owns. A repeated request
+// with the same Idempotency-Key, name and industry gets the store of the first
+// one.
 func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		fail := func(status int, code string) { (&api.Error{Status: status, Code: code}).WriteError(w) }
@@ -40,7 +41,8 @@ func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 			return
 		}
 		var input struct {
-			Name string `json:"name"`
+			Name     string `json:"name"`
+			Industry string `json:"industry"`
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		dec.DisallowUnknownFields()
@@ -48,14 +50,22 @@ func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 			fail(400, "INVALID_NAME")
 			return
 		}
-		name := strings.TrimSpace(input.Name)
+		name, answers := strings.TrimSpace(input.Name), Answers{Industry: input.Industry}
+		if len(answers.Invalid()) > 0 {
+			fail(422, "INVALID_INDUSTRY")
+			return
+		}
 		var request []byte
 		if key := r.Header.Get("Idempotency-Key"); len(key) > 128 {
 			fail(400, "INVALID_IDEMPOTENCY_KEY")
 			return
 		} else if key != "" {
-			// JSON keeps the border between the key and the name.
-			raw, _ := json.Marshal([]string{key, name})
+			// JSON keeps the border between the parts.
+			parts := []string{key, name}
+			if answers != (Answers{}) {
+				parts = append(parts, input.Industry)
+			}
+			raw, _ := json.Marshal(parts)
 			sum := sha256.Sum256(raw)
 			request = sum[:]
 		}
@@ -86,7 +96,7 @@ func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 				if !ok {
 					return quota
 				}
-				if err := provision(ctx, tx, user, name, ids); err != nil {
+				if err := provision(ctx, tx, user, name, ids, answers); err != nil {
 					return err
 				}
 			}
@@ -163,7 +173,7 @@ func claim(ctx context.Context, tx pgx.Tx, user string, request []byte) (result,
 	return result{org, store}, opened, err
 }
 
-func provision(ctx context.Context, tx pgx.Tx, user, name string, ids result) error {
+func provision(ctx context.Context, tx pgx.Tx, user, name string, ids result, answers Answers) error {
 	q := dbsql.New(tx)
 	branch, err := q.NewID(ctx)
 	if err != nil {
@@ -186,6 +196,16 @@ func provision(ctx context.Context, tx pgx.Tx, user, name string, ids result) er
 		return err
 	}
 	if err = q.CreateDefaultWarehouse(ctx, dbsql.CreateDefaultWarehouseParams{OrganizationID: org, StoreID: store, BranchID: branch}); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(answers)
+	if err != nil {
+		return err
+	}
+	if err = q.AddStoreSetup(ctx, dbsql.AddStoreSetupParams{OrganizationID: org, StoreID: store, Answers: raw}); err != nil {
+		return err
+	}
+	if _, err = q.AddSettingsVersion(ctx, closedSettings(ids, user)); err != nil {
 		return err
 	}
 	return q.CreateMembership(ctx, dbsql.CreateMembershipParams{OrganizationID: org, StoreID: store, UserID: user, Role: "owner"})

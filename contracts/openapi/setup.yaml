@@ -1,0 +1,107 @@
+openapi: 3.1.0
+info: {title: Tezroq store setup, version: 1.0.0}
+servers: [{url: /api/v1}]
+security: [{session: []}]
+paths:
+  /stores/{store_id}/setup:
+    parameters: [{$ref: '#/components/parameters/Store'}]
+    get:
+      summary: First answers about a new store (no pagination)
+      description: store.settings_update. Each device continues from this answer. A store that is older than the setup gets 404.
+      responses:
+        '200': {$ref: '#/components/responses/Setup'}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      summary: Save the answers of one screen
+      description: >
+        store.settings_update. The body replaces all answers. An absent answer means that the owner selected nothing.
+        A repeated request changes nothing. Another version than expected_version gets 409 STALE_SETUP. A finished setup
+        gets 409 SETUP_COMPLETED.
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_version, answers]
+              properties:
+                expected_version: {type: integer, minimum: 1, description: version of the last answer}
+                answers: {$ref: '#/components/schemas/Answers'}
+            example:
+              expected_version: 1
+              answers: {industry: confectionery, preparation: made, date: true}
+      responses:
+        '200': {$ref: '#/components/responses/Setup'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/setup/finish:
+    parameters: [{$ref: '#/components/parameters/Store'}]
+    post:
+      summary: Finish the setup and save the first sales policy
+      description: >
+        store.settings_update. The purchase answer becomes the path of the sales policy. A quote policy is active at once.
+        A direct policy stays a draft until the store has a way to pay and to receive an order. An existing policy does not
+        change. The store stays closed. A missing answer gets 422 SETUP_INCOMPLETE with its name in error.fields. A repeated
+        request changes nothing.
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_version]
+              properties:
+                expected_version: {type: integer, minimum: 1, description: Must be the latest version}
+      responses:
+        '200': {$ref: '#/components/responses/Setup'}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    session: {type: apiKey, in: cookie, name: __Host-session}
+  parameters:
+    Store: {name: store_id, in: path, required: true, description: The selected store of the session. Another store gets 404, schema: {type: string, format: uuid}}
+    Origin: {name: Origin, in: header, required: true, description: Must equal LOGIN_ORIGIN, schema: {type: string}}
+  responses:
+    Setup:
+      description: Saved answers
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [version, answers, completed_at]
+            properties:
+              version: {type: integer}
+              answers: {$ref: '#/components/schemas/Answers'}
+              completed_at: {type: [string, 'null'], format: date-time}
+    Error:
+      description: >
+        INVALID_JSON (400), UNAUTHORIZED (401), FORBIDDEN, INVALID_ORIGIN or STORE_SUSPENDED (403), NOT_FOUND (404), STALE_SETUP,
+        SETUP_COMPLETED, CONFLICT or STORE_NOT_SELECTED (409), INVALID_FIELD or SETUP_INCOMPLETE (422), TOO_MANY_REQUESTS (429)
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                required: [code]
+                properties:
+                  code: {type: string, example: SETUP_INCOMPLETE}
+                  message_key: {type: string, example: setup.setup_incomplete}
+                  request_id: {type: string}
+                  fields:
+                    type: array
+                    items: {type: object, properties: {path: {type: string, example: purchase}}}
+  schemas:
+    Answers:
+      type: object
+      additionalProperties: false
+      properties:
+        industry: {type: string, enum: ['', clothing, confectionery, cosmetics, flowers, furniture, other], description: Gives recommendations only. A new value changes no other answer}
+        preparation: {type: string, enum: ['', ready, made, both], description: 'Ready products, products made after the order, or both'}
+        variants: {type: boolean, description: 'Stock for each colour, size or volume. Optional'}
+        date: {type: boolean, description: The buyer gives the date. Optional}
+        purchase: {type: string, enum: ['', self, quote, both], description: 'The buyer orders directly, agrees the price first, or orders directly and can ask questions'}

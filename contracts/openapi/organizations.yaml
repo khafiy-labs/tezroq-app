@@ -12,8 +12,9 @@ paths:
       description: >-
         An account owns one store. The limit belongs to the account, not to the
         session or the organization. A store of an employer does not count. A
+        new store is closed, and its setup is not finished. A
         request over the limit creates nothing and returns the store that the
-        account already owns. A retry with the same Idempotency-Key and name
+        account already owns. A retry with the same Idempotency-Key, name and industry
         returns the first result.
       security: [{seller: []}]
       parameters:
@@ -36,6 +37,7 @@ paths:
               required: [name]
               properties:
                 name: {type: string, minLength: 1, example: Atlas}
+                industry: {type: string, enum: [clothing, confectionery, cosmetics, flowers, furniture, other], description: First answer of the store setup. See setup.yaml}
       responses:
         '409':
           description: The account is at its limit and is not an active owner of a store that it opened or received. Nothing is created.
@@ -69,6 +71,8 @@ paths:
           content:
             application/json:
               example: {error: {code: INVALID_NAME}}
+        '422':
+          description: INVALID_INDUSTRY
         '401':
           description: UNAUTHORIZED (active email session required)
         '403':
