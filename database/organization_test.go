@@ -100,13 +100,29 @@ func checkOrganization(t *testing.T, p *pgxpool.Pool, url string) {
 			t.Fatalf("rows changed from %s to %s", before, after)
 		}
 	}
+	// resumed expects the store that the account already owns.
+	resumed := func(value, key, name, store string) {
+		t.Helper()
+		before := total()
+		if w := send(value, key, name); w.Code != 200 || !strings.Contains(w.Body.String(), store) {
+			t.Fatalf("got %d want store %s: %s", w.Code, store, w.Body)
+		}
+		if after := total(); after != before {
+			t.Fatalf("rows changed from %s to %s", before, after)
+		}
+	}
 	// The limit belongs to the account, so another session does not help.
+	var atlas string
+	if err := admin.QueryRow(ctx, "SELECT id::text FROM tezroq.stores WHERE name='Atlas'").Scan(&atlas); err != nil {
+		t.Fatal(err)
+	}
 	session("second", "seller@example.org")
-	limited("fixture", "", "Atlas")
-	limited("second", "", "Boshqa")
-	limited("second", "late-key", "Atlas")
+	resumed("fixture", "", "Atlas", atlas)
+	resumed("second", "", "Boshqa", atlas)
+	resumed("second", "late-key", "Atlas", atlas)
 
-	// Parallel requests from two sessions create one store.
+	// Parallel requests from two sessions create one store, and all of them get it.
+	var race string
 	for _, key := range []string{"", "retry"} {
 		email := "race" + key + "@example.org"
 		session(email+"1", email)
@@ -119,11 +135,10 @@ func checkOrganization(t *testing.T, p *pgxpool.Pool, url string) {
 		for range cap(answers) {
 			w := <-answers
 			codes[w.Code]++
-			if w.Code == 201 {
-				bodies[w.Body.String()] = true
-			}
+			race = w.Body.String()
+			bodies[race] = true
 		}
-		want := map[int]int{201: 1, 409: 7}
+		want := map[int]int{201: 1, 200: 7}
 		if key != "" {
 			// All of them are retries of one request.
 			want = map[int]int{201: 8}
@@ -137,8 +152,8 @@ func checkOrganization(t *testing.T, p *pgxpool.Pool, url string) {
 	if w := send("raceretry@example.org1", "retry", " Poyga "); w.Code != 201 || total() != before {
 		t.Fatalf("retry %d: %s", w.Code, w.Body)
 	}
-	limited("raceretry@example.org1", "retry", "Boshqa")
-	limited("raceretry@example.org1", "other", "Poyga")
+	resumed("raceretry@example.org1", "retry", "Boshqa", race)
+	resumed("raceretry@example.org1", "other", "Poyga", race)
 	if w := send("raceretry@example.org1", strings.Repeat("k", 129), "Poyga"); w.Code != 400 {
 		t.Fatalf("long key %d", w.Code)
 	}
@@ -155,14 +170,14 @@ func checkOrganization(t *testing.T, p *pgxpool.Pool, url string) {
 		t.Helper()
 		exec("DELETE FROM tezroq.memberships WHERE user_id=(SELECT id FROM tezroq.users WHERE email=$1)", email)
 	}
-	// An employee keeps the role in the store and gets no own store.
+	// Work in another store does not use the limit.
 	join("worker@example.org", "seller", false)
-	limited("worker@example.org", "", "Ikkinchi")
-	leave("worker@example.org")
-	post("worker@example.org", 201)
+	if w := send("worker@example.org", "", "Ishchi"); w.Code != 201 {
+		t.Fatalf("employee got %d: %s", w.Code, w.Body)
+	}
 	// An owner from before the limit has no claim.
 	join("legacy@example.org", "owner", false)
-	limited("legacy@example.org", "", "Ikkinchi")
+	resumed("legacy@example.org", "", "Ikkinchi", atlas)
 	join("blocked-owner@example.org", "owner", true)
 	limited("blocked-owner@example.org", "", "Ikkinchi")
 

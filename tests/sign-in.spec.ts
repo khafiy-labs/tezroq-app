@@ -398,6 +398,74 @@ test("a second store is refused", async ({ page }) => {
 	await expect(create).toHaveCount(0);
 });
 
+for (const width of [360, 1440])
+	test(`an employee opens an own store at ${width}`, async ({ page }) => {
+		await page.setViewportSize({ width, height: 800 });
+		const job = {
+			...atlas,
+			role: "seller",
+			permissions: ["order.read", "catalog.read"],
+		};
+		const own = {
+			...atlas,
+			store_id: "b",
+			organization_id: "org-b",
+			name: "Bahor",
+		};
+		let stores: unknown[] = [job];
+		let body: unknown;
+		await serve(page, (path, route) => {
+			if (path === "stores") return { json: { stores } };
+			if (path === "organizations") {
+				body = route.request().postDataJSON();
+				stores = [{ ...job, active: false }, own];
+				return {
+					status: 201,
+					json: { organization_id: "org-b", store_id: "b" },
+				};
+			}
+		});
+		await page.goto(`${origin}/admin/menu`);
+		const open = page.getByRole("button", { name: "O‘z do‘konimni ochish" });
+		await open.click();
+		await page.getByLabel("Nomi").fill("Bahor");
+		await page.getByRole("button", { name: "Do‘kon yaratish" }).click();
+		// The account now switches between the own store and the job.
+		const active = page.getByRole("banner").locator("#active-store");
+		await expect(active).toHaveValue("b");
+		await expect(active.locator("option:enabled")).toHaveText([
+			"Atlas",
+			"Bahor",
+		]);
+		expect(body).toEqual({ name: "Bahor" });
+		await expect(open).toHaveCount(0);
+		await expect(page.getByLabel("Nomi")).toHaveCount(0);
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth),
+		).toBe(width);
+	});
+
+test("an owner gets no second store in the menu", async ({ page }) => {
+	await serve(page, (path) => {
+		if (path === "stores")
+			return {
+				json: {
+					stores: [
+						atlas,
+						{ ...atlas, store_id: "b", active: false, role: "seller" },
+					],
+				},
+			};
+	});
+	await page.goto(`${origin}/admin/menu`);
+	await expect(
+		page.getByRole("button", { name: "Hisob" }).first(),
+	).toBeVisible();
+	await expect(
+		page.getByRole("button", { name: "O‘z do‘konimni ochish" }),
+	).toHaveCount(0);
+});
+
 test("an invited member signs in and accepts", async ({ page }) => {
 	const token = "t".repeat(43);
 	let signedIn = false;

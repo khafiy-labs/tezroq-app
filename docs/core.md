@@ -71,7 +71,7 @@ Super-admin paneli `apps/platform` da ([yo‘riqnoma](platform.md)). Marketing s
 
 ### 3.1. Egalik va izolyatsiya
 
-Tashkilot ma’lumotlarni ajratishning asosiy chegarasi. Bitta egada bir nechta tashkilot, tashkilotda bir nechta do‘kon, do‘konda filiallar va omborlar bo‘lishi mumkin. Foydalanuvchi global, uning huquqi a’zolik bilan chegaralanadi. Xaridor profili tashkilot ichida yuritiladi. Filial xodimi faqat o‘ziga ruxsat berilgan resurslarni ko‘radi.
+Tashkilot ma’lumotlarni ajratishning asosiy chegarasi. Ma’lumotlar modeli bitta egada bir nechta tashkilot, tashkilotda bir nechta do‘kon, do‘konda filiallar va omborlar bo‘lishiga yo‘l qo‘yadi. V1 da esa har bir hisob bitta do‘kon egasi bo‘la oladi (`max_owned_stores = 1`), boshqa do‘kondagi xodimlik bu limitga kirmaydi. Foydalanuvchi global, uning huquqi a’zolik bilan chegaralanadi. Xaridor profili tashkilot ichida yuritiladi. Filial xodimi faqat o‘ziga ruxsat berilgan resurslarni ko‘radi.
 
 - Identifikatorlar UUID, vaqt `timestamptz` va UTC, biznes sanasi do‘kon vaqt zonasida. API vaqtni ISO 8601 bilan beradi.
 - Tenantga tegishli jadvalda `organization_id NOT NULL`, do‘konga tegishli jadvalda `store_id` ham bo‘ladi. Tegishli noyob indeks va tashqi kalitlar shu chegarani qamrab oladi. Masalan, order_items dan orders ga `(organization_id, store_id, order_id)` bo‘yicha havola.

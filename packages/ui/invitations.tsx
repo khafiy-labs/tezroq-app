@@ -37,6 +37,10 @@ const failures: Record<string, [string, string]> = {
 		"Taklif uchun ruxsat yo‘q. Rol va tarifni tekshiring",
 		"Нет доступа к приглашениям. Проверьте роль и тариф",
 	],
+	STORE_LIMIT: [
+		"Bu hisobda o‘z do‘koni bor. Bitta hisob faqat bitta do‘kon egasi bo‘la oladi",
+		"У этого аккаунта уже есть свой магазин. Один аккаунт может владеть только одним магазином",
+	],
 	INVITATION_NOT_FOUND: [
 		"Taklif yaroqsiz, eskirgan yoki boshqa emailga yuborilgan. Taklif kelgan email bilan kiring",
 		"Приглашение недействительно, устарело или отправлено на другой адрес. Войдите с адресом, на который оно пришло",

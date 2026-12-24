@@ -24,11 +24,9 @@ type result struct {
 	Store        string `json:"store_id"`
 }
 
-// errLimit means the account already has a store or has opened one before.
-var errLimit = errors.New("store limit")
-
-// Create opens the first store of an account. A repeated request with the same
-// Idempotency-Key and name gets the store of the first one.
+// Create opens a store for an account. An account at its limit gets the store
+// that it already owns. A repeated request with the same Idempotency-Key and
+// name gets the store of the first one.
 func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		fail := func(status int, code string) { (&api.Error{Status: status, Code: code}).WriteError(w) }
@@ -63,6 +61,7 @@ func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 		}
 		ctx := r.Context()
 		var ids result
+		var state outcome
 		quota := errors.New("session quota")
 		unauthorized := false
 		err = transaction.WithinRetryableTx(ctx, pool, func(tx pgx.Tx) error {
@@ -75,11 +74,11 @@ func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 			if err != nil {
 				return err
 			}
-			created, err := claim(ctx, tx, user, request, &ids)
+			ids, state, err = claim(ctx, tx, user, request)
 			if err != nil {
 				return err
 			}
-			if created {
+			if state == opened {
 				ok, err := login.ReserveOrganization(ctx, tx, cookie.Value)
 				if err != nil {
 					return err
@@ -91,11 +90,11 @@ func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 					return err
 				}
 			}
-			// The new store becomes the active one for this session.
+			// The store becomes the active one for this session.
 			return login.SelectStore(ctx, tx, cookie.Value, ids.Organization, ids.Store)
 		})
-		if errors.Is(err, errLimit) {
-			fail(409, "STORE_LIMIT")
+		if errors.Is(err, ErrLimit) {
+			ErrLimit.WriteError(w)
 			return
 		}
 		if errors.Is(err, quota) {
@@ -110,35 +109,58 @@ func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 			fail(500, "CREATE_FAILED")
 			return
 		}
-		api.JSON(w, 201, ids)
+		status := 201
+		if state == existing {
+			status = 200
+		}
+		api.JSON(w, status, ids)
 	}
 }
 
-// claim takes the only store of the account and reports whether the caller must
-// create it. A parallel claim of the same account waits for the first one.
-func claim(ctx context.Context, tx pgx.Tx, user string, request []byte, ids *result) (bool, error) {
-	if err := tenant.User(ctx, tx, user); err != nil {
-		return false, err
-	}
+type outcome int
+
+const (
+	opened   outcome = iota // The caller must create the store.
+	repeated                // The store of an earlier request with the same key.
+	existing                // The account is at its limit and already owns the store.
+)
+
+// claim decides which store the request gets.
+func claim(ctx context.Context, tx pgx.Tx, user string, request []byte) (result, outcome, error) {
 	q := dbsql.New(tx)
-	claimed, err := q.ClaimStoreCreation(ctx, dbsql.ClaimStoreCreationParams{UserID: user, RequestDigest: request})
-	if errors.Is(err, pgx.ErrNoRows) {
+	if err := lockOwner(ctx, tx, user); err != nil {
+		return result{}, 0, err
+	}
+	if request != nil {
 		prior, err := q.FindStoreCreation(ctx, dbsql.FindStoreCreationParams{UserID: user, RequestDigest: request})
-		if errors.Is(err, pgx.ErrNoRows) {
-			err = errLimit
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return result{prior.OrganizationID, prior.StoreID}, repeated, err
 		}
-		*ids = result{prior.OrganizationID, prior.StoreID}
-		return false, err
 	}
+	org, err := q.NewID(ctx)
 	if err != nil {
-		return false, err
+		return result{}, 0, err
 	}
-	*ids = result{claimed.OrganizationID, claimed.StoreID}
-	member, err := q.UserHasStore(ctx, user)
-	if err == nil && member {
-		err = errLimit
+	store, err := q.NewID(ctx)
+	if err != nil {
+		return result{}, 0, err
 	}
-	return err == nil, err
+	limit := CheckLimit(ctx, tx, user, store)
+	if limit != nil && !errors.Is(limit, ErrLimit) {
+		return result{}, 0, limit
+	}
+	if err := tenant.User(ctx, tx, user); err != nil {
+		return result{}, 0, err
+	}
+	if limit != nil {
+		owned, err := q.FindOwnedStore(ctx, user)
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = ErrLimit
+		}
+		return result{owned.OrganizationID, owned.StoreID}, existing, err
+	}
+	err = q.ClaimStoreCreation(ctx, dbsql.ClaimStoreCreationParams{UserID: user, OrganizationID: org, StoreID: store, RequestDigest: request})
+	return result{org, store}, opened, err
 }
 
 func provision(ctx context.Context, tx pgx.Tx, user, name string, ids result) error {
