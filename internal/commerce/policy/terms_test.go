@@ -20,25 +20,29 @@ func TestIssues(t *testing.T) {
 	for name, c := range map[string]struct {
 		terms Terms
 		want  []Issue
+		has   facts
 	}{
-		"empty":            {Terms{}, []Issue{{"PATH_REQUIRED", "terms.path"}, {"FULFILLMENT_REQUIRED", "terms.pickup"}}},
-		"cash":             {Terms{Path: Direct, Pickup: true, Payments: []Rule{cash}}, nil},
-		"no payment":       {Terms{Path: Direct, Pickup: true}, []Issue{{"PAYMENT_REQUIRED", "terms.pickup"}}},
-		"no rates":         {Terms{Path: Direct, Delivery: true, Payments: []Rule{{Method: "cash", Timing: Receipt, Fulfillments: []string{Delivery}}}}, []Issue{{"DELIVERY_RATES_REQUIRED", "terms.delivery"}}},
-		"quote":            {Terms{Path: Quote, Consultation: true}, nil},
-		"quote alone":      {Terms{Path: Quote}, []Issue{{"CONSULTATION_REQUIRED", "terms.consultation"}}},
-		"cash first":       {Terms{Path: Direct, Pickup: true, Payments: []Rule{{Method: "cash", Timing: Full, Fulfillments: pickup}}}, []Issue{{"TIMING_NOT_SUPPORTED", "terms.payments[0].timing"}}},
-		"transfer later":   {Terms{Path: Direct, Pickup: true, Payments: []Rule{{Method: "transfer", Timing: Receipt, Fulfillments: pickup}}}, []Issue{{"TIMING_NOT_SUPPORTED", "terms.payments[0].timing"}}},
-		"click":            {Terms{Path: Direct, Pickup: true, Payments: []Rule{{Method: "click", Timing: Full, Fulfillments: pickup}}}, []Issue{{"PROVIDER_UNAVAILABLE", "terms.payments[0].method"}}},
-		"twice":            {Terms{Path: Direct, Pickup: true, Payments: []Rule{cash, cash}}, []Issue{{"DUPLICATE_RULE", "terms.payments[1].fulfillments"}}},
-		"percent":          {advance(number(99), nil), nil},
-		"amount":           {advance(nil, number(1)), nil},
-		"no advance":       {advance(nil, nil), []Issue{{"INVALID_ADVANCE", "terms.payments[0].percent"}}},
-		"both":             {advance(number(1), number(1)), []Issue{{"INVALID_ADVANCE", "terms.payments[0].percent"}}},
-		"whole percent":    {advance(number(100), nil), []Issue{{"INVALID_ADVANCE", "terms.payments[0].percent"}}},
-		"percent for cash": {Terms{Path: Direct, Pickup: true, Payments: []Rule{{Method: "cash", Timing: Receipt, Percent: number(5), Fulfillments: pickup}}}, []Issue{{"INVALID_ADVANCE", "terms.payments[0].percent"}}},
+		"empty":               {Terms{}, []Issue{{"PATH_REQUIRED", "terms.path"}, {"FULFILLMENT_REQUIRED", "terms.pickup"}}, facts{point: true}},
+		"cash":                {Terms{Path: Direct, Pickup: true, Payments: []Rule{cash}}, nil, facts{point: true}},
+		"no point":            {Terms{Path: Direct, Pickup: true, Payments: []Rule{cash}}, []Issue{{"PICKUP_POINT_REQUIRED", "terms.pickup"}}, facts{}},
+		"no price":            {Terms{Path: Direct, Pickup: true, Payments: []Rule{cash}}, []Issue{{"PRICE_REQUIRED", "terms.path"}}, facts{point: true, unpriced: true}},
+		"quote without price": {Terms{Path: Quote, Consultation: true}, nil, facts{unpriced: true}},
+		"no payment":          {Terms{Path: Direct, Pickup: true}, []Issue{{"PAYMENT_REQUIRED", "terms.pickup"}}, facts{point: true}},
+		"no rates":            {Terms{Path: Direct, Delivery: true, Payments: []Rule{{Method: "cash", Timing: Receipt, Fulfillments: []string{Delivery}}}}, []Issue{{"DELIVERY_RATES_REQUIRED", "terms.delivery"}}, facts{point: true}},
+		"quote":               {Terms{Path: Quote, Consultation: true}, nil, facts{point: true}},
+		"quote alone":         {Terms{Path: Quote}, []Issue{{"CONSULTATION_REQUIRED", "terms.consultation"}}, facts{point: true}},
+		"cash first":          {Terms{Path: Direct, Pickup: true, Payments: []Rule{{Method: "cash", Timing: Full, Fulfillments: pickup}}}, []Issue{{"TIMING_NOT_SUPPORTED", "terms.payments[0].timing"}}, facts{point: true}},
+		"transfer later":      {Terms{Path: Direct, Pickup: true, Payments: []Rule{{Method: "transfer", Timing: Receipt, Fulfillments: pickup}}}, []Issue{{"TIMING_NOT_SUPPORTED", "terms.payments[0].timing"}}, facts{point: true}},
+		"click":               {Terms{Path: Direct, Pickup: true, Payments: []Rule{{Method: "click", Timing: Full, Fulfillments: pickup}}}, []Issue{{"PROVIDER_UNAVAILABLE", "terms.payments[0].method"}}, facts{point: true}},
+		"twice":               {Terms{Path: Direct, Pickup: true, Payments: []Rule{cash, cash}}, []Issue{{"DUPLICATE_RULE", "terms.payments[1].fulfillments"}}, facts{point: true}},
+		"percent":             {advance(number(99), nil), nil, facts{point: true}},
+		"amount":              {advance(nil, number(1)), nil, facts{point: true}},
+		"no advance":          {advance(nil, nil), []Issue{{"INVALID_ADVANCE", "terms.payments[0].percent"}}, facts{point: true}},
+		"both":                {advance(number(1), number(1)), []Issue{{"INVALID_ADVANCE", "terms.payments[0].percent"}}, facts{point: true}},
+		"whole percent":       {advance(number(100), nil), []Issue{{"INVALID_ADVANCE", "terms.payments[0].percent"}}, facts{point: true}},
+		"percent for cash":    {Terms{Path: Direct, Pickup: true, Payments: []Rule{{Method: "cash", Timing: Receipt, Percent: number(5), Fulfillments: pickup}}}, []Issue{{"INVALID_ADVANCE", "terms.payments[0].percent"}}, facts{point: true}},
 	} {
-		if got := c.terms.issues(methods, false); !slices.Equal(got, c.want) {
+		if got := c.terms.issues(methods, c.has); !slices.Equal(got, c.want) {
 			t.Errorf("%s: got %v, want %v", name, got, c.want)
 		}
 	}

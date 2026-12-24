@@ -356,7 +356,12 @@ export function OrderStatus({
 	ru,
 	go,
 	shopName,
-}: Common & { shopName?: string }) {
+	point,
+}: Common & {
+	shopName?: string;
+	/** Address and hours of a pickup. */
+	point?: string;
+}) {
 	const [id] = useState(openedOrder);
 	const [order, setOrder] = useState(() => keptOrders.get(id));
 	const [error, setError] = useState<BuyerError>();
@@ -420,7 +425,7 @@ export function OrderStatus({
 		);
 	const transfer =
 		order.payment?.method === "transfer" ? order.payment : undefined;
-	const place = order.delivery ? order.address : shopName;
+	const place = order.delivery ? order.address : point || shopName;
 	return (
 		<>
 			{error && (
@@ -512,7 +517,11 @@ export function OrderStatus({
 										? "Самовывоз"
 										: "Olib ketish"}
 							</div>
-							{place && <div className="text-sm text-muted">{place}</div>}
+							{place && (
+								<div className="text-sm whitespace-pre-line text-muted">
+									{place}
+								</div>
+							)}
 							{order.location && order.location.status !== "unconfirmed" && (
 								<div className="text-sm text-muted">
 									{ru ? "Точка на карте отмечена" : "Xaritada belgilangan"}

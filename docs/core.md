@@ -114,7 +114,7 @@ Ustuvorlik pastdan yuqoriga — tizim standarti → biznes shablonidan olingan b
 | Kalit | Zarur parametr | Qoidasi |
 |---|---|---|
 | stock | warehouse_id, birlik | Qoldiq yetmasa bron rad etiladi |
-| variants | option va qiymatlar | Faqat mavjud kombinatsiya sotiladi |
+| variants | option va qiymatlar | Faqat mavjud va faol kombinatsiya sotiladi. Sotuvdan olingan variantning qoldig‘i va buyurtmalari saqlanadi |
 | made_to_order | preparation_duration | Tayyorlash sanasi hisoblanadi |
 | scheduled | timezone, slot, capacity_unit | Bo‘sh joy tranzaksiyada qayta tekshiriladi |
 | quotation | valid_until, version | Faqat amaldagi qabul qilingan taklifdan checkout |

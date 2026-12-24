@@ -320,6 +320,13 @@ components:
         zones:
           type: array
           items: {type: object, required: [zone, fee_minor], properties: {zone: {type: string}, fee_minor: {type: string}}}
+        pickup_point:
+          type: [object, 'null']
+          description: Where and when the buyer takes the order. Null for a delivery. The texts are empty until the store saves them
+          required: [address, hours]
+          properties:
+            address: {type: string, example: 'Toshkent, Chilonzor 9, 12-uy'}
+            hours: {type: string, example: 'Har kuni 9:00–20:00'}
     PaymentOption:
       type: object
       required: [option_id, type, name, price_minor, currency, required_fields, expires_at, due_minor, instruction, details]

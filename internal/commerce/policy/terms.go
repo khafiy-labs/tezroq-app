@@ -125,9 +125,17 @@ func (t *Terms) invalid() string {
 	return ""
 }
 
+// facts are the parts of the store that the terms need.
+type facts struct {
+	// delivers means delivery rates, and point means a pickup address with hours.
+	delivers, point bool
+	// unpriced means that buyers see a product without a price.
+	unpriced bool
+}
+
 // issues compares the terms with what the store can do now. The order of a
 // quote gets its delivery and payment later, so a quote store can omit them.
-func (t Terms) issues(methods []payment.Method, delivers bool) []Issue {
+func (t Terms) issues(methods []payment.Method, has facts) []Issue {
 	out := []Issue{}
 	add := func(code, path string) { out = append(out, Issue{code, "terms." + path}) }
 	switch {
@@ -135,11 +143,16 @@ func (t Terms) issues(methods []payment.Method, delivers bool) []Issue {
 		add("PATH_REQUIRED", "path")
 	case t.Path == Quote && !t.Consultation:
 		add("CONSULTATION_REQUIRED", "consultation")
+	case t.Path == Direct && has.unpriced:
+		add("PRICE_REQUIRED", "path")
 	}
 	if !t.Pickup && !t.Delivery && t.Path != Quote {
 		add("FULFILLMENT_REQUIRED", "pickup")
 	}
-	if t.Delivery && !delivers {
+	if t.Pickup && !has.point {
+		add("PICKUP_POINT_REQUIRED", "pickup")
+	}
+	if t.Delivery && !has.delivers {
 		add("DELIVERY_RATES_REQUIRED", "delivery")
 	}
 	used := map[string]bool{}

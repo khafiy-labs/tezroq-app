@@ -119,14 +119,14 @@ func search(ctx context.Context, tx pgx.Tx, org, shop string, q Search, seller, 
  WHERE (m.organization_id,m.store_id,m.product_id)=(p.organization_id,p.store_id,p.id) ORDER BY m.id LIMIT 1) END,
  price.sku,price.variants,stock.available::text
  FROM tezroq.products p LEFT JOIN LATERAL (
- SELECT min(v.price_minor) AS low,max(v.price_minor) AS high,(array_agg(v.sku ORDER BY v.id))[1] AS sku,count(*)::int AS variants FROM tezroq.variants v
+ SELECT min(v.price_minor) FILTER (WHERE v.active) AS low,max(v.price_minor) FILTER (WHERE v.active) AS high,(array_agg(v.sku ORDER BY v.id))[1] AS sku,count(*)::int AS variants FROM tezroq.variants v
  WHERE $10 AND (v.organization_id,v.store_id,v.product_id)=(p.organization_id,p.store_id,p.id)
  ) price ON true
  LEFT JOIN LATERAL (
  SELECT coalesce(sum(x.available),0) AS available,min(x.available) AS least FROM (
  SELECT coalesce(sum(b.on_hand-b.reserved),0) AS available FROM tezroq.variants v
  LEFT JOIN tezroq.stock_balances b ON (b.organization_id,b.store_id,b.variant_id)=(v.organization_id,v.store_id,v.id)
- WHERE (v.organization_id,v.store_id,v.product_id)=(p.organization_id,p.store_id,p.id) GROUP BY v.id) x
+ WHERE (v.organization_id,v.store_id,v.product_id)=(p.organization_id,p.store_id,p.id) AND v.active GROUP BY v.id) x
  ) stock ON $11
  WHERE organization_id=$1 AND store_id=$2
  AND ($3::text='' OR status=$3)

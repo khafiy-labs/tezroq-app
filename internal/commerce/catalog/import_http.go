@@ -206,6 +206,9 @@ func (a Writer) applyImport(ctx context.Context, p importPreview, mode, category
 			v := p.Current[i].Variant
 			if row.Price != nil {
 				_, err := a.tx.Exec(ctx, "UPDATE tezroq.variants SET price_minor=$1 WHERE organization_id=$2 AND store_id=$3 AND id=$4", row.Price, a.org, a.shop, v)
+				if err == nil {
+					err = a.priced(ctx, nil, &v)
+				}
 				if err != nil {
 					return err
 				}

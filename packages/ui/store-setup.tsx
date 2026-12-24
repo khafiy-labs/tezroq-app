@@ -73,7 +73,8 @@ const preparations: Choice<NonNullable<Answers["preparation"]>>[] = [
 	},
 	{ value: "both", label: ["Ikkalasi ham", "И то, и другое"] },
 ];
-const purchases: Choice<NonNullable<Answers["purchase"]>>[] = [
+export type Purchase = NonNullable<Answers["purchase"]>;
+export const purchases: Choice<Purchase>[] = [
 	{
 		value: "self",
 		label: ["O‘zi rasmiylashtiradi", "Оформляет сам"],
@@ -112,13 +113,13 @@ const summaries: Record<NonNullable<Answers["purchase"]>, Text> = {
 };
 /** Panel pages that the owner needs first. */
 const firstPages: Record<NonNullable<Answers["purchase"]>, string[]> = {
-	self: ["products", "payments", "bot"],
+	self: ["products", "terms", "bot"],
 	quote: ["products", "bot", "messages"],
-	both: ["products", "payments", "bot", "messages"],
+	both: ["products", "terms", "bot", "messages"],
 };
 const actions: Record<string, [path: string, ...Text]> = {
 	products: ["/products/new", "Mahsulot qo‘shish", "Добавить товар"],
-	payments: ["/payments", "To‘lov usullari", "Способы оплаты"],
+	terms: ["/terms", "Savdo shartlari", "Условия продажи"],
 	bot: ["/bot", "Telegram botni ulash", "Подключить Telegram-бота"],
 	messages: ["/messages", "Xabarlar", "Сообщения"],
 };
@@ -152,6 +153,16 @@ const featureChoices: Record<Feature, Choice<boolean>[]> = {
 
 const setupKey = (id: string) => ["store-setup", id];
 const setupPath = (id: string) => `stores/${encodeURIComponent(id)}/setup`;
+/** The first questions of a store and their answers. */
+export function useSetup(id: string, enabled: boolean) {
+	return useQuery({
+		queryKey: setupKey(id),
+		queryFn: ({ signal }) => request<Setup>(setupPath(id), { signal }),
+		enabled,
+		// The answers of another device must not replace the open form.
+		refetchOnWindowFocus: false,
+	});
+}
 const send = (method: string, body: unknown, headers?: HeadersInit) => ({
 	method,
 	headers: { "Content-Type": "application/json", ...headers },
@@ -182,7 +193,7 @@ function problem(error: Error, ru: boolean): string {
 	);
 }
 
-function Choices<T extends string | boolean>({
+export function Choices<T extends string | boolean>({
 	legend,
 	name,
 	choices,
@@ -277,13 +288,7 @@ export function StoreSetup({
 	ru: boolean;
 }) {
 	const id = store?.store_id ?? "";
-	const query = useQuery({
-		queryKey: setupKey(id),
-		queryFn: ({ signal }) => request<Setup>(setupPath(id), { signal }),
-		enabled: !!id,
-		// The answers of another device must not replace this screen.
-		refetchOnWindowFocus: false,
-	});
+	const query = useSetup(id, !!id);
 	useLoading(!!id && query.isPending);
 	if (!store) return <Screens employee={employee} ru={ru} />;
 	if (query.error && !query.data)

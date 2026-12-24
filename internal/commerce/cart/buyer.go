@@ -336,7 +336,7 @@ func shopOffer(ctx context.Context, t pgx.Tx, shop store.Shop) (offer, error) {
 	if err != nil {
 		return offer{}, err
 	}
-	return loadOffer(ctx, t, Scope{shop.OrganizationID, shop.StoreID, shop.Currency}, row.DeliveryRates, row.Delivers)
+	return loadOffer(ctx, t, Scope{shop.OrganizationID, shop.StoreID, shop.Currency}, row)
 }
 
 // lockBuyer serializes the checkouts and the profile changes of one account.

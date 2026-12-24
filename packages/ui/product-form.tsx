@@ -16,6 +16,7 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
+import { canOpen } from "./admin";
 import { Button, buttonVariants } from "./button";
 import { CategoryDialog, categoryPaths, useCategories } from "./categories";
 import { cn } from "./cn";
@@ -30,6 +31,7 @@ import {
 import { groupMoney, moneyText, parseMoney, parseQuantity } from "./format";
 import { ImageQueue } from "./image-queue";
 import { useLeaveQuestion } from "./leave";
+import { useLoading } from "./loader";
 import { ProductActions, useReopen } from "./product-actions";
 import { ProductImages, readyImages, uploadNote } from "./product-images";
 import {
@@ -57,16 +59,23 @@ import {
 	toValues,
 	type Values,
 } from "./product-values";
-import { ProductVariants, rowError, rowErrors } from "./product-variant-fields";
+import {
+	attributeNames,
+	ProductVariants,
+	rowError,
+	rowErrors,
+} from "./product-variant-fields";
 import {
 	repeatedSkus,
 	usedAttributes,
 	type VariantRow,
 } from "./product-variants";
 import { ProductBadge, type ProductStatus } from "./products";
+import { useSalesPolicy } from "./sales-policy";
 import { ApiError, request, type Store, useOnline } from "./session";
 import { useProductLink } from "./settings";
 import { LockedNotice, Notice, OfflineBanner } from "./states";
+import { useSetup } from "./store-setup";
 import { useClosingConfirmation } from "./telegram";
 
 export const uz = {
@@ -167,8 +176,10 @@ export const uz = {
 	needValue: "Kamida bitta qiymat qo‘shing",
 	needVariant: "Kamida bitta variantni yoqing",
 	sameAttribute: "Bu nomli xususiyat bor",
-	variantUsed:
-		"Variantda qoldiq yoki buyurtma bor, uni olib tashlab bo‘lmaydi. Qayta yoqing",
+	needPrice: "Narxni kiriting. Narxi yo‘q mahsulot e’longa chiqmaydi",
+	agreedPrice: "Ixtiyoriy. Narxni xaridor bilan kelishasiz",
+	noPriceYet: "Narx kelishiladigan bo‘lsa, mahsulot qoralama bo‘lib turadi.",
+	openTerms: "Savdo shartlarini ochish",
 	fix: (count: number) => `${count} ta maydonni tuzating`,
 	partial: "Mahsulot qoralama bo‘lib saqlandi, lekin qolgani yozilmadi.",
 	kept: "Yozganlaringiz shu sahifada turibdi.",
@@ -308,8 +319,10 @@ export const ru: typeof uz = {
 	needValue: "Добавьте хотя бы одно значение",
 	needVariant: "Включите хотя бы один вариант",
 	sameAttribute: "Свойство с таким названием уже есть",
-	variantUsed:
-		"У варианта есть остаток или заказ, его нельзя удалить. Включите его снова",
+	needPrice: "Укажите цену. Без цены товар не попадёт на витрину",
+	agreedPrice: "Необязательно. Цену вы согласуете с покупателем",
+	noPriceYet: "Если цена договорная, товар останется черновиком.",
+	openTerms: "Открыть условия продажи",
 	fix: (count) => `Исправьте поля: ${count}`,
 	partial: "Товар сохранён как черновик, но остальное не записано.",
 	kept: "Введённые данные остались на странице.",
@@ -494,7 +507,7 @@ export function failure(error: unknown, t: Copy) {
 	if (error.status === 0) return t.offline;
 	if (error.code === "SKU_TAKEN") return t.skuTaken;
 	if (error.status === 404) return t.gone;
-	if (error.code === "VARIANT_USED") return t.variantUsed;
+	if (error.code === "PRICE_REQUIRED") return t.needPrice;
 	if (error.code === "UNUSUAL_VARIANTS") return t.unusual;
 	if (error.code === "PRODUCT_LIMIT") return t.limit;
 	if (error.status === 403) return t.forbidden;
@@ -603,6 +616,24 @@ export function NoInternet({ t }: { t: Copy }) {
 		</div>
 	);
 }
+/** Opens the variants at once for an owner who asked for them in the first questions. */
+export function NewProduct({ store, ru }: { store: Store; ru: boolean }) {
+	const asked = store.setup === "done";
+	const setup = useSetup(store.store_id, asked);
+	useLoading(asked && setup.isPending);
+	const [key] = useState(() => crypto.randomUUID());
+	if (asked && setup.isPending) return null;
+	const on = !!setup.data?.answers.variants;
+	const blank = {
+		...empty,
+		variants: {
+			on,
+			attributes: on ? [{ key, name: attributeNames(ru)[0], values: [] }] : [],
+			edits: {},
+		},
+	};
+	return <ProductForm store={store} ru={ru} blank={blank} />;
+}
 /**
  * Creates a product, with or without variants, as a draft or published. With
  * `product` it changes a saved product, and `initial` is that product as a form.
@@ -612,11 +643,14 @@ export function ProductForm({
 	ru: russian,
 	product,
 	initial,
+	blank = empty,
 }: {
 	store: Store;
 	ru: boolean;
 	product?: Detail;
 	initial?: Values;
+	/** The form of a new product before the first edit. */
+	blank?: Values;
 }) {
 	const t = russian ? ru : uz;
 	const root = `stores/${encodeURIComponent(store.store_id)}/`;
@@ -631,8 +665,11 @@ export function ProductForm({
 	const categories = useCategories(store, canWrite);
 	const warehouses = useWarehouses(store, canWrite && canStock);
 	const onHand = useStock(store, product?.id);
+	const policy = useSalesPolicy(store, canWrite);
+	/** The seller and the buyer agree the price later. An older server has no policy. */
+	const agreed = policy.data?.active?.terms.path === "quote";
 	const online = useOnline();
-	const [typed, setTyped] = useState<Values>(initial ?? empty);
+	const [typed, setTyped] = useState<Values>(initial ?? blank);
 	const [save] = useState(() => new ProductSave(store.store_id, product));
 	const shopLink = useProductLink(
 		store,
@@ -709,13 +746,32 @@ export function ProductForm({
 				errors[rowError.sku(row.key)] = t.skuTaken;
 		}
 	} else if (takenSku && typed.sku.trim() === takenSku) errors.sku = t.skuTaken;
+	const savedKeys = new Map(
+		save.variants.map((variant) => [
+			combinationKey(savedOptions(variant)),
+			variant,
+		]),
+	);
+	const onSale = (options: Record<string, string>) => {
+		const variant = savedKeys.get(combinationKey(options));
+		return variant?.active === false ? undefined : variant;
+	};
+	const priced = draft.variants.map(({ price }) => Number(price) > 0);
+	// An old product without a price stays editable, but nothing new goes on sale without one.
+	if (save.status === "published" && !agreed && !policy.isPending) {
+		const live = rows.filter(({ on }) => on);
+		for (const [at, { price, options }] of draft.variants.entries())
+			if (!priced[at] && (price !== undefined || !onSale(options)))
+				errors[withVariants ? rowError.price(live[at].key) : "price"] ??=
+					t.needPrice;
+	}
 	// A repeated or a taken SKU shows at once, the other errors after a save.
 	const error = (key: string) =>
 		showErrors || errors[key] === t.skuRepeated || errors[key] === t.skuTaken
 			? errors[key]
 			: undefined;
 	const dirty =
-		!sameValues(typed, saved ?? empty) ||
+		!sameValues(typed, saved ?? blank) ||
 		[...draft.images].sort().join() !== [...savedImages].sort().join();
 	/** Leaving loses something. An upload is not a part of the product yet. */
 	const unsaved = dirty || !!uploading;
@@ -757,11 +813,14 @@ export function ProductForm({
 		...(withVariants
 			? [[t.variants, draft.variants.length > 0] as [string, boolean]]
 			: []),
-		[
-			t.price,
-			draft.variants.length > 0 &&
-				draft.variants.every(({ price }) => price !== undefined),
-		],
+		...(agreed
+			? []
+			: [
+					[t.price, priced.length > 0 && priced.every(Boolean)] as [
+						string,
+						boolean,
+					],
+				]),
 	];
 	const ready = needed.every(([, ok]) => ok);
 
@@ -872,7 +931,7 @@ export function ProductForm({
 			if (product.status === "archived") return await reopen(product.id);
 			const fresh = toValues(product);
 			if (!fresh) return setProblem(new ApiError(422, "UNUSUAL_VARIANTS"));
-			const before = saved ?? empty;
+			const before = saved ?? blank;
 			setRefreshed({ before, typed, fresh });
 			setTyped(mergeValues(before, typed, fresh));
 			setSaved(fresh);
@@ -1077,22 +1136,14 @@ export function ProductForm({
 		);
 	}
 	const paths = categoryPaths(categories.data ?? []);
-	const savedKeys = new Map(
-		save.variants.map((variant) => [
-			combinationKey(savedOptions(variant)),
-			variant,
-		]),
-	);
-	const plain = savedKeys.get(combinationKey({}));
+	const plain = onSale({});
 	const hasTable = !!product && savedKeys.size > 0 && !plain;
 	const removed = !product
 		? []
 		: plain
 			? [plain.sku]
 			: rows
-					.filter(
-						({ on, options }) => !on && savedKeys.has(combinationKey(options)),
-					)
+					.filter(({ on, options }) => !on && onSale(options))
 					.map(({ name }) => name);
 	const missing = needed.filter(([, ok]) => !ok).map(([label]) => label);
 	const note = saving
@@ -1373,7 +1424,11 @@ export function ProductForm({
 								<FormField
 									label={withVariants ? t.sharedPrice : t.price}
 									hint={
-										withVariants ? t.sharedPriceHint : t.priceHint(unit || "…")
+										agreed
+											? t.agreedPrice
+											: withVariants
+												? t.sharedPriceHint
+												: t.priceHint(unit || "…")
 									}
 									error={error("price")}
 								>
@@ -1441,6 +1496,19 @@ export function ProductForm({
 									</div>
 								)}
 							</div>
+							{!isLive && !agreed && !priced.every(Boolean) && (
+								<p className="m-0 type-small text-muted">
+									{t.noPriceYet}
+									{canOpen("terms", store.permissions) && (
+										<>
+											{" "}
+											<Link to="/terms" className="text-link">
+												{t.openTerms}
+											</Link>
+										</>
+									)}
+								</p>
+							)}
 						</Card>
 
 						{product && (

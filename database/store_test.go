@@ -194,7 +194,11 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 		product := api("GET", item, "", 200)
 		match = product["version"].(string)
 		call("GET", "/api/v1/shop/alpha/"+item, "", "", "", 404)
+		api("PATCH", item, `{"status":"published"}`, 409)
+		exec("UPDATE tezroq.variants SET price_minor=100 WHERE product_id=$1", id)
 		api("PATCH", item, `{"status":"published"}`, 200)
+		// A product that was published before the price rule stays in the store.
+		exec("UPDATE tezroq.variants SET price_minor=NULL WHERE product_id=$1", id)
 		api("PATCH", item, `{"status":"archived"}`, 409)
 		pub := call("GET", "/api/v1/shop/alpha/"+item, "", "", "", 200)
 		if pub["status"] != nil || pub["cost"] != nil {

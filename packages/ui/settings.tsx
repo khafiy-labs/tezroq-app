@@ -31,6 +31,12 @@ const headings: Record<string, [string, string, string, string]> = {
 		"Xaridor Telegramda ko‘radigan vitrinani shu yerda sozlaysiz.",
 		"Настройте витрину, которую покупатель видит в Telegram.",
 	],
+	terms: [
+		"Savdo shartlari",
+		"Условия продажи",
+		"Xaridor qanday buyurtma berishi, olishi va to‘lashini shu yerda belgilaysiz.",
+		"Укажите, как покупатель заказывает, получает и оплачивает.",
+	],
 	payments: [
 		"To‘lov usullari",
 		"Способы оплаты",
@@ -214,6 +220,9 @@ export const storefrontDefaults = {
 	description: "",
 	layout: "grid" as "grid" | "list",
 	comment: false,
+	/** Where and when buyers take their orders. */
+	pickup_address: "",
+	pickup_hours: "",
 };
 export type Storefront = typeof storefrontDefaults;
 type Settings = {

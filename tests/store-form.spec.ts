@@ -225,6 +225,8 @@ test("upload a logo and describe the store", async ({ page }) => {
 				description: "Bolalar kiyimi",
 				layout: "grid",
 				comment: false,
+				pickup_address: "",
+				pickup_hours: "",
 			},
 		},
 	});

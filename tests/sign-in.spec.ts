@@ -654,12 +654,14 @@ test("the settings have the staff, the payments, the design and the bot as tabs"
 	await expect(tabs.getByRole("link")).toHaveText([
 		"Do‘kon",
 		"Xodimlar",
+		"Savdo shartlari",
 		"To‘lov usullari",
 		"Do‘kon dizayni",
 		"Telegram bot",
 	]);
 	for (const [name, path] of [
 		["Xodimlar", "staff"],
+		["Savdo shartlari", "terms"],
 		["To‘lov usullari", "payments"],
 		["Do‘kon dizayni", "design"],
 		["Telegram bot", "bot"],

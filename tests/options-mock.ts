@@ -13,6 +13,7 @@ export const pickup = {
 	type: "pickup",
 	free_from_minor: "0",
 	zones: [],
+	pickup_point: { address: "Chilonzor 9, 12-uy", hours: "Har kuni 9:00–20:00" },
 };
 /** Delivery with a fee for each zone. */
 export const delivery = (zones: Record<string, string>) => ({
@@ -25,6 +26,7 @@ export const delivery = (zones: Record<string, string>) => ({
 		zone,
 		fee_minor,
 	})),
+	pickup_point: null,
 });
 export const cash = {
 	...option("bbbbbbbb-0000-5000-8000-000000000001", "Naqd pul"),

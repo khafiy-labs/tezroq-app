@@ -53,22 +53,35 @@ type storefront struct {
 	Layout string `json:"layout,omitempty"`
 	// Comment shows an optional comment field in the order form.
 	Comment bool `json:"comment,omitempty"`
+	// PickupAddress and PickupHours are where and when buyers take their orders.
+	PickupAddress string `json:"pickup_address,omitempty"`
+	PickupHours   string `json:"pickup_hours,omitempty"`
 }
 
-// maxDescription is the longest store description in characters.
-const maxDescription = 160
+// The longest texts in characters.
+const (
+	maxDescription   = 160
+	maxPickupAddress = 200
+	maxPickupHours   = 100
+)
+
+// line reports whether the text fits in one line of max characters.
+func line(text string, max int) bool {
+	return utf8.RuneCountInString(text) <= max && !strings.ContainsFunc(text, unicode.IsControl)
+}
 
 func (v storefront) valid() bool {
 	return colorPattern.MatchString(v.Color) && len(v.Logo) <= 512 && (v.Logo == "" || logoPattern.MatchString(v.Logo)) &&
 		(v.Product == "" || productPattern.MatchString(v.Product)) &&
 		(v.LogoMedia == "" || uuidPattern.MatchString(v.LogoMedia)) &&
-		utf8.RuneCountInString(v.Description) <= maxDescription && !strings.ContainsFunc(v.Description, unicode.IsControl) &&
+		line(v.Description, maxDescription) && line(v.PickupAddress, maxPickupAddress) && line(v.PickupHours, maxPickupHours) &&
 		(v.Layout == "" || v.Layout == "grid" || v.Layout == "list")
 }
 
 // options returns the fields that schema 1 did not have at first.
 func (v storefront) options() map[string]any {
-	return map[string]any{"logo_media": v.LogoMedia, "description": v.Description, "layout": v.layout(), "comment": v.Comment}
+	return map[string]any{"logo_media": v.LogoMedia, "description": v.Description, "layout": v.layout(), "comment": v.Comment,
+		"pickup_address": v.PickupAddress, "pickup_hours": v.PickupHours}
 }
 
 func (v storefront) layout() string {
@@ -186,8 +199,10 @@ func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		var logo string
-		if data.Storefront != nil {
-			logo = data.Storefront.LogoMedia
+		// A store without storefront settings is open.
+		open, point := true, false
+		if v := data.Storefront; v != nil {
+			logo, open, point = v.LogoMedia, v.Open, v.PickupAddress != "" && v.PickupHours != ""
 		}
 		var edit struct {
 			Expected *int64  `json:"expected_version"`
@@ -247,6 +262,15 @@ func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 					return nil, err
 				}
 			}
+			if v := data.Storefront; !open && (v == nil || v.Open) {
+				if err := ready(ctx, q, s); err != nil {
+					return nil, err
+				}
+			}
+			// Buyers with an order to collect still need the address.
+			if v := data.Storefront; edit.Layers != nil && point && (v == nil || v.PickupAddress == "" || v.PickupHours == "") {
+				return nil, invalidConfig("pickup_address")
+			}
 			// Competing edits of the same revision contend on the primary key.
 			version++
 			raw, err := json.Marshal(data)
@@ -285,6 +309,20 @@ func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 	// Signing can contact the object store, so it runs after the transaction.
 	out.(map[string]any)["logo_url"] = look.logoURL(r.Context(), h.Media, org, shop)
 	api.JSON(w, http.StatusOK, out)
+}
+
+// ready refuses to open a store that has nothing to sell or no terms of sale.
+func ready(ctx context.Context, q *dbsql.Queries, s *login.Seller) error {
+	has, err := q.GetOpening(ctx, dbsql.GetOpeningParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID})
+	switch {
+	case err != nil:
+		return err
+	case !has.HasProduct:
+		return &api.Error{Status: 422, Code: "STORE_NOT_READY", Field: "product"}
+	case !has.HasTerms:
+		return &api.Error{Status: 422, Code: "STORE_NOT_READY", Field: "sales_policy"}
+	}
+	return nil
 }
 
 // snapshot reads the plan and the latest revision under the active tenant.

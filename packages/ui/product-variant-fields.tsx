@@ -27,7 +27,7 @@ const uz = {
 		"Qoldiq omborga yozilgan. Xususiyatlar va qoldiqli variantlar o‘zgarmaydi",
 	fixed:
 		"Yaratilgan variantning rangi va o‘lchami o‘zgarmaydi. Uni o‘chirib, yangisini qo‘shing",
-	removed: (names: string) => `Saqlaganda o‘chiriladi: ${names}`,
+	removed: (names: string) => `Saqlaganda sotuvdan olinadi: ${names}`,
 	pricesSaved: (all: number, saved: number) =>
 		`Narxlar: ${all} tadan ${saved} tasi saqlandi`,
 	priceNotSaved: "Narx saqlanmadi",
@@ -59,7 +59,7 @@ const ru: typeof uz = {
 		"Остаток записан на склад. Свойства и варианты с остатком не меняются",
 	fixed:
 		"Цвет и размер созданного варианта не меняются. Удалите его и добавьте новый",
-	removed: (names) => `При сохранении удалятся: ${names}`,
+	removed: (names) => `При сохранении снимутся с продажи: ${names}`,
 	pricesSaved: (all, saved) => `Цены: сохранено ${saved} из ${all}`,
 	priceNotSaved: "Цена не сохранена",
 	names: ["Цвет", "Размер"],
@@ -93,6 +93,9 @@ const columnsNoStock =
 	"@2xl:grid-cols-[minmax(0,1.1fr)_minmax(0,2.3fr)_minmax(0,1.8fr)_minmax(0,1.5fr)]";
 const cellLabel = "@2xl:sr-only";
 const cellControl = cn(tap, "@2xl:mt-0 @2xl:px-2.5");
+
+/** Usual names of the attributes. */
+export const attributeNames = (russian: boolean) => (russian ? ru : uz).names;
 
 /** Error keys of one row. product-form.tsx fills them. */
 export const rowError = {

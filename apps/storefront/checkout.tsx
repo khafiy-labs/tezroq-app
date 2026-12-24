@@ -30,6 +30,11 @@ import {
 /** What the store offers for this way. Undefined also until the settings load. */
 export const wayOf = (store: Shop | undefined, type: "pickup" | "delivery") =>
 	store?.fulfillment_options.find((o) => o.type === type);
+/** Address and hours of a pickup. Empty until the store saves them. */
+export const pickupPoint = (store?: Shop) => {
+	const point = wayOf(store, "pickup")?.pickup_point;
+	return [point?.address, point?.hours].filter(Boolean).join("\n");
+};
 /** The store can stop a way after the buyer selects it, or offer only one. */
 export const delivers = (form: Form, store?: Shop) =>
 	store
@@ -307,6 +312,16 @@ export function Checkout({ basket, slug, ru, go, store }: Props) {
 							? "Магазин сейчас не доставляет заказы. Забрать заказ нужно самостоятельно."
 							: "Do‘kon hozir yetkazib bermaydi. Buyurtmani o‘zingiz olib ketasiz."}
 					</p>
+				)}
+				{!delivery && pickupPoint(store) && (
+					<div>
+						<div className={label}>
+							{ru ? "Где и когда забрать" : "Qayerdan va qachon olasiz"}
+						</div>
+						<p className="m-0 mt-1 text-[15px]/5.5 wrap-anywhere whitespace-pre-line text-muted">
+							{pickupPoint(store)}
+						</p>
+					</div>
 				)}
 				{delivery && !form.other && profile && (
 					<SavedAddresses

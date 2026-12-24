@@ -87,6 +87,6 @@ jobs:
           while read -r spec; do
             [[ "$spec" == *.yaml ]] || continue
             git show "$BASE:$spec" > "$RUNNER_TEMP/base.yaml"
-            # The ignore file names each approved break of KHA-139. Every other break fails.
+            # The ignore file names each approved break of KHA-139 and KHA-142. Every other break fails.
             oasdiff breaking "$RUNNER_TEMP/base.yaml" "$spec" --fail-on ERR --err-ignore contracts/oasdiff-ignore.txt
           done < "$RUNNER_TEMP/contracts"

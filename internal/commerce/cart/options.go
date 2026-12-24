@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/policy"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
@@ -34,6 +35,14 @@ type offer struct {
 	// delivers is false without rates. The fee is then unknown, and a zero fee
 	// would promise free delivery.
 	delivers bool
+	pickup   pickupPoint
+}
+
+// pickupPoint is where and when the buyer takes the order. A store that did not
+// save it has empty texts.
+type pickupPoint struct {
+	Address string `json:"address"`
+	Hours   string `json:"hours"`
 }
 
 // fulfillmentOption is one way to receive an order.
@@ -48,6 +57,8 @@ type fulfillmentOption struct {
 	Expires  *time.Time `json:"expires_at"`
 	FreeFrom int64      `json:"free_from_minor,string"`
 	Zones    []zoneFee  `json:"zones"`
+	// Point is null for a delivery.
+	Point *pickupPoint `json:"pickup_point"`
 }
 
 type zoneFee struct {
@@ -79,9 +90,9 @@ var optionNames = map[string]string{
 
 // loadOffer reads the active policy and the payment methods. The transaction
 // already has the tenant context of the store.
-func loadOffer(ctx context.Context, t pgx.Tx, scope Scope, rates []byte, delivers bool) (offer, error) {
-	o := offer{scope: scope, delivers: delivers}
-	err := json.Unmarshal(rates, &o.rates)
+func loadOffer(ctx context.Context, t pgx.Tx, scope Scope, settings dbsql.GetCheckoutStoreRow) (offer, error) {
+	o := offer{scope: scope, delivers: settings.Delivers, pickup: pickupPoint{settings.PickupAddress, settings.PickupHours}}
+	err := json.Unmarshal(settings.DeliveryRates, &o.rates)
 	if err != nil {
 		return o, err
 	}
@@ -107,6 +118,7 @@ func (o offer) fulfillments() []fulfillmentOption {
 	}
 	if o.policy.Offers(policy.Pickup) {
 		add(policy.Pickup, new(int64))
+		out[0].Point = &o.pickup
 	}
 	if !o.delivers || !o.policy.Offers(policy.Delivery) {
 		return out

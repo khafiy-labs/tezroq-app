@@ -41,6 +41,8 @@ export type SavedVariant = {
 	price_minor: string | null;
 	combination: string[];
 	extras: SavedExtras;
+	/** Buyers do not see a variant that is not active. An older server sends none. */
+	active?: boolean;
 };
 export type Detail = {
 	id: string;
@@ -245,7 +247,7 @@ type ProductPart = Pick<
 >;
 type VariantPart = Pick<
 	SavedVariant,
-	"sku" | "barcode" | "price_minor" | "extras"
+	"sku" | "barcode" | "price_minor" | "extras" | "active"
 >;
 /** One text for the list. The order has a meaning. */
 export function characteristicsKey(list: Characteristic[] = []) {
@@ -258,8 +260,15 @@ function productText(part: ProductPart) {
 		characteristicsKey(part.characteristics),
 	]);
 }
-function variantText({ sku, barcode, price_minor, extras }: VariantPart) {
+function variantText({
+	sku,
+	barcode,
+	price_minor,
+	extras,
+	active = true,
+}: VariantPart) {
 	return JSON.stringify([
+		active,
 		sku,
 		barcode ?? "",
 		price_minor,
@@ -492,10 +501,21 @@ export class ProductSave {
 		try {
 			await this.change("DELETE", `variants/${variant.id}`, variant.version);
 		} catch (error) {
-			if (error instanceof ApiError && error.status === 422)
-				throw new ApiError(422, "VARIANT_USED", [
-					{ path: "variant", value: savedKey(variant) },
-				]);
+			if (error instanceof ApiError && error.status === 422) {
+				// It has stock or orders, so it stays and buyers stop seeing it.
+				this.touched.set(
+					variant.id,
+					variantText({ ...variant, active: false }),
+				);
+				await this.change(
+					"PATCH",
+					`variants/${variant.id}`,
+					variant.version,
+					'{"active":false}',
+				);
+				variant.active = false;
+				return;
+			}
 			// An answer that was lost earlier leaves nothing to delete.
 			if (!(error instanceof ApiError && error.status === 404)) throw error;
 		}
@@ -513,7 +533,8 @@ export class ProductSave {
 		);
 		// Deletes go first, because another variant can take the SKU.
 		for (const variant of this.variants)
-			if (!wanted.has(savedKey(variant))) await this.deleteVariant(variant);
+			if (variant.active !== false && !wanted.has(savedKey(variant)))
+				await this.deleteVariant(variant);
 		const byKey = new Map(
 			this.variants.map((variant) => [savedKey(variant), variant]),
 		);
@@ -541,6 +562,7 @@ export class ProductSave {
 					`"barcode":${JSON.stringify(barcode)}`,
 				newPrice && `"price_minor":"${price}"`,
 				newExtras && `"extras":${extras}`,
+				variant.active === false && '"active":true',
 			].filter(Boolean);
 			if (!changes.length) continue;
 			// Without a connection the next requests fail too.
@@ -554,6 +576,7 @@ export class ProductSave {
 				barcode: barcode || null,
 				price_minor: price ?? variant.price_minor,
 				extras: newExtras ? extrasPart : variant.extras,
+				active: true,
 			};
 			this.touched.set(variant.id, variantText(part));
 			try {
