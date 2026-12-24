@@ -83,4 +83,9 @@ acceptance:
 	pnpm exec playwright test -c tests/playwright.config.ts
 	TEST_DATABASE_URL="postgres://postgres@$$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $$(docker compose -p $(COMPOSE_PROJECT) ps -q postgres))/postgres?sslmode=disable" go test -race -count=1 -v ./database ./apps/api
 	sh tests/health.sh
+	# The released program. Caddy 2.10.2 stops when a newer Go compiles it.
+	curl -fsSL --retry 3 -o .local-bin/caddy.tar.gz https://github.com/caddyserver/caddy/releases/download/v2.10.2/caddy_2.10.2_linux_amd64.tar.gz
+	echo "747df7ee74de188485157a383633a1a963fd9233b71fbb4a69ddcbcc589ce4e2cc82dacf5dbbe136cb51d17e14c59daeb5d9bc92487610b0f3b93680b2646546  .local-bin/caddy.tar.gz" | sha512sum -c
+	tar -xzf .local-bin/caddy.tar.gz -C .local-bin caddy
+	CADDY=.local-bin/caddy sh tests/caddy.sh
 endif

@@ -41,7 +41,7 @@ export const mapTiles =
 	import.meta.env.VITE_MAP_TILES_URL || "/maps/uzbekistan.pmtiles";
 
 let published: Promise<boolean> | undefined;
-/** False when this installation has no map file. A lost connection is no answer. */
+/** True only after the server proved that it has the map file. A failed request is repeated later. */
 function mapPublished() {
 	published ??= fetch(mapTiles, {
 		headers: { Range: "bytes=0-6" },
@@ -58,7 +58,7 @@ function mapPublished() {
 		})
 		.catch(() => {
 			published = undefined;
-			return true;
+			return false;
 		});
 	return published;
 }

@@ -1,5 +1,16 @@
-import { readFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { serveMap } from "../packages/ui/map-files";
 
 // The map file is a small part of Toshkent from OpenStreetMap (docs/maps.md).
 // The people, the addresses and the positions are not real. Real phones are a
@@ -578,6 +589,15 @@ test("an installation without the map file has no map button", async ({
 	expect(state.orders[0].delivery).not.toHaveProperty("location");
 });
 
+test("a failed check of the map file shows no map button", async ({ page }) => {
+	const state = await shop(page, { version: "8.0" });
+	state.map = "lost";
+	await checkout(page);
+	await expect.poll(() => state.ranges.length).toBeGreaterThan(0);
+	await page.waitForTimeout(100);
+	await expect(button(page, "Xaritada belgilash")).toHaveCount(0);
+});
+
 test("a pickup sends no point", async ({ page }) => {
 	const state = await shop(page, {
 		version: "8.0",
@@ -651,6 +671,127 @@ test("the point follows the address and the recipient", async ({ page }) => {
 		zone: "Markaz",
 	});
 	expect(state.orders[0]).not.toHaveProperty("save");
+});
+
+test("two recipients with one name keep their own points", async ({ page }) => {
+	const person = (phone: string, location: object | null) => ({
+		name: "Ona",
+		phone,
+		address: "Vodiy 7",
+		zone: "Markaz",
+		location,
+	});
+	const state = await shop(
+		page,
+		{ version: "8.0" },
+		{
+			saved: true,
+			recipients: [
+				person("+998901115566", { ...home, source: "manual" }),
+				person("+998907778899", { ...here, source: "manual" }),
+				person("+998903332211", null),
+			],
+		},
+	);
+	await checkout(page, "");
+	await page.getByText("Boshqa odam qabul qiladi").click();
+	const phone = page.getByLabel("Telefon").last();
+	const use = button(page, "Saqlangan nuqtani ishlatish");
+	const changed = page.getByText("Qabul qiluvchi o‘zgardi.");
+	await button(page, "Ona, +998901115566").click();
+	await expect(marked(page)).toBeVisible();
+	// Another phone is another person. The point of the first one is not valid.
+	await phone.fill("90 333 22 11");
+	await expect(changed).toBeVisible();
+	await expect(marked(page)).toHaveCount(0);
+	await expect(use).toHaveCount(0);
+	// The second person has an own point, which waits for a tap.
+	await phone.fill("90 777 88 99");
+	await expect(changed).toBeVisible();
+	await use.click();
+	await expect(marked(page)).toBeVisible();
+	await order(page);
+	expect(state.orders[0]).toMatchObject({
+		recipient: { name: "Ona" },
+		delivery: {
+			address: "Vodiy 7",
+			location: { ...here, source: "manual", confirmed: true },
+		},
+	});
+	expect(JSON.stringify(state.orders[0])).not.toContain(String(home.lat));
+});
+
+test("the point of a saved recipient never goes to another phone", async ({
+	page,
+}) => {
+	const state = await shop(
+		page,
+		{ version: "8.0" },
+		{
+			saved: true,
+			recipients: [
+				{
+					name: "Ona",
+					phone: "+998901115566",
+					address: "Vodiy 7",
+					zone: "Markaz",
+					location: { ...home, source: "manual" },
+				},
+			],
+		},
+	);
+	await checkout(page, "");
+	await page.getByText("Boshqa odam qabul qiladi").click();
+	await button(page, "Ona, +998901115566").click();
+	await page.getByLabel("Telefon").last().fill("907778899");
+	await order(page);
+	expect(state.orders[0].delivery).toEqual({
+		address: "Vodiy 7",
+		zone: "Markaz",
+	});
+});
+
+test("the development server gives only valid parts of the map file", async () => {
+	const root = mkdtempSync(join(tmpdir(), "map-"));
+	const file = join(root, "uzbekistan.pmtiles");
+	const server = createServer((request, response) =>
+		serveMap(file, request, response),
+	);
+	await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+	const { port } = server.address() as AddressInfo;
+	const get = async (path: string, range = "", method = "GET") => {
+		const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+			method,
+			headers: range ? { Range: range } : {},
+		});
+		return [response.status, await response.text()];
+	};
+	try {
+		expect(await get("/uzbekistan.pmtiles", "bytes=0-6")).toEqual([404, ""]);
+		mkdirSync(file);
+		expect(await get("/uzbekistan.pmtiles", "bytes=0-6")).toEqual([404, ""]);
+		rmSync(file, { recursive: true });
+		writeFileSync(file, "PMTiles-data");
+		writeFileSync(join(root, "secret.txt"), "secret");
+		expect(await get("/uzbekistan.pmtiles", "bytes=0-6")).toEqual([
+			206,
+			"PMTiles",
+		]);
+		expect(await get("/uzbekistan.pmtiles", "bytes=8-99")).toEqual([
+			206,
+			"data",
+		]);
+		for (const range of ["", "bytes=6-2", "bytes=12-", "bytes=a-b"])
+			expect(await get("/uzbekistan.pmtiles", range), range).toEqual([416, ""]);
+		for (const path of ["/", "/secret.txt", "/x/uzbekistan.pmtiles", "/%zz"])
+			expect(await get(path, "bytes=0-6"), path).toEqual([404, ""]);
+		expect((await get("/uzbekistan.pmtiles", "bytes=0-6", "POST"))[0]).toBe(
+			405,
+		);
+	} finally {
+		server.close();
+		rmSync(root, { recursive: true });
+	}
 });
 
 test("a point before the text belongs to the text that comes next", async ({

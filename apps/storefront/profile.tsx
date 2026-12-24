@@ -3,7 +3,8 @@ import type { Pin } from "@tezroq/ui/geo";
 import { requestContact, sharesContact } from "@tezroq/ui/telegram";
 import { useEffect, useRef, useState } from "react";
 import { asError, buyerRequest, canOrder } from "./buyer";
-import { type AddressPin, pinFits } from "./point";
+import { samePerson, samePhone } from "./phone";
+import { type AddressPin, pinFits, recipientOf } from "./point";
 import { problemText } from "./problems";
 import type { Form, useBasket } from "./purchase";
 
@@ -93,13 +94,6 @@ export function useProfile(basket: Basket, slug: string) {
 	};
 }
 
-/** The format that the server stores, for comparing two phones. */
-function normal(phone: string) {
-	const text = phone.replace(/[\s()-]/g, "").replace(/^00/, "+");
-	if (/^\d{9}$/.test(text)) return "+998" + text;
-	return /^998\d{9}$/.test(text) ? "+" + text : text;
-}
-export const samePhone = (a: string, b: string) => normal(a) === normal(b);
 const samePlace = (a: Place, b: Pick<Place, "address" | "zone">) =>
 	a.address.trim() === b.address.trim() && a.zone === b.zone;
 
@@ -120,11 +114,7 @@ export function unsaved(
 	if (form.name.trim() !== profile.name && form.name.trim()) return true;
 	if (form.phone.trim() && !samePhone(form.phone, profile.phone)) return true;
 	const known = form.other
-		? profile.recipients.filter(
-				(r) =>
-					r.name === form.recipient.trim() &&
-					samePhone(r.phone, form.recipientPhone),
-			)
+		? profile.recipients.filter((r) => samePerson(r, recipientOf(form)))
 		: profile.addresses;
 	if (delivery && form.address.trim())
 		return !known.some(
@@ -248,6 +238,14 @@ export function SavedRecipients({
 					recipient: r.name,
 					recipientPhone: r.phone,
 					...chosen(r),
+					pin: r.location
+						? {
+								...r.location,
+								address: r.address,
+								zone: r.zone,
+								person: { name: r.name, phone: r.phone },
+							}
+						: null,
 				},
 			}))}
 			fresh={{
@@ -263,11 +261,7 @@ export function SavedRecipients({
 			}}
 			selected={
 				profile.recipients
-					.filter(
-						(r) =>
-							r.name === form.recipient.trim() &&
-							samePhone(r.phone, form.recipientPhone),
-					)
+					.filter((r) => samePerson(r, recipientOf(form)))
 					.map(key)[0]
 			}
 			onPick={onPick}
