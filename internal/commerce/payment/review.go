@@ -283,7 +283,7 @@ func registerReviews(router chi.Router, h store.Handler, limited func(http.Handl
 			store.Fail(w, &api.Error{Status: 422, Code: "INVALID_REVIEW"})
 			return
 		}
-		h.SellerStatus(w, r, true, 200, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
+		moneyAction(w, r, h, 200, "receipt_review", func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
 			rec, err := seller(r, user, s)
 			if err != nil {
 				return nil, reviewFailure(r, err)
