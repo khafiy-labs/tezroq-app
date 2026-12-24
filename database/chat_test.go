@@ -90,6 +90,8 @@ func checkChats(t *testing.T, p *pgxpool.Pool, url string) {
 	session("chat-buyer-a", "telegram", buyer, nil, nil)
 	h := sha256.Sum256([]byte("chat-buyer-a"))
 
+	defer exec("DELETE FROM tezroq.outbox WHERE store_id IN ($1,$2)", shopA, shopB)
+
 	telegram := &fakeTelegram{secrets: map[string]string{}, fail: map[string]int{}}
 	bots := &bot.Service{DB: p, Key: bot.NewKey(), Origin: platOrigin, Shared: 9300, Transport: telegram}
 	chats := &chat.Service{Bots: bots, Token: shared}
@@ -228,9 +230,9 @@ func checkChats(t *testing.T, p *pgxpool.Pool, url string) {
 	call("chat-buyer", buyer, "GET", linkA, "", 200, `"state":"linked"`)
 	call("chat-owner", "", "GET", orderA, "", 200, `"state":"linked"`)
 
-	// The only destination is certain, but nothing claims a delivery.
+	// The only destination is certain.
 	exec("UPDATE tezroq.buyer_chats SET selected_at=NULL,order_id=NULL")
-	want(text("9300", buyer, "salom"), "yuborilmadi", "chat-a", "#"+first[28:])
+	want(text("9300", buyer, "salom"), "Xabar sotuvchiga yuborildi", "chat-a", "#"+first[28:])
 
 	// One buyer with several orders in two stores must choose.
 	place(orgA, shopA, second, buyerA)

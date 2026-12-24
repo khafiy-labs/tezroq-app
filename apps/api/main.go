@@ -142,12 +142,18 @@ func main() {
 	svc.BotBuyer = func(ctx context.Context, id, raw string, now time.Time) (string, []byte, error) {
 		return bots.Buyer(ctx, bot.ParseID(id), raw, now)
 	}
-	chats := &chat.Service{On: api.chat, Bots: bots}
+	chats := &chat.Service{On: api.chat, Bots: bots, Keep: api.keep}
+	if api.bucket != nil {
+		chats.Files = api.bucket
+	}
 	// Without its webhook the shared bot cannot receive /start.
 	if api.bot != "" && api.bot == strconv.FormatInt(bots.Shared, 10) {
 		chats.Token = cfg.Token
 	} else if api.chat {
 		log.Print("buyer chats disabled in the shared bot")
+	}
+	for _, loop := range chats.Loops() {
+		startup.Go(&tasks, stop, func() { loop(ctx) })
 	}
 	routes(handler, &svc, stores, bots, chats, api)
 	server := newServer(ctx, handler)
@@ -207,6 +213,8 @@ type apiConfig struct {
 	payments []payment.Connection
 	// chat turns on the buyer chats of the bots.
 	chat bool
+	// keep is how many days the chat messages are kept.
+	keep int
 }
 
 func loadAPI(ctx context.Context, c startup.Config) (apiConfig, error) {
@@ -271,6 +279,11 @@ func loadAPI(ctx context.Context, c startup.Config) (apiConfig, error) {
 		a.chat = true
 	default:
 		return a, errors.New("invalid BUYER_CHAT")
+	}
+	if raw := os.Getenv("CHAT_RETENTION_DAYS"); raw != "" {
+		if a.keep, e = strconv.Atoi(raw); e != nil || a.keep < 30 || a.keep > 3650 {
+			return a, errors.New("invalid CHAT_RETENTION_DAYS")
+		}
 	}
 	if raw := os.Getenv("PAYMENT_SANDBOX"); raw != "" {
 		if c.Env == "production" || c.Env == "" || json.Unmarshal([]byte(raw), &a.sandbox) != nil || len(a.sandbox.Secret) < 32 || a.sandbox.Store == "" {

@@ -101,7 +101,7 @@ func Telegram(pool *pgxpool.Pool, ref, secret string, bots *bot.Service, chats *
 		}
 		c := u.Callback
 		if chats.Enabled() && (c == nil || chat.IsButton(c.Data)) {
-			v := conversation{pool: pool, bots: bots, flood: limit, number: shared}
+			v := conversation{pool: pool, bots: bots, chats: chats, flood: limit, number: shared}
 			v.admit = func(ctx context.Context, tx pgx.Tx, _ *chat.Sender) error {
 				_, err := tx.Exec(ctx, "SELECT set_config('app.telegram_bot',$1,true)", strconv.FormatInt(shared, 10))
 				return err
