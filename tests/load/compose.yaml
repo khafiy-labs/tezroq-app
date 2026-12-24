@@ -1,9 +1,10 @@
 x-limit: &limit
-  cpus: 1
-  mem_limit: 1g
+  cpus: ${LOAD_CPUS:-1}
+  mem_limit: ${LOAD_MEMORY:-1g}
 services:
   postgres:
     <<: *limit
+    command: postgres -c shared_preload_libraries=pg_stat_statements
   migrate:
     build: ${LOAD_BUILD:-.local-bin}
     <<: *limit
@@ -13,7 +14,12 @@ services:
   api:
     build: ${LOAD_BUILD:-.local-bin}
     <<: *limit
+    environment:
+      LOGIN_MAIL: ""
+      TELEGRAM_BOT_ID: "1"
+      TELEGRAM_WEBHOOK_SECRET: load-fixture
     ports: !reset []
+    volumes: !reset []
   k6:
     <<: *limit
     image: grafana/k6@sha256:e1ad623f302c79daaffc6a1b3ba65429f70c553ea9b184147ffa22e2f66ee6f1
