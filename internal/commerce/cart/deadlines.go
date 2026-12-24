@@ -69,7 +69,7 @@ func (s Service) ExtendDeadline(ctx context.Context, t pgx.Tx, actor, key string
 	if order.Status != "pending" || order.PaymentMethod != "cash" {
 		return 409, nil
 	}
-	old, err := inventory.LockCurrentHold(ctx, t, org, shop, order.ReservationID)
+	old, err := inventory.CurrentHoldForUpdate(ctx, t, org, shop, order.ReservationID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 409, nil
 	}
@@ -87,7 +87,7 @@ func (s Service) ExtendDeadline(ctx context.Context, t pgx.Tx, actor, key string
 	if added != 1 {
 		return 409, nil
 	}
-	n, err := inventory.ExtendCurrentHold(ctx, t, org, shop, order.ReservationID, e.Deadline)
+	n, err := inventory.ExtendHold(ctx, t, org, shop, order.ReservationID, e.Deadline)
 	if err != nil {
 		return 0, err
 	}

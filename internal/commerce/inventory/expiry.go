@@ -190,13 +190,13 @@ func RefreshOrder(ctx context.Context, tx pgx.Tx, org, shop, id, actor string) (
 	return ReserveOrder(ctx, tx, actor, org, shop, lines)
 }
 
-// LockCurrentHold reads the active hold under the order lock already held by
+// CurrentHoldForUpdate reads the active hold under the order lock already held by
 // the caller. It is the inventory boundary for audited seller extensions.
-func LockCurrentHold(ctx context.Context, tx pgx.Tx, org, shop, id string) (time.Time, error) {
+func CurrentHoldForUpdate(ctx context.Context, tx pgx.Tx, org, shop, id string) (time.Time, error) {
 	return dbsql.New(tx).LockCurrentHold(ctx, dbsql.LockCurrentHoldParams{OrganizationID: org, StoreID: shop, ID: id})
 }
 
-// ExtendCurrentHold changes only an active hold, without changing stock units.
-func ExtendCurrentHold(ctx context.Context, tx pgx.Tx, org, shop, id string, deadline time.Time) (int64, error) {
+// ExtendHold changes only an active hold, without changing stock units.
+func ExtendHold(ctx context.Context, tx pgx.Tx, org, shop, id string, deadline time.Time) (int64, error) {
 	return dbsql.New(tx).ExtendCurrentHold(ctx, dbsql.ExtendCurrentHoldParams{OrganizationID: org, StoreID: shop, ID: id, Deadline: deadline})
 }
