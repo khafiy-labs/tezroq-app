@@ -38,6 +38,74 @@ paths:
       responses:
         '200': {description: Saved method, content: {application/json: {schema: {$ref: '#/components/schemas/Method'}}}}
         default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/payment-receipts:
+    get:
+      description: finance.record; oldest 50 pending transfer receipts in authorized branches and total pending count. No media URLs.
+      parameters:
+        - {$ref: '#/components/parameters/Store'}
+      responses:
+        '200':
+          description: Pending transfer evidence
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, pending]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/ReceiptReviewRow'}}
+                  pending: {type: integer, minimum: 0}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/payment-receipts/{id}/image:
+    get:
+      description: finance.record for this order's branch. Private, no-store, short-lived signed receipt links.
+      parameters:
+        - {$ref: '#/components/parameters/Store'}
+        - {$ref: '#/components/parameters/ID'}
+      responses:
+        '200':
+          description: Private media links
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, preview_url]
+                properties:
+                  url: {type: string, format: uri}
+                  preview_url: {type: string, format: uri}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/payment-receipts/{id}/review:
+    post:
+      description: finance.record. Accept a bank-verified exact amount using the unique bank transaction reference, or reject with a reason. Repeating the same decision returns the original result; different decision, changed amount or duplicate accepted image/reference returns 409. An expired stock hold is flagged for review, not silently prepared. The order state machine is separate.
+      parameters:
+        - {$ref: '#/components/parameters/Store'}
+        - {$ref: '#/components/parameters/ID'}
+        - {$ref: '#/components/parameters/Origin'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decision]
+              properties:
+                decision: {type: string, enum: [accepted, rejected]}
+                reference: {type: string, maxLength: 128, description: Required for accepted}
+                reason: {type: string, maxLength: 500, description: Required for rejected}
+      responses:
+        '200':
+          description: Immutable decision and recorded payment (accepted only)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [attempt_id, status, stock_review]
+                properties:
+                  attempt_id: {type: string, format: uuid}
+                  status: {type: string, enum: [accepted, rejected]}
+                  payment_id: {type: string, format: uuid}
+                  stock_review: {type: boolean}
+        default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/orders/{id}/payments:
     post:
       description: finance.record. Confirm cash or bank receipt.
@@ -215,6 +283,20 @@ components:
           properties:
             merchant_id: {type: string, pattern: '^[0-9]{1,20}$'}
             service_id: {type: string, pattern: '^[0-9]{1,20}$'}
+    ReceiptReviewRow:
+      type: object
+      required: [attempt_id, order_id, customer, amount_minor, currency, submitted_at, total_minor, advance_minor, due_minor, order_status]
+      properties:
+        attempt_id: {type: string, format: uuid}
+        order_id: {type: string, format: uuid}
+        customer: {type: string, description: Empty without customer read permission}
+        amount_minor: {type: string}
+        currency: {type: string}
+        submitted_at: {type: string, format: date-time}
+        total_minor: {type: string}
+        advance_minor: {type: string}
+        due_minor: {type: string}
+        order_status: {type: string}
     Receipt:
       type: object
       additionalProperties: false

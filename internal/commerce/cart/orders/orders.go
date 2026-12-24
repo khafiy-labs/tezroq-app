@@ -63,3 +63,12 @@ func RequireStockReview(ctx context.Context, tx pgx.Tx, org, shop, order string)
 	}
 	return outbox.Publish(ctx, tx, org, shop, "order.stock_review_required.v1", order)
 }
+
+// ReceiptReviewed appends a financial audit event without changing fulfillment.
+// The caller owns the order lock, so a concurrent status change cannot race it.
+func ReceiptReviewed(ctx context.Context, tx pgx.Tx, org, shop, order, actor, decision string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO tezroq.order_history(organization_id,store_id,order_id,version,actor_id,status,previous_status,reason,address,assignee,internal_note,refund_required)
+ SELECT organization_id,store_id,order_id,version+1,$4,status,status,$5,address,assignee,internal_note,refund_required
+ FROM tezroq.order_history WHERE organization_id=$1 AND store_id=$2 AND order_id=$3 ORDER BY version DESC LIMIT 1`, org, shop, order, actor, "receipt_"+decision)
+	return err
+}

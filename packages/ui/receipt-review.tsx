@@ -1,0 +1,382 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { Button } from "./button";
+import { controlClass } from "./components";
+import { formatMoney } from "./format";
+import { ApiError, request } from "./session";
+
+type Row = {
+	attempt_id: string;
+	order_id: string;
+	customer: string;
+	amount_minor: string;
+	currency: string;
+	submitted_at: string;
+	total_minor: string;
+	advance_minor: string;
+	due_minor: string;
+	order_status: string;
+};
+type Queue = { items: Row[]; pending: number };
+type Result = {
+	attempt_id: string;
+	status: "accepted" | "rejected";
+	stock_review: boolean;
+};
+const msg = (ru: boolean, uz: string, rus: string) => (ru ? rus : uz);
+
+export function ReceiptQueue({ store, ru }: { store: string; ru: boolean }) {
+	const client = useQueryClient();
+	const path = "stores/" + encodeURIComponent(store) + "/payment-receipts";
+	const [notice, setNotice] = useState("");
+	const list = useQuery({
+		queryKey: ["receipt-queue", store],
+		queryFn: ({ signal }) =>
+			request<Queue>(path, { signal, cache: "no-store" }),
+		retry: false,
+		gcTime: 0,
+		refetchInterval: 30_000,
+	});
+	async function done(result: Result) {
+		setNotice(
+			result.stock_review
+				? msg(
+						ru,
+						"To‘lov qayd etildi. Bron holatini tekshiring.",
+						"Оплата записана. Проверьте резерв товара.",
+					)
+				: result.status === "accepted"
+					? msg(
+							ru,
+							"To‘lov qayd etildi. Buyurtma holatini tekshiring.",
+							"Оплата записана. Проверьте статус заказа.",
+						)
+					: msg(
+							ru,
+							"Chek rad etildi. Xaridor yangisini yuborishi mumkin.",
+							"Чек отклонён. Покупатель может отправить новый.",
+						),
+		);
+		await Promise.all([
+			list.refetch(),
+			client.invalidateQueries({ queryKey: ["transactions"] }),
+			client.invalidateQueries({ queryKey: ["orders"] }),
+		]);
+	}
+	return (
+		<section className="grid gap-3 rounded-md border border-divider bg-panel p-4">
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				<h2 className="m-0 type-heading">
+					{msg(ru, "Tekshirilayotgan cheklar", "Чеки на проверке")}
+					{list.data && Number.isInteger(list.data.pending)
+						? " · " + list.data.pending
+						: ""}
+				</h2>
+				<Button
+					variant="secondary"
+					size="sm"
+					disabled={list.isFetching}
+					onClick={() => void list.refetch()}
+				>
+					{msg(ru, "Yangilash", "Обновить")}
+				</Button>
+			</div>
+			{notice && (
+				<output className="m-0 rounded-sm bg-neutral-soft p-3 text-ink">
+					{notice}
+				</output>
+			)}
+			{list.isError ? (
+				<p role="alert" className="m-0 text-danger">
+					{msg(ru, "Cheklar yuklanmadi.", "Не удалось загрузить чеки.")}
+				</p>
+			) : list.isPending ? (
+				<p className="m-0 text-muted">{msg(ru, "Yuklanmoqda…", "Загрузка…")}</p>
+			) : !Array.isArray(list.data.items) ? (
+				<p role="alert" className="m-0 text-danger">
+					{msg(ru, "Cheklar yuklanmadi.", "Не удалось загрузить чеки.")}
+				</p>
+			) : list.data.items.length === 0 ? (
+				<p className="m-0 text-muted">
+					{msg(ru, "Tekshirish uchun chek yo‘q.", "Нет чеков на проверке.")}
+				</p>
+			) : (
+				<div className="grid gap-2">
+					{list.data.items.map((row) => (
+						<ReceiptRow
+							key={row.attempt_id}
+							row={row}
+							path={path}
+							ru={ru}
+							done={done}
+						/>
+					))}
+				</div>
+			)}
+			{list.data && list.data.pending > 50 && (
+				<p className="m-0 type-small text-muted">
+					{msg(
+						ru,
+						"Birinchi 50 ta eski chek ko‘rsatiladi.",
+						"Показаны первые 50 чеков.",
+					)}
+				</p>
+			)}
+		</section>
+	);
+}
+
+function ReceiptRow({
+	row,
+	path,
+	ru,
+	done,
+}: {
+	row: Row;
+	path: string;
+	ru: boolean;
+	done: (result: Result) => Promise<void>;
+}) {
+	const [open, setOpen] = useState(false);
+	const [image, setImage] = useState<{ url: string; preview_url: string }>();
+	const [previewError, setPreviewError] = useState(false);
+	const [confirmed, setConfirmed] = useState(false);
+	const [decision, setDecision] = useState<"accepted" | "rejected">("accepted");
+	const [reference, setReference] = useState("");
+	const [reason, setReason] = useState("");
+	const [error, setError] = useState("");
+	const [busy, setBusy] = useState(false);
+	const lock = useRef(false);
+	const endpoint = path + "/" + encodeURIComponent(row.attempt_id);
+	const money = (minor: string) =>
+		row.currency === "UZS"
+			? formatMoney({ amount_minor: minor, currency: "UZS" }, ru ? "ru" : "uz")
+			: minor + " " + row.currency;
+	const conflict =
+		row.amount_minor !== row.due_minor ||
+		["cancelled", "completed"].includes(row.order_status);
+	async function preview() {
+		setOpen(true);
+		setPreviewError(false);
+		setImage(undefined);
+		setConfirmed(false);
+		try {
+			setImage(await request(endpoint + "/image", { cache: "no-store" }));
+		} catch {
+			setPreviewError(true);
+		}
+	}
+	async function review() {
+		if (
+			lock.current ||
+			(decision === "accepted" &&
+				(!confirmed || !image || !reference.trim() || conflict)) ||
+			(decision === "rejected" && !reason.trim())
+		)
+			return;
+		lock.current = true;
+		setBusy(true);
+		setError("");
+		try {
+			const result = await request<Result>(endpoint + "/review", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					decision,
+					reference: decision === "accepted" ? reference.trim() : "",
+					reason: decision === "rejected" ? reason.trim() : "",
+				}),
+			});
+			await done(result);
+		} catch (e) {
+			setError(
+				e instanceof ApiError && e.status === 409
+					? msg(
+							ru,
+							"Chek yoki bank raqami takrorlangan, summa yoki holat o‘zgargan. Navbatni yangilang.",
+							"Повтор чека или номера, изменились сумма или статус. Обновите очередь.",
+						)
+					: msg(
+							ru,
+							"Amal saqlanmadi. Qayta urining.",
+							"Не удалось сохранить. Повторите.",
+						),
+			);
+		} finally {
+			lock.current = false;
+			setBusy(false);
+		}
+	}
+	return (
+		<article className="grid gap-3 rounded-md border border-divider p-3">
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				<div className="min-w-0">
+					<strong className="block">
+						{msg(ru, "Buyurtma", "Заказ")} #{row.order_id.slice(-8)}
+					</strong>
+					<span className="type-small text-muted">
+						{row.customer || msg(ru, "Xaridor", "Покупатель")} ·{" "}
+						{new Date(row.submitted_at).toLocaleString(ru ? "ru-RU" : "uz-UZ")}
+					</span>
+				</div>
+				<strong className="tabular-nums">{money(row.amount_minor)}</strong>
+				<Button
+					variant="secondary"
+					size="sm"
+					onClick={() => {
+						if (open) {
+							setOpen(false);
+							setImage(undefined);
+						} else void preview();
+					}}
+				>
+					{open
+						? msg(ru, "Yopish", "Закрыть")
+						: msg(ru, "Chekni ko‘rish", "Посмотреть чек")}
+				</Button>
+			</div>
+			{open && (
+				<div className="grid gap-3 border-t border-divider pt-3">
+					<div className="grid gap-1 type-small text-muted sm:grid-cols-3">
+						<span>
+							{msg(ru, "Jami", "Итого")}: {money(row.total_minor)}
+						</span>
+						<span>
+							{msg(ru, "Avans", "Аванс")}: {money(row.advance_minor)}
+						</span>
+						<span>
+							{msg(ru, "Qoldiq", "К оплате")}: {money(row.due_minor)}
+						</span>
+					</div>
+					{image && !previewError ? (
+						<a
+							href={image.url}
+							target="_blank"
+							rel="noreferrer"
+							className="block w-fit"
+						>
+							<img
+								src={image.preview_url}
+								referrerPolicy="no-referrer"
+								onError={() => {
+									setPreviewError(true);
+									setConfirmed(false);
+								}}
+								alt={msg(ru, "Xaridor yuborgan chek", "Чек покупателя")}
+								className="max-h-72 max-w-full rounded-sm border border-divider object-contain"
+							/>
+						</a>
+					) : (
+						<p className="m-0 text-muted">
+							{previewError
+								? msg(ru, "Rasm ochilmadi.", "Изображение недоступно.")
+								: msg(ru, "Rasm yuklanmoqda…", "Загрузка изображения…")}
+						</p>
+					)}
+					<Button
+						variant="secondary"
+						size="sm"
+						className="w-fit"
+						onClick={() => void preview()}
+					>
+						{msg(ru, "Chek havolasini yangilash", "Обновить ссылку на чек")}
+					</Button>
+					{conflict && (
+						<p role="alert" className="m-0 text-danger">
+							{msg(
+								ru,
+								"Summa yoki buyurtma holati o‘zgargan. Bu chekni tasdiqlab bo‘lmaydi.",
+								"Платёж или статус изменился. Подтверждение невозможно.",
+							)}
+						</p>
+					)}
+					<div className="flex gap-2">
+						<Button
+							variant={decision === "accepted" ? "primary" : "secondary"}
+							size="sm"
+							onClick={() => setDecision("accepted")}
+							disabled={busy}
+						>
+							{msg(ru, "Tasdiqlash", "Подтвердить")}
+						</Button>
+						<Button
+							variant={decision === "rejected" ? "primary" : "secondary"}
+							size="sm"
+							onClick={() => setDecision("rejected")}
+							disabled={busy}
+						>
+							{msg(ru, "Rad etish", "Отклонить")}
+						</Button>
+					</div>
+					{decision === "accepted" ? (
+						<>
+							<label className="grid gap-1 type-small">
+								{msg(
+									ru,
+									"Bank tranzaksiya raqami",
+									"Номер банковской операции",
+								)}
+								<input
+									className={controlClass}
+									value={reference}
+									onChange={(e) => setReference(e.target.value)}
+									maxLength={128}
+									disabled={busy}
+									required
+								/>
+							</label>
+							<label className="flex items-start gap-2 type-small">
+								<input
+									type="checkbox"
+									checked={confirmed}
+									onChange={(e) => setConfirmed(e.target.checked)}
+									disabled={busy || !image || previewError || conflict}
+								/>
+								{msg(
+									ru,
+									"Bank hisobida aynan shu summa tushganini tekshirdim.",
+									"Проверил поступление именно этой суммы на счёт.",
+								)}
+							</label>
+						</>
+					) : (
+						<label className="grid gap-1 type-small">
+							{msg(ru, "Rad etish sababi", "Причина отклонения")}
+							<textarea
+								className={controlClass}
+								value={reason}
+								onChange={(e) => setReason(e.target.value)}
+								maxLength={500}
+								disabled={busy}
+								required
+							/>
+						</label>
+					)}
+					{error && (
+						<p role="alert" className="m-0 text-danger">
+							{error}
+						</p>
+					)}
+					<Button
+						className="w-fit"
+						disabled={
+							busy ||
+							(decision === "accepted"
+								? !confirmed ||
+									!reference.trim() ||
+									!image ||
+									previewError ||
+									conflict
+								: !reason.trim())
+						}
+						onClick={() => void review()}
+					>
+						{decision === "accepted"
+							? msg(ru, "To‘lovni qayd etish", "Записать оплату")
+							: msg(ru, "Chekni rad etish", "Отклонить чек")}
+					</Button>
+				</div>
+			)}
+		</article>
+	);
+}
