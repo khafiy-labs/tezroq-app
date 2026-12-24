@@ -1,9 +1,17 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import {
+	cash,
+	delivery as deliver,
+	offered,
+	pickup,
+	sells,
+} from "./options-mock";
 import { back } from "./telegram-mock";
 
 // The API here follows contracts/openapi/buyer.yaml. database/buyer_test.go runs
 // the same flow against the real API, and real phones are a separate manual check.
 const origin = "https://order.test";
+const zoned = deliver({ Chilonzor: "1500000" });
 const id = "11111111-2222-3333-4444-555555555555";
 const orderID = "99999999-2222-3333-4444-555555555555";
 const initData = (user: number) =>
@@ -16,7 +24,11 @@ const initData = (user: number) =>
 type Reply = { status: number; json?: object } | "lost";
 async function shop(
 	page: Page | BrowserContext,
-	{ delivery = true, user = 7001 } = {},
+	{
+		delivery = true,
+		user = 7001,
+		ways = undefined as object[] | undefined,
+	} = {},
 ) {
 	await page.addInitScript(
 		({ data, user }) => {
@@ -112,9 +124,7 @@ async function shop(
 					require_name: true,
 					require_phone: true,
 					comment: state.comment,
-					delivery: delivery
-						? { zones: [{ zone: "Chilonzor", fee_minor: "1500000" }] }
-						: null,
+					...sells(...(ways ?? (delivery ? [pickup, zoned] : [pickup]))),
 				},
 			});
 		expect(request.headers()["x-telegram-user"]).toBe(String(user));
@@ -132,7 +142,7 @@ async function shop(
 						merchandise_minor: "25000000",
 						delivery_minor: delivery ? "1500000" : "0",
 						total_minor: delivery ? "26500000" : "25000000",
-						advance_minor: "0",
+						...offered(request.postDataJSON()),
 					},
 				},
 			);
@@ -219,6 +229,8 @@ test("product link to a confirmed order in the history", async ({ page }) => {
 		name: "Ali",
 		phone: "+998 90 123 45 67",
 		delivery: { address: "Chilonzor 9", zone: "Chilonzor" },
+		fulfillment_option_id: zoned.option_id,
+		payment_option_id: cash.option_id,
 		pricing_revision: "rev",
 	});
 	expect(
@@ -342,9 +354,51 @@ test("a closed store without delivery says so in the form", async ({
 	await expect(page.getByRole("alert")).toContainText("hozir yopiq");
 	await expect(send(page)).toBeDisabled();
 	await page.getByRole("button", { name: "O‘zgartirish" }).click();
-	await expect(page.getByRole("button", { name: "Yetkazish" })).toBeDisabled();
+	await expect(page.getByRole("button", { name: "Olib ketish" })).toBeVisible();
+	await expect(page.getByRole("button", { name: "Yetkazish" })).toHaveCount(0);
+	await expect(page.getByText("hozir yetkazib bermaydi")).toBeVisible();
 	await expect(page.getByRole("alert")).toContainText("hozir yopiq");
 });
+
+test("a store that only delivers hides pickup", async ({ page }) => {
+	const state = await shop(page, { ways: [zoned] });
+	await review(page);
+	await send(page).click();
+	await expect(page).toHaveURL(`${origin}/status`);
+	expect(state.orders[0].body).toMatchObject({
+		delivery: { address: "Chilonzor 9", zone: "Chilonzor" },
+		fulfillment_option_id: zoned.option_id,
+		payment_option_id: cash.option_id,
+	});
+	await page.goto(`${origin}/checkout`);
+	await expect(page.getByRole("button", { name: "Olib ketish" })).toHaveCount(
+		0,
+	);
+});
+
+for (const [code, title, next] of [
+	["SALES_TERMS_CHANGED", "Shartlar o‘zgardi", "Qayta tekshirish"],
+	[
+		"FULFILLMENT_UNAVAILABLE",
+		"Olish usuli mavjud emas",
+		"Boshqa usulni tanlash",
+	],
+	["QUOTE_REQUIRED", "Narx kelishiladi", "Qayta tekshirish"],
+])
+	test(`${code} tells the buyer what to do`, async ({ page }) => {
+		const state = await shop(page);
+		state.replies.push({
+			status: 409,
+			json: { error: { code, fields: [] } },
+		});
+		await review(page);
+		await send(page).click();
+		await expect(page.getByRole("alert")).toContainText(title);
+		await expect(send(page)).toBeDisabled();
+		await page.getByRole("button", { name: next }).click();
+		await expect(page.getByRole("alert")).toHaveCount(0);
+		expect(state.orders).toHaveLength(1);
+	});
 
 test("the seller confirms and cancels an order", async ({ page }) => {
 	const moves: { key: string; body: Record<string, unknown> }[] = [];

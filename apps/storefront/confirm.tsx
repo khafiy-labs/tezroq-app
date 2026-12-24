@@ -8,10 +8,10 @@ import {
 	buyerRequest,
 	canOrder,
 	finishCheckout,
-	type PaymentChoice,
+	type PaymentOption,
 	placeOrder,
 } from "./buyer";
-import { delivers, deliveryFee } from "./checkout";
+import { delivers, deliveryFee, wayOf } from "./checkout";
 import type { Product } from "./main";
 import { MethodPicker } from "./payment";
 import { orderPin, pinFits } from "./point";
@@ -36,9 +36,10 @@ type Quote = {
 	merchandise_minor: string;
 	delivery_minor: string;
 	total_minor: string;
-	advance_minor: string;
-	/** Methods that the store takes for this order. */
-	payment_methods?: PaymentChoice[];
+	/** How the store gives this order. */
+	fulfillment_option_id: string;
+	/** Ways to pay that the store takes for this order. */
+	payment_options: PaymentOption[];
 };
 type Alert = {
 	title: string;
@@ -72,10 +73,10 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 	const [error, setError] = useState<BuyerError>();
 	const [attempt, setAttempt] = useState(0);
 	const [busy, setBusy] = useState(false);
-	const [method, setMethod] = useState<PaymentChoice["method"]>();
+	const [method, setMethod] = useState<string>();
 	const sending = useRef(false);
 	const delivery = delivers(form, store);
-	const zoned = store?.delivery?.zones.length !== 0;
+	const zoned = wayOf(store, "delivery")?.zones.length !== 0;
 	const order = useMemo(
 		() => ({
 			lines: lines.map((l) => ({
@@ -123,16 +124,15 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 		});
 		return () => controller.abort();
 	}, [order, slug, attempt]);
-	// An older server sends no list, and then the order is in cash as before.
-	const methods = quote?.payment_methods?.filter((m) => m.method !== "click");
-	const choice = methods?.find((m) => m.method === method) ?? methods?.[0];
+	const methods = quote?.payment_options;
+	const choice = methods?.find((m) => m.option_id === method) ?? methods?.[0];
 	const ready = canOrder ? !!quote : changes?.length === 0;
 	const checking = !ready && !error && !changes?.length;
 	const again = () => setAttempt((n) => n + 1);
 
 	async function submit() {
 		// A second tap can come before the button is disabled.
-		if (!quote || sending.current) return;
+		if (!quote || !choice || sending.current) return;
 		sending.current = true;
 		setBusy(true);
 		setError(undefined);
@@ -141,8 +141,8 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 				slug,
 				JSON.stringify({
 					...order,
-					payment_method: choice?.method,
-					payment_version: choice?.version,
+					fulfillment_option_id: quote.fulfillment_option_id,
+					payment_option_id: choice.option_id,
 					pricing_revision: quote.pricing_revision,
 				}),
 			);
@@ -271,7 +271,7 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 		if (
 			[
 				"PRICE_CHANGED",
-				"PAYMENT_METHOD_CHANGED",
+				"SALES_TERMS_CHANGED",
 				"PAYMENT_METHOD_UNAVAILABLE",
 			].includes(error.code)
 		)
@@ -280,6 +280,20 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 				text: problemText(error, ru),
 				button: repeat,
 				act: again,
+			};
+		if (error.code === "QUOTE_REQUIRED")
+			return {
+				title: ru ? "Цена по договорённости" : "Narx kelishiladi",
+				text: problemText(error, ru),
+				button: repeat,
+				act: again,
+			};
+		if (error.code === "FULFILLMENT_UNAVAILABLE")
+			return {
+				title: ru ? "Способ получения недоступен" : "Olish usuli mavjud emas",
+				text: problemText(error, ru),
+				button: ru ? "Выбрать другой способ" : "Boshqa usulni tanlash",
+				act: () => go("/checkout"),
 			};
 		if (error.code === "PRODUCT_UNAVAILABLE")
 			return {
@@ -321,8 +335,7 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 	const fee = quote
 		? BigInt(quote.delivery_minor)
 		: deliveryFee(form, lines, store);
-	const advance = BigInt(quote?.advance_minor ?? "0");
-	const zone = store?.delivery?.zones.length ? form.zone : "";
+	const zone = wayOf(store, "delivery")?.zones.length ? form.zone : "";
 	const person: [string, string][] = [
 		[ru ? "Имя" : "Ism", form.other ? form.recipient : form.name],
 		[ru ? "Телефон" : "Telefon", form.other ? form.recipientPhone : form.phone],
@@ -444,14 +457,6 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 						{money(quote ? BigInt(quote.total_minor) : goods + fee, ru)}
 					</span>
 				</div>
-				{advance > 0n && !choice && (
-					<div className={row}>
-						{ru ? "Аванс" : "Avans"}
-						<span className={amount + " font-semibold"}>
-							{money(advance, ru)}
-						</span>
-					</div>
-				)}
 			</section>
 			{quote && methods && choice && (
 				<MethodPicker

@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { pickup, sells } from "./options-mock";
 import { back, mockTelegram } from "./telegram-mock";
 
 // The API here follows contracts/openapi. The real API has its own tests in Go.
@@ -55,7 +56,7 @@ async function app(page: Page) {
 				json: { items: path.endsWith("/products") ? [product] : [] },
 			});
 		return route.fulfill({
-			json: { name: "Do‘kon " + slug, open: true, delivery: null },
+			json: { name: "Do‘kon " + slug, open: true, ...sells(pickup) },
 		});
 	});
 	return state;

@@ -176,17 +176,32 @@ export async function buyerRequest<T>(
 	return body;
 }
 
+/** A choice that the server offers. Send `option_id` back. */
+type Option = {
+	option_id: string;
+	name: string;
+	currency: string;
+	required_fields: string[];
+	/** Null when the option does not expire. */
+	expires_at: string | null;
+};
+export type FulfillmentOption = Option & {
+	type: "pickup" | "delivery";
+	/** Fee. Null when the zone decides it. */
+	price_minor: string | null;
+	/** Goods total with free delivery. Zero disables it. */
+	free_from_minor: string;
+	zones: { zone: string; fee_minor: string }[];
+};
 export type Shop = {
 	open: boolean;
 	require_name: boolean;
 	require_phone: boolean;
-	delivery: {
-		zones: { zone: string; fee_minor: string }[];
-		/** Fee when the store has no zones. */
-		flat_minor?: string;
-		/** Goods total with free delivery. Zero disables it. */
-		free_from_minor?: string;
-	} | null;
+	/** A store that sells by a quote takes no direct order. */
+	sales_path: "direct" | "quote";
+	consultation: boolean;
+	/** Only the ways that the store offers now. */
+	fulfillment_options: FulfillmentOption[];
 	name?: string;
 	/** Empty until the seller saves the storefront settings. */
 	color?: string;
@@ -286,11 +301,12 @@ export type PaymentDetails = {
 	bank?: string;
 	bank_code?: string;
 };
-/** A payment method of the checkout preview. Send `method` and `version` back at checkout. */
-export type PaymentChoice = {
-	method: "cash" | "transfer" | "click";
-	version: number;
+export type PaymentOption = Option & {
+	type: "cash" | "transfer" | "click";
+	/** Extra fee of this way to pay. */
+	price_minor: string;
 	instruction: string;
+	/** Payment that the seller needs before the order goes on. */
 	due_minor: string;
 	details: PaymentDetails | null;
 };
@@ -306,7 +322,7 @@ export type PaymentAttempt = {
 /** `payment` of an own order. */
 export type OrderPayment = {
 	/** Null for an order without a known method. */
-	method: PaymentChoice["method"] | null;
+	method: PaymentOption["type"] | null;
 	status:
 		| "unpaid"
 		| "pending_review"

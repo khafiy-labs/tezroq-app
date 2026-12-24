@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { pickup, sells } from "./options-mock";
 import { back, mockTelegram } from "./telegram-mock";
 
 const origin = "https://root-routing.test";
@@ -32,7 +33,7 @@ async function serve(page: Page) {
 				});
 			if (path.endsWith("/shop/atlas"))
 				return route.fulfill({
-					json: { name: "Atlas", open: true, delivery: null },
+					json: { name: "Atlas", open: true, ...sells(pickup) },
 				});
 			if (path.endsWith("/shop-bots/77"))
 				return route.fulfill({ json: { slug: "atlas" } });

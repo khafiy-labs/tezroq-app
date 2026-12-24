@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { pickup, sells } from "./options-mock";
 import { mockTelegram } from "./telegram-mock";
 const origin = "https://savdo.osonroq.uz";
 const id = "11111111-2222-3333-4444-555555555555";
@@ -118,7 +119,7 @@ for (const layout of ["grid", "list"])
 							description: "Telefon va aksessuarlar",
 							logo_url: "/logo.png",
 							layout,
-							delivery: null,
+							...sells(pickup),
 						},
 					});
 				return route.fulfill({

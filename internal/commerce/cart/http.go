@@ -49,8 +49,12 @@ func failure(r *http.Request, status int, err error) error {
 		status = 404
 	case errors.Is(err, ErrForbidden):
 		status = 403
-	case errors.Is(err, payment.ErrMethod):
+	case errors.Is(err, errPaymentOption):
 		return problem(r, 409, "PAYMENT_METHOD_UNAVAILABLE")
+	case errors.Is(err, errFulfillmentOption):
+		return problem(r, 409, "FULFILLMENT_UNAVAILABLE")
+	case errors.Is(err, errOfferChanged):
+		return problem(r, 409, "SALES_TERMS_CHANGED")
 	case errors.Is(err, ErrConfig), errors.Is(err, ErrConflict), errors.Is(err, inventory.ErrConflict), errors.Is(err, inventory.ErrCapacity), errors.Is(err, inventory.ErrStock), errors.Is(err, pricing.ErrPriceChanged):
 		status = 409
 	case errors.Is(err, ErrScope), errors.Is(err, inventory.ErrInvalid), errors.Is(err, ErrDelivery), errors.As(err, &db) && strings.HasPrefix(db.Code, "22"):
@@ -150,8 +154,9 @@ type basket struct {
 	Revision                    string `json:"pricing_revision"`
 	Settings                    int64  `json:"settings_version"`
 	Media                       []string
-	// PaymentMethod is optional: staff can sell first and record any receipt.
-	PaymentMethod string `json:"payment_method,omitempty"`
+	// The options are optional: staff can sell first and record any receipt.
+	PaymentOption     string `json:"payment_option_id,omitempty"`
+	FulfillmentOption string `json:"fulfillment_option_id,omitempty"`
 }
 
 func (s Service) basket(r *http.Request, t pgx.Tx, user, route string, b basket) (any, error) {
@@ -277,13 +282,20 @@ func (s Service) basket(r *http.Request, t pgx.Tx, user, route string, b basket)
 	if id != "" {
 		draft.Source = "buyer"
 	}
-	req := CheckoutRequest{Draft: draft, Warehouse: b.Warehouse, Contact: b.Contact, Address: b.Address, Delivery: b.Delivery, PricingRevision: b.Revision, SettingsVersion: b.Settings, Media: b.Media, PaymentMethod: b.PaymentMethod, httpHash: &hash}
+	req := CheckoutRequest{Draft: draft, Warehouse: b.Warehouse, Contact: b.Contact, Address: b.Address, Delivery: b.Delivery, PricingRevision: b.Revision, SettingsVersion: b.Settings, Media: b.Media, PaymentOption: b.PaymentOption, FulfillmentOption: b.FulfillmentOption, httpHash: &hash}
 	if !sale {
 		quote, err := s.QuoteCheckout(req, time.Now())
 		if err != nil {
 			return nil, ErrScope
 		}
-		return result{"settings_version": version, "pricing_revision": quote.Version, "currency": s.Scope.Currency, "delivery_minor": strconv.FormatInt(quote.Delivery, 10), "total_minor": strconv.FormatInt(quote.Total, 10)}, nil
+		current, err := loadOffer(ctx, t, s.Scope, settings.DeliveryRates, settings.Delivers)
+		if err != nil {
+			return nil, err
+		}
+		payments := current.payments(req.way(), quote)
+		return result{"settings_version": version, "pricing_revision": current.revision(quote, payments), "currency": s.Scope.Currency,
+			"delivery_minor": strconv.FormatInt(quote.Delivery, 10), "total_minor": strconv.FormatInt(quote.Total, 10),
+			"payment_options": payments, "fulfillment_options": current.fulfillments()}, nil
 	}
 	order, err := s.Checkout(ctx, t, user, key, req)
 	return created{"order_id": order}, err

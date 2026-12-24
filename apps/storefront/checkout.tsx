@@ -5,6 +5,7 @@ import { type ReactNode, useRef, useState } from "react";
 import { canOrder, type Shop } from "./buyer";
 import { validPhone } from "./phone";
 import { bindPin, DeliveryPin } from "./point";
+import { problemText } from "./problems";
 import {
 	confirmed,
 	Forget,
@@ -26,18 +27,23 @@ import {
 	total,
 } from "./purchase";
 
-/** The store can close delivery after the buyer selects it. */
+/** What the store offers for this way. Undefined also until the settings load. */
+export const wayOf = (store: Shop | undefined, type: "pickup" | "delivery") =>
+	store?.fulfillment_options.find((o) => o.type === type);
+/** The store can stop a way after the buyer selects it, or offer only one. */
 export const delivers = (form: Form, store?: Shop) =>
-	form.delivery && store?.delivery !== null;
+	store
+		? !!wayOf(store, "delivery") && (form.delivery || !wayOf(store, "pickup"))
+		: form.delivery;
 /** Expected fee. The server gives the final one on the last step. */
 export function deliveryFee(form: Form, lines: Line[], store?: Shop) {
-	const rates = store?.delivery;
-	if (!rates || !form.delivery) return 0n;
-	const free = BigInt(rates.free_from_minor ?? "0");
+	const rates = wayOf(store, "delivery");
+	if (!rates || !delivers(form, store)) return 0n;
+	const free = BigInt(rates.free_from_minor);
 	if (free > 0n && total(lines) >= free) return 0n;
 	const zone = rates.zones.find((z) => z.zone === form.zone);
 	if (rates.zones.length) return BigInt(zone?.fee_minor ?? "0");
-	return BigInt(rates.flat_minor ?? "0");
+	return BigInt(rates.price_minor ?? "0");
 }
 
 type TextKey = "name" | "phone" | "recipient" | "recipientPhone" | "address";
@@ -50,7 +56,9 @@ export function Checkout({ basket, slug, ru, go, store }: Props) {
 	const { loading, failed, retry } = useProfile(basket, slug);
 	const [tried, setTried] = useState(false);
 	const element = useRef<HTMLFormElement>(null);
-	const zones = store?.delivery?.zones ?? [];
+	const zones = wayOf(store, "delivery")?.zones ?? [];
+	const pickup = !store || !!wayOf(store, "pickup");
+	const delivered = !store || !!wayOf(store, "delivery");
 	const delivery = delivers(form, store);
 	const needName = store?.require_name ?? true;
 	const needPhone = !store || store.require_phone || (delivery && !form.other);
@@ -144,9 +152,8 @@ export function Checkout({ basket, slug, ru, go, store }: Props) {
 	const way = (value: boolean, icon: ReactNode, text: string) => (
 		<button
 			type="button"
-			disabled={value && store?.delivery === null}
 			aria-pressed={delivery === value}
-			className="flex min-h-26 cursor-pointer flex-col justify-between gap-3.5 rounded-[18px] bg-panel-sunken p-3.5 text-start font-semibold motion-safe:transition-[background-color,color,scale] motion-safe:duration-200 motion-safe:enabled:active:scale-96 disabled:cursor-default disabled:text-muted aria-pressed:bg-accent aria-pressed:text-on-accent"
+			className="flex min-h-26 cursor-pointer flex-col justify-between gap-3.5 rounded-[18px] bg-panel-sunken p-3.5 text-start font-semibold motion-safe:transition-[background-color,color,scale] motion-safe:duration-200 motion-safe:active:scale-96 aria-pressed:bg-accent aria-pressed:text-on-accent"
 			onClick={() => change({ delivery: value })}
 		>
 			{icon}
@@ -188,6 +195,14 @@ export function Checkout({ basket, slug, ru, go, store }: Props) {
 					{ru
 						? "Магазин сейчас закрыт. Данные можно заполнить, а заказ отправить, когда магазин откроется."
 						: "Do‘kon hozir yopiq. Ma’lumotni to‘ldirib qo‘ysangiz bo‘ladi, buyurtma do‘kon ochilganda yuboriladi."}
+				</p>
+			)}
+			{store?.sales_path === "quote" && (
+				<p
+					role="alert"
+					className="m-0 rounded-md bg-warning-soft px-4 py-3.5 font-medium text-warning"
+				>
+					{problemText({ code: "QUOTE_REQUIRED", status: 409 }, ru)}
 				</p>
 			)}
 			<section className={panel + " gap-3.5"}>
@@ -261,23 +276,32 @@ export function Checkout({ basket, slug, ru, go, store }: Props) {
 					</>
 				)}
 			</section>
-			<section className={panel + " gap-3.5"}>
+			<section className={panel + " gap-3.5"} hidden={!pickup && !delivered}>
 				<h2 className={heading}>
 					{ru ? "Как вы получите заказ?" : "Qanday olasiz?"}
 				</h2>
 				<div className="grid grid-cols-2 gap-2.5">
-					{way(
-						false,
-						<Store aria-hidden="true" size={26} strokeWidth={1.75} />,
-						ru ? "Самовывоз" : "Olib ketish",
-					)}
-					{way(
-						true,
-						<Truck aria-hidden="true" size={26} strokeWidth={1.75} />,
-						ru ? "Доставка" : "Yetkazish",
-					)}
+					{pickup &&
+						way(
+							false,
+							<Store aria-hidden="true" size={26} strokeWidth={1.75} />,
+							ru ? "Самовывоз" : "Olib ketish",
+						)}
+					{delivered &&
+						way(
+							true,
+							<Truck aria-hidden="true" size={26} strokeWidth={1.75} />,
+							ru ? "Доставка" : "Yetkazish",
+						)}
 				</div>
-				{store?.delivery === null && (
+				{!pickup && (
+					<p className="m-0 text-[15px]/5.5 text-muted">
+						{ru
+							? "Магазин только доставляет заказы. Забрать заказ самостоятельно нельзя."
+							: "Do‘kon buyurtmani faqat yetkazib beradi. O‘zingiz olib keta olmaysiz."}
+					</p>
+				)}
+				{!delivered && (
 					<p className="m-0 text-[15px]/5.5 text-muted">
 						{ru
 							? "Магазин сейчас не доставляет заказы. Забрать заказ нужно самостоятельно."

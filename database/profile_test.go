@@ -173,7 +173,11 @@ func checkProfiles(t *testing.T, dsn string) {
 	place := func(c caller, slug, extra string) string {
 		t.Helper()
 		orders++
-		lines := `{"lines":[{"variant_id":"` + variants[slug] + `","quantity":"1"}],` + extra
+		shop := shopA
+		if slug != "profil-a" {
+			shop = shopB
+		}
+		lines := `{"lines":[{"variant_id":"` + variants[slug] + `","quantity":"1"}],` + extra + options(shop, "cash", way(extra))
 		var quote struct {
 			Revision string `json:"pricing_revision"`
 		}
@@ -327,7 +331,7 @@ func checkProfiles(t *testing.T, dsn string) {
 	var quote struct {
 		Revision string `json:"pricing_revision"`
 	}
-	lines := `{"lines":[{"variant_id":"` + variants["profil-a"] + `","quantity":"1"}],"name":"Vali","phone":"901112255","save":true`
+	lines := `{"lines":[{"variant_id":"` + variants["profil-a"] + `","quantity":"1"}],"name":"Vali","phone":"901112255","save":true` + options(shopA, "cash", "pickup")
 	must(json.Unmarshal([]byte(expect(vali, "POST", "shop/profil-a/checkout/preview", "", lines+`}`, 200)), &quote))
 	replies := make(chan int, 2)
 	for i := range 2 {

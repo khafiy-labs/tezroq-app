@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { serveMap } from "../packages/ui/map-files";
+import { delivery, offered, pickup, sells } from "./options-mock";
 
 // The map file is a small part of Toshkent from OpenStreetMap (docs/maps.md).
 // The people, the addresses and the positions are not real. Real phones are a
@@ -202,12 +203,7 @@ async function shop(page: Page, device: Device, profile: object = {}) {
 					open: true,
 					require_name: true,
 					require_phone: true,
-					delivery: {
-						zones: [
-							{ zone: "Markaz", fee_minor: "1500000" },
-							{ zone: "Sergeli", fee_minor: "2500000" },
-						],
-					},
+					...sells(pickup, delivery({ Markaz: "1500000", Sergeli: "2500000" })),
 				},
 			});
 		if (path.endsWith("/me/profile"))
@@ -232,7 +228,7 @@ async function shop(page: Page, device: Device, profile: object = {}) {
 					merchandise_minor: "12500000",
 					delivery_minor: "1500000",
 					total_minor: "14000000",
-					advance_minor: "0",
+					...offered(request.postDataJSON()),
 				},
 			});
 		if (path.endsWith("/checkout")) {

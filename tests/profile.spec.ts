@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { delivery, offered, pickup, sells } from "./options-mock";
 
 // The API here follows contracts/openapi/buyer.yaml and customers.yaml.
 // database/profile_test.go runs the same rules against the real API.
@@ -131,12 +132,10 @@ async function shop(
 					require_name: true,
 					require_phone: true,
 					comment: false,
-					delivery: {
-						zones: [
-							{ zone: "Chilonzor", fee_minor: "1500000" },
-							{ zone: "Sergeli", fee_minor: "2500000" },
-						],
-					},
+					...sells(
+						pickup,
+						delivery({ Chilonzor: "1500000", Sergeli: "2500000" }),
+					),
 				},
 			});
 		expect(request.headers()["x-telegram-user"]).toBe("7001");
@@ -168,7 +167,7 @@ async function shop(
 					merchandise_minor: "12500000",
 					delivery_minor: "0",
 					total_minor: "12500000",
-					advance_minor: "0",
+					...offered(request.postDataJSON()),
 				},
 			});
 		if (path.endsWith("/checkout")) {

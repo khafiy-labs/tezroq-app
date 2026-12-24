@@ -193,7 +193,7 @@ func checkReceipts(t *testing.T, dsn string) {
 	place := func(c caller, key, method string) string {
 		t.Helper()
 		body := func(revision string) string {
-			return `{"lines":[{"variant_id":"` + variant + `","quantity":"1"}],"name":"Ali","phone":"901112233","payment_method":"` + method + `","pricing_revision":"` + revision + `"}`
+			return `{"lines":[{"variant_id":"` + variant + `","quantity":"1"}],"name":"Ali","phone":"901112233"` + options(shop, method, "pickup") + `,"pricing_revision":"` + revision + `"}`
 		}
 		revision := call(c, "POST", "shop/chek/checkout/preview", "", body(""), 200)["pricing_revision"].(string)
 		return call(c, "POST", "shop/chek/checkout", key, body(revision), 201)["order_id"].(string)

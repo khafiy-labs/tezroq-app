@@ -86,7 +86,7 @@ Tashkilot ma’lumotlarni ajratishning asosiy chegarasi. Bitta egada bir nechta 
 | Kirish | users, identities, sessions, invitations | Provider va external_id jufti yagona, taklif bir martalik |
 | Biznes | organizations, stores, branches, warehouses, memberships, role_bindings | Bir do‘kon boshqa tashkilot filialini ishlata olmaydi |
 | Huquq | roles, permissions, role_permissions, member_scopes | Oxirgi faol egani olib tashlab bo‘lmaydi |
-| Sozlama | settings_versions, feature_flags, plans, entitlements, quota_usage | Versiya nazorati, limit atomar tekshiriladi |
+| Sozlama | settings_versions, sales_policies, feature_flags, plans, entitlements, quota_usage | Versiya nazorati, limit atomar tekshiriladi. Faollashtirilgan savdo siyosati o‘zgarmaydi |
 | Infratuzilma | media, audit_log, outbox, inbox, idempotency_keys, deliveries_log | Har consumer va event jufti yagona |
 | Katalog | categories, products, variants, attributes, option_values, product_media | Do‘konda SKU yagona, option kombinatsiyasi takrorlanmaydi |
 | Narx | price_versions, discounts, custom_field_schemas | Valyuta va amaldagi versiya aniq |
@@ -122,7 +122,7 @@ Ustuvorlik pastdan yuqoriga — tizim standarti → biznes shablonidan olingan b
 | recurring | interval, keyingi sana | Har davrga bitta buyurtma, avtomatik pul yechish yo‘q |
 | customization | field_schema_version | Tip, majburiylik, diapazon va fayl egaligi serverda tekshiriladi |
 | reservation | ttl, resource_type | Qoldiq yoki slot kerak, muddati o‘tgan bron qayta faollashmaydi |
-| prepayment | foiz yoki aniq summa | Ikkalasidan bittasi, yakuniy narxdan oshmaydi |
+| prepayment | foiz yoki aniq summa | Ikkalasidan bittasi, yakuniy narxdan oshmaydi. Faol savdo siyosati bo‘lsa, avans siyosat qoidasidan olinadi |
 
 Har modul ID, versiya, bog‘liqliklar, konfiguratsiya sxemasi, validatsiya, ruxsatlar, menyu va hodisalar ro‘yxatini beradi. Faol bo‘lmagan yoki hali yozilmagan modul so‘rovi aniq xato qaytaradi. P2 funksiyalarini ishlayotgandek ko‘rsatish taqiqlanadi. Sozlama o‘chirilsa, yangi sotuvlarda yashiriladi, avvalgi majburiyatlar eski versiya bo‘yicha bajariladi.
 
@@ -333,6 +333,7 @@ API bazasi `/api/v1`. Quyida `S` sotuvchi uchun `/stores/{store_id}`, `P` xarido
 | Ommaviy | GET P/products, GET P/products/{slug} | Faqat e’lon qilingan mahsulot |
 | Savatcha | POST P/carts, PUT P/carts/{id}/items/{line_id} | Savatcha egasi |
 | Hisob | POST P/checkout/preview, POST P/checkout | Checkout uchun identifikatsiya va idempotency |
+| Savdo siyosati ([tartib](payments.md#sales-policy)) | GET S/sales-policy, PUT S/sales-policy/draft, POST S/sales-policy/activate | store.read yoki store.settings_update |
 | Sotuvchi | GET/POST S/orders, GET S/orders/{id}, POST S/orders/{id}/transitions | orders.read, orders.create yoki orders.transition |
 | Xaridor | GET P/me/orders, GET P/me/orders/{id} | O‘z buyurtmasi |
 | To‘lov | POST S/orders/{id}/payments, POST S/payments/{id}/refunds | payments.record yoki refunds.create |
@@ -354,11 +355,13 @@ Checkout uchun soddalashtirilgan so‘rov tanasi
   "cart_id": "9ecb01d3-9a8a-4746-8b92-725337289ad2",
   "expected_version": 4,
   "pricing_revision": "rev_17",
-  "fulfillment": {"type": "pickup", "branch_id": "48f9ccbe-33b4-41a6-9623-49b602378044"},
-  "payment_method": "cash",
+  "fulfillment_option_id": "0d3f6f0e-1f0b-5c55-9d5a-0f6f3a8f2b11",
+  "payment_option_id": "6b0a3c52-7c1e-5d0f-8a44-2f9f0f3c9e27",
   "source_code": "tg_catalog"
 }
 ```
+
+Olish va to‘lov variantlarini server beradi. ID faqat shu do‘konga tegishli. Server checkout tranzaksiyasida, bron yoki to‘lovdan oldin har tanlovni qayta tekshiradi. `pricing_revision` narx, savdo siyosati va to‘lov usuli versiyalarini qamraydi. Ulardan biri o‘zgarsa, javob 409. Mahsulot qoidalarida [product.md](product.md) (v2.2) ustun, texnik arxitekturada ushbu hujjat amal qiladi.
 
 Konflikt javobi
 

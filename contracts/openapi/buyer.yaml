@@ -16,7 +16,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [name, open, require_name, require_phone, currency, delivery, color, description, layout, comment, logo_url]
+                required: [name, open, require_name, require_phone, currency, sales_path, consultation, fulfillment_options, color, description, layout, comment, logo_url]
                 properties:
                   name: {type: string, example: Atlas Chilonzor}
                   open: {type: boolean, description: A closed store refuses new orders with STORE_CLOSED}
@@ -28,15 +28,12 @@ paths:
                   layout: {type: string, enum: [grid, list]}
                   comment: {type: boolean, description: Show the optional comment field}
                   logo_url: {type: string, description: Valid for five minutes. Empty without a logo}
-                  delivery:
-                    description: Null while the store has no delivery rates. Then only pickup is possible
-                    type: [object, 'null']
-                    properties:
-                      flat_minor: {type: string, description: Fee when zones is empty, example: '1500000'}
-                      free_from_minor: {type: string, description: Goods total with free delivery. Zero disables it, example: '0'}
-                      zones:
-                        type: array
-                        items: {type: object, properties: {zone: {type: string}, fee_minor: {type: string}}}
+                  sales_path: {type: string, enum: [direct, quote], description: A quote store refuses a direct order with QUOTE_REQUIRED}
+                  consultation: {type: boolean, description: The store answers questions before an order}
+                  fulfillment_options:
+                    type: array
+                    description: Ways to receive an order. A way that the store does not offer now is absent
+                    items: {$ref: '#/components/schemas/FulfillmentOption'}
         default: {$ref: '#/components/responses/Error'}
   /shop/{slug}/checkout/preview:
     parameters:
@@ -53,17 +50,19 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [pricing_revision, currency, merchandise_minor, delivery_minor, total_minor, fulfillment_option_id, fulfillment_options, payment_options]
                 properties:
-                  pricing_revision: {type: string}
+                  pricing_revision: {type: string, description: Covers the prices, the sales policy and the payment options. The value is opaque}
                   currency: {type: string, example: UZS}
                   merchandise_minor: {type: string, example: '24900000'}
                   delivery_minor: {type: string, example: '1500000'}
                   total_minor: {type: string, example: '26400000'}
-                  advance_minor: {type: string, description: Payment that the seller needs before confirming, example: '0'}
-                  payment_methods:
+                  fulfillment_option_id: {type: string, format: uuid, description: 'Selected way. Without it in the request, the presence of delivery decides'}
+                  fulfillment_options: {type: array, items: {$ref: '#/components/schemas/FulfillmentOption'}}
+                  payment_options:
                     type: array
-                    description: Methods that the store takes for this order. Empty when every method is off
-                    items: {$ref: '#/components/schemas/PaymentChoice'}
+                    description: Ready ways to pay for this order when it is received this way. Empty when the store has none
+                    items: {$ref: '#/components/schemas/PaymentOption'}
         default: {$ref: '#/components/responses/Error'}
   /shop/{slug}/checkout:
     parameters:
@@ -247,7 +246,7 @@ components:
     Error:
       description: >
         INVALID_JSON (400), UNAUTHORIZED (401), INVALID_ORIGIN (403), NOT_FOUND (404), PRICE_CHANGED, INSUFFICIENT_STOCK,
-        PRODUCT_UNAVAILABLE, STORE_CLOSED, CONTACT_UNAVAILABLE, PAYMENT_METHOD_UNAVAILABLE, PAYMENT_METHOD_CHANGED, ORDER_CLOSED, NOTHING_DUE,
+        PRODUCT_UNAVAILABLE, STORE_CLOSED, CONTACT_UNAVAILABLE, PAYMENT_METHOD_UNAVAILABLE, FULFILLMENT_UNAVAILABLE, SALES_TERMS_CHANGED, QUOTE_REQUIRED, ORDER_CLOSED, NOTHING_DUE,
         RECEIPT_ALREADY_SENT, ATTEMPT_CLOSED, AMOUNT_CHANGED,
         IDEMPOTENCY_KEY_REUSED or REQUEST_IN_PROGRESS (409), INVALID_FIELD, INVALID_IMAGE or
         INVALID_REQUEST (422), TOO_MANY_ORDERS, UPLOAD_LIMIT or RATE_LIMITED (429), MEDIA_UNAVAILABLE (503)
@@ -279,12 +278,32 @@ components:
         account_mask: {type: string, example: •••• 3333}
         bank: {type: string}
         bank_code: {type: string, description: MFO of a bank account, example: '00001'}
-    PaymentChoice:
+    FulfillmentOption:
       type: object
-      required: [method, version, instruction, due_minor, details]
+      required: [option_id, type, name, price_minor, currency, required_fields, expires_at, free_from_minor, zones]
       properties:
-        method: {$ref: '#/components/schemas/PaymentMethod'}
-        version: {type: integer, description: Send it back as payment_version, example: 1}
+        option_id: {type: string, format: uuid, description: Belongs to this store only}
+        type: {type: string, enum: [pickup, delivery]}
+        name: {type: string, example: Yetkazish}
+        price_minor: {type: [string, 'null'], description: Null when the zone decides the fee, example: '1500000'}
+        currency: {type: string, example: UZS}
+        required_fields: {type: array, items: {type: string, enum: [phone, address, zone]}}
+        expires_at: {type: [string, 'null'], format: date-time, description: Null when the option does not expire}
+        free_from_minor: {type: string, description: Goods total with free delivery. Zero disables it, example: '0'}
+        zones:
+          type: array
+          items: {type: object, required: [zone, fee_minor], properties: {zone: {type: string}, fee_minor: {type: string}}}
+    PaymentOption:
+      type: object
+      required: [option_id, type, name, price_minor, currency, required_fields, expires_at, due_minor, instruction, details]
+      properties:
+        option_id: {type: string, format: uuid, description: Belongs to this store only}
+        type: {$ref: '#/components/schemas/PaymentMethod'}
+        name: {type: string, example: Naqd pul}
+        price_minor: {type: string, description: Extra fee of this way to pay, example: '0'}
+        currency: {type: string, example: UZS}
+        required_fields: {type: array, items: {type: string}}
+        expires_at: {type: [string, 'null'], format: date-time, description: Null when the option does not expire}
         instruction: {type: string}
         due_minor: {type: string, description: Payment needed before the seller confirms. A transfer without an advance needs the whole total, example: '45000000'}
         details: {$ref: '#/components/schemas/PaymentDetails'}
@@ -426,7 +445,7 @@ components:
         phone: {type: string, description: Required for delivery even if the store does not ask for it, example: '+998901234567'}
         delivery:
           type: [object, 'null']
-          description: Omit for pickup
+          description: Details of the delivery option. Omit for pickup
           additionalProperties: false
           required: [address]
           properties:
@@ -442,9 +461,9 @@ components:
             name: {type: string}
             phone: {type: string}
         comment: {type: string, description: Optional wish of the buyer. At most 1000 bytes}
-        payment_method: {type: string, enum: [cash, transfer, click], description: From payment_methods of the preview. Cash when omitted}
-        payment_version: {type: integer, description: Version of the method in the preview. A newer version gets PAYMENT_METHOD_CHANGED}
-        pricing_revision: {type: string, description: From the preview. Required at checkout}
+        fulfillment_option_id: {type: string, format: uuid, description: From fulfillment_options. Required at checkout. It must agree with the presence of delivery}
+        payment_option_id: {type: string, format: uuid, description: From payment_options of the preview. Required at checkout}
+        pricing_revision: {type: string, description: From the preview. Required at checkout. A changed price gets PRICE_CHANGED. Changed sales terms get SALES_TERMS_CHANGED}
         save:
           type: boolean
           default: false
