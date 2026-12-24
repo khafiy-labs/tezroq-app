@@ -423,6 +423,26 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 	if dashboard["finance"] != true || dashboard["orders"] != true || dashboard["stock"] != true || dashboard["items"] == nil {
 		t.Fatal("missing owner dashboard")
 	}
+	trend, ok := dashboard["trend"].([]any)
+	if !ok || len(trend) != 30 {
+		t.Fatal("expected thirty calendar days")
+	}
+	var date string
+	if err := admin.QueryRow(ctx, "SELECT (now() AT TIME ZONE 'Asia/Tashkent')::date::text").Scan(&date); err != nil {
+		t.Fatal(err)
+	}
+	for i, raw := range trend {
+		row := raw.(map[string]any)
+		if row["sales_minor"] != "0" || row["receipts_minor"] != "0" || row["orders"] != "0" {
+			t.Fatal("unexpected activity in empty store", row)
+		}
+		if i == 0 && row["day"] != date {
+			t.Fatal("wrong store business date", row)
+		}
+		if i > 0 && row["day"].(string) >= trend[i-1].(map[string]any)["day"].(string) {
+			t.Fatal("calendar order is not descending")
+		}
+	}
 	// A low stock row names the product, and the warehouse only when there are several.
 	const lowID = "50000000-0000-4000-8000-00000000000"
 	exec(`INSERT INTO tezroq.categories(organization_id,store_id,id,name) VALUES ($1,$2,$3,'Low')`, orgOne, alpha, lowID+"1")
