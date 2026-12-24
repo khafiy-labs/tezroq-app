@@ -10,7 +10,14 @@ import {
 	X,
 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import { useEffect, useId, useRef, useState } from "react";
+import {
+	createElement,
+	useEffect,
+	useId,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { type UseFormRegisterReturn, useForm } from "react-hook-form";
 import { Button } from "./button";
 import { cn } from "./cn";
@@ -35,6 +42,14 @@ export function Select({
 	children,
 	...props
 }: ComponentProps<"select">) {
+	const box = useRef<HTMLSpanElement>(null);
+	// The browser copies the chosen option here, but not when only its text changes, for example with the language.
+	useLayoutEffect(() => {
+		const shown = box.current?.querySelector("selectedcontent");
+		const text =
+			box.current?.querySelector("select")?.selectedOptions[0]?.text ?? "";
+		if (shown && shown.textContent !== text) shown.textContent = text;
+	});
 	if (multiple)
 		return (
 			<select {...props} multiple className={cn(controlClass, className)}>
@@ -42,7 +57,7 @@ export function Select({
 			</select>
 		);
 	return (
-		<span className="relative block min-w-0">
+		<span ref={box} className="relative block min-w-0">
 			<select
 				{...props}
 				className={cn(
@@ -51,6 +66,7 @@ export function Select({
 					className,
 				)}
 			>
+				<button type="button">{createElement("selectedcontent")}</button>
 				{children}
 			</select>
 			<ChevronDown

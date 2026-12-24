@@ -90,6 +90,14 @@
 		display: flex;
 		align-items: center;
 	}
+	/* The value is in this button, because the select itself ignores text-overflow. */
+	.tz-select > button {
+		all: unset;
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
 	/* biome-ignore lint/correctness/noUnknownPseudoElement: CSS customizable select, guarded by @supports. */
 	.tz-select::picker-icon {
 		display: none;

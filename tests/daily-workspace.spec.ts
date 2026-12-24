@@ -232,7 +232,12 @@ const answers: Record<string, (params: URLSearchParams) => unknown> = {
 					},
 				],
 	}),
-	"/categories": () => ({ items: [{ id: id(40), name: "Ko‘ylaklar" }] }),
+	"/categories": () => ({
+		items: [
+			{ id: id(40), name: "Ko‘ylaklar" },
+			{ id: id(41), name: "Poyabzal va botinka va etiklar" },
+		],
+	}),
 };
 const permissions = [
 	"order.read",
@@ -349,6 +354,34 @@ test("the product filters go to the server", async ({ page }) => {
 	await expect(page.getByText("Natija topilmadi")).toBeVisible();
 	await page.getByRole("button", { name: "Filtrni tozalash" }).click();
 	await expect(row).toBeVisible();
+});
+
+test("a long category name stops before the arrow", async ({ page }, info) => {
+	await open(page, "/products");
+	const select = page.getByLabel("Barcha kategoriyalar");
+	await select.selectOption({ label: "Poyabzal va botinka va etiklar" });
+	await page
+		.getByRole("main")
+		.screenshot({ path: info.outputPath("select.png") });
+	const value = select.locator("button");
+	await expect(value).toHaveCSS("text-overflow", "ellipsis");
+	expect(await value.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
+		true,
+	);
+	const text = await value.boundingBox();
+	const arrow = await select.locator("xpath=../*[name()='svg']").boundingBox();
+	expect((text?.x ?? 0) + (text?.width ?? 0)).toBeLessThanOrEqual(
+		arrow?.x ?? 0,
+	);
+	// The chosen text follows the language.
+	await page.getByLabel("Barcha holatlar").selectOption("draft");
+	await page.getByRole("button", { name: "Русский" }).click();
+	await expect(
+		page.getByLabel("Все статусы").locator("selectedcontent"),
+	).toHaveText("Черновик");
+	await expect(
+		page.getByLabel("Любой остаток").locator("selectedcontent"),
+	).toHaveText("Любой остаток");
 });
 
 test("a reservation names the product and opens the order", async ({
