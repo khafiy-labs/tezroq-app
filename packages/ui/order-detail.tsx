@@ -563,9 +563,13 @@ function OrderActions({
 									: ru
 										? "Отметьте выдачу только после фактической передачи. Оплату можно подтвердить отдельно."
 										: "Mahsulot haqiqatan topshirilgandan keyin belgilang. Pul alohida tasdiqlanadi."
-								: ru
-									? "Заказ можно выдать после полной оплаты."
-									: "Buyurtma to‘liq to‘langandan keyin topshiriladi."}
+								: order.delivery && order.payment?.method === "cash"
+									? ru
+										? "Примите наличные при вручении или назначьте своего курьера."
+										: "Naqdni olganda tasdiqlang yoki o‘z kuryeringizni biriktiring."
+									: ru
+										? "Заказ можно выдать после полной оплаты."
+										: "Buyurtma to‘liq to‘langandan keyin topshiriladi."}
 				</p>
 			)}
 			{notPrepared && (

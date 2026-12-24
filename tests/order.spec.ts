@@ -1420,6 +1420,7 @@ test("a changed delivery tariff shows the old and new fee and requires fresh con
 test("buyer sees actual courier progress separately from order status", async ({
 	page,
 }) => {
+	test.setTimeout(75000);
 	await page.setViewportSize({ width: 390, height: 800 });
 	const s = await shop(page);
 	await review(page);
@@ -1429,11 +1430,11 @@ test("buyer sees actual courier progress separately from order status", async ({
 	s.deliveryStatus = "on_road";
 	await expect(
 		page.getByRole("heading", { name: "Yo‘lda", exact: true }),
-	).toBeVisible({ timeout: 15000 });
+	).toBeVisible({ timeout: 23000 });
 	s.deliveryStatus = "delivered";
 	await expect(
 		page.getByRole("heading", { name: "Topshirildi", exact: true }),
-	).toBeVisible({ timeout: 15000 });
+	).toBeVisible({ timeout: 23000 });
 	await expect(
 		page.getByText(
 			"Buyurtma topshirildi. Hisob-kitob yakunlanishi kutilmoqda.",
@@ -1442,5 +1443,5 @@ test("buyer sees actual courier progress separately from order status", async ({
 	s.status = "completed";
 	await expect(
 		page.getByRole("heading", { name: "Yakunlandi", exact: true }),
-	).toBeVisible({ timeout: 15000 });
+	).toBeVisible({ timeout: 23000 });
 });

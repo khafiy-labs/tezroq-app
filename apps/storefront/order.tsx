@@ -420,7 +420,11 @@ export function OrderStatus({
 	const [error, setError] = useState<BuyerError>();
 	const [attempt, setAttempt] = useState(0);
 	const refresh = useRef<() => Promise<unknown>>(async () => {});
-	const done = order && ["completed", "cancelled"].includes(order.status);
+	const done =
+		order &&
+		(order.status === "completed" ||
+			(order.status === "cancelled" &&
+				!["failed", "returning"].includes(order.delivery_status ?? "")));
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a new attempt repeats the request
 	useEffect(() => {
 		if (!id || done) return;
