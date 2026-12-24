@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/database/dbsql"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
@@ -68,7 +69,7 @@ func (s Service) ExtendDeadline(ctx context.Context, t pgx.Tx, actor, key string
 	if order.Status != "pending" || order.PaymentMethod != "cash" {
 		return 409, nil
 	}
-	old, err := q.LockCurrentHold(ctx, dbsql.LockCurrentHoldParams{OrganizationID: org, StoreID: shop, ID: order.ReservationID})
+	old, err := inventory.LockCurrentHold(ctx, t, org, shop, order.ReservationID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 409, nil
 	}
@@ -86,7 +87,7 @@ func (s Service) ExtendDeadline(ctx context.Context, t pgx.Tx, actor, key string
 	if added != 1 {
 		return 409, nil
 	}
-	n, err := q.ExtendCurrentHold(ctx, dbsql.ExtendCurrentHoldParams{OrganizationID: org, StoreID: shop, ID: order.ReservationID, Deadline: e.Deadline})
+	n, err := inventory.ExtendCurrentHold(ctx, t, org, shop, order.ReservationID, e.Deadline)
 	if err != nil {
 		return 0, err
 	}
