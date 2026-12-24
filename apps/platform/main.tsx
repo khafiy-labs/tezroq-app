@@ -16,7 +16,7 @@ import { Button, buttonVariants } from "@tezroq/ui/button";
 import { cn } from "@tezroq/ui/cn";
 import { NavIcon, SidebarIcon } from "@tezroq/ui/icons";
 import { ApiError, useSignedOut } from "@tezroq/ui/session";
-import { EmptyState } from "@tezroq/ui/states";
+import { EmptyState, NotFoundPage } from "@tezroq/ui/states";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { adminPath, Language, overviewQuery } from "./data";
@@ -58,6 +58,9 @@ function Shell() {
 		else if (!drawer && el.open) el.close();
 	}, [drawer]);
 	const location = useLocation();
+	const path = location.pathname.replace(/\/+$/, "") || "/";
+	const missing =
+		path !== "/" && path !== "/stores" && !/^\/stores\/[^/]+$/.test(path);
 	useEffect(() => {
 		const desktop = window.matchMedia("(min-width: 1024px)");
 		function closeOnDesktop() {
@@ -68,17 +71,18 @@ function Shell() {
 	}, []);
 	const signedOut = useSignedOut();
 	// The first request also tells whether this user is a platform admin.
-	const gate = useQuery(overviewQuery("30d"));
+	const gate = useQuery({ ...overviewQuery("30d"), enabled: !missing });
 	useLayoutEffect(() => {
 		document.documentElement.lang = ru ? "ru" : "uz-Latn";
 		document.documentElement.dataset.theme = dark ? "dark" : "light";
-		document.title = "Superadmin · Tijoratchi";
-	}, [ru, dark]);
+		document.title = missing
+			? (ru ? "Страница не найдена" : "Sahifa topilmadi") + " · Tijoratchi"
+			: "Superadmin · Tijoratchi";
+	}, [ru, dark, missing]);
 	useEffect(() => {
-		if (signedOut) window.location.replace(adminPath + "sign-in");
-	}, [signedOut]);
+		if (signedOut && !missing) window.location.replace(adminPath + "sign-in");
+	}, [signedOut, missing]);
 	const refused = gate.error instanceof ApiError && gate.error.status === 404;
-	const path = location.pathname.replace(/\/+$/, "") || "/";
 	const page = sections
 		.flatMap((s) => [...s.items])
 		.find(
@@ -102,6 +106,13 @@ function Shell() {
 			</a>
 		</div>
 	);
+	if (missing)
+		return (
+			<NotFoundPage
+				ru={ru}
+				onHome={() => window.location.assign(import.meta.env.BASE_URL)}
+			/>
+		);
 	return (
 		<Language value={ru}>
 			<div className="min-h-dvh bg-canvas type-body text-ink [overflow-wrap:anywhere]">
@@ -303,7 +314,10 @@ const router = createRouter({
 	basepath: import.meta.env.BASE_URL,
 	scrollRestoration: true,
 	defaultNotFoundComponent: () => (
-		<EmptyState title="Sahifa topilmadi / Страница не найдена" />
+		<NotFoundPage
+			ru={preference("lang") === "ru"}
+			onHome={() => window.location.assign(import.meta.env.BASE_URL)}
+		/>
 	),
 });
 const client = new QueryClient({

@@ -144,12 +144,14 @@ test("a browser sees 404 for buyer URLs without requesting any shop data", async
 		"/app/?startapp=atlas",
 		"/app/cart",
 		"/app/checkout",
+		"/app/not-a-page",
 	]) {
 		await page.goto(origin + path);
 		await expect(
 			page.getByRole("heading", { name: "404 · Sahifa topilmadi" }),
 		).toBeVisible();
 		await expect(page.getByRole("navigation")).toBeHidden();
+		await expect(page.locator("header, aside, footer, nav")).toHaveCount(0);
 	}
 	expect(calls).toEqual([]);
 });

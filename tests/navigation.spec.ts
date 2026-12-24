@@ -54,7 +54,12 @@ for (const width of [360, 390, 768, 1440])
 		);
 		await expect(page.locator("html")).toHaveAttribute("lang", "ru");
 		await page.goto(origin + "/orders");
-		await expect(page.getByRole("heading")).toHaveText("Sahifa topilmadi");
+		await expect(page.getByRole("heading")).toHaveText("Страница не найдена");
+		await expect(page.getByRole("navigation")).toHaveCount(0);
+		await expect(page.locator("header, aside, footer")).toHaveCount(0);
+		await page.getByRole("button", { name: "На главную" }).click();
+		await expect(page).toHaveURL(origin + "/?startapp=atlas");
+		await expect(page.getByRole("navigation")).toBeVisible();
 	});
 
 for (const width of [360, 390, 768, 1440]) {
@@ -150,5 +155,9 @@ for (const width of [360, 390, 768, 1440]) {
 		await expect(page.locator("html")).toHaveAttribute("lang", "ru");
 		await page.goto(origin + "/cart");
 		await expect(page.getByRole("heading")).toHaveText("Страница не найдена");
+		await expect(page.getByRole("navigation")).toHaveCount(0);
+		await expect(page.locator("header, aside, footer")).toHaveCount(0);
+		await page.getByRole("button", { name: "На главную" }).click();
+		await expect(page).toHaveURL(origin + "/");
 	});
 }
