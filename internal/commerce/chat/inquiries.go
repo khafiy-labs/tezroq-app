@@ -187,3 +187,28 @@ func LinkInquiry(ctx context.Context, tx pgx.Tx, org, shop, telegram, id, order 
 	}
 	return outbox.Publish(ctx, tx, org, shop, eventUpdated, "")
 }
+
+// LinkQuoteInquiry relates a negotiated order to the original inquiry. Unlike
+// a direct checkout the buyer can agree to changed quantities in the offer.
+// An erased chat does not erase the previously stored quote agreement.
+func LinkQuoteInquiry(ctx context.Context, tx pgx.Tx, org, shop, telegram, id, order string) error {
+	var prior *string
+	err := tx.QueryRow(ctx, `SELECT order_id::text FROM tezroq.chat_messages WHERE organization_id=$1 AND store_id=$2 AND telegram_id=$3 AND id::text=$4 AND inquiry_key IS NOT NULL FOR UPDATE`, org, shop, telegram, id).Scan(&prior)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if prior != nil {
+		if *prior == order {
+			return nil
+		}
+		return &api.Error{Status: 409, Code: "INQUIRY_ALREADY_ORDERED"}
+	}
+	_, err = tx.Exec(ctx, `UPDATE tezroq.chat_messages SET order_id=$5 WHERE organization_id=$1 AND store_id=$2 AND telegram_id=$3 AND id::text=$4`, org, shop, telegram, id, order)
+	if err != nil {
+		return err
+	}
+	return outbox.Publish(ctx, tx, org, shop, eventUpdated, "")
+}

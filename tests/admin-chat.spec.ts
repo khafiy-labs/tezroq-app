@@ -55,6 +55,10 @@ async function admin(page: Page, permissions = all) {
 		/** The stream refuses until this is true. */
 		stream: false,
 		active: "shop",
+		offerMode: false,
+		calendar: false,
+		slots: [] as { id: string; starts_at: string; available: number }[],
+		quote: undefined as any,
 	};
 	const chat = (id: string, name: string) => {
 		const last = api.messages.at(-1);
@@ -116,6 +120,45 @@ async function admin(page: Page, permissions = all) {
 		if (path === "session/store") {
 			api.active = JSON.parse(sent.body).store_id;
 			return json({});
+		}
+		if (path.endsWith("/sales-state"))
+			return json({
+				state: api.offerMode ? "live" : "paused",
+				path: api.offerMode ? "quote" : "direct",
+				accepts: { offers: api.offerMode },
+			});
+		if (path.includes("/quote-inquiries/")) {
+			if (method === "GET")
+				return json({
+					offer: api.quote ?? null,
+					methods: ["cash", "transfer"],
+					slots: api.slots,
+					calendar_configured: api.calendar,
+					calendar_for_individual: api.calendar,
+					tracks_stock: !api.calendar,
+					made_to_order: api.calendar,
+				});
+			const d = JSON.parse(sent.body);
+			api.quote = {
+				id: "quote-1",
+				inquiry_id: "m4",
+				version: 1,
+				status: "quoted",
+				valid_until: new Date(Date.now() + 72 * 3600 * 1000).toISOString(),
+				agreement: {
+					...d,
+					lines: d.lines.map((l: any) => ({ ...l, unit: "dona" })),
+					method: d.payment_method,
+					total_minor: "50000000",
+					due_minor: "0",
+					currency: "UZS",
+				},
+			};
+			return json({
+				offer: api.quote,
+				share_url:
+					"https://t.me/testbot?startapp=atlas_q_aaaaaaaa-2222-4333-8444-000000000017",
+			});
 		}
 		const root = `stores/shop/chats`;
 		if (path.startsWith("stores/other/chats"))
@@ -627,4 +670,89 @@ test("the page speaks Russian in the dark theme", async ({ page }) => {
 		page.getByRole("textbox", { name: "Текст сообщения" }),
 	).toBeVisible();
 	await shot(page, "chat-ru-dark-1440");
+});
+
+test("seller creates a buyer quote from the exact chat inquiry on mobile", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 390, height: 800 });
+	const api = await admin(page, [...all, "order.create"]);
+	api.offerMode = true;
+	api.messages.push(
+		message(4, {
+			text: "Narxi qancha?",
+			inquiry_cart: [
+				{ variant_id: "v1", quantity: "2", name: "Atlas", options: ["XL"] },
+			],
+		}),
+	);
+	await open(page);
+	await page.getByRole("button", { name: "Narx taklifi", exact: true }).click();
+	const section = page.getByRole("region", {
+		name: "Narx taklifini tayyorlash",
+	});
+	await expect(section).toBeVisible();
+	await section.getByLabel("Bir dona narxi, so‘m").fill("250000");
+	await section.getByLabel("Manzil", { exact: true }).fill("Navoiy 1");
+	await expect(section.getByText(/500\s000/)).toBeVisible();
+	await section.getByRole("button", { name: "Taklif yuborish" }).click();
+	await expect(section.getByRole("status")).toContainText("Taklif saqlandi");
+	expect(api.quote.agreement.lines[0].quantity).toBe(2);
+	expect(
+		api.sent.filter(
+			(s) => s.path.includes("quote-inquiries") && s.method === "POST",
+		),
+	).toHaveLength(1);
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+		390,
+	);
+});
+
+test("seller selects an available calendar time, not a full slot", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 360, height: 800 });
+	const api = await admin(page, [...all, "order.create"]);
+	api.offerMode = true;
+	api.calendar = true;
+	api.slots = [
+		{
+			id: "slot-full",
+			starts_at: new Date(Date.now() + 3 * 86400000).toISOString(),
+			available: 0,
+		},
+		{
+			id: "slot-free",
+			starts_at: new Date(Date.now() + 4 * 86400000).toISOString(),
+			available: 1,
+		},
+	];
+	api.messages.push(message(4, { text: "Individual tort", inquiry_cart: [] }));
+	await open(page);
+	await page.getByRole("button", { name: "Narx taklifi", exact: true }).click();
+	const section = page.getByRole("region", {
+		name: "Narx taklifini tayyorlash",
+	});
+	await section.getByLabel("Bir dona narxi, so‘m").fill("250000.50");
+	await section.getByLabel("Manzil", { exact: true }).fill("Navoiy 1");
+	await expect(
+		section.getByRole("button", { name: "Taklif yuborish" }),
+	).toBeDisabled();
+	const slots = section.getByLabel("Kalendar vaqti");
+	await expect(slots.locator('option[value="slot-full"]')).toBeDisabled();
+	await slots.selectOption("slot-free");
+	await expect(
+		section.getByLabel("Tayyor bo‘lish sanasi (Toshkent vaqti)"),
+	).toBeDisabled();
+	await section.getByRole("button", { name: "Taklif yuborish" }).click();
+	await expect(section.getByRole("status")).toContainText("Taklif saqlandi");
+	const post = api.sent.find(
+		(s) => s.method === "POST" && s.path.includes("quote-inquiries"),
+	);
+	expect(JSON.parse(post!.body)).toMatchObject({
+		slot_id: "slot-free",
+		slot_units: 1,
+		ready_at: api.slots[1].starts_at,
+		lines: [{ unit_minor: "25000050" }],
+	});
 });

@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import { BuyerError, canOrder, readShop, type Shop } from "./buyer";
 import { Checkout, pickupPoint } from "./checkout";
 import { ChatInquiry } from "./chat";
+import { BuyerQuoteInbox } from "./quote-offers";
 import { Confirm } from "./confirm";
 import { OrderHistory, OrderStatus } from "./order";
 import type { AddressPin } from "./point";
@@ -276,6 +277,7 @@ export type Props = {
 	/** Reads the rules again after the server refused the known ones. */
 	reloadStore: () => void;
 	shopName?: string;
+	selectedQuote?: string;
 };
 
 const lineTotal = (line: Line) => BigInt(line.price) * BigInt(line.qty);
@@ -606,7 +608,18 @@ export function Flow(props: Props) {
 		return (
 			<div className={column}>
 				{online ? (
-					<OrderHistory slug={slug} ru={ru} go={go} home={shop} />
+					<>
+						{" "}
+						{(props.store?.sales_path === "quote" || props.selectedQuote) && (
+							<BuyerQuoteInbox
+								slug={slug}
+								ru={ru}
+								selected={props.selectedQuote}
+								onOrder={() => go("/status")}
+							/>
+						)}
+						<OrderHistory slug={slug} ru={ru} go={go} home={shop} />
+					</>
 				) : drafts.length ? (
 					<>
 						<PageTitle>{orders}</PageTitle>

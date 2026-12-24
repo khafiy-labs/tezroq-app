@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
@@ -35,6 +36,12 @@ func httpError(err error) error {
 		return &api.Error{Status: 409, Code: "OFFERS_CLOSED"}
 	case errors.Is(err, ErrStale):
 		return &api.Error{Status: 409, Code: "QUOTE_VERSION_STALE"}
+	case errors.Is(err, ErrBuyerConsent):
+		return &api.Error{Status: 409, Code: "BUYER_CONSENT_REQUIRED"}
+	case errors.Is(err, inventory.ErrCapacity):
+		return &api.Error{Status: 409, Code: "CAPACITY_UNAVAILABLE"}
+	case errors.Is(err, inventory.ErrStock):
+		return &api.Error{Status: 409, Code: "INSUFFICIENT_STOCK"}
 	case errors.Is(err, ErrExpired):
 		return &api.Error{Status: 409, Code: "QUOTE_EXPIRED"}
 	}
@@ -43,6 +50,7 @@ func httpError(err error) error {
 
 // Register mounts the seller quote and production routes.
 func Register(router chi.Router, h store.Handler) {
+	registerBuyerOffers(router, h)
 	for _, route := range []string{"POST quotes", "GET quotes/{id}", "POST quotes/{id}/versions", "POST quotes/{id}/accept", "POST quotes/{id}/reject", "POST production-tasks/{id}/transitions"} {
 		method, path, _ := strings.Cut(route, " ")
 		router.MethodFunc(method, "/api/v1/stores/{store_id}/"+path, func(w http.ResponseWriter, r *http.Request) {
@@ -80,7 +88,7 @@ func Register(router chi.Router, h store.Handler) {
 					v, err := svc.Quote(ctx, tx, id, b.Expected, b.Offer)
 					return created{"id": id, "version": v}, httpError(err)
 				case "POST quotes/{id}/accept":
-					order, err := svc.Accept(ctx, tx, id, b.Version)
+					order, err := svc.SellerAccept(ctx, tx, id, b.Version)
 					return reply{"id": id, "order_id": order}, httpError(err)
 				case "POST quotes/{id}/reject":
 					return reply{"id": id}, httpError(svc.Reject(ctx, tx, id, b.Expected))
