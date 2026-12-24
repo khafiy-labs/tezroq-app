@@ -18,7 +18,7 @@ import { useStorefront } from "./settings";
 import { errors, Failure } from "./stores";
 
 type Text = [uz: string, ru: string];
-type Industry =
+export type Industry =
 	| "clothing"
 	| "confectionery"
 	| "cosmetics"
@@ -117,11 +117,11 @@ const firstPages: Record<NonNullable<Answers["purchase"]>, string[]> = {
 	quote: ["products", "bot", "messages"],
 	both: ["products", "terms", "bot", "messages"],
 };
-const actions: Record<string, [path: string, ...Text]> = {
-	products: ["/products/new", "Mahsulot qo‘shish", "Добавить товар"],
-	terms: ["/terms", "Savdo shartlari", "Условия продажи"],
-	bot: ["/bot", "Telegram botni ulash", "Подключить Telegram-бота"],
-	messages: ["/messages", "Xabarlar", "Сообщения"],
+const actions: Record<string, Text> = {
+	products: ["Mahsulot qo‘shish", "Добавить товар"],
+	terms: ["Savdo shartlari", "Условия продажи"],
+	bot: ["Telegram botni ulash", "Подключить Telegram-бота"],
+	messages: ["Xabarlar", "Сообщения"],
 };
 
 function questionOf(feature: Feature, industry?: Industry): Text {
@@ -555,7 +555,7 @@ function Screens({
 						<span className="text-muted">
 							{ru ? "Сначала в панели: " : "Panelda avval: "}
 							{firstPages[purchase]
-								.map((key) => actions[key][lang + 1])
+								.map((key) => actions[key][lang])
 								.join(" · ")}
 						</span>
 					</output>
@@ -643,56 +643,5 @@ function Screens({
 				</Button>
 			</div>
 		</form>
-	);
-}
-
-/** What the owner of a closed store does first. It follows the selected path. */
-export function FirstSteps({ store, ru }: { store: Store; ru: boolean }) {
-	const lang = ru ? 1 : 0;
-	const front = useStorefront(store);
-	const closed = !!front.query.data && !front.values.open;
-	const { data } = useQuery({
-		queryKey: setupKey(store.store_id),
-		queryFn: ({ signal }) =>
-			request<Setup>(setupPath(store.store_id), { signal }),
-		enabled: closed,
-	});
-	if (!closed || !data?.answers.purchase) return null;
-	const pages = firstPages[data.answers.purchase].filter((key) =>
-		canOpen(key, store.permissions),
-	);
-	return (
-		<section
-			aria-labelledby="first-steps"
-			className="mb-4 grid gap-3 rounded-md border border-divider bg-panel p-5 shadow-card max-sm:p-4"
-		>
-			<div className="grid gap-1">
-				<h2 id="first-steps" className="m-0 type-heading text-ink">
-					{ru ? "С чего начать" : "Nimadan boshlaysiz"}
-				</h2>
-				<p className="m-0 type-small text-muted">
-					{ru
-						? "Магазин пока закрыт, и покупатель не может сделать заказ."
-						: "Do‘kon hozircha yopiq, xaridor buyurtma bera olmaydi."}
-				</p>
-			</div>
-			<div className="flex flex-wrap gap-2">
-				{pages.map((key, i) => {
-					const [to, ...text] = actions[key];
-					return (
-						<Link
-							key={key}
-							to={to}
-							className={cn(
-								buttonVariants({ variant: i ? "secondary" : "primary" }),
-								"no-underline max-sm:w-full",
-							)}
-						>
-							{text[lang]}
-						</Link>
-					);
-				})}
-			</div>
-		</section>
 	);
 }

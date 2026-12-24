@@ -3,6 +3,7 @@ package webhook
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"regexp"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/chat"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
 
 // maxUpdates limits the messages and button presses of one account per bot and minute.
@@ -233,6 +235,11 @@ func (v conversation) message(ctx context.Context, tx pgx.Tx, c chat.Sender, u u
 		return v.reply(c, say(ru, "Tanlangan: ", "Выбрано: ")+label(*route.Place, ru), ru), nil
 	}
 	announce, err := chat.Receive(ctx, tx, c, *route.Place, in)
+	if errors.Is(err, store.ErrClosed) {
+		// The update is recorded, so Telegram does not repeat it.
+		return v.reply(c, say(ru, "Xabar yuborilmadi: do‘kon hozir yangi savol qabul qilmayapti. Buyurtmangiz haqida yozish uchun: /menu",
+			"Сообщение не отправлено: магазин сейчас не принимает новые вопросы. Написать о своём заказе: /menu"), ru), nil
+	}
 	if err != nil || !announce {
 		return nil, err
 	}

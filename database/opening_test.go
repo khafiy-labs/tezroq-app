@@ -3,6 +3,7 @@ package database
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -21,7 +22,7 @@ func parseVersion(t *testing.T, body string) string {
 // checkOpening takes a new store from the setup to its first sale: the price
 // rule (B04), the pickup point (A02) and the conditions of the opening. The
 // store is closed and has a direct draft of the sales terms.
-func checkOpening(t *testing.T, owner, shop, slug string,
+func checkOpening(t *testing.T, router http.Handler, owner, shop, slug string, exec func(sql string),
 	call func(user, method, path, body string, want int, contains ...string) string,
 	patch func(path, body string, want int, contains ...string)) {
 	t.Helper()
@@ -44,7 +45,25 @@ func checkOpening(t *testing.T, owner, shop, slug string,
 			revision++
 		}
 	}
-	settings(true, 422, "STORE_NOT_READY", `"field":"product"`)
+	settings(true, 422, "INVALID_CONFIG", `"field":"open"`)
+	// The state has its own versions. A new store is a draft.
+	version := 0
+	state := func(next string, want int, contains ...string) {
+		t.Helper()
+		call(owner, "POST", seat+"/sales-state", fmt.Sprintf(`{"expected_version":%d,"state":"%s"}`, version, next), want, contains...)
+		if want == 200 {
+			version++
+		}
+	}
+	// The offer of the seller is never ready, because no feature checks it.
+	unchecked := `"unchecked":["seller_terms"]`
+	call(owner, "GET", seat+"/sales-state", "", 200, unchecked, `"version":0`, `"state":"draft"`, `"accepts":{"inquiries":false,"offers":false,"orders":false}`,
+		`"missing":{"inquiries_only":["product","bot","question_test"],"live":["product","sales_policy","bot","order_test"]}`,
+		`{"key":"messages","hidden":true,"new_work":false,"open":0}`, `{"key":"delivery","hidden":true,"new_work":false,"open":0}`)
+	call(owner, "GET", "shop/"+slug, "", 200, `"state":"draft"`)
+	state("live", 422, "STORE_NOT_READY", `"product"`)
+	state("inquiries_only", 422, "STORE_NOT_READY", `"question_test"`)
+	state("paused", 422, `"state"`)
 
 	// A direct store cannot publish a product without a price. Zero is no price.
 	product := created("/products", `{"category":"`+created("/categories", `{"name":"Tortlar"}`)+`","name":"Tort","sku":"T","unit":"dona"}`)
@@ -62,18 +81,30 @@ func checkOpening(t *testing.T, owner, shop, slug string,
 	patch(variant, `{"price_minor":"0"}`, 200)
 	patch(item, `{"status":"published"}`, 409, "PRICE_REQUIRED")
 	call(owner, "GET", item, "", 200, `"status":"draft"`)
-	settings(true, 422, `"field":"product"`)
+	state("live", 422, `"product"`)
 	patch(variant, `{"price_minor":"4500000"}`, 200)
 	patch(item, `{"status":"published"}`, 200)
 	patch(variant, `{"price_minor":"0"}`, 409, "PRICE_REQUIRED")
 
 	// The draft of the setup is not a term of sale yet.
-	settings(true, 422, "STORE_NOT_READY", `"field":"sales_policy"`)
+	state("live", 422, "STORE_NOT_READY", `"sales_policy"`)
 	settings(false, 200)
 	call(owner, "PUT", seat+"/sales-policy/draft", `{"expected_version":1,"terms":{"path":"direct","pickup":true,"payments":[{"method":"cash","timing":"receipt","fulfillments":["pickup"]}]}}`, 200, `"issues":[]`, `"choices":{"delivery":false,"payments":[{"method":"cash","on_receipt":true,"prepaid":false,"issue":""}`)
 	call(owner, "POST", seat+"/sales-policy/activate", `{"expected_version":2}`, 200)
-	settings(true, 200)
+	state("live", 422, `[{"path":"bot"},{"path":"order_test"}]`)
+	exec(`INSERT INTO tezroq.store_bots(organization_id,store_id,bot_id,username,token_cipher,menu_text,synced_at,sync_error)
+ SELECT organization_id,id,9801,'opening_bot','x','Do‘kon',now(),'BOT_TOKEN_REVOKED' FROM tezroq.stores WHERE id=$1`)
+	exec(`INSERT INTO tezroq.bot_test_orders(organization_id,store_id,telegram_id,request_key,total_minor,currency,delivery)
+ SELECT organization_id,id,'7801','t',4500000,'UZS',false FROM tezroq.stores WHERE id=$1`)
+	everybody := checkDraft(t, router, "setup-"+owner, slug, product, exec)
+	// A revoked token is not a ready bot.
+	state("live", 422, `[{"path":"bot"}]`)
+	call(owner, "GET", seat+"/sales-state", "", 200, `{"key":"bot","status":"error","issues":[{"code":"BOT_TOKEN_REVOKED","path":"bot"}]`)
+	exec(`UPDATE tezroq.store_bots SET sync_error='' WHERE store_id=$1`)
+	state("live", 200, `"state":"live"`, `"orders":true`, `"missing":{"inquiries_only":["question_test"],"live":[]}`, unchecked)
+	revision++
 	call(owner, "GET", "shop/"+slug, "", 200, `"open":true`, `"address":"Navoiy 1"`)
+	everybody("live")
 
 	// Buyers see only the active variants. A new variant needs a price too.
 	call(owner, "POST", seat+"/variants", `{"product_id":"`+product+`","sku":"T-2","options":{"Vazn":"2 kg"}}`, 409, "PRICE_REQUIRED")
@@ -99,6 +130,13 @@ func checkOpening(t *testing.T, owner, shop, slug string,
 	patch(second, `{"price_minor":"0"}`, 200)
 	call(owner, "PUT", seat+"/sales-policy/draft", `{"expected_version":3,"terms":{"path":"direct","pickup":true,"payments":[{"method":"cash","timing":"receipt","fulfillments":["pickup"]}]}}`, 200, "PRICE_REQUIRED")
 	call(owner, "POST", seat+"/sales-policy/activate", `{"expected_version":4}`, 422, "POLICY_NOT_READY", "PRICE_REQUIRED")
-	settings(false, 200)
-	settings(true, 200)
+	state("paused", 409, "STALE_STATE")
+	version++
+	state("paused", 200, `"path":"quote"`)
+	everybody("paused")
+	exec(`INSERT INTO tezroq.sales_states(organization_id,store_id,version,state,actor_id)
+ SELECT organization_id,store_id,version+1,'inquiries_only',actor_id FROM tezroq.sales_states WHERE store_id=$1 ORDER BY version DESC LIMIT 1`)
+	everybody("inquiries_only")
+	// The bot is a cascade parent of its tests.
+	exec(`DELETE FROM tezroq.store_bots WHERE store_id=$1`)
 }

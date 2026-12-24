@@ -634,7 +634,7 @@ test("the menu follows the permissions of the role", async ({ page }) => {
 	).toBeVisible();
 });
 
-test("the settings have the staff, the payments, the design and the bot as tabs", async ({
+test("the settings have the staff, the sales, the payments, the design and the bot as tabs", async ({
 	page,
 }) => {
 	let permissions = [
@@ -654,6 +654,7 @@ test("the settings have the staff, the payments, the design and the bot as tabs"
 	await expect(tabs.getByRole("link")).toHaveText([
 		"Do‘kon",
 		"Xodimlar",
+		"Savdo holati",
 		"Savdo shartlari",
 		"To‘lov usullari",
 		"Do‘kon dizayni",
@@ -661,6 +662,7 @@ test("the settings have the staff, the payments, the design and the bot as tabs"
 	]);
 	for (const [name, path] of [
 		["Xodimlar", "staff"],
+		["Savdo holati", "sales"],
 		["Savdo shartlari", "terms"],
 		["To‘lov usullari", "payments"],
 		["Do‘kon dizayni", "design"],

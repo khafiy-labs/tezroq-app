@@ -30,6 +30,8 @@ import { PaymentMethodsPage } from "./payment-methods";
 import { NewProduct } from "./product-form";
 import { ProductPage } from "./product-page";
 import { NoStore, Products } from "./products";
+import { SalesStatePage } from "./sales-state";
+import { SalesTermsPage } from "./sales-terms";
 import {
 	lastStore,
 	openStore,
@@ -44,7 +46,6 @@ import { SettingsHead } from "./settings";
 import { ShopShell } from "./shop-shell";
 import { SignInPage } from "./sign-in";
 import { StoreBotPage } from "./store-bot";
-import { SalesTermsPage } from "./sales-terms";
 import { Design } from "./store-design";
 import { StorePage } from "./store-form";
 import { Failure, OwnStore, StorePanel, StoreSwitch } from "./stores";
@@ -462,6 +463,7 @@ export function mount(
 							t={t}
 							ru={lang === "ru"}
 							permissions={permissions}
+							hidden={store?.hidden_sections}
 							waiting={showStore && (stores.isPending || !!pick)}
 						/>
 					</div>
@@ -539,7 +541,12 @@ export function mount(
 								)}
 								{!signedOut && page === "menu" && (
 									<>
-										<Menu ru={lang === "ru"} t={t} permissions={permissions} />
+										<Menu
+											ru={lang === "ru"}
+											t={t}
+											permissions={permissions}
+											hidden={store?.hidden_sections}
+										/>
 										{showStore && !telegram && (
 											<div className="mb-4 md:hidden">
 												{language("menu-language")}
@@ -577,6 +584,14 @@ export function mount(
 								) : page === "payments" && store ? (
 									waiting ? null : (
 										<PaymentMethodsPage
+											key={store.store_id}
+											store={store}
+											ru={lang === "ru"}
+										/>
+									)
+								) : page === "sales" && store ? (
+									waiting ? null : (
+										<SalesStatePage
 											key={store.store_id}
 											store={store}
 											ru={lang === "ru"}

@@ -136,7 +136,7 @@ const items: Record<string, [string, string]> = {
 	description_ru: ["Tavsif (ruscha)", "Описание (на русском)"],
 	photo: ["Bot rasmi", "Фото бота"],
 };
-const reasons: Record<string, [string, string]> = {
+export const reasons: Record<string, [string, string]> = {
 	BOT_TOKEN_REVOKED: [
 		"Bot tokeni ishlamayapti. Uni yangilash uchun Tezroq bilan bog‘laning.",
 		"Токен бота не работает. Чтобы обновить его, свяжитесь с Tezroq.",
@@ -158,7 +158,7 @@ const reasons: Record<string, [string, string]> = {
 		"Telegram не ответил. Отправьте ещё раз немного позже.",
 	],
 };
-const ownerReasons: Record<string, [string, string] | undefined> = {
+export const ownerReasons: Record<string, [string, string] | undefined> = {
 	BOT_TOKEN_REVOKED: [
 		"Bot tokeni ishlamayapti. BotFather’dan yangisini oling va pastda «Tokenni almashtirish»ni bosing.",
 		"Токен бота не работает. Получите новый в BotFather и нажмите ниже «Заменить токен».",

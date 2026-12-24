@@ -343,31 +343,6 @@ test("a change on another device is shown before a new try", async ({
 	expect(state.active?.terms.payments).toHaveLength(2);
 });
 
-test("a store that is not ready stays closed and shows the next page", async ({
-	page,
-}) => {
-	await open(page, { path: "design" });
-	await page.route("**/api/v1/stores/a/settings", (route) =>
-		route.request().method() === "PATCH"
-			? route.fulfill({
-					status: 422,
-					json: { error: { code: "STORE_NOT_READY", field: "sales_policy" } },
-				})
-			: route.fallback(),
-	);
-	await page.getByRole("switch", { name: "Do‘kon ochiq" }).check();
-	await save(page).click();
-	await expect(page.getByRole("alert")).toHaveText(
-		"Do‘konni ochish uchun savdo shartlarini yoqing.",
-	);
-	await page
-		.getByRole("main")
-		.getByRole("link", { name: "Savdo shartlari" })
-		.last()
-		.click();
-	await expect(page).toHaveURL(`${origin}/terms`);
-});
-
 const fillProduct = async (page: Page) => {
 	await page.getByRole("textbox", { name: "Nomi", exact: true }).fill("Tort");
 	await page.getByLabel("Kategoriya").selectOption({ index: 1 });

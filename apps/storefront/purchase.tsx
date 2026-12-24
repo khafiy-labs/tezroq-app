@@ -10,7 +10,7 @@ import { BottomBar, PageTitle, useShopShell } from "@tezroq/ui/shop-shell";
 import { Action, Message, ProductImage } from "@tezroq/ui/storefront";
 import { webApp } from "@tezroq/ui/telegram";
 import { useEffect, useState } from "react";
-import { BuyerError, canOrder, type Shop } from "./buyer";
+import { BuyerError, canOrder, readShop, type Shop } from "./buyer";
 import { Checkout, pickupPoint } from "./checkout";
 import { Confirm } from "./confirm";
 import { OrderHistory, OrderStatus } from "./order";
@@ -45,7 +45,11 @@ export const money = (v: bigint, ru: boolean) =>
  * connection fails after 20 seconds, so the buyer can retry. Status 0 of the
  * error means that no answer came.
  */
-export async function load(path: string, init: RequestInit = {}) {
+export const load = (path: string, init: RequestInit = {}) =>
+	path.startsWith("/api/v1/shop/")
+		? readShop((access) => request(path, { ...init, ...access }))
+		: request(path, init);
+async function request(path: string, init: RequestInit) {
 	const limit = new AbortController();
 	const stop = () => limit.abort();
 	const timer = setTimeout(stop, 20_000);

@@ -28,6 +28,7 @@ export const groups = [
 export const settingsPages = [
 	"settings",
 	"staff",
+	"sales",
 	"terms",
 	"payments",
 	"design",
@@ -48,6 +49,7 @@ export const extra = {
 	reports: ["Hisobotlar", "Отчёты"],
 	design: ["Do‘kon dizayni", "Дизайн магазина"],
 	bot: ["Telegram bot", "Telegram-бот"],
+	sales: ["Savdo holati", "Состояние продаж"],
 	terms: ["Savdo shartlari", "Условия продажи"],
 	payments: ["To‘lov usullari", "Способы оплаты"],
 	staff: ["Xodimlar", "Сотрудники"],
@@ -74,6 +76,7 @@ const needs: Record<string, string> = {
 	reports: "report.read",
 	design: "store.settings_update",
 	bot: "store.settings_update",
+	sales: "store.settings_update",
 	terms: "store.settings_update",
 	payments: "finance.settings",
 	staff: "staff.manage",
@@ -93,6 +96,12 @@ export function canOpen(key: string, permissions?: string[]) {
 		);
 	return !needs[key] || permissions.includes(needs[key]);
 }
+/** The menus leave out what the owner hid. The pages still open. */
+export const inMenu = (
+	key: string,
+	permissions?: string[],
+	hidden?: string[],
+) => canOpen(key, permissions) && !hidden?.includes(key);
 export function PageTabs({
 	pages,
 	className,
@@ -140,11 +149,13 @@ export function Menu({
 	ru,
 	t,
 	permissions,
+	hidden,
 	home = true,
 }: {
 	ru: boolean;
 	t: Record<string, string>;
 	permissions?: string[];
+	hidden?: string[];
 	/** The main page shows this menu without a link to itself. */
 	home?: boolean;
 }) {
@@ -155,7 +166,8 @@ export function Menu({
 					uz,
 					rus,
 					keys.filter(
-						(key) => (home || key !== "home") && canOpen(key, permissions),
+						(key) =>
+							(home || key !== "home") && inMenu(key, permissions, hidden),
 					),
 				] as const,
 		)

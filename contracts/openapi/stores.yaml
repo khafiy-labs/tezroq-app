@@ -41,7 +41,7 @@ components:
           properties:
             color: {type: string, pattern: '^#[0-9a-fA-F]{6}$'}
             logo: {type: string, maxLength: 512, pattern: '^(https://[a-zA-Z0-9.-]+/[a-zA-Z0-9_./-]+)?$'}
-            open: {type: boolean}
+            open: {type: boolean, description: 'Follows the sales state (policy.yaml). A request must send the current value, another value gets 422 INVALID_CONFIG. A store that sells by a quote always has false'}
             require_name: {type: boolean}
             require_phone: {type: boolean}
             product_link: {type: string, pattern: '^(https://t[.]me/[a-zA-Z0-9_]+(/[a-zA-Z0-9_]+)?[?]startapp=[a-zA-Z0-9_-]{1,512})?$'}
@@ -84,7 +84,7 @@ components:
           properties:
             color: {type: string, pattern: '^#[0-9a-fA-F]{6}$'}
             logo: {type: string, maxLength: 512, pattern: '^(https://[a-zA-Z0-9.-]+/[a-zA-Z0-9_./-]+)?$'}
-            open: {type: boolean}
+            open: {type: boolean, description: 'Follows the sales state (policy.yaml). A request must send the current value, another value gets 422 INVALID_CONFIG. A store that sells by a quote always has false'}
             require_name: {type: boolean}
             require_phone: {type: boolean}
             product_link: {type: string, pattern: '^(https://t[.]me/[a-zA-Z0-9_]+(/[a-zA-Z0-9_]+)?[?]startapp=[a-zA-Z0-9_-]{1,512})?$'}
@@ -162,6 +162,7 @@ paths:
                         permissions: {type: array, items: {type: string}, description: Actions of the role. The API still checks every request., example: [store.read]}
                         suspended_reason: {type: string, description: Present while the store is suspended. Changes then return 403 STORE_SUSPENDED}
                         setup: {type: string, enum: [pending, done], description: State of the first questions. Absent for a store that is older than them. See setup.yaml}
+                        hidden_sections: {type: array, items: {type: string}, description: Sections that the menu does not show. Absent when there are none. See policy.yaml}
                         support_until: {type: string, format: date-time, description: End of the temporary access of a platform admin}
                   platform_path: {type: string, description: Path of the platform panel. Only a platform admin gets it, example: /platform/}
         '401': {$ref: '#/components/responses/Unauthorized'}
@@ -324,7 +325,7 @@ paths:
         '403': {description: Forbidden}
         '404': {description: Store not active}
         '409': {description: STALE_CONFIG or no selection}
-        '422': {description: 'INVALID_CONFIG with field. STORE_NOT_READY refuses to open a store, and field is product or sales_policy'}
+        '422': {description: 'INVALID_CONFIG with field'}
         '400': {description: Invalid JSON}
     patch:
       summary: Replace the layer snapshot or restore a revision with store settings update permission

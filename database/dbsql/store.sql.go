@@ -180,38 +180,6 @@ func (q *Queries) GetDefaultWarehouse(ctx context.Context, arg GetDefaultWarehou
 	return id, err
 }
 
-const GetOpening = `-- name: GetOpening :one
-WITH policy AS (
- SELECT p.terms->>'path' AS path FROM tezroq.sales_policies p
- WHERE p.organization_id= $1 AND p.store_id= $2 AND p.activated_at IS NOT NULL
- ORDER BY p.version DESC LIMIT 1
-)
-SELECT (EXISTS (SELECT 1 FROM policy)
- OR NOT EXISTS (SELECT 1 FROM tezroq.store_setups u WHERE u.organization_id= $1 AND u.store_id= $2))::bool AS has_terms,
- EXISTS (SELECT 1 FROM tezroq.products p JOIN tezroq.variants v ON (v.organization_id,v.store_id,v.product_id)=(p.organization_id,p.store_id,p.id)
- WHERE p.organization_id= $1 AND p.store_id= $2 AND p.status='published' AND v.active
- AND (v.price_minor>0 OR (SELECT policy.path FROM policy)='quote')) AS has_product
-`
-
-type GetOpeningParams struct {
-	OrganizationID string `json:"organization_id"`
-	StoreID        string `json:"store_id"`
-}
-
-type GetOpeningRow struct {
-	HasTerms   bool `json:"has_terms"`
-	HasProduct bool `json:"has_product"`
-}
-
-// What a closed store needs before it opens. A store without a setup is older
-// than the setup and can sell by the default terms.
-func (q *Queries) GetOpening(ctx context.Context, arg GetOpeningParams) (GetOpeningRow, error) {
-	row := q.db.QueryRow(ctx, GetOpening, arg.OrganizationID, arg.StoreID)
-	var i GetOpeningRow
-	err := row.Scan(&i.HasTerms, &i.HasProduct)
-	return i, err
-}
-
 const GetSettingsVersion = `-- name: GetSettingsVersion :one
 SELECT layers FROM tezroq.settings_versions WHERE organization_id= $1 AND store_id= $2 AND version= $3
 `
@@ -321,6 +289,26 @@ func (q *Queries) GetSupportStore(ctx context.Context) (GetSupportStoreRow, erro
 		&i.Permissions,
 	)
 	return i, err
+}
+
+const HasOffer = `-- name: HasOffer :one
+SELECT EXISTS (SELECT 1 FROM tezroq.products p JOIN tezroq.variants v ON (v.organization_id,v.store_id,v.product_id)=(p.organization_id,p.store_id,p.id)
+ WHERE p.organization_id= $1 AND p.store_id= $2 AND p.status='published' AND v.active
+ AND (v.price_minor>0 OR (SELECT a.terms->>'path' FROM tezroq.sales_policies a
+  WHERE a.organization_id= $1 AND a.store_id= $2 AND a.activated_at IS NOT NULL ORDER BY a.version DESC LIMIT 1)='quote')) AS has_product
+`
+
+type HasOfferParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+}
+
+// Whether buyers have something to see or to buy.
+func (q *Queries) HasOffer(ctx context.Context, arg HasOfferParams) (bool, error) {
+	row := q.db.QueryRow(ctx, HasOffer, arg.OrganizationID, arg.StoreID)
+	var has_product bool
+	err := row.Scan(&has_product)
+	return has_product, err
 }
 
 const IsPlatformActor = `-- name: IsPlatformActor :one
@@ -470,7 +458,8 @@ SELECT s.organization_id::text AS organization_id,s.id::text AS store_id,s.name,
  array(SELECT p.permission FROM tezroq.role_permissions p WHERE p.role=m.role ORDER BY p.permission)::text[] AS permissions,
  coalesce(s.suspended_reason,'')::text AS suspended_reason,
  coalesce((SELECT CASE WHEN u.completed_at IS NULL THEN 'pending' ELSE 'done' END FROM tezroq.store_setups u
-  WHERE u.organization_id=s.organization_id AND u.store_id=s.id),'')::text AS setup
+  WHERE u.organization_id=s.organization_id AND u.store_id=s.id),'')::text AS setup,
+ coalesce((SELECT h.hidden FROM tezroq.store_panels h WHERE h.organization_id=s.organization_id AND h.store_id=s.id),'{}')::text[] AS hidden_sections
 FROM tezroq.memberships m JOIN tezroq.stores s ON s.organization_id=m.organization_id AND s.id=m.store_id
 WHERE m.user_id= $1 AND m.blocked_at IS NULL ORDER BY s.name,s.id LIMIT 200
 `
@@ -484,6 +473,7 @@ type ListUserStoresRow struct {
 	Permissions     []string `json:"permissions"`
 	SuspendedReason string   `json:"suspended_reason"`
 	Setup           string   `json:"setup"`
+	HiddenSections  []string `json:"hidden_sections"`
 }
 
 func (q *Queries) ListUserStores(ctx context.Context, userID string) ([]ListUserStoresRow, error) {
@@ -504,6 +494,7 @@ func (q *Queries) ListUserStores(ctx context.Context, userID string) ([]ListUser
 			&i.Permissions,
 			&i.SuspendedReason,
 			&i.Setup,
+			&i.HiddenSections,
 		); err != nil {
 			return nil, err
 		}

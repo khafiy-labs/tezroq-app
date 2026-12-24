@@ -72,6 +72,7 @@ async function shop(
 		tests: [] as { key: string; body: Record<string, unknown> }[],
 		status: "pending",
 		open: true,
+		state: undefined as string | undefined,
 		comment: false,
 		/** The saved order is a pickup. */
 		pickup: false,
@@ -80,6 +81,9 @@ async function shop(
 		preview: undefined as Reply | undefined,
 		session: true,
 		refreshSession: false,
+		/** Telegram ID of the only tester of a draft store. */
+		admits: undefined as string | undefined,
+		refused: [] as string[],
 	};
 	const line = {
 		variant_id: "v1",
@@ -107,6 +111,18 @@ async function shop(
 				state.session = true;
 			return route.fulfill({ status: 204 });
 		}
+		// A draft answers only the session of its tester.
+		if (
+			state.admits !== undefined &&
+			path.startsWith("/api/v1/shop/") &&
+			request.headers()["x-telegram-user"] !== state.admits
+		) {
+			state.refused.push(path);
+			return route.fulfill({
+				status: 404,
+				json: { error: { code: "NOT_FOUND", fields: [] } },
+			});
+		}
 		if (path.endsWith("/products/" + id))
 			return route.fulfill({
 				json: {
@@ -124,6 +140,7 @@ async function shop(
 				json: {
 					name: "Atlas",
 					open: state.open,
+					state: state.state,
 					require_name: true,
 					require_phone: true,
 					comment: state.comment,
@@ -374,6 +391,48 @@ test("a closed store without delivery says so in the form", async ({
 	await expect(page.getByRole("button", { name: "Yetkazish" })).toHaveCount(0);
 	await expect(page.getByText("hozir yetkazib bermaydi")).toBeVisible();
 	await expect(page.getByRole("alert")).toContainText("hozir yopiq");
+});
+
+for (const [state, text] of [
+	["inquiries_only", "faqat savollarga javob beradi"],
+	["paused", "Do‘kon vaqtincha yopiq"],
+	["draft", "hali ochilmagan"],
+])
+	test(`the buyer learns that the store is ${state}`, async ({ page }) => {
+		const store = await shop(page);
+		store.open = false;
+		store.state = state;
+		if (state === "draft") store.admits = "7001";
+		store.preview = {
+			status: 409,
+			json: { error: { code: "STORE_CLOSED", fields: [] } },
+		};
+		await page.goto(`${origin}/?startapp=atlas`);
+		await expect(page.getByText(text)).toBeVisible();
+		await review(page, false);
+		await expect(send(page)).toBeDisabled();
+		await page.getByRole("button", { name: "O‘zgartirish" }).click();
+		await expect(page.getByRole("alert")).toContainText(text);
+		expect(store.orders).toEqual([]);
+	});
+
+test("a draft store opens only for its tester", async ({ page }) => {
+	const store = await shop(page);
+	store.open = false;
+	store.state = "draft";
+	store.admits = "7002";
+	await page.goto(`${origin}/?startapp=atlas`);
+	await expect(page.getByText("Havola mavjud emas")).toBeVisible();
+	await expect(page.getByText("hali ochilmagan")).toHaveCount(0);
+	// The API got the account of the buyer and refused it too.
+	expect(store.refused.filter((path) => path.endsWith("/products"))).toEqual([
+		"/api/v1/shop/atlas/products",
+		"/api/v1/shop/atlas/products",
+	]);
+	store.admits = "7001";
+	await page.reload();
+	await expect(page.getByText("hali ochilmagan")).toBeVisible();
+	await expect(page.getByText("Havola mavjud emas")).toHaveCount(0);
 });
 
 test("the buyer sees where and when to take the order", async ({ page }) => {

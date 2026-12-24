@@ -518,7 +518,7 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 	const logoID, foreignID = "60000000-0000-4000-8000-000000000001", "60000000-0000-4000-8000-000000000002"
 	exec("INSERT INTO tezroq.media(organization_id,store_id,id,owner_id,expires_at,mime) VALUES ($1,$2,$3,$4,NULL,'image/png'),($1,$2,$5,$6,NULL,'image/png')", orgOne, alpha, logoID, sellerA, foreignID, sellerB)
 	look := func(media string) string {
-		return `{"schema_version":1,"expected_version":3,"layers":{"store":{"staff_invite":false},"storefront":{"color":"#166a57","logo_media":"` + media + `","description":"Bolalar kiyimi","layout":"list","comment":true}}}`
+		return `{"schema_version":1,"expected_version":3,"layers":{"store":{"staff_invite":false},"storefront":{"color":"#166a57","open":true,"logo_media":"` + media + `","description":"Bolalar kiyimi","layout":"list","comment":true}}}`
 	}
 	if got := code(edit(look(foreignID), 422)); got != "INVALID_CONFIG/logo_media" {
 		t.Fatal(got)

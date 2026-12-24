@@ -74,6 +74,7 @@ The owner checks the store as a buyer before the buyers come.
 
 The Telegram account of step 2 is a tester for 24 hours, only in this store.
 A tester can send an order in a closed store, but not in a suspended store. Other buyers still see a closed store.
+Before the first opening, only the testers and the owner see the store. Another person gets 404 (docs/payments.md).
 The API runs the real checkout in a transaction and rolls it back. It then saves only the total, the currency and the delivery type in `tezroq.bot_test_orders`.
 The orders, the money, the stock, the deliveries, the customers and the reports never contain a test.
 A tester cannot create a real order. The API returns 409 `TEST_MODE` for it.
@@ -151,6 +152,9 @@ Each store has one conversation for each Telegram account. A message can name an
 
 The API stores text, photos and captions. For other messages, the bot says that the seller did not get them.
 The text is plain. The API sends it to Telegram without a parse mode, and a client must show it as text.
+
+A new general question needs a store that takes questions ([states](payments.md#opening-of-a-store)) or a tester.
+Otherwise the bot tells the buyer that the message was not sent. A question about an order and an open conversation always continue.
 
 An answer goes to the bot of the newest message from the buyer. An answer with a quote goes only to the bot of that message.
 The table `tezroq.chat_messages` is the queue. The API saves the message first, and a loop in the API sends it. The worker does not.

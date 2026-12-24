@@ -53,7 +53,7 @@ var tableOwners = map[string]string{
 	"platform/login":        "users identities sessions login_links",
 	"platform/organization": "organizations stores branches warehouses memberships store_creations store_setups settings_versions",
 	// The store package manages what the organization package provisions.
-	"platform/store":     "stores memberships member_scopes invitations settings_versions quota_usage media sales_exports",
+	"platform/store":     "stores memberships member_scopes invitations settings_versions quota_usage media sales_exports sales_states",
 	"platform/bot":       "store_bots bot_test_links bot_testers bot_test_orders",
 	"platform/events":    "outbox inbox deliveries_log",
 	"commerce/catalog":   "categories products variants attributes option_values product_media",
@@ -62,7 +62,7 @@ var tableOwners = map[string]string{
 	"commerce/cart":      "carts orders order_items order_history",
 	"commerce/chat":      "buyer_chats chat_links chat_conversations chat_messages chat_photos",
 	"commerce/payment":   "payments refund_holds disbursements payment_methods payment_attempts receipt_reviews provider_transactions",
-	"commerce/policy":    "sales_policies",
+	"commerce/policy":    "sales_policies store_panels",
 	// The organization package adds the row together with the store.
 	"commerce/setup":       "store_setups",
 	"modules/quote":        "quotes quote_versions production_tasks",

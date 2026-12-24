@@ -71,6 +71,7 @@ func checkQuotes(t *testing.T, dsn string) {
 	must(err)
 	call("PATCH", "/settings", string(body), 200)
 	call("PATCH", "/settings", string(body), 409)
+	openForQuotes(t, admin, seedAtlas, yunusobod, seedMulti)
 	offers := template.Demo.Quotes
 	week := offers[1].ValidUntil
 	percent := template.Modules["prepayment"]["percent"].(int)

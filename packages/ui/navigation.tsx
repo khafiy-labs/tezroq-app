@@ -1,5 +1,5 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import { canOpen, groups, productPages, settingsPages } from "./admin";
+import { groups, inMenu, productPages, settingsPages } from "./admin";
 import { cn } from "./cn";
 
 import { NavIcon } from "./icons";
@@ -10,12 +10,14 @@ export function Navigation({
 	ru,
 	t,
 	permissions,
+	hidden,
 	waiting,
 }: {
 	compact: boolean;
 	ru: boolean;
 	t: Record<string, string>;
 	permissions?: string[];
+	hidden?: string[];
 	/** Hides the links until the permissions are known, so they do not move. */
 	waiting: boolean;
 }) {
@@ -76,7 +78,11 @@ export function Navigation({
 			const all: string[] = keys.flatMap((key) =>
 				key === "orders" ? [key, "create"] : [key],
 			);
-			return [uz, rus, all.filter((key) => canOpen(key, permissions))] as const;
+			return [
+				uz,
+				rus,
+				all.filter((key) => inMenu(key, permissions, hidden)),
+			] as const;
 		})
 		.filter(([, , keys]) => keys.length);
 	return (

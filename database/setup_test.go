@@ -50,7 +50,7 @@ func checkSetup(t *testing.T, p *pgxpool.Pool, url string) {
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
 	stores.Register(router)
-	policy.Register(router, stores)
+	policy.Register(router, stores, true)
 	setup.Register(router, stores)
 	cart.Register(router, stores)
 	catalog.Register(router, stores)
@@ -175,7 +175,12 @@ func checkSetup(t *testing.T, p *pgxpool.Pool, url string) {
 	slug := text(`SELECT slug FROM tezroq.stores WHERE id=$1`, shop)
 	call("baker", "GET", "shop/"+slug, "", 200, `"open":false`)
 
-	checkOpening(t, "baker", shop, slug, call, func(path, body string, want int, contains ...string) {
+	checkOpening(t, router, "baker", shop, slug, func(sql string) {
+		t.Helper()
+		if _, err := admin.Exec(ctx, sql, shop); err != nil {
+			t.Fatal(err)
+		}
+	}, call, func(path, body string, want int, contains ...string) {
 		t.Helper()
 		match := parseVersion(t, call("baker", "GET", path, "", 200))
 		req := httptest.NewRequest("PATCH", "/api/v1/"+path, strings.NewReader(body))
@@ -252,6 +257,10 @@ func checkSetup(t *testing.T, p *pgxpool.Pool, url string) {
 		t.Fatal(err)
 	}
 	call("clerk", "GET", seat, "", 404)
+	// A closed store without a setup was never a draft, so it stays public.
+	slug = text(`SELECT slug FROM tezroq.stores WHERE id=$1`, shop)
+	call("nobody", "GET", "shop/"+slug, "", 200, `"open":false`, `"state":"paused"`)
+	call("nobody", "GET", "shop/"+slug+"/products", "", 200, `"items":[]`)
 	if strings.Contains(call("clerk", "GET", "stores", "", 200), `"setup"`) {
 		t.Fatal("an older store asks for the setup")
 	}

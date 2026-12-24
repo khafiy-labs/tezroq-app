@@ -1,4 +1,5 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { salesState } from "./sales-mock";
 
 // The fake API follows contracts/openapi/setup.yaml. database/setup_test.go
 // runs the same rules against the real API.
@@ -98,10 +99,16 @@ async function serve(target: Page | BrowserContext, state: Server) {
 			state.done = true;
 			return answer(view());
 		}
-		if (name === "stores/a/settings")
+		if (name === "stores/a/sales-state") {
+			const quote = state.answers.purchase === "quote";
 			return route.fulfill({
-				json: { version: 1, layers: { storefront: { open: state.open } } },
+				json: salesState({
+					state: state.open ? "live" : "draft",
+					path: quote ? "quote" : "direct",
+					ready: state.open ? undefined : quote ? ["sales_policy"] : [],
+				}),
 			});
+		}
 		if (name === "stores/a/dashboard")
 			return route.fulfill({
 				json: {
@@ -158,12 +165,14 @@ for (const width of [360, 390, 1440])
 		await page.getByRole("button", { name: "Panelga o‘tish" }).click();
 
 		const first = page.getByRole("region", { name: "Nimadan boshlaysiz" });
-		await expect(first).toContainText("Do‘kon hozircha yopiq");
+		await expect(first).toContainText("faqat sizga va sinovchilarga ko‘rinadi");
 		await expect(first.getByRole("link")).toHaveText([
 			"Mahsulot qo‘shish",
-			"Telegram botni ulash",
-			"Xabarlar",
+			"Hamma shartlar",
 		]);
+		await expect(first).toContainText(
+			"Keyingi ishlar: Telegram bot → Sinov savoli",
+		);
 		expect(state.answers).toEqual({
 			industry: "confectionery",
 			preparation: "made",
@@ -177,7 +186,7 @@ for (const width of [360, 390, 1440])
 		await expect(first).toBeVisible();
 		expect(state.created).toHaveLength(1);
 		state.open = true;
-		const settings = page.waitForResponse("**/stores/a/settings");
+		const settings = page.waitForResponse("**/stores/a/sales-state");
 		await page.reload();
 		await settings;
 		await expect(page.locator("#loader")).toBeHidden();

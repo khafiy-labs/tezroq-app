@@ -147,6 +147,9 @@ func (e editor) finish(ctx context.Context, expected int64) (any, error) {
 	if err = policy.Start(ctx, e.tx, e.org, e.shop, e.user, terms(d.Answers.Purchase)); err != nil {
 		return nil, err
 	}
+	if err = policy.StartSections(ctx, e.tx, e.org, e.shop); err != nil {
+		return nil, err
+	}
 	return e.load(ctx)
 }
 

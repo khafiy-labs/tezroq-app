@@ -49,6 +49,8 @@ func failure(r *http.Request, status int, err error) error {
 		status = 404
 	case errors.Is(err, ErrForbidden):
 		status = 403
+	case errors.Is(err, store.ErrClosed):
+		return problem(r, 409, "STORE_CLOSED")
 	case errors.Is(err, errPaymentOption):
 		return problem(r, 409, "PAYMENT_METHOD_UNAVAILABLE")
 	case errors.Is(err, errFulfillmentOption):

@@ -27,6 +27,8 @@ var (
 	// ErrStale means the version is not the current one or the quote moved on.
 	ErrStale   = errors.New("quote version is not current")
 	ErrExpired = errors.New("quote expired")
+	// ErrOffers means that the store sends and takes no offers now.
+	ErrOffers = errors.New("the store takes no offers")
 )
 
 // HoldDays is how long an accepted quote's order waits for its advance.
@@ -111,8 +113,15 @@ func (s Service) Request(ctx context.Context, tx pgx.Tx, warehouse, contact, req
 	if err := s.scope(ctx, tx, access.OrderCreate, warehouse); err != nil {
 		return "", err
 	}
+	sales, err := store.HoldSales(ctx, tx, s.Organization, s.Store)
+	if err != nil {
+		return "", err
+	}
+	if !sales.Inquiries() {
+		return "", store.ErrClosed
+	}
 	var id string
-	err := tx.QueryRow(ctx, `INSERT INTO tezroq.quotes(organization_id,store_id,warehouse_id,contact,request,actor_id)
+	err = tx.QueryRow(ctx, `INSERT INTO tezroq.quotes(organization_id,store_id,warehouse_id,contact,request,actor_id)
  VALUES($1,$2,$3,$4,$5,$6) RETURNING id::text`, s.Organization, s.Store, warehouse, contact, request, s.Actor).Scan(&id)
 	return id, err
 }
@@ -130,6 +139,9 @@ func (s Service) Quote(ctx context.Context, tx pgx.Tx, id string, expected int, 
 	if q.Version != expected || (q.Status != "requested" && q.Status != "quoted") {
 		return 0, ErrStale
 	}
+	if err := s.offers(ctx, tx); err != nil {
+		return 0, err
+	}
 	next := q.Version + 1
 	_, err = tx.Exec(ctx, `INSERT INTO tezroq.quote_versions(organization_id,store_id,quote_id,version,total,currency,advance_percent,valid_until,actor_id)
  SELECT $1,$2,$3,$4,$5,currency,$6,$7,$8 FROM tezroq.stores WHERE organization_id=$1 AND id=$2`,
@@ -139,6 +151,15 @@ func (s Service) Quote(ctx context.Context, tx pgx.Tx, id string, expected int, 
 	}
 	_, err = tx.Exec(ctx, `UPDATE tezroq.quotes SET status='quoted',version=$4 WHERE organization_id=$1 AND store_id=$2 AND id=$3`, s.Organization, s.Store, id, next)
 	return next, err
+}
+
+// offers refuses a new commitment unless the store is live and sells by a quote.
+func (s Service) offers(ctx context.Context, tx pgx.Tx) error {
+	sales, err := store.HoldSales(ctx, tx, s.Organization, s.Store)
+	if err == nil && !sales.Offers() {
+		err = ErrOffers
+	}
+	return err
 }
 
 // Reject closes a quote that was not accepted.
@@ -170,6 +191,9 @@ func (s Service) Accept(ctx context.Context, tx pgx.Tx, id string, version int) 
 	}
 	if q.Status != "quoted" {
 		return "", ErrStale
+	}
+	if err := s.offers(ctx, tx); err != nil {
+		return "", err
 	}
 	var o Offer
 	var currency string

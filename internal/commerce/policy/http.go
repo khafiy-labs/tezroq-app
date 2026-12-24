@@ -22,9 +22,11 @@ type change struct {
 	Terms    *Terms `json:"terms"`
 }
 
-// Register mounts the sales policy routes of the seller panel.
-func Register(router chi.Router, h store.Handler) {
+// Register mounts the sales policy and the sales state routes of the seller
+// panel. chat tells whether buyers can write to the store through a bot.
+func Register(router chi.Router, h store.Handler, chat bool) {
 	slots := api.NewLimiter(64)
+	registerState(router, h, slots, chat)
 	for _, route := range []struct{ method, path string }{{"GET", ""}, {"PUT", "/draft"}, {"POST", "/activate"}} {
 		router.MethodFunc(route.method, "/api/v1/stores/{store_id}/sales-policy"+route.path, slots.Wrap("policy", "", func(w http.ResponseWriter, r *http.Request) {
 			write := route.method != http.MethodGet
@@ -98,28 +100,32 @@ type choice struct {
 // check sets the current issues of each policy.
 func (e editor) check(ctx context.Context, policies ...*Policy) (choices, error) {
 	var out choices
-	methods, err := payment.Methods(ctx, e.tx, e.org, e.shop)
+	methods, has, err := e.facts(ctx)
 	if err != nil {
 		return out, err
 	}
 	for _, m := range methods {
 		out.Payments = append(out.Payments, choice{m.Name, m.OnReceipt, m.Prepaid, m.Issue})
 	}
-	q := dbsql.New(e.tx)
-	settings, err := q.GetCheckoutStore(ctx, dbsql.GetCheckoutStoreParams{OrganizationID: e.org, ID: e.shop})
-	if err != nil {
-		return out, err
-	}
-	out.Delivery = settings.Delivers
-	unpriced, err := q.LacksPrice(ctx, dbsql.LacksPriceParams{OrganizationID: e.org, StoreID: e.shop})
-	if err != nil {
-		return out, err
-	}
-	has := facts{delivers: settings.Delivers, point: settings.PickupAddress != "" && settings.PickupHours != "", unpriced: unpriced}
+	out.Delivery = has.delivers
 	for _, p := range policies {
 		p.Issues = p.Terms.issues(methods, has)
 	}
 	return out, nil
+}
+
+func (e editor) facts(ctx context.Context) ([]payment.Method, facts, error) {
+	methods, err := payment.Methods(ctx, e.tx, e.org, e.shop)
+	if err != nil {
+		return nil, facts{}, err
+	}
+	q := dbsql.New(e.tx)
+	settings, err := q.GetCheckoutStore(ctx, dbsql.GetCheckoutStoreParams{OrganizationID: e.org, ID: e.shop})
+	if err != nil {
+		return nil, facts{}, err
+	}
+	unpriced, err := q.LacksPrice(ctx, dbsql.LacksPriceParams{OrganizationID: e.org, StoreID: e.shop})
+	return methods, facts{delivers: settings.Delivers, point: settings.PickupAddress != "" && settings.PickupHours != "", unpriced: unpriced}, err
 }
 
 // view is the active policy and the newer draft. Version is the latest one,
@@ -200,7 +206,11 @@ func (e editor) save(ctx context.Context, expected int64, t Terms) (any, error) 
 }
 
 func (e editor) activate(ctx context.Context, expected int64) (any, error) {
-	_, latest, err := load(ctx, e.tx, e.org, e.shop)
+	sales, err := store.LockSales(ctx, e.tx, e.org, e.shop)
+	if err != nil {
+		return nil, err
+	}
+	active, latest, err := load(ctx, e.tx, e.org, e.shop)
 	if err != nil {
 		return nil, err
 	}
@@ -227,6 +237,21 @@ func (e editor) activate(ctx context.Context, expected int64) (any, error) {
 	}
 	if changed != 1 {
 		return nil, e.stale()
+	}
+	if err = store.SetPath(ctx, e.tx, e.org, e.shop, e.user, latest.Terms.Path == Quote, sales); err != nil {
+		return nil, err
+	}
+	// A module that is turned on again returns to the menu.
+	for section, on := range map[string]bool{
+		sectionMessages: latest.Terms.Consultation && !active.Terms.Consultation,
+		sectionDelivery: latest.Terms.Delivery && !active.Terms.Delivery,
+	} {
+		if !on {
+			continue
+		}
+		if err = dbsql.New(e.tx).ShowSection(ctx, dbsql.ShowSectionParams{OrganizationID: e.org, StoreID: e.shop, Section: section}); err != nil {
+			return nil, err
+		}
 	}
 	return e.view(ctx)
 }

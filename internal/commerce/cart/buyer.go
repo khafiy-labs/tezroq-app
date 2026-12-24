@@ -56,6 +56,8 @@ func buyerFailure(err error) buyerError {
 		return known
 	case errors.As(err, &refused):
 		return buyerError{status: refused.Status, code: refused.Code}
+	case errors.Is(err, store.ErrClosed):
+		return buyerError{status: 409, code: "STORE_CLOSED"}
 	case errors.Is(err, pgx.ErrNoRows):
 		return buyerError{status: 404, code: "NOT_FOUND"}
 	case errors.Is(err, ErrConflict), errors.Is(err, payment.ErrConflict):
@@ -230,7 +232,7 @@ func registerBuyer(router chi.Router, h store.Handler) {
 		var out result
 		var shop store.Shop
 		err := transaction.WithinRetryableTx(r.Context(), h.DB, func(tx pgx.Tx) (err error) {
-			out, shop, err = shopInfo(r.Context(), tx, chi.URLParam(r, "slug"))
+			out, shop, err = shopInfo(r, tx, chi.URLParam(r, "slug"))
 			return err
 		})
 		if err != nil {
@@ -316,9 +318,14 @@ func buyerRequest(r *http.Request, h store.Handler, route string, b buyerOrder) 
 	return out, err
 }
 
-// shopInfo is what the Mini App needs before checkout. Everything in it is public.
-func shopInfo(ctx context.Context, t pgx.Tx, slug string) (result, store.Shop, error) {
+// shopInfo is what the Mini App needs before checkout. Everything in it is
+// public after the first opening of the store.
+func shopInfo(r *http.Request, t pgx.Tx, slug string) (result, store.Shop, error) {
+	ctx := r.Context()
 	shop, err := store.OpenShop(ctx, t, slug)
+	if err == nil {
+		err = bot.CheckDraft(r, t, shop.OrganizationID, shop.StoreID, shop.State)
+	}
 	if err != nil {
 		return nil, shop, err
 	}
@@ -326,7 +333,7 @@ func shopInfo(ctx context.Context, t pgx.Tx, slug string) (result, store.Shop, e
 	if err != nil {
 		return nil, shop, err
 	}
-	return result{"name": shop.Name, "open": shop.Open, "require_name": shop.RequireName, "require_phone": shop.RequirePhone, "currency": shop.Currency,
+	return result{"name": shop.Name, "open": shop.Open, "state": shop.State, "require_name": shop.RequireName, "require_phone": shop.RequirePhone, "currency": shop.Currency,
 		"sales_path": current.path(), "consultation": current.policy.Terms.Consultation, "fulfillment_options": current.fulfillments(),
 		"color": shop.Color, "description": shop.Description, "layout": shop.Layout, "comment": shop.Comment}, shop, nil
 }
@@ -387,7 +394,7 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, session login.Buye
 	}
 	// A tester checks a closed store before buyers can order in it.
 	if !shop.Open && (!tester || shop.Suspended) {
-		return nil, buyerError{status: 409, code: "STORE_CLOSED"}
+		return nil, store.ErrClosed
 	}
 	current, err := shopOffer(ctx, t, shop)
 	if err != nil {
@@ -431,7 +438,7 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, session login.Buye
 		return nil, buyerInvalid("lines")
 	}
 	req := CheckoutRequest{Draft: draft, Warehouse: shop.Warehouse, Contact: b.contact(), PricingRevision: b.Revision, SettingsVersion: shop.Settings, Comment: b.Comment,
-		PaymentOption: b.PaymentOption, FulfillmentOption: b.FulfillmentOption, httpHash: &hash, buyer: true}
+		PaymentOption: b.PaymentOption, FulfillmentOption: b.FulfillmentOption, httpHash: &hash, buyer: true, trial: b.trial}
 	if d := b.Delivery; d != nil {
 		req.Location = b.point
 		req.Address, req.Delivery = d.Address, &Delivery{Zone: d.Zone, Phone: b.Phone}

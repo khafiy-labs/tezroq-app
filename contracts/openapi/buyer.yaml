@@ -8,7 +8,8 @@ paths:
       - {$ref: '#/components/parameters/Slug'}
     get:
       summary: Public store settings for the checkout form (no pagination)
-      security: []
+      description: A draft store answers 404 as for an unknown slug. Only the session of its owner, or of a tester with the header X-Telegram-User, reads it
+      security: [{}, {session: []}]
       responses:
         '200':
           description: Success
@@ -20,6 +21,7 @@ paths:
                 properties:
                   name: {type: string, example: Atlas Chilonzor}
                   open: {type: boolean, description: A closed store refuses new orders with STORE_CLOSED}
+                  state: {type: string, enum: [draft, inquiries_only, live, paused], description: Sales state. Only a live store is open}
                   require_name: {type: boolean}
                   require_phone: {type: boolean}
                   currency: {type: string, example: UZS}
