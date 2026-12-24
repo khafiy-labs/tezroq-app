@@ -398,11 +398,11 @@ function PickupPanel({
 						</p>
 					)}
 					{pickup.overdue_at && (
-						<p role="status" className="m-0 text-warning">
+						<output className="block m-0 text-warning">
 							{ru
 								? "Срок прошёл. Свяжитесь с покупателем. Резерв сохраняется."
 								: "Muddat o‘tdi. Xaridor bilan bog‘laning. Bron saqlanadi."}
-						</p>
+						</output>
 					)}
 					{editable &&
 						(!edit ? (
@@ -943,6 +943,7 @@ function Lines({ order, ru }: { order: OrderDetail; ru: boolean }) {
 				))}
 				{order.work?.custom_lines?.map((line, i) => (
 					<li
+						// biome-ignore lint/suspicious/noArrayIndexKey: immutable ordered custom-line snapshot, duplicate names are allowed
 						key={"work-" + i}
 						className="flex items-center gap-2 justify-between p-3"
 					>

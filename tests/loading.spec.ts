@@ -99,8 +99,10 @@ for (const width of [390, 1440])
 			page,
 		}) => {
 			await serve(page);
-			// The swap from the system font to the web font also moves text.
-			await page.route("**/*.woff2", (route) => route.abort());
+			// Block both shipped font formats, otherwise the WOFF fallback can
+			// change text width after the data loader closes. This test isolates
+			// data-driven layout movement from font swaps.
+			await page.route(/\.woff2?$/, (route) => route.abort());
 			await page.setViewportSize({ width, height: 900 });
 			// Counts how many times the loader closes. A second time is a flash.
 			await page.addInitScript(() => {

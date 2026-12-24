@@ -379,12 +379,12 @@ export function SellerQuote({
 			</div>
 			{confirmed ? (
 				<>
-					<p role="status" className="m-0 text-success">
+					<output className="block m-0 text-success">
 						{say(
 							"Taklif saqlandi. Xaridor ilovadagi Takliflarim bo‘limida ko‘radi. Buyurtma hali yaratilmagan.",
 							"Предложение доступно в разделе предложений клиента. Заказ ещё не создан.",
 						)}
-					</p>
+					</output>
 					<Button
 						variant="secondary"
 						disabled={busy}
@@ -403,9 +403,9 @@ export function SellerQuote({
 						</a>
 					)}
 					{notice && (
-						<p role="status" className="m-0 text-muted type-small">
+						<output className="block m-0 text-muted type-small">
 							{notice}
-						</p>
+						</output>
 					)}
 					<Button variant="secondary" onClick={() => setConfirmed(false)}>
 						{say("Yangi versiya", "Новая версия")}
@@ -556,20 +556,20 @@ export function SellerQuote({
 								</Button>
 							)}
 							{!allowCustom && lines.some((l) => !l.variant_id) && (
-								<p role="status" className="m-0 type-small text-muted">
+								<output className="block m-0 type-small text-muted">
 									{say(
 										"Bu do‘kon uchun katalog mahsulotlari tanlangan so‘rov kerak. Xaridor mahsulotni savatga qo‘shib so‘rov yuborsin.",
 										"Для этого магазина нужен запрос с выбранными товарами каталога. Попросите клиента добавить их в корзину.",
 									)}
-								</p>
+								</output>
 							)}
 							{offer?.status === "rejected" && (
-								<p role="status" className="m-0 type-small text-muted">
+								<output className="block m-0 type-small text-muted">
 									{say(
 										"Avvalgi taklif yopilgan. Yangi shartlar bilan yana yuborish mumkin.",
 										"Предыдущее предложение закрыто. Можно отправить новые условия.",
 									)}
-								</p>
+								</output>
 							)}
 							<FormField label={say("Topshirish usuli", "Получение")}>
 								{(field) => (
@@ -686,12 +686,12 @@ export function SellerQuote({
 										</FormField>
 									)}
 									{requireSlot && !slots.some((s) => s.available > 0) && (
-										<p role="status" className="m-0 text-muted type-small">
+										<output className="block m-0 text-muted type-small">
 											{say(
 												"Bo‘sh kalendar vaqti yo‘q. Taklif yuborishdan avval sana kelishilishi kerak.",
 												"Нет свободных мест в календаре. Сначала согласуйте время.",
 											)}
-										</p>
+										</output>
 									)}
 								</>
 							)}
@@ -884,9 +884,7 @@ export function SellerQuote({
 					</Button>
 				))}
 			{notice && !confirmed && (
-				<p role="status" className="m-0 text-muted type-small">
-					{notice}
-				</p>
+				<output className="block m-0 text-muted type-small">{notice}</output>
 			)}
 			{error && (
 				<p role="alert" className="m-0 text-danger">

@@ -195,8 +195,18 @@ async function shop(
 					version: 2,
 					agreement: {
 						...state.quoteOffer.agreement,
-						total_minor: "45000000",
-						due_minor: "45000000",
+						lines: state.quoteOffer.agreement.lines.map(
+							(line: { unit_minor: string }) => ({
+								...line,
+								unit_minor: "22500000",
+							}),
+						),
+						total_minor: String(
+							45000000n + BigInt(state.quoteOffer.agreement.delivery_minor),
+						),
+						due_minor: String(
+							45000000n + BigInt(state.quoteOffer.agreement.delivery_minor),
+						),
 					},
 				};
 				return route.fulfill({
@@ -1123,88 +1133,149 @@ test("quote and inquiries-only do not show checkout action", async ({
 	).toHaveCount(0);
 });
 
-for (const width of [360, 390])
-	test(
-		"buyer quote link shows terms and needs fresh consent after version change " +
-			width,
-		async ({ page }) => {
-			await page.setViewportSize({ width, height: 800 });
-			const state = await shop(page, { delivery: false });
-			state.salesPath = "quote";
-			state.consultation = true;
-			state.quoteStaleOnce = true;
-			const quoteID = "aaaaaaaa-2222-4333-8444-000000000017";
-			state.quoteOffer = {
-				id: quoteID,
-				inquiry_id: "question-1",
-				version: 1,
-				status: "quoted",
-				valid_until: new Date(Date.now() + 72 * 3600 * 1000).toISOString(),
-				agreement: {
-					lines: [
-						{
-							name: "Atlas",
-							quantity: 2,
-							unit_minor: "20000000",
-							discount_minor: "0",
-							unit: "dona",
-						},
-					],
-					fulfillment: "pickup",
-					address: "Navoiy 1",
-					delivery_minor: "0",
-					ready_at: new Date(Date.now() + 96 * 3600 * 1000).toISOString(),
-					requested_date: "2027-01-06",
-					method: "transfer",
-					timing: "full",
-					advance_percent: 100,
-					total_minor: "40000000",
-					due_minor: "40000000",
-					currency: "UZS",
-				},
-			};
-			await page.goto(`${origin}/?startapp=atlas_q_${quoteID}`);
-			await expect(page).toHaveURL(`${origin}/history`);
-			await expect(
-				page.getByRole("region", { name: "Takliflarim" }),
-			).toBeVisible();
-			await expect(
-				page
-					.getByRole("region", { name: "Takliflarim" })
-					.getByText("Atlas × 2", { exact: true }),
-			).toBeVisible();
-			await expect(
-				page.getByRole("region", { name: "Takliflarim" }).getByText(/Navoiy 1/),
-			).toBeVisible();
-			await expect(page.getByText("v1", { exact: true })).toBeVisible();
-			await expect(
-				page.getByText("Siz so‘ragan sana: 06.01.2027"),
-			).toBeVisible();
-			await expect(
-				page.getByText(/kalendar orqali avtomatik band qilinmagan/),
-			).toBeVisible();
-			await page
-				.getByRole("button", { name: "Qabul qilish va buyurtma berish" })
-				.click();
-			await expect(page.getByRole("alert")).toContainText("Shartlar o‘zgardi");
-			await expect(page.getByText("v2", { exact: true })).toBeVisible();
-			await expect(
-				page.getByRole("button", { name: "Qabul qilish va buyurtma berish" }),
-			).toBeDisabled();
-			await page
-				.getByRole("button", { name: "Yangi shartlarni ko‘rdim" })
-				.click();
-			expect(state.quoteAccepts).toEqual([1]);
-			expect(
-				await page.evaluate(() => document.documentElement.scrollWidth),
-			).toBe(width);
-			await page
-				.getByRole("button", { name: "Qabul qilish va buyurtma berish" })
-				.click();
-			await expect(page).toHaveURL(`${origin}/status`);
-			expect(state.quoteAccepts).toEqual([1, 2]);
-		},
-	);
+for (const width of [360, 390, 1440])
+	for (const ru of [false, true])
+		test(
+			"buyer quote link shows terms and needs fresh consent after version change " +
+				width +
+				(ru ? " RU" : " UZ"),
+			async ({ page }, info) => {
+				await page.setViewportSize({ width, height: 800 });
+				await page.addInitScript(
+					(r) => sessionStorage.setItem("tezroq:lang", r ? "ru" : "uz-Latn"),
+					ru,
+				);
+				const say = (uz: string, rus: string) => (ru ? rus : uz);
+				const delivery = width === 390;
+				const state = await shop(page, { delivery });
+				state.salesPath = "quote";
+				state.consultation = true;
+				state.quoteStaleOnce = true;
+				const quoteID = "aaaaaaaa-2222-4333-8444-000000000017";
+				state.quoteOffer = {
+					id: quoteID,
+					inquiry_id: "question-1",
+					version: 1,
+					status: "quoted",
+					valid_until: new Date(Date.now() + 72 * 3600 * 1000).toISOString(),
+					agreement: {
+						lines: [
+							{
+								name: "Atlas",
+								quantity: 2,
+								unit_minor: "20000000",
+								discount_minor: "0",
+								unit: "dona",
+							},
+						],
+						fulfillment: delivery ? "delivery" : "pickup",
+						address: "Navoiy 1",
+						phone: delivery ? "+998901112233" : undefined,
+						delivery_minor: delivery ? "1500000" : "0",
+						ready_at: new Date(Date.now() + 96 * 3600 * 1000).toISOString(),
+						requested_date: "2027-01-06",
+						method: "transfer",
+						timing: "full",
+						advance_percent: 100,
+						total_minor: delivery ? "41500000" : "40000000",
+						due_minor: delivery ? "41500000" : "40000000",
+						currency: "UZS",
+					},
+				};
+				await page.goto(`${origin}/?startapp=atlas_q_${quoteID}`);
+				await expect(page).toHaveURL(`${origin}/history`);
+				await expect(
+					page.getByRole("region", {
+						name: say("Takliflarim", "Мои предложения"),
+					}),
+				).toBeVisible();
+				await expect(
+					page
+						.getByRole("region", {
+							name: say("Takliflarim", "Мои предложения"),
+						})
+						.getByText("Atlas × 2", { exact: true }),
+				).toBeVisible();
+				await expect(
+					page
+						.getByRole("region", {
+							name: say("Takliflarim", "Мои предложения"),
+						})
+						.getByText(/Navoiy 1/),
+				).toBeVisible();
+				await expect(
+					page.getByText(say("1-taklif", "Предложение 1"), { exact: true }),
+				).toBeVisible();
+				await expect(
+					page.getByText(
+						say(
+							"Siz so‘ragan sana: 06.01.2027",
+							"Ваша желаемая дата: 06.01.2027",
+						),
+					),
+				).toBeVisible();
+				await expect(
+					page.getByText(
+						ru
+							? /автоматической брони в календаре нет/
+							: /kalendar orqali avtomatik band qilinmagan/,
+					),
+				).toBeVisible();
+				await page
+					.getByRole("button", {
+						name: say("Qabul qilish va buyurtma berish", "Принять и заказать"),
+					})
+					.click();
+				await expect(page.getByRole("alert")).toContainText(
+					say("Shartlar o‘zgardi", "Условия изменились"),
+				);
+				await expect(
+					page.getByText(say("Taklifdagi mahsulotlar", "Товары в предложении")),
+				).toBeVisible();
+				await expect(
+					page.getByText(say("Taklif narxi", "Цена предложения")),
+				).toBeVisible();
+				await expect(
+					page.getByText(say("Yetkazish", "Доставка"), { exact: true }),
+				).toHaveCount(delivery ? 1 : 0);
+				await expect(
+					page.getByText(say("Qabul qiluvchi telefoni", "Телефон получателя"), {
+						exact: false,
+					}),
+				).toHaveCount(delivery ? 1 : 0);
+				await expect(
+					page.getByText(delivery ? /465\s000/ : /450\s000/).first(),
+				).toBeVisible();
+				await page.screenshot({ path: info.outputPath("updated-offer.png") });
+				await expect(
+					page.getByText(say("2-taklif", "Предложение 2"), { exact: true }),
+				).toBeVisible();
+				await expect(
+					page.getByRole("button", {
+						name: say("Qabul qilish va buyurtma berish", "Принять и заказать"),
+					}),
+				).toBeDisabled();
+				await page
+					.getByRole("button", {
+						name: say(
+							"Yangi shartlarni ko‘rdim",
+							"Я ознакомился с новыми условиями",
+						),
+					})
+					.click();
+				expect(state.quoteAccepts).toEqual([1]);
+				expect(
+					await page.evaluate(() => document.documentElement.scrollWidth),
+				).toBe(width);
+				await page
+					.getByRole("button", {
+						name: say("Qabul qilish va buyurtma berish", "Принять и заказать"),
+					})
+					.click();
+				await expect(page).toHaveURL(`${origin}/status`);
+				expect(state.quoteAccepts).toEqual([1, 2]);
+			},
+		);
 
 test("buyer request dates are wishes and survive lost-response retries on mobile", async ({
 	page,
@@ -1445,3 +1516,99 @@ test("buyer sees actual courier progress separately from order status", async ({
 		page.getByRole("heading", { name: "Yakunlandi", exact: true }),
 	).toBeVisible({ timeout: 23000 });
 });
+
+// A25/B13: simulate the smaller keyboard-occupied visible area. The buyer can
+// correct an invalid phone, keep the explicit pickup choice, and submit once.
+// Real keyboard/Telegram host behavior still requires a device pilot.
+for (const width of [360, 390, 1440]) {
+	for (const ru of [false, true]) {
+		test(`P7 buyer validation and cash pickup ${width} ${ru ? "RU" : "UZ"}`, async ({
+			page,
+		}, info) => {
+			await page.setViewportSize({ width, height: 800 });
+			await page.addInitScript(
+				(r) => sessionStorage.setItem("tezroq:lang", r ? "ru" : "uz-Latn"),
+				ru,
+			);
+			const state = await shop(page, { delivery: false });
+			state.pickup = true;
+			await page.goto(`${origin}/?tgWebAppStartParam=atlas_${id}`);
+			await page.getByText("XL").click();
+			await page.getByLabel(ru ? "Увеличить" : "Ko‘paytirish").click();
+			await page
+				.getByText(ru ? "Добавить в корзину" : "Savatchaga qo‘shish", {
+					exact: true,
+				})
+				.click();
+			await page
+				.getByText(ru ? "Открыть" : "Savatchani ochish", { exact: true })
+				.click();
+			await page
+				.getByRole("button", {
+					name: ru ? "Перейти к оформлению" : "Rasmiylashtirish",
+				})
+				.click();
+			const name = page.getByLabel(ru ? "Ваше имя" : "Ismingiz");
+			const phone = page.getByLabel(ru ? "Телефон" : "Telefon", {
+				exact: true,
+			});
+			const next = page.getByRole("button", {
+				name: ru ? /Продолжить/ : /Davom etish/,
+			});
+			await name.focus();
+			if (width < 768) await page.setViewportSize({ width, height: 390 });
+			await next.click();
+			await expect(name).toBeFocused();
+			await expect(name).toBeInViewport();
+			await name.fill("P7 Buyer");
+			await phone.fill("90 123-45");
+			await next.click();
+			await expect(phone).toBeFocused();
+			await expect(phone).toBeInViewport();
+			await expect(phone).toHaveAttribute("aria-invalid", "true");
+			await expect(
+				page.getByText(
+					ru
+						? "В номере телефона должно быть 9 цифр."
+						: "Telefon raqami 9 ta raqamdan iborat bo‘lishi kerak.",
+				),
+			).toBeVisible();
+			expect(
+				await page.evaluate(() => document.documentElement.scrollWidth),
+			).toBe(width);
+			await page.screenshot({ path: info.outputPath("phone-validation.png") });
+			await phone.fill("90 123-45-67");
+			await expect(phone).toHaveAttribute("aria-invalid", "false");
+			await expect(
+				page.getByRole("button", {
+					name: ru ? "Доставка" : "Yetkazish",
+					exact: true,
+				}),
+			).toHaveCount(0);
+			await next.click();
+			await expect(page).toHaveURL(`${origin}/confirm`);
+			await page.setViewportSize({ width, height: 800 });
+			const submit = page.getByRole("button", {
+				name: ru ? "Оформить заказ" : "Buyurtma berish",
+			});
+			await expect(submit).toBeEnabled();
+			await expect(page.getByText(/XL × 2/)).toBeVisible();
+			await expect(page.getByText(/250\s000/).first()).toBeVisible();
+			await page.screenshot({ path: info.outputPath("cash-pickup.png") });
+			await submit.evaluate((b: HTMLButtonElement) => {
+				b.click();
+				b.click();
+			});
+			await expect(page).toHaveURL(`${origin}/status`);
+			expect(state.orders).toHaveLength(1);
+			expect(state.orders[0].body).toMatchObject({
+				fulfillment_option_id: pickup.option_id,
+				lines: [{ variant_id: "v1", quantity: "2" }],
+			});
+			expect(state.orders[0].body).not.toHaveProperty("delivery");
+			expect(
+				await page.evaluate(() => document.documentElement.scrollWidth),
+			).toBe(width);
+		});
+	}
+}

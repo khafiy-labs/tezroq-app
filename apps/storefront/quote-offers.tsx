@@ -193,15 +193,15 @@ export function BuyerQuoteInbox({
 					>
 						<div className="grid gap-2 text-sm">
 							{changed && (
-								<p role="status" className="m-0 text-muted">
+								<output className="block m-0 text-muted">
 									{say(
 										"Taklif yangilandi. Yangi shartlarni ko‘rib chiqing.",
 										"Предложение обновилось. Проверьте новые условия.",
 									)}
-								</p>
+								</output>
 							)}
 							<strong>
-								{say("Kelishilgan mahsulotlar", "Согласованные позиции")}
+								{say("Taklifdagi mahsulotlar", "Товары в предложении")}
 							</strong>
 							{a.lines.map((l, i) => (
 								<div
@@ -232,8 +232,8 @@ export function BuyerQuoteInbox({
 							</p>
 							<p className="m-0">
 								{say(
-									"Kelishilgan tayyor bo‘lish vaqti",
-									"Согласованный срок готовности",
+									"Taklifdagi tayyor bo‘lish vaqti",
+									"Срок готовности в предложении",
 								)}
 								: {date(a.ready_at)}
 								{a.slot_id
@@ -249,15 +249,20 @@ export function BuyerQuoteInbox({
 							{!a.slot_id && (
 								<p className="m-0 text-muted">
 									{say(
-										"Muddat sotuvchi bilan kelishilgan, kalendar orqali avtomatik band qilinmagan.",
-										"Срок согласован с продавцом, автоматической брони в календаре нет.",
+										"Sotuvchi bu muddatni taklif qildi, kalendar orqali avtomatik band qilinmagan.",
+										"Срок предложен продавцом, автоматической брони в календаре нет.",
 									)}
 								</p>
 							)}
 							<p className="m-0">
 								{say("To‘lov", "Оплата")}: {quoteMethod(a.method, ru)}
-								{a.phone ? ` · ${a.phone}` : ""}
 							</p>
+							{a.fulfillment === "delivery" && a.phone && (
+								<p className="m-0">
+									{say("Qabul qiluvchi telefoni", "Телефон получателя")}:{" "}
+									{a.phone}
+								</p>
+							)}
 							{a.timing === "advance" && (
 								<p className="m-0 text-muted">
 									{a.advance_fixed_minor
@@ -286,14 +291,21 @@ export function BuyerQuoteInbox({
 							</p>
 						</div>
 						<QuoteCard
-							title={say("Kelishilgan narx", "Согласованная цена")}
-							version={`v${o.version}`}
+							title={say("Taklif narxi", "Цена предложения")}
+							version={say(`${o.version}-taklif`, `Предложение ${o.version}`)}
 							amount={{ amount_minor: a.total_minor, currency: "UZS" }}
 							split={[
-								{
-									label: say("Yetkazish", "Доставка"),
-									amount: { amount_minor: a.delivery_minor, currency: "UZS" },
-								},
+								...(a.fulfillment === "delivery"
+									? [
+											{
+												label: say("Yetkazish", "Доставка"),
+												amount: {
+													amount_minor: a.delivery_minor,
+													currency: "UZS" as const,
+												},
+											},
+										]
+									: []),
 								{
 									label: say("Oldindan to‘lanadi", "Предоплата"),
 									amount: { amount_minor: a.due_minor, currency: "UZS" },
@@ -312,8 +324,8 @@ export function BuyerQuoteInbox({
 							staleText={
 								changed
 									? say(
-											"Yangi versiyani ko‘rib chiqing",
-											"Проверьте новую версию",
+											"Yangi taklifni ko‘rib chiqing",
+											"Проверьте новое предложение",
 										)
 									: o.order_id
 										? say("Buyurtma yaratildi", "Заказ создан")
