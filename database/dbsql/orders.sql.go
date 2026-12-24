@@ -183,10 +183,11 @@ func (q *Queries) CountOrders(ctx context.Context, arg CountOrdersParams) ([]Cou
 }
 
 const CreateOrder = `-- name: CreateOrder :one
-INSERT INTO tezroq.orders(organization_id,store_id,id,actor_id,request_key,request_hash,contact,currency,total,reservation_id,media_ids,source,policy_version,pricing_revision,branch_id,recipient_phone,delivery_zone,delivery_minor,required_advance,recipient_name,buyer_comment,payment_method,payment_snapshot,pickup_point)
+INSERT INTO tezroq.orders(organization_id,store_id,id,actor_id,request_key,request_hash,contact,currency,total,reservation_id,media_ids,source,policy_version,pricing_revision,branch_id,recipient_phone,delivery_zone,delivery_minor,required_advance,recipient_name,buyer_comment,payment_method,payment_snapshot,pickup_point,hold_expires_at)
 VALUES ($1,$2,coalesce(nullif($3::text,'')::uuid,gen_random_uuid()),$4,$5,$6,$7,$8,$9,$10,
  coalesce($11::uuid[],'{}'),$12,$13,$14,$15::uuid,nullif($16::text,''),nullif($17::text,''),$18,$19,
- nullif($20::text,''),nullif($21::text,''),nullif($22::text,''),$23,$24)
+ nullif($20::text,''),nullif($21::text,''),nullif($22::text,''),$23,$24,
+ (SELECT r.expires_at FROM tezroq.reservations r WHERE r.organization_id= $1 AND r.store_id= $2 AND r.id= $10))
 RETURNING id::text
 `
 
@@ -217,7 +218,8 @@ type CreateOrderParams struct {
 	PickupPoint     json.RawMessage `json:"pickup_point"`
 }
 
-// An empty ID is generated.
+// An empty ID is generated. The deadline is a copy of the reservation, which the
+// same transaction made.
 func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (string, error) {
 	row := q.db.QueryRow(ctx, CreateOrder,
 		arg.OrganizationID,
@@ -273,7 +275,7 @@ func (q *Queries) FlagStockReview(ctx context.Context, arg FlagStockReviewParams
 
 const GetBuyerOrder = `-- name: GetBuyerOrder :one
 SELECT o.id::text AS order_id,o.status,o.currency,o.total::text AS total_minor,o.delivery_minor::text AS delivery_minor,
- o.required_advance::text AS advance_minor,(o.recipient_phone IS NOT NULL)::bool AS delivery,o.buyer_comment AS comment,o.pickup_point,
+ o.required_advance::text AS advance_minor,(o.recipient_phone IS NOT NULL)::bool AS delivery,o.buyer_comment AS comment,o.pickup_point,o.hold_expires_at,
  (SELECT a.address FROM tezroq.order_history a WHERE (a.organization_id,a.store_id,a.order_id)=(o.organization_id,o.store_id,o.id) ORDER BY a.version DESC LIMIT 1) AS address,
  (SELECT json_agg(json_build_object('status',a.status,'at',a.created_at) ORDER BY a.version) FROM tezroq.order_history a
  WHERE (a.organization_id,a.store_id,a.order_id)=(o.organization_id,o.store_id,o.id) AND a.status IS DISTINCT FROM a.previous_status AND a.edit_key IS NULL)::json AS history,
@@ -301,6 +303,7 @@ type GetBuyerOrderRow struct {
 	Delivery      bool            `json:"delivery"`
 	Comment       *string         `json:"comment"`
 	PickupPoint   json.RawMessage `json:"pickup_point"`
+	HoldExpiresAt *time.Time      `json:"hold_expires_at"`
 	Address       *string         `json:"address"`
 	History       json.RawMessage `json:"history"`
 	Lines         json.RawMessage `json:"lines"`
@@ -324,6 +327,7 @@ func (q *Queries) GetBuyerOrder(ctx context.Context, arg GetBuyerOrderParams) (G
 		&i.Delivery,
 		&i.Comment,
 		&i.PickupPoint,
+		&i.HoldExpiresAt,
 		&i.Address,
 		&i.History,
 		&i.Lines,

@@ -84,6 +84,8 @@ async function shop(
 		/** Telegram ID of the only tester of a draft store. */
 		admits: undefined as string | undefined,
 		refused: [] as string[],
+		/** More variants of the product. */
+		variants: [] as object[],
 	};
 	const line = {
 		variant_id: "v1",
@@ -130,6 +132,7 @@ async function shop(
 					name: "Atlas",
 					variants: [
 						{ id: "v1", combination: ["size", "XL"], price_minor: "12500000" },
+						...state.variants,
 					],
 				},
 			});
@@ -372,6 +375,58 @@ test("refusals are explained and keep the basket", async ({ page }) => {
 	await back(page);
 	await back(page);
 	await expect(page.getByText("Atlas")).toBeVisible();
+});
+
+test("the second buyer of the last unit takes a remaining variant", async ({
+	page,
+}) => {
+	const state = await shop(page);
+	state.variants = [
+		{ id: "v2", combination: ["size", "L"], price_minor: "13000000" },
+	];
+	const remaining = [
+		{
+			variant_id: "v2",
+			options: ["L"],
+			price_minor: "13000000",
+			available: "1",
+		},
+		// Less than one piece is not for sale here.
+		{
+			variant_id: "v3",
+			options: ["M"],
+			price_minor: "13000000",
+			available: "0.5",
+		},
+	];
+	state.replies = [
+		{
+			status: 409,
+			json: {
+				error: {
+					code: "INSUFFICIENT_STOCK",
+					fields: [{ variant_id: "v1", available: "0", remaining }],
+				},
+			},
+		},
+	];
+	await review(page);
+	await send(page).click();
+	const alert = page.getByRole("alert");
+	await expect(alert).toContainText("Atlas: tugagan.");
+	await expect(alert).toContainText("Boshqa variantni olish mumkin");
+	await expect(alert.getByRole("button", { name: "Atlas, M" })).toHaveCount(0);
+	await expect(send(page)).toBeDisabled();
+	await alert.getByRole("button", { name: "Atlas, L" }).click();
+	// The buyer sees the new variant and its quantity before the order.
+	await expect(page.getByText("L × 1", { exact: true })).toBeVisible();
+	await expect(alert).toHaveCount(0);
+	expect(state.orders).toHaveLength(1);
+	await send(page).click();
+	await expect(page).toHaveURL(`${origin}/status`);
+	expect(state.orders[1]?.body.lines).toEqual([
+		{ variant_id: "v2", quantity: "1" },
+	]);
 });
 
 test("a closed store without delivery says so in the form", async ({

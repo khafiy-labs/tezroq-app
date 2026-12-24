@@ -498,15 +498,40 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, session login.Buye
 	return created{"order_id": id}, err
 }
 
-// shortage returns INSUFFICIENT_STOCK with the available quantity of each line.
+// remaining is another variant of the product that the buyer can order now.
+type remaining struct {
+	Variant   string   `json:"variant_id"`
+	Options   []string `json:"options"`
+	Price     string   `json:"price_minor"`
+	Available string   `json:"available"`
+}
+
+// shortage returns INSUFFICIENT_STOCK with the available quantity of each line
+// and the remaining variants of its product.
 func (s Service) shortage(ctx context.Context, t pgx.Tx, warehouse string, variants, quantities []string) error {
 	short, err := inventory.Shortages(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, warehouse, variants, quantities)
 	if err != nil || len(short) == 0 {
 		return err
 	}
+	ids := make([]string, len(short))
+	for i, x := range short {
+		ids[i] = variants[x.Line]
+	}
+	rows, err := dbsql.New(t).ListRemainingVariants(ctx, dbsql.ListRemainingVariantsParams{OrganizationID: s.Scope.OrganizationID, StoreID: s.Scope.StoreID,
+		WarehouseID: warehouse, Basket: variants, Short: ids})
+	if err != nil {
+		return err
+	}
 	fields := make([]any, len(short))
 	for i, x := range short {
-		fields[i] = result{"path": "lines[" + strconv.Itoa(x.Line) + "].quantity", "variant_id": variants[x.Line], "available": x.Available}
+		others := []remaining{}
+		for _, row := range rows {
+			// The database writes a UUID in lower case, the request may not.
+			if strings.EqualFold(row.ShortID, ids[i]) {
+				others = append(others, remaining{row.VariantID, row.Options, row.PriceMinor, row.Available})
+			}
+		}
+		fields[i] = result{"path": "lines[" + strconv.Itoa(x.Line) + "].quantity", "variant_id": ids[i], "available": x.Available, "remaining": others}
 	}
 	return buyerError{409, "INSUFFICIENT_STOCK", fields}
 }

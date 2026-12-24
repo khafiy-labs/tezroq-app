@@ -60,9 +60,13 @@ type Alert = {
 	act?: () => void;
 	/** What is different now. */
 	rows?: Row[];
+	/** Variants that the buyer can take instead. */
+	choices?: { key: string; label: string; act: () => void }[];
 };
 type Row = { key: string; name: string; from: string; to: string };
 
+const whole = (quantity?: string) =>
+	Math.max(0, Math.floor(Number(quantity ?? 0)) || 0);
 /** The only method, or the one that the buyer selected of several. */
 const chosen = ({ payment_options: all }: Quote, method?: string) =>
 	all.length === 1 ? all[0] : all.find((m) => m.option_id === method);
@@ -351,9 +355,37 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 		if (error.code === "INSUFFICIENT_STOCK") {
 			const short = error.fields.flatMap((f) => {
 				const line = lines.find((l) => l.variant === f.variant_id);
-				const left = Math.max(0, Math.floor(Number(f.available ?? 0)) || 0);
-				return line ? [{ line, left }] : [];
+				return line
+					? [{ line, left: whole(f.available), others: f.remaining ?? [] }]
+					: [];
 			});
+			const choices = short.flatMap(({ line, others }) =>
+				others.flatMap((v) => {
+					const left = whole(v.available);
+					if (!left) return [];
+					const option = v.options.join(", ");
+					return [
+						{
+							key: line.variant + v.variant_id,
+							label: `${[line.name, option].filter(Boolean).join(", ")} · ${money(BigInt(v.price_minor), ru)} · ${ru ? `осталось ${left} шт.` : `${left} ta qoldi`}`,
+							act: () =>
+								correct(
+									lines.map((l) =>
+										l === line
+											? {
+													...l,
+													variant: v.variant_id,
+													option,
+													price: v.price_minor,
+													qty: Math.min(l.qty, left),
+												}
+											: l,
+									),
+								),
+						},
+					];
+				}),
+			);
 			const [only] = short;
 			return {
 				title: ru ? "Товара недостаточно" : "Mahsulot yetarli emas",
@@ -370,6 +402,7 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 							)
 							.join(" ")
 					: problemText(error, ru),
+				choices,
 				button: !only
 					? ru
 						? "Открыть корзину"
@@ -526,6 +559,25 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 							</div>
 						</div>
 					))}
+					{!!alert.choices?.length && (
+						<div className="grid gap-2">
+							<div className="text-[15px]/5.5">
+								{ru
+									? "Можно взять другой вариант:"
+									: "Boshqa variantni olish mumkin:"}
+							</div>
+							{alert.choices.map(({ key, label, act }) => (
+								<button
+									key={key}
+									type="button"
+									className="min-h-12 cursor-pointer rounded-[14px] bg-panel px-4 py-2 text-start font-semibold text-ink wrap-anywhere"
+									onClick={act}
+								>
+									{label}
+								</button>
+							))}
+						</div>
+					)}
 					{alert.button && (
 						<button
 							type="button"
