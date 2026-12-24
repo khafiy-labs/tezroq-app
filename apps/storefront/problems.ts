@@ -1,6 +1,18 @@
 import type { BuyerError } from "./buyer";
 
 const problems: Record<string, [string, string]> = {
+	INVALID_MESSAGE: [
+		"Savol yoki savatchani tekshiring.",
+		"Проверьте вопрос или корзину.",
+	],
+	INQUIRY_ALREADY_ORDERED: [
+		"Bu savol bo‘yicha buyurtma avval yaratilgan. Buyurtmalarim bo‘limini tekshiring.",
+		"По этому запросу уже создан заказ. Проверьте раздел «Мои заказы».",
+	],
+	CHAT_DISABLED: [
+		"Do‘kon hozir yozishmalarni qabul qilmayapti.",
+		"Магазин сейчас не принимает сообщения.",
+	],
 	CHECKOUT_STORAGE: [
 		"Buyurtmani xavfsiz yuborish uchun qurilma xotirasi kerak. Mini App’ni qayta oching.",
 		"Для безопасной отправки заказа нужна память устройства. Откройте Mini App снова.",

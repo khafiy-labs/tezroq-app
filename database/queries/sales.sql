@@ -64,3 +64,9 @@ WHERE organization_id= @organization_id AND store_id= @store_id AND @section::te
 -- name: HasOpenConversation :one
 SELECT EXISTS (SELECT FROM tezroq.chat_conversations
  WHERE organization_id= @organization_id AND store_id= @store_id AND telegram_id= @telegram_id AND status='open' AND last_seq>0)::bool AS found;
+
+-- name: ListActivePriceOffers :many
+SELECT q.id::text AS id,v.valid_until FROM tezroq.quotes q JOIN tezroq.quote_versions v
+ ON (v.organization_id,v.store_id,v.quote_id,v.version)=(q.organization_id,q.store_id,q.id,q.version)
+ WHERE q.organization_id= @organization_id AND q.store_id= @store_id AND q.status='quoted'
+ AND v.valid_until>clock_timestamp() ORDER BY v.valid_until,q.id;

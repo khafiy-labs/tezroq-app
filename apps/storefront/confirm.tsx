@@ -189,9 +189,10 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 				? { name: form.recipient, phone: form.recipientPhone }
 				: undefined,
 			comment: form.comment.trim() || undefined,
+			inquiry_id: basket.inquiry || undefined,
 			save: (canOrder && form.save) || undefined,
 		}),
-		[lines, form, zoned],
+		[lines, form, zoned, basket.inquiry],
 	);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a new attempt repeats the check
 	useEffect(() => {

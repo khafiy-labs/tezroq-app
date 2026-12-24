@@ -346,17 +346,23 @@ function Fields({
 	}
 	const now = active?.terms.path || "direct";
 	const moves = next.path !== now;
+	const openOffers =
+		now === "quote" && next.path !== "quote" ? (policy.open_offers ?? []) : [];
 	const failure =
 		save.error instanceof ApiError &&
 		(save.error.code === "STALE_CONFIG"
 			? ru
 				? "Условия изменили в другом месте. Проверьте их и сохраните ещё раз"
 				: "Shartlar boshqa joyda o‘zgardi. Tekshirib, qayta saqlang"
-			: save.error.code === "INVALID_CONFIG"
+			: save.error.code === "ACTIVE_OFFERS"
 				? ru
-					? "Проверьте адрес и часы работы"
-					: "Manzil va ish vaqtini tekshiring"
-				: undefined);
+					? "Сначала закройте действующие предложения или дождитесь окончания срока."
+					: "Avval amaldagi takliflarni yoping yoki muddati tugashini kuting."
+				: save.error.code === "INVALID_CONFIG"
+					? ru
+						? "Проверьте адрес и часы работы"
+						: "Manzil va ish vaqtini tekshiring"
+					: undefined);
 	const pages = {
 		payments: canOpen("payments", store.permissions),
 		products: canOpen("products", store.permissions),
@@ -381,10 +387,35 @@ function Fields({
 					});
 					return;
 				}
+				if (openOffers.length > 0) return;
 				if (moves) setAsking(true);
 				else save.mutate(false);
 			}}
 		>
+			{openOffers.length > 0 && (
+				<section
+					role="alert"
+					className="grid gap-2 rounded-md border border-border bg-warning-soft p-4"
+				>
+					<strong>
+						{ru ? "Действующие предложения" : "Amaldagi narx takliflari"} (
+						{openOffers.length})
+					</strong>
+					<span>
+						{ru
+							? "Закройте их или дождитесь окончания срока, затем измените способ заказа."
+							: "Savdo usulini almashtirishdan oldin takliflarni yoping yoki muddati tugashini kuting."}
+					</span>
+					<ul className="m-0 grid gap-1 ps-5">
+						{openOffers.map((o) => (
+							<li key={o.id}>
+								#{o.id.slice(0, 8)} ·{" "}
+								{new Date(o.valid_until).toLocaleString(ru ? "ru-RU" : "uz-UZ")}
+							</li>
+						))}
+					</ul>
+				</section>
+			)}
 			{draft && (
 				<section
 					aria-label={ru ? "Условия не действуют" : "Shartlar ishlamayapti"}
@@ -421,7 +452,7 @@ function Fields({
 					{!draft.issues.length && !dirty && (
 						<Button
 							className="min-h-(--size-tap) justify-self-start"
-							disabled={save.isPending}
+							disabled={save.isPending || openOffers.length > 0}
 							onClick={() => (moves ? setAsking(true) : save.mutate(true))}
 						>
 							{ru ? "Включить условия" : "Shartlarni yoqish"}
@@ -707,6 +738,13 @@ function Fields({
 				<SaveBar
 					ru={ru}
 					dirty={dirty}
+					wait={
+						openOffers.length
+							? ru
+								? "Сначала закройте действующие предложения"
+								: "Avval amaldagi takliflarni yoping"
+							: undefined
+					}
 					valid
 					saved={save.isSuccess && !draft}
 					error={failure || save.error}

@@ -74,6 +74,10 @@ async function shop(
 		open: true,
 		state: undefined as string | undefined,
 		comment: false,
+		consultation: false,
+		salesPath: "direct",
+		inquiries: [] as { key: string; body: Record<string, unknown> }[],
+		inquiryLost: false,
 		/** The saved order is a pickup. */
 		pickup: false,
 		pickupStatus: undefined as
@@ -151,6 +155,8 @@ async function shop(
 					require_phone: true,
 					comment: state.comment,
 					...sells(...(ways ?? (delivery ? [pickup, zoned] : [pickup]))),
+					consultation: state.consultation,
+					sales_path: state.salesPath,
 				},
 			});
 		expect(request.headers()["x-telegram-user"]).toBe(String(user));
@@ -159,6 +165,21 @@ async function shop(
 				status: 401,
 				json: { error: { code: "UNAUTHORIZED", fields: [] } },
 			});
+		if (path.endsWith("/me/chat/inquiries")) {
+			state.inquiries.push({
+				key: request.headers()["idempotency-key"] ?? "",
+				body: request.postDataJSON(),
+			});
+			if (state.inquiryLost) {
+				state.inquiryLost = false;
+				return route.abort();
+			}
+			return route.fulfill({
+				json: { id: "question-1", conversation_id: "conversation-1" },
+			});
+		}
+		if (path.endsWith("/me/chat"))
+			return route.fulfill({ json: { enabled: true, state: "not_started" } });
 		if (path.endsWith("/checkout/preview"))
 			return answer(
 				state.preview ?? {
@@ -469,6 +490,22 @@ for (const [state, text] of [
 		};
 		await page.goto(`${origin}/?startapp=atlas`);
 		await expect(page.getByText(text)).toBeVisible();
+		if (state === "inquiries_only") {
+			await page.goto(`${origin}/?tgWebAppStartParam=atlas_${id}`);
+			await page.getByText("XL").click();
+			await page.getByLabel("Ko‘paytirish").click();
+			await page.getByText("Savatchaga qo‘shish").click();
+			await page.getByText("Savatchani ochish").click();
+			await expect(
+				page.getByRole("button", { name: "So‘rov yuborish" }),
+			).toBeVisible();
+			await expect(
+				page.getByRole("button", { name: "Rasmiylashtirish" }),
+			).toHaveCount(0);
+			await expect(page.getByText("Keyingi bosqichda")).toHaveCount(0);
+			expect(store.orders).toEqual([]);
+			return;
+		}
 		await review(page, false);
 		await expect(send(page)).toBeDisabled();
 		await page.getByRole("button", { name: "O‘zgartirish" }).click();
@@ -972,4 +1009,79 @@ test("buyer sees physical pickup before payment is completed", async ({
 	await expect(
 		page.getByText(/Hisob-kitob yakunlanishi kutilmoqda/),
 	).toBeVisible();
+});
+
+for (const width of [360, 390, 1440])
+	test(
+		"consultation keeps basket and links only the eventual purchase " + width,
+		async ({ page }) => {
+			await page.setViewportSize({ width, height: 800 });
+			const state = await shop(page, { delivery: false });
+			state.consultation = true;
+			state.inquiryLost = true;
+			await page.goto(`${origin}/?tgWebAppStartParam=atlas_${id}`);
+			await page.getByText("XL").click();
+			await page.getByLabel("Ko‘paytirish").click();
+			await page.getByText("Savatchaga qo‘shish").click();
+			await page.getByText("Savatchani ochish").click();
+			await page
+				.getByRole("button", { name: "Savol berish", exact: true })
+				.click();
+			await page.getByLabel("Savolingiz").fill("Qachon tayyor?");
+			await page.getByRole("button", { name: "So‘rov yuborish" }).click();
+			await expect(page.getByRole("alert")).toBeVisible();
+			await page.getByRole("button", { name: "So‘rov yuborish" }).click();
+			await expect(
+				page.getByRole("status").filter({ hasText: "So‘rov yuborildi" }),
+			).toBeVisible();
+			expect(state.inquiries.length).toBe(2);
+			expect(state.inquiries[0]).toEqual(state.inquiries[1]);
+			expect(state.inquiries[0].body.lines).toEqual([
+				{ variant_id: "v1", quantity: "2" },
+			]);
+			expect(state.orders.length).toBe(0);
+			expect(
+				await page.evaluate(() => document.documentElement.scrollWidth),
+			).toBe(width);
+			await contact(page, false);
+			await send(page).click();
+			await expect.poll(() => state.orders.length).toBe(1);
+			expect(state.orders[0].body.inquiry_id).toBe("question-1");
+		},
+	);
+test("quote and inquiries-only do not show checkout action", async ({
+	page,
+}) => {
+	const state = await shop(page, { delivery: false });
+	state.salesPath = "quote";
+	state.consultation = true;
+	await page.goto(`${origin}/?tgWebAppStartParam=atlas_${id}`);
+	await page.getByText("XL").click();
+	await page.getByText("Savatchaga qo‘shish").click();
+	await page.getByText("Savatchani ochish").click();
+	await expect(
+		page.getByRole("button", { name: "So‘rov yuborish" }),
+	).toBeVisible();
+	await expect(
+		page.getByRole("button", { name: "Rasmiylashtirish" }),
+	).toHaveCount(0);
+	await expect(
+		page.getByText("Keyingi bosqichda", { exact: true }),
+	).toHaveCount(0);
+	await expect(
+		page.getByText("Narxni kelishish", { exact: true }),
+	).toBeVisible();
+	state.salesPath = "direct";
+	state.state = "inquiries_only";
+	state.open = false;
+	await page.reload();
+	await expect(
+		page.getByRole("button", { name: "So‘rov yuborish" }),
+	).toBeVisible();
+	await expect(page.getByText("Narxni kelishish", { exact: true })).toHaveCount(
+		0,
+	);
+	await expect(
+		page.getByRole("button", { name: "Rasmiylashtirish" }),
+	).toHaveCount(0);
 });

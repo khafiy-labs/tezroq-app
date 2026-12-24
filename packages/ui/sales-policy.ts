@@ -47,6 +47,7 @@ export type SalesPolicy = {
 	active: Policy | null;
 	/** The latest version when it is not active. */
 	draft: Policy | null;
+	open_offers?: { id: string; valid_until: string }[] | null;
 	/** What the store can offer now. */
 	choices: {
 		delivery: boolean;

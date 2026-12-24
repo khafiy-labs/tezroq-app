@@ -1,6 +1,6 @@
 import { Action, quietAction } from "@tezroq/ui/storefront";
 import { webApp } from "@tezroq/ui/telegram";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { asError, type BuyerError, buyerRequest } from "./buyer";
 import { problemText } from "./problems";
 
@@ -13,7 +13,7 @@ export function ChatLink({
 	ru,
 }: {
 	slug: string;
-	order: string;
+	order?: string;
 	ru: boolean;
 }) {
 	const [chat, setChat] = useState<Chat>();
@@ -44,7 +44,7 @@ export function ChatLink({
 		setError(undefined);
 		try {
 			const { url } = await buyerRequest<{ url: string }>(path, {
-				body: JSON.stringify({ order_id: order }),
+				body: JSON.stringify({ order_id: order || "" }),
 			});
 			const app = webApp();
 			if (app?.openTelegramLink) app.openTelegramLink(url);
@@ -83,5 +83,135 @@ export function ChatLink({
 						: "Botni ochish"}
 			</Action>
 		</div>
+	);
+}
+
+/** Buyer can ask without paying or reserving anything; retry keeps the same key. */
+export function ChatInquiry({
+	slug,
+	ru,
+	lines,
+	onSent,
+	primary = false,
+	quote = false,
+}: {
+	slug: string;
+	ru: boolean;
+	lines: { variant: string; qty: number }[];
+	onSent: (id: string) => void;
+	primary?: boolean;
+	quote?: boolean;
+}) {
+	const [expanded, setExpanded] = useState(primary);
+	const [text, setText] = useState("");
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState<BuyerError>();
+	const [sent, setSent] = useState(false);
+	const pending = useRef<{ body: string; key: string } | null>(null);
+	const sending = useRef(false);
+	async function send() {
+		if (sending.current) return;
+		sending.current = true;
+		setBusy(true);
+		setError(undefined);
+		const body = JSON.stringify({
+			text: text.trim(),
+			lines: lines.map((l) => ({
+				variant_id: l.variant,
+				quantity: String(l.qty),
+			})),
+		});
+		if (pending.current?.body !== body)
+			pending.current = { body, key: crypto.randomUUID() };
+		try {
+			const result = await buyerRequest<{ id: string }>(
+				"shop/" + slug + "/me/chat/inquiries",
+				pending.current,
+			);
+			onSent(result.id);
+			setSent(true);
+			setText("");
+			pending.current = null;
+		} catch (e) {
+			setError(asError(e));
+		} finally {
+			sending.current = false;
+			setBusy(false);
+		}
+	}
+	if (!expanded && !primary)
+		return (
+			<Action
+				className={quietAction + " border border-divider"}
+				onClick={() => setExpanded(true)}
+			>
+				{ru ? "Задать вопрос" : "Savol berish"}
+			</Action>
+		);
+	return (
+		<section className="grid gap-3 rounded-lg bg-panel p-4">
+			<strong>
+				{quote
+					? ru
+						? "Запросить цену"
+						: "Narxni kelishish"
+					: ru
+						? "Вопрос продавцу"
+						: "Sotuvchiga savol"}
+			</strong>
+			{sent ? (
+				<>
+					<p role="status" className="m-0 text-success">
+						{ru
+							? "Запрос отправлен. Откройте бота, чтобы получить ответ."
+							: "So‘rov yuborildi. Javob olish uchun Telegram botni oching."}
+					</p>
+					<ChatLink slug={slug} ru={ru} />
+					<Action className={quietAction} onClick={() => setSent(false)}>
+						{ru ? "Задать ещё вопрос" : "Yana savol berish"}
+					</Action>
+				</>
+			) : (
+				<>
+					<p className="m-0 text-sm text-muted">
+						{ru
+							? "Это не заказ. Оплата и резерв не создаются."
+							: "Bu buyurtma emas. Hozir pul yechilmaydi va mahsulot band qilinmaydi."}
+					</p>
+					<label className="grid gap-1 text-sm">
+						{ru ? "Ваш вопрос" : "Savolingiz"}
+						<textarea
+							rows={3}
+							maxLength={2000}
+							value={text}
+							onChange={(e) => setText(e.target.value)}
+							className="min-w-0 rounded-md border border-divider bg-panel p-3"
+							placeholder={
+								ru
+									? "Например, когда будет готово?"
+									: "Masalan, qachon tayyor bo‘ladi?"
+							}
+						/>
+					</label>
+					{error && (
+						<p role="alert" className="m-0 text-danger">
+							{problemText(error, ru)}
+						</p>
+					)}
+					<Action
+						busy={busy}
+						disabled={!text.trim() && !lines.length}
+						onClick={() => void send()}
+					>
+						{ru ? "Отправить запрос" : "So‘rov yuborish"}
+					</Action>
+					{!primary && (
+						<Action className={quietAction} onClick={() => setExpanded(false)}>
+							{ru ? "Отмена" : "Bekor qilish"}
+						</Action>
+					)}
+				</>
+			)}
+		</section>
 	);
 }

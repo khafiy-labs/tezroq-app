@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -128,6 +129,25 @@ func (e editor) facts(ctx context.Context) ([]payment.Method, facts, error) {
 	return methods, facts{delivers: settings.Delivers, point: settings.PickupAddress != "" && settings.PickupHours != "", unpriced: unpriced}, err
 }
 
+// An accepted order keeps its terms; only still-open, not expired offers
+// prevent changing the sales path. LockSales serializes the activation with quotes.
+type openOffer struct {
+	ID    string    `json:"id"`
+	Until time.Time `json:"valid_until"`
+}
+
+func (e editor) openOffers(ctx context.Context) ([]openOffer, error) {
+	rows, err := dbsql.New(e.tx).ListActivePriceOffers(ctx, dbsql.ListActivePriceOffersParams{OrganizationID: e.org, StoreID: e.shop})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]openOffer, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, openOffer{ID: row.ID, Until: row.ValidUntil})
+	}
+	return out, nil
+}
+
 // view is the active policy and the newer draft. Version is the latest one,
 // which the next edit must expect.
 func (e editor) view(ctx context.Context) (any, error) {
@@ -140,13 +160,20 @@ func (e editor) view(ctx context.Context) (any, error) {
 		return nil, err
 	}
 	out := struct {
-		Version int64   `json:"version"`
-		Active  *Policy `json:"active"`
-		Draft   *Policy `json:"draft"`
-		Choices choices `json:"choices"`
+		Version    int64       `json:"version"`
+		Active     *Policy     `json:"active"`
+		Draft      *Policy     `json:"draft"`
+		Choices    choices     `json:"choices"`
+		OpenOffers []openOffer `json:"open_offers"`
 	}{Version: latest.Version, Choices: can}
 	if active.Version > 0 {
 		out.Active = &active
+		if active.Terms.Path == Quote {
+			out.OpenOffers, err = e.openOffers(ctx)
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
 	if latest.Version > active.Version {
 		out.Draft = &latest
@@ -238,6 +265,15 @@ func (e editor) activate(ctx context.Context, expected int64) (any, error) {
 			p.Fields = append(p.Fields, issue)
 		}
 		return nil, p
+	}
+	if sales.Quote() && latest.Terms.Path != Quote {
+		offers, err := e.openOffers(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if len(offers) > 0 {
+			return nil, api.NewProblem(e.r, "policy", http.StatusConflict, "ACTIVE_OFFERS")
+		}
 	}
 	changed, err := dbsql.New(e.tx).ActivateSalesPolicy(ctx, dbsql.ActivateSalesPolicyParams{OrganizationID: e.org, StoreID: e.shop, Version: expected})
 	if err != nil {

@@ -504,6 +504,72 @@ func checkSalesState(t *testing.T, dsn string) {
 	if visible != 0 {
 		t.Fatalf("another tenant sees %d rows", visible)
 	}
+
+	// A05/C16: duplicate Mini App send is one inbound message, with immutable
+	// server-resolved cart, and no business commitment. The same cart can order.
+	inquiries := "shop/holat/me/chat/inquiries"
+	question := fmt.Sprintf(`{"text":"Qachon tayyor?","lines":[{"variant_id":%q,"quantity":"1"}]}`, variant)
+	before = business()
+	qBefore := questions()
+	moneyStock := func() string {
+		var v string
+		must(admin.QueryRow(ctx, `SELECT concat_ws('/',(SELECT coalesce(sum(amount_minor),0) FROM tezroq.journal_entries WHERE store_id=$1),(SELECT sum(reserved) FROM tezroq.stock_balances WHERE store_id=$1))`, shop).Scan(&v))
+		return v
+	}
+	oldMoneyStock := moneyStock()
+	ch := make(chan *httptest.ResponseRecorder, 2)
+	for range 2 {
+		go func() { ch <- send(buyer, "POST", inquiries, "question-1", "application/json", question) }()
+	}
+	a, b := check(<-ch, 200), check(<-ch, 200)
+	if a["id"] != b["id"] || a["conversation_id"] != b["conversation_id"] || questions() != qBefore+1 || business() != before || moneyStock() != oldMoneyStock {
+		t.Fatal("A05 concurrent inquiry changed business or duplicated chat")
+	}
+	questionID := a["id"].(string)
+	conv := a["conversation_id"].(string)
+	call(buyer, "POST", inquiries, "question-1", strings.Replace(question, "Qachon tayyor?", "Boshqa", 1), 409, "IDEMPOTENCY_KEY_REUSED")
+	call(owner, "POST", inquiries, "fake-seller", question, 401)
+	call(owner, "GET", seat+"/chats/"+conv+"/messages", "", "", 200, questionID, "Qachon tayyor?", "inquiry_cart", "Tort")
+	call(caller{cookie: "state-stranger"}, "GET", seat+"/chats/"+conv+"/messages", "", "", 404)
+	linkedBody := strings.TrimSuffix(order("cash", price("cash")), "}") + `,"inquiry_id":"` + questionID + `"}`
+	made := call(buyer, "POST", "shop/holat/checkout", "inquiry-cart", linkedBody, 201)["order_id"].(string)
+	call(buyer, "POST", "shop/holat/checkout", "inquiry-cart", linkedBody, 200, made)
+	var linked bool
+	must(admin.QueryRow(ctx, `SELECT (SELECT order_id=$2 FROM tezroq.chat_messages WHERE id=$1) AND (SELECT count(*)=1 FROM tezroq.orders WHERE id=$2) AND (SELECT count(*)=1 FROM tezroq.reservations WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$2))`, questionID, made).Scan(&linked))
+	if !linked {
+		t.Fatal("C16 no one-to-one cart order link")
+	}
+	call(owner, "GET", seat+"/chats/"+conv+"/messages", "", "", 200, questionID, made)
+	// A30: resolving/reopening the conversation never reopens a completed order.
+	call(owner, "PATCH", seat+"/chats/"+conv, "", `{"status":"resolved"}`, 200)
+	call(buyer, "POST", inquiries, "new-after-close", question, 200)
+	call(owner, "GET", seat+"/orders/"+cashOrder, "", "", 200, `"status":"completed"`)
+	// D14: the direct + consultation mode only offers questions and purchases.
+	call(owner, "POST", seat+"/quotes", "", inquiry, 409, "OFFERS_CLOSED")
+	call(owner, "POST", seat+"/quotes/"+request+"/versions", "", offer(1), 409)
+	// New active quote protects its mode. The actual order from an older quote is unchanged.
+	sell(3, `{"path":"quote","consultation":true}`, "quote")
+	liveQuote := call(owner, "POST", seat+"/quotes", "", inquiry, 201)["id"].(string)
+	call(owner, "POST", seat+"/quotes/"+liveQuote+"/versions", "", offer(0), 201)
+	call(owner, "GET", seat+"/sales-policy", "", "", 200, `"open_offers"`, liveQuote)
+	call(owner, "PUT", seat+"/sales-policy/draft", "", `{"expected_version":4,"terms":{"path":"direct","pickup":true,"consultation":true,"payments":[{"method":"cash","timing":"receipt","fulfillments":["pickup"]}]}}`, 200)
+	call(owner, "POST", seat+"/sales-policy/activate", "", `{"expected_version":5}`, 409, "ACTIVE_OFFERS")
+	exec(`UPDATE tezroq.quote_versions SET valid_until=now()-interval '1 minute' WHERE quote_id=$1`, liveQuote)
+	call(owner, "POST", seat+"/sales-policy/activate", "", `{"expected_version":5}`, 200)
+	call(owner, "POST", seat+"/quotes/"+liveQuote+"/versions", "", offer(1), 409, "OFFERS_CLOSED")
+	call(owner, "POST", seat+"/quotes/"+liveQuote+"/accept", "", `{"version":1}`, 409, "OFFERS_CLOSED")
+	// B05: inquiries-only permits questions, not paying or making a priced offer.
+	// SetPath changes the state revision twice above.
+	version++
+	set("inquiries_only")
+	before = business()
+	oldMoneyStock = moneyStock()
+	call(buyer, "POST", inquiries, "only-question", question, 200)
+	call(buyer, "POST", "shop/holat/checkout", "not-a-sale", linkedBody, 409, "STORE_CLOSED")
+	call(owner, "POST", seat+"/quotes/"+liveQuote+"/versions", "", offer(1), 409, "OFFERS_CLOSED")
+	if business() != before || moneyStock() != oldMoneyStock {
+		t.Fatal("B05 inquiry created business commitment")
+	}
 }
 
 // Stores that sold by a quote before the states stay closed for the previous

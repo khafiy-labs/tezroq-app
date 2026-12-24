@@ -427,7 +427,10 @@ func checkReceipts(t *testing.T, dsn string) {
 	exec(`UPDATE tezroq.orders SET recipient_phone='+998901112233' WHERE id=$1`, order)
 	exec(`UPDATE tezroq.order_history SET address='Mavzu 7',location='{"lat":41.285679,"lng":69.203456,"source":"manual","confirmed_at":"2026-01-01T00:00:00Z"}' WHERE order_id=$1`, order)
 	storeA, storeRootB := "stores/"+shop+"/", "stores/"+shopB+"/"
-	quoted := call(seller, "POST", storeA+"quotes", "", `{"warehouse_id":"`+warehouse+`","contact":"+998901112299","request":"Uch qavatli tort"}`, 201)["id"].(string)
+	// Earlier quote remains readable after switching to direct consultation.
+	call(seller, "POST", storeA+"quotes", "", `{"warehouse_id":"`+warehouse+`","contact":"+998901112299","request":"Uch qavatli tort"}`, 409, "OFFERS_CLOSED")
+	var quoted string
+	must(admin.QueryRow(ctx, `INSERT INTO tezroq.quotes(organization_id,store_id,warehouse_id,contact,request,actor_id) VALUES($1,$2,$3,'+998901112299','Uch qavatli tort',$4) RETURNING id::text`, org, shop, warehouse, owner).Scan(&quoted))
 	var talk string
 	must(admin.QueryRow(ctx, `INSERT INTO tezroq.chat_conversations(organization_id,store_id,telegram_id,telegram_name) VALUES ($1,$2,'7201','Ali Suhbat') RETURNING id::text`, org, shop).Scan(&talk))
 	orderB := placeIn("chek-b", first, "one", "transfer")

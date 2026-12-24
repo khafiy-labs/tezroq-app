@@ -569,6 +569,7 @@ components:
             name: {type: string}
             phone: {type: string}
         comment: {type: string, description: Optional wish of the buyer. At most 1000 bytes}
+        inquiry_id: {type: string, format: uuid, description: Optional own chat question linked to the same basket. Never creates an order by itself.}
         fulfillment_option_id: {type: string, format: uuid, description: From fulfillment_options. Required at checkout. It must agree with the presence of delivery}
         payment_option_id: {type: string, format: uuid, description: From payment_options of the preview. Required at checkout}
         pricing_revision: {type: string, description: From the preview. Required at checkout. A changed price gets PRICE_CHANGED. Changed sales terms or a changed pickup point get SALES_TERMS_CHANGED}

@@ -133,6 +133,10 @@ components:
                 description: The latest version when it is not active
                 oneOf: [{$ref: '#/components/schemas/Policy'}, {type: 'null'}]
               choices: {$ref: '#/components/schemas/Choices'}
+              open_offers:
+                type: [array, 'null']
+                description: Still-active quote versions. A switch away from quote mode returns 409 ACTIVE_OFFERS until resolved or expired.
+                items: {type: object, properties: {id: {type: string, format: uuid}, valid_until: {type: string, format: date-time}}}
     State:
       description: State of the sales
       content:
