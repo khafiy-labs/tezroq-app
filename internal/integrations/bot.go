@@ -45,16 +45,24 @@ type Bot struct {
 }
 
 type BotInfo struct {
-	ID         int64  `json:"id"`
-	IsBot      bool   `json:"is_bot"`
-	Username   string `json:"username"`
-	HasMainApp bool   `json:"has_main_web_app"`
+	ID            int64  `json:"id"`
+	IsBot         bool   `json:"is_bot"`
+	Username      string `json:"username"`
+	HasMainApp    bool   `json:"has_main_web_app"`
+	CanManageBots bool   `json:"can_manage_bots"`
 }
 
 func (b Bot) Me(ctx context.Context) (BotInfo, error) {
 	var out BotInfo
 	err := b.call(ctx, "getMe", nil, &out)
 	return out, err
+}
+
+// ManagedToken retrieves a token only for a bot managed by this bot.
+func (b Bot) ManagedToken(ctx context.Context, id int64) (string, error) {
+	var token string
+	err := b.call(ctx, "getManagedBotToken", map[string]any{"user_id": id}, &token)
+	return token, err
 }
 
 // Text reads a name, a short description or a description. An empty language

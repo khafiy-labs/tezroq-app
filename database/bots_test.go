@@ -31,8 +31,11 @@ type fakeTelegram struct {
 	hooks, menus map[string]string
 	fail         map[string]int
 	// profile holds the answer of a getter by method and language.
-	profile map[string]string
-	calls   []string
+	profile       map[string]string
+	calls         []string
+	manager       string
+	managedNames  map[string]string
+	managedTokens map[int64]string
 }
 
 func (f *fakeTelegram) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -45,6 +48,7 @@ func (f *fakeTelegram) RoundTrip(r *http.Request) (*http.Response, error) {
 	f.calls = append(f.calls, method)
 	var in struct {
 		Language string `json:"language_code"`
+		UserID   int64  `json:"user_id"`
 		URL      string `json:"url"`
 		Secret   string `json:"secret_token"`
 		Menu     struct {
@@ -65,7 +69,22 @@ func (f *fakeTelegram) RoundTrip(r *http.Request) (*http.Response, error) {
 	case f.fail[method] != 0:
 		status, body = f.fail[method], `{"ok":false}`
 	case method == "getMe":
-		body = `{"ok":true,"result":{"id":` + id + `,"is_bot":true,"username":"bot_` + id + `"}}`
+		name := "bot_" + id
+		if f.managedNames[id] != "" {
+			name = f.managedNames[id]
+		}
+		body = `{"ok":true,"result":{"id":` + id + `,"is_bot":true,"username":"` + name + `"`
+		if id == f.manager {
+			body += `,"can_manage_bots":true`
+		}
+		body += `}}`
+	case method == "getManagedBotToken":
+		if id != f.manager || f.managedTokens[in.UserID] == "" {
+			status, body = 400, `{"ok":false}`
+		} else {
+			encoded, _ := json.Marshal(f.managedTokens[in.UserID])
+			body = `{"ok":true,"result":` + string(encoded) + `}`
+		}
 	case method == "getWebhookInfo":
 		body = `{"ok":true,"result":{"url":"` + f.hooks[id] + `"}}`
 	case method == "setWebhook":

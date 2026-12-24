@@ -36,6 +36,15 @@ type update struct {
 		Data string
 	} `json:"callback_query"`
 	Message *message `json:"message"`
+	Managed *struct {
+		User struct {
+			ID int64 `json:"id"`
+		} `json:"user"`
+		Bot struct {
+			ID    int64 `json:"id"`
+			IsBot bool  `json:"is_bot"`
+		} `json:"bot"`
+	} `json:"managed_bot"`
 	// Member tells that a user blocked or unblocked the bot.
 	Member *struct {
 		Chat struct {
@@ -97,6 +106,12 @@ func Telegram(pool *pgxpool.Pool, ref, secret string, bots *bot.Service, chats *
 		u, ok := read(w, r)
 		if !ok {
 			w.WriteHeader(400)
+			return
+		}
+		// Managed bot commands and service messages belong only to the
+		// authenticated manager. Never route their proof text into buyer chats.
+		if u.managedMessage() {
+			finish(w, handleManaged(w, r, bots, limit, shared, u))
 			return
 		}
 		if u.shares() {
