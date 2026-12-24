@@ -18,7 +18,7 @@ function message(seq: number, more: object = {}) {
 		id: `m${seq}`,
 		seq: String(seq),
 		direction: "in",
-		text: `Xabar ${seq}`,
+		text: `Xabar ${seq}.`,
 		photo: null as object | null,
 		order_id: null as string | null,
 		reply_to: null,
@@ -305,7 +305,7 @@ test("a reconnect updates the same bubble and adds what was missed", async ({
 	await expect(bubble(page, "Kuting")).toHaveCount(1);
 	// More messages than one page came while the stream was away.
 	for (let seq = 5; seq <= 130; seq++) api.messages.push(message(seq));
-	await expect(bubble(page, "Xabar 130")).toBeInViewport();
+	await expect(bubble(page, "Xabar 130.")).toBeInViewport();
 	await expect(page.getByRole("article")).toHaveCount(130);
 	await expect(page.getByRole("log")).not.toContainText(/o‘qildi|yetkazildi/i);
 });
@@ -530,15 +530,15 @@ test("older messages load without a jump", async ({ page }) => {
 	const api = await admin(page);
 	api.messages = Array.from({ length: 120 }, (_, i) => message(i + 1));
 	await open(page);
-	await expect(bubble(page, "Xabar 120")).toBeInViewport();
+	await expect(bubble(page, "Xabar 120.")).toBeInViewport();
 	await expect(page.getByRole("article")).toHaveCount(50);
 	const top = page.getByRole("article").first();
-	await expect(top).toContainText("Xabar 71");
+	await expect(top).toContainText("Xabar 71.");
 	await page.getByRole("region", { name: "Xabarlar" }).evaluate((node) => {
 		node.scrollTop = 60;
 	});
 	await expect(page.getByRole("article")).toHaveCount(100);
-	await expect(bubble(page, "Xabar 71")).toBeInViewport();
+	await expect(bubble(page, "Xabar 71.")).toBeInViewport();
 	// A new message does not move the reader. A button leads to it.
 	api.messages.push(message(121));
 	api.unread = 1;
@@ -546,10 +546,10 @@ test("older messages load without a jump", async ({ page }) => {
 	await page.evaluate(() => window.dispatchEvent(new Event("online")));
 	const down = page.getByRole("button", { name: "Yangi xabarlar" });
 	await expect(down).toBeVisible();
-	await expect(bubble(page, "Xabar 71")).toBeInViewport();
+	await expect(bubble(page, "Xabar 71.")).toBeInViewport();
 	expect(posted(api, "/read")).toHaveLength(reads);
 	await down.click();
-	await expect(bubble(page, "Xabar 121")).toBeInViewport();
+	await expect(bubble(page, "Xabar 121.")).toBeInViewport();
 	await expect.poll(() => posted(api, "/read").length).toBe(reads + 1);
 });
 
