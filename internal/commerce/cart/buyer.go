@@ -19,6 +19,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/location"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
@@ -117,6 +118,8 @@ type buyerOrder struct {
 	Delivery *struct {
 		Address string `json:"address"`
 		Zone    string `json:"zone"`
+		// Location is omitted when the buyer confirmed no point on the map.
+		Location *location.Input `json:"location,omitempty"`
 	} `json:"delivery"`
 	// Recipient is set only when another person receives the order.
 	Recipient *struct {
@@ -132,6 +135,8 @@ type buyerOrder struct {
 	Revision       string `json:"pricing_revision"`
 	// Save keeps the contact and the address for the next order in this store.
 	Save bool `json:"save,omitempty"`
+	// point is the checked location with the time of the server.
+	point *location.Point
 }
 
 // check trims the input and normalizes phones.
@@ -179,6 +184,10 @@ func (b *buyerOrder) check(shop store.Shop) error {
 		}
 	}
 	if d := b.Delivery; d != nil {
+		var err error
+		if b.point, err = d.Location.Confirm(time.Now()); err != nil {
+			return buyerInvalid("delivery.location")
+		}
 		return text("delivery.address", &d.Address, true)
 	}
 	return nil
@@ -412,6 +421,7 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, session login.Buye
 		req.PaymentMethod = payment.Cash
 	}
 	if d := b.Delivery; d != nil {
+		req.Location = b.point
 		req.Address, req.Delivery = d.Address, &Delivery{Zone: d.Zone, Phone: b.Phone}
 	}
 	if p := b.Recipient; p != nil {
@@ -554,6 +564,11 @@ func (s Service) buyerOrder(ctx context.Context, t pgx.Tx, telegram, id string) 
 	if err != nil {
 		return nil, err
 	}
+	var point *location.Point
+	if err = t.QueryRow(ctx, "SELECT location FROM tezroq.order_history WHERE organization_id=$1 AND store_id=$2 AND order_id=$3 ORDER BY version DESC LIMIT 1", s.Scope.OrganizationID, s.Scope.StoreID, id).Scan(&point); err != nil {
+		return nil, err
+	}
+	out["location"] = location.Show(point, out["delivery"] == true)
 	out["payment"], err = payment.BuyerOrder(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
 	return out, err
 }

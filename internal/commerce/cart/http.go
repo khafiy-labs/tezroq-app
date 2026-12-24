@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/location"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
@@ -102,11 +103,12 @@ func Register(router chi.Router, h store.Handler, changed ...StatusHook) {
 					var b struct {
 						Expected        int64 `json:"expected_version"`
 						Address, Reason string
+						Location        *location.Input
 					}
 					if !decode(&b) {
 						return nil, failure(r, 422, nil)
 					}
-					status, err := svc.EditAddress(ctx, tx, user, key, AddressEdit{id, b.Expected, b.Address, b.Reason})
+					status, err := svc.EditAddress(ctx, tx, user, key, AddressEdit{id, b.Expected, b.Address, b.Reason, b.Location})
 					return result{"order_id": id}, failure(r, status, err)
 				case "POST orders/{id}/transitions":
 					var b struct {
@@ -337,8 +339,8 @@ func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id strin
 		return s.orderList(r, t, m)
 	}
 	ctx := r.Context()
-	rows, err := t.Query(ctx, `SELECT o.id,o.branch_id,o.status,o.currency,o.total::text,h.version,coalesce(h.assignee::text,''),coalesce(h.address,''),o.delivery_minor::text,o.required_advance::text,o.contact,coalesce(o.recipient_name,''),coalesce(o.recipient_phone,''),coalesce(o.buyer_comment,'')
- FROM tezroq.orders o JOIN LATERAL (SELECT version,address,assignee FROM tezroq.order_history WHERE order_id=o.id ORDER BY version DESC LIMIT 1) h ON true
+	rows, err := t.Query(ctx, `SELECT o.id,o.branch_id,o.status,o.currency,o.total::text,h.version,coalesce(h.assignee::text,''),coalesce(h.address,''),o.delivery_minor::text,o.required_advance::text,o.contact,coalesce(o.recipient_name,''),coalesce(o.recipient_phone,''),coalesce(o.buyer_comment,''),h.location
+ FROM tezroq.orders o JOIN LATERAL (SELECT version,address,assignee,location FROM tezroq.order_history WHERE order_id=o.id ORDER BY version DESC LIMIT 1) h ON true
  WHERE o.branch_id IS NOT NULL AND o.id=$1 AND o.organization_id=$2 AND o.store_id=$3`, id, s.Scope.OrganizationID, s.Scope.StoreID)
 	if err != nil {
 		return nil, err
@@ -352,13 +354,19 @@ func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id strin
 	}
 	var order, branch, status, currency, total, assigned, address, delivery, advance, contact, recipient, phone, comment string
 	var version int64
-	if err = rows.Scan(&order, &branch, &status, &currency, &total, &version, &assigned, &address, &delivery, &advance, &contact, &recipient, &phone, &comment); err != nil {
+	var point *location.Point
+	if err = rows.Scan(&order, &branch, &status, &currency, &total, &version, &assigned, &address, &delivery, &advance, &contact, &recipient, &phone, &comment, &point); err != nil {
 		return nil, err
 	}
 	if !m.Can(access.OrderRead, access.Target{BranchID: branch, AssigneeID: assigned}) {
 		return nil, pgx.ErrNoRows
 	}
 	item := result{"order_id": order, "status": status, "currency": currency, "total_minor": total, "version": version, "delivery_minor": delivery, "required_advance_minor": advance}
+	// The coordinates are contact data: only for the staff that sees customers
+	// and for the assigned courier.
+	if m.Allows(access.CustomerRead) || m.Can(access.DeliveryRead, access.Target{BranchID: branch, AssigneeID: assigned}) && assigned == m.UserID {
+		item["location"] = location.Show(point, phone != "")
+	}
 	if m.Allows(access.CustomerRead) {
 		item["contact"], item["recipient_name"], item["recipient_phone"], item["comment"] = contact, recipient, phone, comment
 	}

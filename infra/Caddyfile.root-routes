@@ -18,6 +18,12 @@
 			redir {$TEZROQ_PUBLIC_ORIGIN}{uri} 308
 		}
 	}
+	# The map file (docs/maps.md). A missing file must stay a 404, not the start page.
+	handle_path /maps/* {
+		root * {$TEZROQ_MAPS_DIR}
+		header Cache-Control "public, max-age=86400"
+		file_server
+	}
 	redir /app /app/?{query} 308
 	handle_path /app/* {
 		root * {$TEZROQ_STOREFRONT_DIST}

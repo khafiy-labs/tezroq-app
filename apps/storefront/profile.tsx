@@ -1,11 +1,18 @@
 import { Action } from "@tezroq/ui/storefront";
+import type { Pin } from "@tezroq/ui/geo";
 import { requestContact, sharesContact } from "@tezroq/ui/telegram";
 import { useEffect, useRef, useState } from "react";
 import { asError, buyerRequest, canOrder } from "./buyer";
+import { type AddressPin, pinFits } from "./point";
 import { problemText } from "./problems";
 import type { Form, useBasket } from "./purchase";
 
-type Place = { address: string; zone: string };
+export type Place = {
+	address: string;
+	zone: string;
+	/** Point that the buyer confirmed and saved. An older server sends none. */
+	location?: Pin | null;
+};
 type Recipient = Place & { name: string; phone: string };
 /** What the server knows about the buyer in this store. */
 export type Profile = {
@@ -31,6 +38,18 @@ async function read(slug: string) {
 	return Array.isArray(profile?.addresses) ? profile : null;
 }
 
+/** The text of a place without its point. The buyer has to choose the point. */
+const typed = ({ address, zone }: Place) => ({
+	address,
+	zone,
+	pin: null as AddressPin | null,
+});
+/** A place that the buyer tapped, with its point. */
+const chosen = ({ address, zone, location }: Place) => ({
+	address,
+	zone,
+	pin: location ? { ...location, address, zone } : null,
+});
 /** Fills only empty fields, because the buyer can type before the answer comes. */
 function fill(form: Form, profile: Profile): Form {
 	const [first] = profile.addresses;
@@ -38,7 +57,7 @@ function fill(form: Form, profile: Profile): Form {
 		...form,
 		name: form.name || profile.name,
 		phone: form.phone || profile.phone || profile.telegram_phone,
-		...(!form.address && !form.other && first),
+		...(!form.address && !form.other && first && typed(first)),
 	};
 }
 /** Loads the profile once for each order and fills the form. */
@@ -81,7 +100,7 @@ function normal(phone: string) {
 	return /^998\d{9}$/.test(text) ? "+" + text : text;
 }
 export const samePhone = (a: string, b: string) => normal(a) === normal(b);
-const samePlace = (a: Place, b: Place) =>
+const samePlace = (a: Place, b: Pick<Place, "address" | "zone">) =>
 	a.address.trim() === b.address.trim() && a.zone === b.zone;
 
 /** True when Telegram confirmed the phone in the form. */
@@ -108,7 +127,14 @@ export function unsaved(
 			)
 		: profile.addresses;
 	if (delivery && form.address.trim())
-		return !known.some((place) => samePlace(place, form));
+		return !known.some(
+			(place) =>
+				samePlace(place, form) &&
+				(!form.pin ||
+					!pinFits(form) ||
+					(place.location?.lat === form.pin.lat &&
+						place.location.lng === form.pin.lng)),
+		);
 	return form.other && !known.length;
 }
 
@@ -119,14 +145,20 @@ export function switchRecipient(
 	profile?: Profile | null,
 ): Partial<Form> {
 	const own = profile?.addresses ?? [];
-	const none = { address: "", zone: "" };
+	const none = typed({ address: "", zone: "" });
+	// The point was confirmed for the other person, so it never stays.
 	if (other)
 		return {
 			other,
+			pin: null,
 			...(own.some((place) => samePlace(place, form)) && none),
 		};
 	const theirs = profile?.recipients.some((r) => samePlace(r, form));
-	return { other, ...((theirs || !form.address) && (own[0] ?? none)) };
+	return {
+		other,
+		pin: null,
+		...((theirs || !form.address) && typed(own[0] ?? none)),
+	};
 }
 
 type Choice = { key: string; text: string; patch: Partial<Form> };
@@ -179,15 +211,15 @@ export function SavedAddresses({
 	return (
 		<Saved
 			label={ru ? "Сохранённые адреса" : "Saqlangan manzillar"}
-			choices={profile.addresses.map(({ address, zone }) => ({
-				key: key({ address, zone }),
-				text: [zone, address].filter(Boolean).join(", "),
-				patch: { address, zone },
+			choices={profile.addresses.map((place) => ({
+				key: key(place),
+				text: [place.zone, place.address].filter(Boolean).join(", "),
+				patch: chosen(place),
 			}))}
 			fresh={{
 				key: "new",
 				text: ru ? "Новый адрес" : "Yangi manzil",
-				patch: { address: "", zone: "" },
+				patch: { address: "", zone: "", pin: null },
 			}}
 			selected={profile.addresses.filter((p) => samePlace(p, form)).map(key)[0]}
 			onPick={onPick}
@@ -215,14 +247,19 @@ export function SavedRecipients({
 				patch: {
 					recipient: r.name,
 					recipientPhone: r.phone,
-					address: r.address,
-					zone: r.zone,
+					...chosen(r),
 				},
 			}))}
 			fresh={{
 				key: "new",
 				text: ru ? "Другой человек" : "Yangi odam",
-				patch: { recipient: "", recipientPhone: "", address: "", zone: "" },
+				patch: {
+					recipient: "",
+					recipientPhone: "",
+					address: "",
+					zone: "",
+					pin: null,
+				},
 			}}
 			selected={
 				profile.recipients

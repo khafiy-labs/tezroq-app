@@ -137,9 +137,21 @@ paths:
           description: Success
           content:
             application/json:
-              schema: {type: object, properties: {phone: {type: string}, address: {type: string}, name: {type: string, description: Recipient when it is not the purchaser. Otherwise empty}}}
+              schema: {type: object, properties: {phone: {type: string}, address: {type: string}, name: {type: string, description: Recipient when it is not the purchaser. Otherwise empty}, location: {$ref: '#/components/schemas/DeliveryLocation'}}}
         default: {$ref: '#/components/responses/Error'}
 components:
+  schemas:
+    DeliveryLocation:
+      type: object
+      description: Point of the current address. Without a confirmed point only status is present
+      required: [status]
+      properties:
+        status: {type: string, enum: [confirmed, approximate, unconfirmed], description: approximate is a device position with an accuracy above 100 meters}
+        lat: {type: number}
+        lng: {type: number}
+        source: {type: string, enum: [gps, manual]}
+        accuracy: {type: number, description: Radius in meters}
+        confirmed_at: {type: string, format: date-time}
   securitySchemes:
     session: {type: apiKey, in: cookie, name: __Host-session}
   parameters:

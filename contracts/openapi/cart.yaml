@@ -97,13 +97,17 @@ paths:
       - {name: id, in: path, required: true, schema: {type: string}}
     get:
       responses:
-        '200': {description: 'Order with frozen lines, current address, required_advance_minor and paid_minor (receipts without refunds). payment has method, status (unpaid, pending_review, partial, paid, rejected, refunded), due_minor, paid_minor and refunded_minor, without the account. Contact, recipient_name, recipient_phone, comment, customer_id and customer_name need customer.read. history has the status changes with their time. receipts has the received payments with method, amount_minor and at. A line also has options, product_id, total_minor and image_url'}
+        '200': {description: 'Order with frozen lines, current address, required_advance_minor and paid_minor (receipts without refunds). payment has method, status (unpaid, pending_review, partial, paid, rejected, refunded), due_minor, paid_minor and refunded_minor, without the account. location is the delivery point (status confirmed, approximate or unconfirmed, then lat, lng, source, accuracy and confirmed_at), null for pickup, and needs customer.read or the own delivery assignment. Contact, recipient_name, recipient_phone, comment, customer_id and customer_name need customer.read. history has the status changes with their time. receipts has the received payments with method, amount_minor and at. A line also has options, product_id, total_minor and image_url'}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/orders/{id}/address:
     parameters:
       - {name: store_id, in: path, required: true, schema: {type: string}}
       - {name: id, in: path, required: true, schema: {type: string}}
     patch:
+      summary: order.update. Correct the address of a pending order
+      description: >
+        A changed address without location becomes unconfirmed and loses the old point. The same address without location
+        keeps its point. The zone, the fee and the saved data of the buyer stay the same. A point for a pickup gets 422.
       parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Address'}}}}
       responses:
@@ -159,11 +163,22 @@ components:
                   Quantity: {type: string}
                   Unit: {type: string}
                   Extras: {type: array, items: {type: string}}
+    LocationInput:
+      type: object
+      description: Point that a person confirmed on the map. The server sets the time and keeps six decimals. 0,0 is refused
+      required: [lat, lng, source, confirmed]
+      properties:
+        lat: {type: number, minimum: -90, maximum: 90, example: 41.311}
+        lng: {type: number, minimum: -180, maximum: 180, example: 69.28}
+        source: {type: string, enum: [gps, manual], description: gps is a device position that the person did not move}
+        accuracy: {type: number, minimum: 0, maximum: 1000000, description: Radius in meters. Only for gps}
+        confirmed: {type: boolean, const: true}
     Address:
       type: object
       required: [address, reason, expected_version]
       properties:
         address: {type: string}
+        location: {$ref: '#/components/schemas/LocationInput'}
         reason: {type: string}
         expected_version: {type: integer}
     Transition:

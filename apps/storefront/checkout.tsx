@@ -3,6 +3,7 @@ import { BottomBar } from "@tezroq/ui/shop-shell";
 import { Action } from "@tezroq/ui/storefront";
 import { type ReactNode, useRef, useState } from "react";
 import { canOrder, type Shop } from "./buyer";
+import { bindPin, DeliveryPin } from "./point";
 import {
 	confirmed,
 	Forget,
@@ -106,6 +107,7 @@ export function Checkout({ basket, slug, ru, go, store }: Props) {
 					className={control + " h-13"}
 					value={form[key]}
 					onChange={(e) => change({ [key]: e.target.value })}
+					onBlur={key === "address" ? () => basket.setForm(bindPin) : undefined}
 				/>
 				{bad &&
 					error(
@@ -180,7 +182,7 @@ export function Checkout({ basket, slug, ru, go, store }: Props) {
 					});
 					return;
 				}
-				basket.setForm({ ...form, delivery });
+				basket.setForm(bindPin({ ...form, delivery }));
 				basket.setChecked(true);
 				go("/confirm");
 			}}
@@ -343,8 +345,18 @@ export function Checkout({ basket, slug, ru, go, store }: Props) {
 				{delivery &&
 					field("address", ru ? "Адрес доставки" : "Yetkazish manzili", {
 						complete: "street-address",
-						placeholder: ru ? "Улица, дом, квартира" : "Ko‘cha, uy, xonadon",
+						placeholder: ru
+							? "Улица, дом, квартира, ориентир"
+							: "Ko‘cha, uy, xonadon, mo‘ljal",
 					})}
+				{delivery && (
+					<DeliveryPin
+						form={form}
+						profile={profile}
+						ru={ru}
+						onChange={change}
+					/>
+				)}
 			</section>
 			{store?.comment && (
 				<section className={panel + " gap-2"}>
@@ -382,8 +394,8 @@ export function Checkout({ basket, slug, ru, go, store }: Props) {
 					)}
 					<p className="m-0 text-sm text-muted">
 						{ru
-							? "Имя, телефон и адрес сохранятся только в этом магазине. Их можно удалить."
-							: "Ism, telefon va manzil faqat shu do‘konda saqlanadi. Ularni o‘chirish mumkin."}
+							? "Имя, телефон, адрес и точка на карте сохранятся только в этом магазине. Их можно удалить."
+							: "Ism, telefon, manzil va xaritadagi nuqta faqat shu do‘konda saqlanadi. Ularni o‘chirish mumkin."}
 					</p>
 				</section>
 			)}

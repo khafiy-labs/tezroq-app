@@ -42,6 +42,26 @@ export type WebApp = {
 	isVersionAtLeast?(version: string): boolean;
 	/** Asks the user to share the own phone with the bot. Bot API 6.9. */
 	requestContact?(done: (shared: boolean) => void): void;
+	/** Bot API 8.0. */
+	LocationManager?: {
+		isInited: boolean;
+		isLocationAvailable: boolean;
+		isAccessRequested: boolean;
+		isAccessGranted: boolean;
+		init(done?: () => void): void;
+		/** Null means that the access was refused. */
+		getLocation(
+			done: (
+				data: {
+					latitude: number;
+					longitude: number;
+					horizontal_accuracy?: number | null;
+				} | null,
+			) => void,
+		): void;
+		/** Only after a tap of the user. */
+		openSettings(): void;
+	};
 	setHeaderColor?(color: string): void;
 	setBackgroundColor?(color: string): void;
 	setBottomBarColor?(color: string): void;
