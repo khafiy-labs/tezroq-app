@@ -63,6 +63,10 @@ const problems: Record<string, [string, string]> = {
 		"Bot juda ko‘p ochildi. 10 daqiqadan keyin urinib ko‘ring.",
 		"Слишком много попыток открыть бот. Повторите через 10 минут.",
 	],
+	CONTACT_UNAVAILABLE: [
+		"Bu do‘konda telefonni Telegramdan olib bo‘lmaydi. Qo‘lda yozing.",
+		"В этом магазине номер нельзя взять из Telegram. Введите его вручную.",
+	],
 	BOT_UNAVAILABLE: [
 		"Telegram javob bermadi. Birozdan keyin qayta urining.",
 		"Telegram не ответил. Повторите чуть позже.",

@@ -11,6 +11,7 @@ import { type CSSProperties, useEffect, useId, useRef, useState } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { controlClass, Select, StatusBadge } from "./components";
+import { CustomerLink } from "./customer";
 import { formatMoney } from "./format";
 import { NavIcon } from "./icons";
 import { useLoading } from "./loader";
@@ -962,6 +963,38 @@ function Records({
 														)}
 														payable={records.data.permissions.includes(
 															"finance.record",
+														)}
+													/>
+												) : k === "display_name" && records.data ? (
+													<CustomerLink
+														id={String(row.id)}
+														name={value}
+														path={records.data.path}
+														ru={ru}
+														orders={records.data.permissions.includes(
+															"order.read",
+														)}
+														owner={store?.role === "owner"}
+														renderOrder={(order) => (
+															<>
+																<OrderLink
+																	path={records.data.path.replace(
+																		/customers$/,
+																		"orders",
+																	)}
+																	id={order.id}
+																	ru={ru}
+																	editable={records.data.permissions.includes(
+																		"order.update",
+																	)}
+																	payable={records.data.permissions.includes(
+																		"finance.record",
+																	)}
+																/>
+																<StatusBadge>
+																	{localized(order.status, ru)}
+																</StatusBadge>
+															</>
 														)}
 													/>
 												) : k === "status" || k === "role" ? (

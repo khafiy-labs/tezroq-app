@@ -23,6 +23,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
 
@@ -129,6 +130,8 @@ type buyerOrder struct {
 	Payment        string `json:"payment_method,omitempty"`
 	PaymentVersion *int64 `json:"payment_version,omitempty"`
 	Revision       string `json:"pricing_revision"`
+	// Save keeps the contact and the address for the next order in this store.
+	Save bool `json:"save,omitempty"`
 }
 
 // check trims the input and normalizes phones.
@@ -221,18 +224,19 @@ func registerBuyer(router chi.Router, h store.Handler) {
 		return out, nil
 	}))
 	slots := api.NewLimiter(64)
-	for _, route := range []string{"POST checkout/preview", "POST checkout", "GET me/orders", "GET me/orders/{id}", "POST me/orders/{id}/payment-attempts"} {
+	for _, route := range []string{"POST checkout/preview", "POST checkout", "GET me/orders", "GET me/orders/{id}", "POST me/orders/{id}/payment-attempts",
+		"GET me/profile", "DELETE me/profile", "POST me/contact"} {
 		method, path, _ := strings.Cut(route, " ")
 		router.MethodFunc(method, "/api/v1/shop/{slug}/"+path, limited(slots, func(r *http.Request) (any, error) {
 			var b buyerOrder
+			if method != "GET" && (h.Origin == "" || r.Header.Get("Origin") != h.Origin) {
+				return nil, buyerError{status: 403, code: "INVALID_ORIGIN"}
+			}
 			if method == "POST" {
-				if h.Origin == "" || r.Header.Get("Origin") != h.Origin {
-					return nil, buyerError{status: 403, code: "INVALID_ORIGIN"}
-				}
 				d := json.NewDecoder(io.LimitReader(r.Body, 1<<16))
 				d.DisallowUnknownFields()
 				var body any = &b
-				if strings.HasSuffix(path, "payment-attempts") {
+				if strings.HasPrefix(path, "me/") {
 					// The server knows the order, the method and the amount.
 					body = new(struct{})
 				}
@@ -248,7 +252,7 @@ func registerBuyer(router chi.Router, h store.Handler) {
 
 // withBuyer runs next for the Telegram account of the session in the tenant
 // context of the store. The caller limits next to the own rows of the buyer.
-func withBuyer(r *http.Request, h store.Handler, next func(tx pgx.Tx, s Service, shop store.Shop, telegram string) error) error {
+func withBuyer(r *http.Request, h store.Handler, next func(tx pgx.Tx, s Service, shop store.Shop, session login.Buyer) error) error {
 	ctx := r.Context()
 	unauthorized := buyerError{status: 401, code: "UNAUTHORIZED"}
 	cookie, err := r.Cookie("__Host-session")
@@ -264,14 +268,15 @@ func withBuyer(r *http.Request, h store.Handler, next func(tx pgx.Tx, s Service,
 			return err
 		}
 		s := Service{Scope: Scope{OrganizationID: shop.OrganizationID, StoreID: shop.StoreID, Currency: shop.Currency}, Book: pricing.Book{}}
-		return next(tx, s, shop, session.Telegram)
+		return next(tx, s, shop, session)
 	})
 }
 
 func buyerRequest(r *http.Request, h store.Handler, route string, b buyerOrder) (any, error) {
 	ctx := r.Context()
 	var out any
-	err := withBuyer(r, h, func(tx pgx.Tx, s Service, shop store.Shop, telegram string) (err error) {
+	err := withBuyer(r, h, func(tx pgx.Tx, s Service, shop store.Shop, session login.Buyer) (err error) {
+		telegram := session.Telegram
 		switch route {
 		case "GET me/orders":
 			out, err = s.buyerOrders(r, tx, telegram)
@@ -279,8 +284,14 @@ func buyerRequest(r *http.Request, h store.Handler, route string, b buyerOrder) 
 			out, err = s.buyerOrder(ctx, tx, telegram, chi.URLParam(r, "id"))
 		case "POST me/orders/{id}/payment-attempts":
 			out, err = s.buyerAttempt(ctx, tx, telegram, chi.URLParam(r, "id"), r.Header.Get("Idempotency-Key"))
+		case "GET me/profile":
+			out, err = s.buyerProfile(ctx, tx, session, h.Bot)
+		case "DELETE me/profile":
+			out, err = s.forgetProfile(ctx, tx, session)
+		case "POST me/contact":
+			out, err = s.askContact(ctx, tx, session, h.Bot)
 		default:
-			out, err = s.buyerCheckout(ctx, tx, telegram, r.Header.Get("Idempotency-Key"), route == "POST checkout", shop, b)
+			out, err = s.buyerCheckout(ctx, tx, session, r.Header.Get("Idempotency-Key"), route == "POST checkout", shop, b)
 		}
 		return err
 	})
@@ -318,7 +329,13 @@ func deliveryRates(ctx context.Context, t pgx.Tx, shop store.Shop) (DeliveryRate
 	return rates, offered, err
 }
 
-func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, telegram, key string, sale bool, shop store.Shop, b buyerOrder) (any, error) {
+// lockBuyer serializes the checkouts and the profile changes of one account.
+func lockBuyer(ctx context.Context, t pgx.Tx, org, telegram string) error {
+	_, err := t.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", strings.Join([]string{org, "buyer", telegram}, "/"))
+	return err
+}
+
+func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, session login.Buyer, key string, sale bool, shop store.Shop, b buyerOrder) (any, error) {
 	org, shopID := s.Scope.OrganizationID, s.Scope.StoreID
 	body, err := json.Marshal(b)
 	if err != nil {
@@ -331,10 +348,10 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, telegram, key stri
 		}
 		// Serialize checkouts of one buyer. A repeated tap waits here and then
 		// finds the committed order, even if the store or price changed since.
-		if _, err = t.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", strings.Join([]string{org, "buyer", telegram}, "/")); err != nil {
+		if err = lockBuyer(ctx, t, org, session.Telegram); err != nil {
 			return nil, err
 		}
-		buyer, err := customer.FindBuyer(ctx, t, org, telegram)
+		buyer, err := customer.FindBuyer(ctx, t, org, shopID, session.Telegram)
 		if err == nil {
 			var id string
 			var prior []byte
@@ -423,11 +440,7 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, telegram, key stri
 	if quote.Version != b.Revision {
 		return nil, pricing.ErrPriceChanged
 	}
-	contact := b.Phone
-	if contact == "" {
-		contact = b.contact()
-	}
-	buyer, err := customer.EnsureBuyer(ctx, t, org, telegram, contact, &customer.Profile{Name: b.Name, Phone: b.Phone})
+	buyer, err := customer.EnsureBuyer(ctx, t, org, shopID, session)
 	if err != nil {
 		return nil, err
 	}
@@ -447,6 +460,10 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, telegram, key stri
 		if short := s.shortage(ctx, t, shop.Warehouse, variants, quantities); short != nil {
 			return nil, short
 		}
+	}
+	if err == nil {
+		// The order and the saved data succeed together or not at all.
+		err = s.keep(ctx, t, session, buyer.CustomerID, b)
 	}
 	return created{"order_id": id}, err
 }
@@ -480,7 +497,7 @@ func (s Service) buyerOrders(r *http.Request, t pgx.Tx, telegram string) (any, e
 		}
 		limit = n
 	}
-	buyer, err := customer.FindBuyer(ctx, t, s.Scope.OrganizationID, telegram)
+	buyer, err := customer.FindBuyer(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, telegram)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return result{"items": []any{}, "next_cursor": nil}, nil
 	}
@@ -520,7 +537,7 @@ func (s Service) buyerOrders(r *http.Request, t pgx.Tx, telegram string) (any, e
 
 // buyerOrder hides orders of other buyers and the reasons and notes of the staff.
 func (s Service) buyerOrder(ctx context.Context, t pgx.Tx, telegram, id string) (any, error) {
-	buyer, err := customer.FindBuyer(ctx, t, s.Scope.OrganizationID, telegram)
+	buyer, err := customer.FindBuyer(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, telegram)
 	if err != nil {
 		return nil, err
 	}
@@ -546,7 +563,7 @@ func (s Service) buyerAttempt(ctx context.Context, t pgx.Tx, telegram, id, key s
 	if strings.TrimSpace(key) != key || key == "" || len(key) > 128 {
 		return nil, buyerInvalid("Idempotency-Key")
 	}
-	buyer, err := customer.FindBuyer(ctx, t, s.Scope.OrganizationID, telegram)
+	buyer, err := customer.FindBuyer(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, telegram)
 	if err != nil {
 		return nil, err
 	}

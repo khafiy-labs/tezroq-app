@@ -39,6 +39,9 @@ export type WebApp = {
 	expand(): void;
 	/** Opens a t.me link inside Telegram. */
 	openTelegramLink?(url: string): void;
+	isVersionAtLeast?(version: string): boolean;
+	/** Asks the user to share the own phone with the bot. Bot API 6.9. */
+	requestContact?(done: (shared: boolean) => void): void;
 	setHeaderColor?(color: string): void;
 	setBackgroundColor?(color: string): void;
 	setBottomBarColor?(color: string): void;
@@ -71,6 +74,25 @@ export function webApp(): WebApp | undefined {
 }
 export function isTelegram() {
 	return webApp() !== undefined;
+}
+
+/** True when this Telegram app can ask the user for the phone. */
+export function sharesContact() {
+	const app = webApp();
+	return !!app?.requestContact && app.isVersionAtLeast?.("6.9") === true;
+}
+/** Shows the native question. False means that the user refused or it did not open. */
+export function requestContact() {
+	return new Promise<boolean>((resolve) => {
+		try {
+			const app = webApp();
+			if (app?.requestContact) app.requestContact(resolve);
+			else resolve(false);
+		} catch {
+			// Telegram throws while another question is open.
+			resolve(false);
+		}
+	});
 }
 
 /** Reads a token as a #rrggbb colour, which is what Telegram's colour setters accept. */

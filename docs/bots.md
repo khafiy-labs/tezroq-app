@@ -81,6 +81,37 @@ To turn the chats on, do these steps:
 To roll back, remove `BUYER_CHAT` and restart the API. Then the previous API can also run on the new schema.
 Down of 062 deletes the links and the chats. The buyers must then open the bot again.
 
+## Saved checkout data
+
+A buyer has one profile per store. The key is the store and the Telegram ID that the server verified.
+Two stores never share a profile, also when one company owns both. Profiles are never merged by name, username or phone.
+
+| Data | Source | Kept |
+| --- | --- | --- |
+| Name and username | Signed Mini App data | The username changes with each login. The name is only a suggestion. |
+| Phone | Typed, or the own contact in the bot | With an order and **Keyingi buyurtma uchun saqlash** |
+| Addresses and recipients | Typed | With the same choice. The five last used of each |
+
+Without that choice, the contact stays only in the order. A saved value is never replaced by the Telegram name.
+The choice does not permit marketing messages.
+
+**Raqamni Telegramdan olish** opens a request for ten minutes. The webhook accepts a contact only
+from a private chat, only when it belongs to the sender and only when it is not forwarded.
+The phone is deleted after the order or after one hour. A typed phone is never shown as verified.
+This works without `BUYER_CHAT`, but the bot needs its webhook. Otherwise the buyer types the phone.
+
+- The buyer edits the data with a new order and deletes it in the checkout.
+- The owner of the store can delete the saved data of a Telegram buyer in **Mijozlar**. Nobody in the store can edit it.
+- An order keeps its own copy of the contact, so a deletion does not change it.
+- The audit log records that a profile was saved or deleted. It contains no values.
+
+To turn this on, apply migration 064, update the API and then publish `apps/storefront` and `apps/admin`.
+Migration 064 gives each store its own customer when stores of one company shared one.
+A customer with a phone from an earlier order counts as saved until the data is deleted.
+
+To roll back, publish the previous interfaces and then the previous API. It runs on the new schema.
+Down of 064 deletes the saved recipients, the contact requests and the links of the other stores. Do not run it for a normal rollback.
+
 ## Security
 
 The holder of a bot token can sign Mini App data for any Telegram user.

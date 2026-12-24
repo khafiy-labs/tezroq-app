@@ -99,6 +99,10 @@ func Telegram(pool *pgxpool.Pool, ref, secret string, bots *bot.Service, chats *
 			w.WriteHeader(400)
 			return
 		}
+		if u.shares() {
+			finish(w, share(r.Context(), pool, limit, u, shared, func(pgx.Tx) error { return nil }))
+			return
+		}
 		c := u.Callback
 		if chats.Enabled() && (c == nil || chat.IsButton(c.Data)) {
 			v := conversation{pool: pool, bots: bots, flood: limit, number: shared}

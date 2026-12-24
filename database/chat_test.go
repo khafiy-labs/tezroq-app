@@ -69,7 +69,7 @@ func checkChats(t *testing.T, p *pgxpool.Pool, url string) {
 		exec("INSERT INTO tezroq.warehouses(organization_id,store_id,branch_id,name,is_default) VALUES ($1,$2,$3,'Main',true)", s[0], s[1], branch)
 		exec("INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role) VALUES ($1,$2,$3,'owner')", s[0], s[1], owner)
 		exec(`WITH c AS (INSERT INTO tezroq.customers(organization_id,display_name,source) VALUES ($1,'Buyer','telegram') RETURNING id)
- INSERT INTO tezroq.buyers(organization_id,telegram_id,user_id,customer_id) SELECT $1,$2,$3::uuid,id FROM c`, s[0], buyer, s[3])
+ INSERT INTO tezroq.buyers(organization_id,store_id,telegram_id,user_id,customer_id) SELECT $1,$4::uuid,$2,$3::uuid,id FROM c`, s[0], buyer, s[3], s[1])
 	}
 	place := func(org, shop, id, actor string) {
 		t.Helper()

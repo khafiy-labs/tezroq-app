@@ -98,7 +98,7 @@ func checkBots(t *testing.T, p *pgxpool.Pool, url string) {
 	bots := &bot.Service{DB: p, Key: bot.NewKey(), Origin: platOrigin, Shared: 9100, Transport: telegram}
 	stores := store.Handler{DB: p, Origin: platOrigin, Platform: "/platform/"}
 	router := chi.NewRouter()
-	service := login.Service{DB: p, Origin: platOrigin, BotBuyer: func(ctx context.Context, id, raw string, now time.Time) (string, []byte, error) {
+	service := login.Service{DB: p, Origin: platOrigin, BotBuyer: func(ctx context.Context, id, raw string, now time.Time) (login.Account, []byte, error) {
 		return bots.Buyer(ctx, bot.ParseID(id), raw, now)
 	}}
 	service.Register(router)

@@ -43,7 +43,7 @@ paths:
           description: Success
           content:
             application/json:
-              schema: {type: object, properties: {id: {type: string}, display_name: {type: string}, source: {type: string}, tags: {type: array, items: {type: string}}, contacts: {type: array, items: {type: string}}, marketing: {type: boolean}}}
+              schema: {type: object, properties: {id: {type: string}, display_name: {type: string}, source: {type: string}, tags: {type: array, items: {type: string}}, contacts: {type: array, items: {type: string}}, marketing: {type: boolean}, phones: {type: array, items: {type: object, properties: {phone: {type: string}, verified: {type: boolean, description: Telegram confirmed the phone. False for a typed phone}}}}, addresses: {type: array, description: Addresses that the buyer saved. The last used comes first, items: {type: object, properties: {address: {type: string}, zone: {type: string}}}}, telegram: {type: [object, 'null'], description: Null for a customer without a Telegram account, properties: {username: {type: string, description: Username at the last order. It can be empty or change}}}, saved: {type: boolean, description: The buyer keeps checkout data in this store}}}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/customers/{id}/orders:
     parameters:
@@ -58,7 +58,7 @@ paths:
           description: Success
           content:
             application/json:
-              schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {id: {type: string}, status: {type: string}, currency: {type: string}, amount_minor: {type: string}}}}, next_cursor: {type: [string, 'null']}}}
+              schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {id: {type: string}, status: {type: string}, currency: {type: string}, amount_minor: {type: string}, created_at: {type: string, format: date-time}}}}, next_cursor: {type: [string, 'null']}}}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/customers/{id}/merge:
     parameters:
@@ -95,6 +95,20 @@ paths:
           content:
             application/json:
               schema: {type: object, properties: {granted: {type: boolean}}}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/customers/{id}/profile:
+    parameters:
+      - {$ref: '#/components/parameters/Store'}
+      - {$ref: '#/components/parameters/ID'}
+    delete:
+      summary: Owner only. Delete the saved checkout data of a Telegram buyer with audit
+      description: The orders keep their own copy. A customer without a Telegram account gets 409, because the orders gave that data
+      responses:
+        '200':
+          description: Nothing is saved
+          content:
+            application/json:
+              schema: {type: object, properties: {saved: {type: boolean, const: false}}}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/deliveries:
     parameters:

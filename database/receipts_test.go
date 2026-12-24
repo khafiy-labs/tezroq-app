@@ -140,7 +140,7 @@ func checkReceipts(t *testing.T, dsn string) {
 	exec(`UPDATE tezroq.variants SET price_minor=45000000 WHERE id=$1`, variant)
 
 	router := chi.NewRouter()
-	service := login.Service{DB: pool, Origin: origin, Buyer: func(raw string, now time.Time) (string, []byte) { return integrations.Telegram(token, raw, now) }}
+	service := login.Service{DB: pool, Origin: origin, Buyer: func(raw string, now time.Time) (login.Account, []byte) { return integrations.Telegram(token, raw, now) }}
 	service.Register(router)
 	bucket := &receiptBucket{data: map[string][]byte{}}
 	stores := store.Handler{DB: pool, Origin: origin, Media: bucket}

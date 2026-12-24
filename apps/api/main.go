@@ -109,7 +109,9 @@ func main() {
 		log.Fatal(err)
 	}
 	origin := api.origin
-	svc := login.Service{DB: pool, Origin: origin, Admin: api.admin, Proxies: api.proxies, Providers: api.providers, Address: integrations.Address, Buyer: func(raw string, now time.Time) (string, []byte) { return integrations.Telegram(cfg.Token, raw, now) }}
+	svc := login.Service{DB: pool, Origin: origin, Admin: api.admin, Proxies: api.proxies, Providers: api.providers, Address: integrations.Address, Buyer: func(raw string, now time.Time) (login.Account, []byte) {
+		return integrations.Telegram(cfg.Token, raw, now)
+	}}
 	stores := store.Handler{DB: pool, Origin: origin, Platform: api.platform}
 	if cfg.Send != nil {
 		svc.Send = func(to, link string) error {
@@ -139,13 +141,14 @@ func main() {
 		})
 	}
 	bots := &bot.Service{DB: pool, Key: cfg.BotKey, Origin: origin, AppPath: api.storefront, Shared: sharedBot(cfg.Token), Media: stores.Media}
-	svc.BotBuyer = func(ctx context.Context, id, raw string, now time.Time) (string, []byte, error) {
+	svc.BotBuyer = func(ctx context.Context, id, raw string, now time.Time) (login.Account, []byte, error) {
 		return bots.Buyer(ctx, bot.ParseID(id), raw, now)
 	}
 	chats := &chat.Service{On: api.chat, Bots: bots}
 	// Without its webhook the shared bot cannot receive /start.
 	if api.bot != "" && api.bot == strconv.FormatInt(bots.Shared, 10) {
 		chats.Token = cfg.Token
+		stores.Bot = bots.Shared
 	} else if api.chat {
 		log.Print("buyer chats disabled in the shared bot")
 	}

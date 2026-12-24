@@ -26,7 +26,7 @@ func checkLogin(t *testing.T, p *pgxpool.Pool) {
 	var session *http.Cookie
 	source := origin
 	lifetime := 12 * 60 * 60
-	s := login.Service{DB: p, Origin: origin, Address: integrations.Address, Send: func(_, v string) error { sends++; link = v; return nil }, Buyer: func(raw string, _ time.Time) (string, []byte) {
+	s := login.Service{DB: p, Origin: origin, Address: integrations.Address, Send: func(_, v string) error { sends++; link = v; return nil }, Buyer: func(raw string, _ time.Time) (login.Account, []byte) {
 		return integrations.Telegram("fixture", raw, time.Unix(1300, 0))
 	}}
 	r := chi.NewRouter()
@@ -89,7 +89,7 @@ func checkLogin(t *testing.T, p *pgxpool.Pool) {
 	verify := s.Buyer
 	s.Buyer = nil
 	post("telegram", "{}", 401)
-	s.Buyer = func(string, time.Time) (string, []byte) { return "42", nil }
+	s.Buyer = func(string, time.Time) (login.Account, []byte) { return login.Account{ID: "42"}, nil }
 	post("telegram", "{}", 401)
 	s.Buyer = verify
 	valid := signed("fixture", 1299)

@@ -48,6 +48,13 @@ paths:
                   description: The bot of a store reads it. With BUYER_CHAT, the shared bot also reads it
                   properties:
                     text: { type: string, example: /start }
+                    contact:
+                      type: object
+                      description: Phone from requestContact. Used only when user_id is the sender and a checkout asked for it
+                      properties:
+                        phone_number: { type: string, example: '998901234567' }
+                        user_id: { type: integer }
+                    forward_origin: { type: object, description: A forwarded contact is ignored }
                     chat:
                       type: object
                       properties:
@@ -85,7 +92,8 @@ paths:
         sendMessage and a button that opens the store. With BUYER_CHAT, a
         private message or a chat button selects a store and an order of the
         sender. Without a certain destination, the bot asks the buyer. Above
-        20 updates of one sender in a minute, the bot gives no answer.
+        20 updates of one sender in a minute, the bot gives no answer. A shared
+        contact gets no answer, because the Mini App shows the result.
       responses:
         '200':
           description: Handled, ignored or previously processed for this bot

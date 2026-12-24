@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import { BuyerError, canOrder, type Shop } from "./buyer";
 import { Checkout } from "./checkout";
 import { Confirm } from "./confirm";
+import type { Profile } from "./profile";
 import { OrderHistory, OrderStatus } from "./order";
 
 export type Line = {
@@ -118,6 +119,8 @@ const emptyForm = {
 	recipient: "",
 	recipientPhone: "",
 	comment: "",
+	/** The buyer wants to keep these values for the next order. */
+	save: false,
 };
 export function useBasket(slug: string) {
 	const key = "tezroq:basket:" + slug + (account ? ":" + account : "");
@@ -126,6 +129,8 @@ export function useBasket(slug: string) {
 	const [drafts, setDrafts] = useState(initial.drafts);
 	const [selected, select] = useState<number>();
 	const [form, setForm] = useState(emptyForm);
+	// Undefined until the server answers, null when it does not.
+	const [profile, setProfile] = useState<Profile | null>();
 	const [checked, setChecked] = useState(false);
 	const [volatile, setVolatile] = useState(false);
 	// Image URLs expire, so the device does not keep them with the lines.
@@ -178,6 +183,8 @@ export function useBasket(slug: string) {
 		}
 		replace([]);
 		setForm(emptyForm);
+		// The next order reads what this one saved.
+		setProfile(undefined);
 		return persisted;
 	}
 	return {
@@ -189,6 +196,8 @@ export function useBasket(slug: string) {
 		select,
 		form,
 		setForm,
+		profile,
+		setProfile,
 		checked,
 		setChecked,
 		save,
