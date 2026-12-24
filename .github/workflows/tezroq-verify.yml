@@ -6,7 +6,29 @@ on:
     branches: [main]
 permissions:
   contents: read
+# A new push to a pull request cancels its previous run. Each run on main completes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Install pinned pnpm
+        run: |
+          version=$(node -p 'require("./package.json").packageManager.split("+")[0]')
+          [[ "$version" =~ ^pnpm@[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          npm install -g "$version"
+          pnpm install --frozen-lockfile
+      - name: Test the pages in browsers
+        run: make browser
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -19,6 +41,11 @@ jobs:
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
         with:
           go-version-file: go.mod
+          # database.go pins sqlc and this workflow pins the Go linters. A new version makes a new cache.
+          cache-dependency-path: |
+            go.sum
+            database/database.go
+            .github/workflows/tezroq-verify.yml
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'

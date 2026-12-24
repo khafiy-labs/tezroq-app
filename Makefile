@@ -57,13 +57,20 @@ maps:
 	mkdir -p .local-maps
 	go run github.com/protomaps/go-pmtiles@v1.31.2 extract https://build.protomaps.com/$(MAP_BUILD).pmtiles .local-maps/uzbekistan.pmtiles --region=$(MAP_REGION) --maxzoom=$(MAP_ZOOM)
 
-.PHONY: build dependencies generate-check acceptance
-build:
+.PHONY: build web browser dependencies generate-check acceptance
+web:
 	pnpm exec vite build apps/admin
 	pnpm exec vite build apps/storefront
 	pnpm exec vite build apps/storefront --base=/app/ --outDir=dist-app
 	pnpm exec vite build apps/platform
+
+build: web
 	go build ./...
+
+# GitHub Actions runs browser in a separate job, in parallel with verify.
+browser: web
+	pnpm exec playwright install --with-deps --only-shell chromium webkit
+	pnpm exec playwright test -c tests/playwright.config.ts
 
 dependencies:
 	go mod verify
@@ -79,8 +86,6 @@ generate-check:
 ifeq ($(GITHUB_ACTIONS),true)
 verify: generate-check acceptance
 acceptance:
-	pnpm exec playwright install --with-deps --only-shell chromium webkit
-	pnpm exec playwright test -c tests/playwright.config.ts
 	TEST_DATABASE_URL="postgres://postgres@$$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $$(docker compose -p $(COMPOSE_PROJECT) ps -q postgres))/postgres?sslmode=disable" go test -race -count=1 -v ./database ./apps/api
 	sh tests/health.sh
 	# The released program. Caddy 2.10.2 stops when a newer Go compiles it.
