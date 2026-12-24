@@ -30,6 +30,7 @@ paths:
               additionalProperties: false
               properties:
                 text: {type: string, maxLength: 2000}
+                requested_date: {type: string, format: date, description: Optional buyer wish, never a booking}
                 lines:
                   type: array
                   maxItems: 50
@@ -426,6 +427,7 @@ components:
         sent_at: {type: [string, 'null'], format: date-time}
         created_at: {type: string, format: date-time}
         automatic: {type: boolean, description: True for a notice about an order. No person wrote it}
+        requested_date: {type: string, format: date, description: Buyer wish, not the agreed deadline}
         inquiry_cart:
           type: array
           description: Immutable server-resolved Mini App question basket. No prices or reservations.

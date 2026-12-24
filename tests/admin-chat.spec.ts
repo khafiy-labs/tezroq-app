@@ -681,6 +681,7 @@ test("seller creates a buyer quote from the exact chat inquiry on mobile", async
 	api.messages.push(
 		message(4, {
 			text: "Narxi qancha?",
+			requested_date: "2027-01-05",
 			inquiry_cart: [
 				{ variant_id: "v1", quantity: "2", name: "Atlas", options: ["XL"] },
 			],
@@ -692,6 +693,8 @@ test("seller creates a buyer quote from the exact chat inquiry on mobile", async
 		name: "Narx taklifini tayyorlash",
 	});
 	await expect(section).toBeVisible();
+	await expect(section).toContainText("Mijoz so‘ragan sana");
+	await expect(section).toContainText("05.01.2027");
 	await section.getByLabel("Bir dona narxi, so‘m").fill("250000");
 	await section.getByLabel("Manzil", { exact: true }).fill("Navoiy 1");
 	await expect(section.getByText(/500\s000/)).toBeVisible();

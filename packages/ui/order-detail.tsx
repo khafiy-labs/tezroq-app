@@ -8,6 +8,7 @@ import { controlClass, StatusBadge, type Tone, toneOf } from "./components";
 import { AddressEditor, DeliveryPoint } from "./delivery-point";
 import type { DeliveryLocation } from "./geo";
 import { parseMoney } from "./format";
+import type { OrderWork, ProductionTask } from "./quote-model";
 import { dateTime, Thumb } from "./list";
 import { OrderChat } from "./order-chat";
 import { isPaid, OrderPayment } from "./order-payment";
@@ -55,6 +56,8 @@ type Line = {
 	image_url?: string;
 };
 type OrderDetail = {
+	work?: OrderWork;
+	production?: ProductionTask;
 	lines: Line[];
 	currency: string;
 	total_minor: string;
@@ -453,6 +456,7 @@ function OrderActions({
 	const [cancelling, setCancelling] = useState(false);
 	const [reason, setReason] = useState("");
 	const [error, setError] = useState<number>();
+	const [errorCode, setErrorCode] = useState("");
 	// A retry after a lost answer repeats the key, so the change applies once.
 	const sent = useRef({ body: "", key: "" });
 	const newPickup = order.status === "ready" && !!order.pickup;
@@ -472,6 +476,7 @@ function OrderActions({
 			sent.current = { body, key: crypto.randomUUID() };
 		setBusy(true);
 		setError(undefined);
+		setErrorCode("");
 		try {
 			await request(path + "/transitions", {
 				method: "POST",
@@ -485,6 +490,7 @@ function OrderActions({
 			await done();
 		} catch (e) {
 			setError(e instanceof ApiError ? e.status : 500);
+			setErrorCode(e instanceof ApiError ? (e.code ?? "") : "");
 		} finally {
 			setBusy(false);
 		}
@@ -495,6 +501,10 @@ function OrderActions({
 	const cannotFinish = unpaid && (!newPickup || handed);
 	const advance = order.required_advance_minor ?? "0";
 	const needsAdvance = BigInt(advance) > BigInt(order.paid_minor);
+	const notPrepared =
+		step?.[0] === "ready" &&
+		!!order.production &&
+		order.production.status !== "ready";
 	const needsTransfer =
 		order.status === "pending" &&
 		["transfer", "click"].includes(order.payment?.method ?? "") &&
@@ -537,19 +547,34 @@ function OrderActions({
 								: "Buyurtma to‘liq to‘langandan keyin topshiriladi."}
 				</p>
 			)}
+			{notPrepared && (
+				<p className="m-0 type-small text-muted">
+					{ru
+						? "Сначала завершите проверку в разделе подготовки."
+						: "Avval «Tayyorlash» bo‘limida tekshiruvni yakunlang."}
+				</p>
+			)}
 			{error !== undefined && (
 				<p role="alert" className="m-0 text-danger">
-					{error === 409
+					{errorCode === "AGREED_DATE_PASSED"
 						? ru
-							? "Не выполнено. Заказ уже изменён, бронь истекла или не внесена предоплата."
-							: "Bajarilmadi. Buyurtma o‘zgargan, bron muddati tugagan yoki avans kiritilmagan."
-						: error === 403
+							? "Согласованный срок истёк. Свяжитесь с клиентом, не начинайте работу по старой дате."
+							: "Kelishilgan muddat o‘tgan. Mijoz bilan bog‘laning, eski sana bo‘yicha ishni boshlamang."
+						: errorCode === "PRODUCTION_NOT_READY"
 							? ru
-								? "Нет доступа"
-								: "Ruxsat yo‘q"
-							: ru
-								? "Не удалось сохранить. Повторите."
-								: "Saqlanmadi. Qayta urining."}
+								? "Сначала завершите проверку подготовки."
+								: "Avval tayyorlash tekshiruvini yakunlang."
+							: error === 409
+								? ru
+									? "Не выполнено. Заказ уже изменён, бронь истекла или не внесена предоплата."
+									: "Bajarilmadi. Buyurtma o‘zgargan, bron muddati tugagan yoki avans kiritilmagan."
+								: error === 403
+									? ru
+										? "Нет доступа"
+										: "Ruxsat yo‘q"
+									: ru
+										? "Не удалось сохранить. Повторите."
+										: "Saqlanmadi. Qayta urining."}
 				</p>
 			)}
 			{cancelling ? (
@@ -587,20 +612,22 @@ function OrderActions({
 			) : (
 				<div className="flex flex-wrap gap-2">
 					<Button
-						disabled={busy || cannotFinish || needsTransfer}
+						disabled={busy || cannotFinish || needsTransfer || notPrepared}
 						onClick={() => void move(step[0], "Admin panel")}
 					>
 						{step[ru ? 2 : 1]}
 					</Button>
-					{order.status === "confirmed" && order.quick_ready && (
-						<Button
-							variant="secondary"
-							disabled={busy}
-							onClick={() => void move("ready", "Prepared product")}
-						>
-							{ru ? "Уже готов" : "Tayyor mahsulot"}
-						</Button>
-					)}
+					{order.status === "confirmed" &&
+						order.quick_ready &&
+						(!order.production || order.production.status === "ready") && (
+							<Button
+								variant="secondary"
+								disabled={busy}
+								onClick={() => void move("ready", "Prepared product")}
+							>
+								{ru ? "Уже готов" : "Tayyor mahsulot"}
+							</Button>
+						)}
 					{!handed && (
 						<Button
 							variant="secondary"
@@ -621,6 +648,222 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
 			<h3 className="m-0 type-body-strong text-ink">{title}</h3>
 			{children}
 		</section>
+	);
+}
+const productionLabels: Record<string, [string, string]> = {
+	queued: ["Kutmoqda", "В очереди"],
+	active: ["Tayyorlanmoqda", "В работе"],
+	review: ["Tekshiruvda", "На проверке"],
+	ready: ["Tayyor", "Готово"],
+};
+function WorkPanel({
+	order,
+	path,
+	ru,
+	editable,
+	done,
+}: {
+	order: OrderDetail;
+	path: string;
+	ru: boolean;
+	editable: boolean;
+	done: () => Promise<unknown>;
+}) {
+	const task = order.production,
+		work = order.work;
+	const [busy, setBusy] = useState(false),
+		[error, setError] = useState(false),
+		[rework, setRework] = useState(false),
+		[reason, setReason] = useState("");
+	const label = (status: string) =>
+		productionLabels[status]?.[ru ? 1 : 0] ?? status;
+	const can =
+		!!task && editable && ["confirmed", "processing"].includes(order.status);
+	if (!task && !work) return null;
+	async function move(status: string, why: string) {
+		if (!task || busy || !can) return;
+		setBusy(true);
+		setError(false);
+		try {
+			await request(
+				path.split("/orders/")[0] +
+					"/production-tasks/" +
+					encodeURIComponent(task.id) +
+					"/transitions",
+				{
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						expected_version: task.version,
+						status,
+						reason: why,
+					}),
+				},
+			);
+			setRework(false);
+			setReason("");
+			await done();
+		} catch {
+			setError(true);
+			await done().catch(() => {});
+		} finally {
+			setBusy(false);
+		}
+	}
+	return (
+		<Part title={ru ? "Подготовка" : "Tayyorlash"}>
+			{work?.requested_date && (
+				<p className="m-0 type-small">
+					{ru ? "Желаемая дата клиента:" : "Mijoz so‘ragan sana:"}{" "}
+					<strong>{work.requested_date.split("-").reverse().join(".")}</strong>
+				</p>
+			)}
+			{work?.ready_at && (
+				<p className="m-0 type-small">
+					{ru ? "Согласованный срок:" : "Kelishilgan muddat:"}{" "}
+					<strong>
+						{new Intl.DateTimeFormat(ru ? "ru-RU" : "uz-UZ", {
+							dateStyle: "medium",
+							timeStyle: "short",
+							timeZone: "Asia/Tashkent",
+						}).format(new Date(work.ready_at))}
+					</strong>
+				</p>
+			)}
+			{work && (
+				<p className="m-0 type-small text-muted">
+					{work.scheduled
+						? ru
+							? "Место в календаре связано с заказом."
+							: "Kalendar vaqti buyurtmaga bog‘langan."
+						: ru
+							? "Срок согласован вручную, без автоматической брони."
+							: "Muddat qo‘lda kelishilgan, avtomatik kalendar broni yo‘q."}
+				</p>
+			)}
+			{!task && order.status === "pending" && (
+				<p className="m-0 text-muted type-small">
+					{ru
+						? "Задача появится после подтверждения заказа и получения необходимой предоплаты."
+						: "Kerakli to‘lov va buyurtma tasdiqlangach tayyorlash vazifasi ochiladi."}
+				</p>
+			)}
+			{task && (
+				<>
+					<div className="flex justify-between items-center gap-2">
+						<StatusBadge tone={task.status === "ready" ? "success" : "neutral"}>
+							{label(task.status)}
+						</StatusBadge>
+						<span className="type-caption text-muted">
+							{ru ? "Этап" : "Bosqich"}{" "}
+							{["queued", "active", "review", "ready"].indexOf(task.status) + 1}
+							/4
+						</span>
+					</div>
+					{can && task.status === "queued" && (
+						<Button
+							variant="secondary"
+							disabled={busy}
+							onClick={() => void move("active", "")}
+						>
+							{ru ? "Начать работу" : "Ishni boshlash"}
+						</Button>
+					)}
+					{can && task.status === "active" && (
+						<Button
+							variant="secondary"
+							disabled={busy}
+							onClick={() => void move("review", "")}
+						>
+							{ru ? "Передать на проверку" : "Tekshiruvga yuborish"}
+						</Button>
+					)}
+					{can && task.status === "review" && !rework && (
+						<div className="flex flex-wrap gap-2">
+							<Button disabled={busy} onClick={() => void move("ready", "")}>
+								{ru ? "Проверка пройдена" : "Tekshiruvdan o‘tdi"}
+							</Button>
+							<Button
+								variant="secondary"
+								disabled={busy}
+								onClick={() => setRework(true)}
+							>
+								{ru ? "На доработку" : "Qayta ishlash"}
+							</Button>
+						</div>
+					)}
+					{can && rework && (
+						<form
+							className="grid gap-2"
+							onSubmit={(e) => {
+								e.preventDefault();
+								if (reason.trim()) void move("active", reason.trim());
+							}}
+						>
+							<label className="type-small">
+								{ru ? "Причина доработки" : "Qayta ishlash sababi"}
+								<textarea
+									className={controlClass}
+									required
+									maxLength={500}
+									value={reason}
+									onChange={(e) => setReason(e.target.value)}
+								/>
+							</label>
+							<div className="flex flex-wrap gap-2">
+								<Button disabled={busy || !reason.trim()} type="submit">
+									{ru ? "Вернуть в работу" : "Qayta ishlashga yuborish"}
+								</Button>
+								<Button
+									type="button"
+									variant="secondary"
+									onClick={() => setRework(false)}
+								>
+									{ru ? "Отмена" : "Bekor qilish"}
+								</Button>
+							</div>
+						</form>
+					)}
+					{task.status === "ready" && order.status === "processing" && (
+						<p className="type-small m-0">
+							{ru
+								? "Работа проверена. Отметьте заказ готовым для клиента."
+								: "Ish tekshirildi. Buyurtmani mijoz uchun tayyor deb belgilang."}
+						</p>
+					)}
+					{error && (
+						<p role="alert" className="text-danger m-0 type-small">
+							{ru
+								? "Не удалось сохранить. Состояние обновлено, проверьте ещё раз."
+								: "Saqlanmadi. Holatni qayta tekshiring."}
+						</p>
+					)}
+					<details className="type-small">
+						<summary className="cursor-pointer">
+							{ru ? "История подготовки" : "Tayyorlash tarixi"}
+						</summary>
+						<ol className="list-none m-0 p-0 grid gap-1 mt-2">
+							{task.history.map((h) => (
+								<li key={h.version}>
+									<span>
+										{label(h.status)} · {dateTime(h.at)}
+									</span>
+									{h.reason && h.reason !== "order_confirmed" && (
+										<p className="m-0 text-muted break-words">{h.reason}</p>
+									)}
+									{h.legacy_snapshot && (
+										<span className="text-muted">
+											{" "}
+											· {ru ? "Предыдущее состояние" : "Avvalgi holat"}
+										</span>
+									)}
+								</li>
+							))}
+						</ol>
+					</details>
+				</>
+			)}
+		</Part>
 	);
 }
 function Lines({ order, ru }: { order: OrderDetail; ru: boolean }) {
@@ -660,6 +903,20 @@ function Lines({ order, ru }: { order: OrderDetail; ru: boolean }) {
 									{money(line.total_minor)}
 								</span>
 							)}
+						</span>
+					</li>
+				))}
+				{order.work?.custom_lines?.map((line, i) => (
+					<li
+						key={"work-" + i}
+						className="flex items-center gap-2 justify-between p-3"
+					>
+						<span className="min-w-0 break-words font-semibold">
+							{line.name}
+						</span>
+						<span className="grid shrink-0 justify-items-end type-small">
+							<strong>{stockQuantity(line.quantity, line.unit, ru)}</strong>
+							<span className="text-muted">{money(line.total_minor)}</span>
 						</span>
 					</li>
 				))}
@@ -1327,6 +1584,13 @@ export function OrderDrawer({
 						) : (
 							<>
 								<Lines order={order} ru={ru} />
+								<WorkPanel
+									order={order}
+									path={address}
+									ru={ru}
+									editable={!!editable}
+									done={done}
+								/>
 								<ReturnPanel
 									order={order}
 									path={address}

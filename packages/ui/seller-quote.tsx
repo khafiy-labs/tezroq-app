@@ -422,6 +422,14 @@ export function SellerQuote({
 						</p>
 					) : (
 						<>
+							{message.requested_date && (
+								<p className="m-0 text-sm">
+									{say("Mijoz so‘ragan sana", "Желаемая дата клиента")}:{" "}
+									<strong>
+										{message.requested_date.split("-").reverse().join(".")}
+									</strong>
+								</p>
+							)}
 							<p className="m-0 text-muted type-small">
 								{say(
 									"Buyurtma faqat xaridor tasdiqlagach ochiladi. Narxlarni so‘mda kiriting.",
@@ -704,6 +712,14 @@ export function SellerQuote({
 									/>
 								)}
 							</FormField>
+							{!slotID && (
+								<p className="m-0 text-muted type-small">
+									{say(
+										"Sana qo‘lda kelishiladi. Kalendar quvvati avtomatik band qilinmaydi.",
+										"Дата согласуется вручную. Место в календаре автоматически не бронируется.",
+									)}
+								</p>
+							)}
 							<FormField label={say("To‘lov usuli", "Способ оплаты")}>
 								{(field) => (
 									<select

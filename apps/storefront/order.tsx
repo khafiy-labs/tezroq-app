@@ -1,3 +1,4 @@
+import type { OrderWork } from "@tezroq/ui/quote-model";
 import { ReceiptText, WifiOff } from "@tezroq/ui/buyer-controls";
 import { PageTitle } from "@tezroq/ui/shop-shell";
 import { Skeleton } from "@tezroq/ui/states";
@@ -49,6 +50,7 @@ type Order = {
 	payment?: Pick<OrderPayment, "method" | "status">;
 };
 type Detail = Omit<Order, "created_at" | "payment"> & {
+	work?: OrderWork;
 	payment?: OrderPayment;
 	delivery: boolean;
 	delivery_minor: string;
@@ -575,6 +577,44 @@ export function OrderStatus({
 						</span>
 					</div>
 				))}
+				{order.work?.custom_lines?.map((l, i) => (
+					<div key={"work-" + i} className={row}>
+						<div className="min-w-0">
+							<div className="leading-snug">{l.name}</div>
+							<div className="text-sm text-muted">× {l.quantity}</div>
+						</div>
+						<span className={amount + " font-semibold"}>
+							{money(BigInt(l.total_minor), ru)}
+						</span>
+					</div>
+				))}
+				{order.work?.ready_at && (
+					<div className="grid gap-1 text-sm">
+						<span>
+							{ru ? "Согласованный срок:" : "Kelishilgan muddat:"}{" "}
+							<strong>
+								{new Intl.DateTimeFormat(ru ? "ru-RU" : "uz-UZ", {
+									dateStyle: "medium",
+									timeStyle: "short",
+									timeZone: "Asia/Tashkent",
+								}).format(new Date(order.work.ready_at))}
+							</strong>
+						</span>
+						{order.work.requested_date && (
+							<span className="text-muted">
+								{ru ? "Желаемая дата:" : "Siz so‘ragan sana:"}{" "}
+								{order.work.requested_date.split("-").reverse().join(".")}
+							</span>
+						)}
+						{!order.work.scheduled && (
+							<span className="text-muted">
+								{ru
+									? "Дата согласована вручную, автоматической брони нет."
+									: "Muddat qo‘lda kelishilgan, avtomatik kalendar broni yo‘q."}
+							</span>
+						)}
+					</div>
+				)}
 				<div className="grid gap-2.5 border-t border-divider pt-3">
 					<div className={row}>
 						<div className="min-w-0">
