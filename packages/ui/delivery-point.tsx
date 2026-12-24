@@ -246,6 +246,13 @@ export function AddressEditor({
 							: "Xaritada belgilash"}
 				</Button>
 			)}
+			{!same && (
+				<p className="m-0 type-small text-muted">
+					{ru
+						? "Адрес исправляется в рамках согласованного тарифа. Если зона изменилась, сначала согласуйте новый заказ с покупателем."
+						: "Manzil kelishilgan tarif doirasida tuzatiladi. Hudud o‘zgargan bo‘lsa, avval mijoz bilan yangi buyurtmani kelishing."}
+				</p>
+			)}
 			{!same && !pin && (
 				<p className="m-0 type-small text-muted">
 					{ru

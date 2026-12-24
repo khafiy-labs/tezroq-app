@@ -835,6 +835,12 @@ test("the form marks wrong fields and a load failure can be retried", async ({
 	await page.getByText("Savatchani ochish").click();
 	await page.getByRole("button", { name: "Rasmiylashtirish" }).click();
 	await page.getByRole("button", { name: "Yetkazish" }).click();
+	await expect(page.getByRole("button", { name: /Davom etish/ })).toContainText(
+		"Hududni tanlang",
+	);
+	await expect(
+		page.getByRole("button", { name: /Davom etish/ }),
+	).not.toContainText(/125\s000/);
 	await page.getByText("Boshqa odam qabul qiladi").click();
 	const next = page.getByRole("button", { name: /Davom etish/ });
 	await next.click();
@@ -1364,3 +1370,47 @@ for (const width of [390, 1440])
 			).toBe(width);
 		},
 	);
+
+test("a changed delivery tariff shows the old and new fee and requires fresh consent", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 390, height: 800 });
+	const state = await shop(page);
+	await review(page);
+	await expect(page.getByText(/265\s000/)).toHaveCount(2);
+	state.replies.push({
+		status: 409,
+		json: { error: { code: "PRICE_CHANGED", fields: [] } },
+	});
+	await send(page).click();
+	await expect(page.getByRole("alert")).toContainText("o‘zgardi");
+	expect(state.orders).toHaveLength(1);
+	state.preview = {
+		status: 200,
+		json: {
+			pricing_revision: "revised-delivery",
+			merchandise_minor: "25000000",
+			delivery_minor: "2500000",
+			total_minor: "27500000",
+			...offered({ delivery: {} }),
+		},
+	};
+	await page.getByRole("button", { name: "Qayta tekshirish" }).click();
+	const alert = page.getByRole("alert");
+	await expect(alert).toContainText("Yetkazish narxi");
+	await expect(alert).toContainText(/15\s000/);
+	await expect(alert).toContainText(/25\s000/);
+	await expect(alert).toContainText(/275\s000/);
+	await expect(send(page)).toBeDisabled();
+	expect(state.orders).toHaveLength(1);
+	await page.getByRole("button", { name: "Yangi shartlarga roziman" }).click();
+	await expect(send(page)).toBeEnabled();
+	expect(state.orders).toHaveLength(1);
+	await send(page).click();
+	await expect(page).toHaveURL(`${origin}/status`);
+	expect(state.orders).toHaveLength(2);
+	expect(state.orders[1].body.pricing_revision).toBe("revised-delivery");
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+		390,
+	);
+});

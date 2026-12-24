@@ -2,6 +2,7 @@ package cart
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/location"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/policy"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
@@ -20,13 +22,26 @@ import (
 type DeliveryRates struct {
 	Flat, FreeFrom int64
 	Zones          map[string]int64
+	checked, known bool
 }
 
 type Delivery struct{ Zone, Phone string }
 
 var ErrDelivery = errors.New("invalid delivery selection")
 
+func decodeDeliveryRates(raw []byte) DeliveryRates {
+	var d DeliveryRates
+	if json.Unmarshal(raw, &d) != nil {
+		return DeliveryRates{checked: true}
+	}
+	d.checked = true
+	d.known = policy.DeliveryRatesAvailable(raw)
+	return d
+}
 func (rates DeliveryRates) fee(zone string, merchandise int64) (int64, error) {
+	if rates.checked && !rates.known {
+		return 0, ErrDelivery
+	}
 	fee := rates.Flat
 	if rates.Zones != nil {
 		var ok bool

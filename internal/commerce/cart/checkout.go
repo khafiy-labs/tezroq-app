@@ -116,6 +116,9 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		if err != nil {
 			return err
 		}
+		if s.Rates.checked || r.buyer {
+			s.Rates = decodeDeliveryRates(settings.DeliveryRates)
+		}
 		currency, version := settings.Currency, settings.SettingsVersion
 		if currency != s.Scope.Currency || version != r.SettingsVersion {
 			return ErrConfig

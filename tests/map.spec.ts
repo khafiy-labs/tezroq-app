@@ -2,10 +2,13 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -149,7 +152,12 @@ type Location = {
 	accuracy?: number;
 	confirmed: boolean;
 };
-async function shop(page: Page, device: Device, profile: object = {}) {
+async function shop(
+	page: Page,
+	device: Device,
+	profile: object = {},
+	mapTiles = tiles,
+) {
 	await telegram(page, device);
 	const state = {
 		orders: [] as Body[],
@@ -172,7 +180,12 @@ async function shop(page: Page, device: Device, profile: object = {}) {
 			if (state.map === "lost" || !to) return route.abort();
 			return route.fulfill({
 				status: 206,
-				body: tiles.subarray(Number(from), Number(to) + 1),
+				body: mapTiles.subarray(Number(from), Number(to) + 1),
+				headers: {
+					"Content-Type": "application/octet-stream",
+					"Content-Range": `bytes ${Number(from)}-${Math.min(Number(to), mapTiles.length - 1)}/${mapTiles.length}`,
+					"Accept-Ranges": "bytes",
+				},
 			});
 		}
 		if (!path.startsWith("/api/")) {
@@ -394,6 +407,84 @@ test("one position after a tap, corrected by hand and confirmed", async ({
 	expect(errors).toEqual([]);
 });
 
+test("a regional Samarqand PMTiles archive shows real street data and confirms the selected point", async ({
+	page,
+}) => {
+	const regional = readFileSync("tests/fixtures/samarkand.pmtiles");
+	// Resolve the exact archive decoder and vector-tile decoder that the UI's
+	// locked MapLibre installation uses, without downloading another library.
+	const uiRequire = createRequire(
+		join(process.cwd(), "packages/ui/package.json"),
+	);
+	const { PMTiles } = uiRequire("pmtiles");
+	const mapRequire = createRequire(
+		join(realpathSync("packages/ui/node_modules/maplibre-gl"), "package.json"),
+	);
+	const { VectorTile } = await import(
+		pathToFileURL(mapRequire.resolve("@mapbox/vector-tile")).href
+	);
+	const { PbfReader } = await import(
+		pathToFileURL(mapRequire.resolve("pbf")).href
+	);
+	const archive = new PMTiles({
+		getKey: () => "samarqand-fixture",
+		getBytes: async (offset: number, length: number) => ({
+			data: regional.buffer.slice(
+				regional.byteOffset + offset,
+				regional.byteOffset + Math.min(offset + length, regional.length),
+			),
+		}),
+	});
+	expect(regional.subarray(0, 7).toString()).toBe("PMTiles");
+	const header = await archive.getHeader();
+	expect(header).toMatchObject({
+		specVersion: 3,
+		centerLat: 39.653,
+		centerLon: 66.969,
+		maxZoom: 15,
+	});
+	const tile = await archive.getZxy(15, 22479, 12446);
+	expect(tile?.data).toBeDefined();
+	const decoded = new VectorTile(new PbfReader(new Uint8Array(tile.data)));
+	const roads = decoded.layers.roads;
+	expect(roads.length).toBeGreaterThan(0);
+	expect(
+		Array.from(
+			{ length: roads.length },
+			(_, i) => roads.feature(i).properties.name,
+		),
+	).toContain("Registon ko'chasi");
+	expect((await archive.getMetadata()).attribution).toContain("OpenStreetMap");
+	const state = await shop(
+		page,
+		{ version: "8.0", gps: { lat: 39.653, lng: 66.969, accuracy: 15 } },
+		{},
+		regional,
+	);
+	const statuses: number[] = [];
+	page.on("response", (r) => {
+		if (r.url().includes("/maps/")) statuses.push(r.status());
+	});
+	await checkout(page, "Samarqand, Registon ko‘chasi");
+	await openMap(page);
+	await locate(page).click();
+	await expect(confirm(page)).toBeEnabled();
+	await expect(sheet(page).getByText("© OpenStreetMap")).toBeInViewport();
+	await expect
+		.poll(() => statuses.filter((s) => s === 206).length)
+		.toBeGreaterThan(2);
+	await expect(sheet(page).locator("canvas")).toBeVisible();
+	await confirm(page).click();
+	await expect(marked(page)).toBeVisible();
+	expect(state.sent.join()).not.toMatch(/39\.653|"lat"/);
+	await order(page);
+	expect(state.orders[0].delivery?.location).toMatchObject({
+		lat: 39.653,
+		lng: 66.969,
+		confirmed: true,
+		source: "gps",
+	});
+});
 test("an accepted position keeps its accuracy and nothing else", async ({
 	page,
 }) => {
