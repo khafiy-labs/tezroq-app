@@ -132,6 +132,15 @@ The status is calculated, not stored. It is independent of the order status.
 `due_minor` is the rest of the advance while the order is pending, then the
 rest of the total. A closed order has nothing due.
 
+## Refused actions
+
+The server records each refused payment, receipt review, refund, expense and
+reversal in `tezroq.audit_log` with the resource `payment_refusal`. The refused
+transaction rolls back, so a second transaction writes the row. The row has the
+member, the operation, the code of the answer and the requested ID. It never has
+the text, the reference or the amount of the request. An invalid input, a request
+without a session and a request from another origin make no row.
+
 ## Payment providers
 
 A provider is an `Adapter` in `internal/commerce/payment`. It speaks one protocol

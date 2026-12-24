@@ -22,9 +22,12 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/catalog"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/chat"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
+	"github.com/khafiy-labs/tezroq-app/internal/modules/quote"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
@@ -75,12 +78,16 @@ func receiptImage(shade uint8) string {
 }
 
 // checkReceipts covers the receipt of a transfer: who may send it, what it
-// changes, repeats, refusals and the cleanup of lost uploads.
+// changes, repeats, refusals and the cleanup of lost uploads. A second owner
+// has an own store, and the first buyer orders in both stores.
 func checkReceipts(t *testing.T, dsn string) {
 	const (
 		org, shop         = "10000000-0000-4000-8000-0000000e2001", "20000000-0000-4000-8000-0000000e2001"
 		branch, warehouse = "d0000000-0000-4000-8000-0000000e2001", "e0000000-0000-4000-8000-0000000e2001"
 		owner             = "30000000-0000-4000-8000-0000000e2001"
+		orgB, shopB       = "10000000-0000-4000-8000-0000000e2101", "20000000-0000-4000-8000-0000000e2101"
+		branchB, storeB   = "d0000000-0000-4000-8000-0000000e2101", "e0000000-0000-4000-8000-0000000e2101"
+		ownerB            = "30000000-0000-4000-8000-0000000e2101"
 		token             = "1:test"
 		history           = "shop/chek/me/orders"
 	)
@@ -105,39 +112,52 @@ func checkReceipts(t *testing.T, dsn string) {
 	must(err)
 	defer pool.Close()
 
-	exec(`INSERT INTO tezroq.users(id,email) VALUES ($1,'chek@example.org')`, owner)
-	exec(`INSERT INTO tezroq.organizations(id,name) VALUES ($1,'Chek')`, org)
-	exec(`INSERT INTO tezroq.stores(organization_id,id,name,slug) VALUES ($1,$2,'Chek','chek')`, org, shop)
-	exec(`INSERT INTO tezroq.branches(organization_id,store_id,id,name) VALUES ($1,$2,$3,'Markaz')`, org, shop, branch)
-	exec(`INSERT INTO tezroq.warehouses(organization_id,store_id,branch_id,id,name,is_default) VALUES ($1,$2,$3,$4,'Ombor',true)`, org, shop, branch, warehouse)
-	exec(`INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role) VALUES ($1,$2,$3,'owner')`, org, shop, owner)
-	h := sha256.Sum256([]byte("chek-owner"))
-	exec(`INSERT INTO tezroq.sessions(digest,provider,external_id,organization_id,store_id) VALUES ($1,'email','chek@example.org',$2,$3)`, h[:], org, shop)
-	exec(`INSERT INTO tezroq.payment_methods(organization_id,store_id,method,enabled,kind,holder,account,confirmed_at,confirmed_by)
+	// member adds a user with a session in the store.
+	member := func(org, shop, user, name, role string) {
+		t.Helper()
+		exec(`INSERT INTO tezroq.users(id,email) VALUES ($1,$2)`, user, name+"@example.org")
+		exec(`INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role) VALUES ($1,$2,$3,$4)`, org, shop, user, role)
+		h := sha256.Sum256([]byte(name))
+		exec(`INSERT INTO tezroq.sessions(digest,provider,external_id,organization_id,store_id) VALUES ($1,'email',$2,$3,$4)`, h[:], name+"@example.org", org, shop)
+	}
+	// provision makes a store with one product and returns its variant.
+	provision := func(org, shop, branch, warehouse, owner, slug, session string) (variant string) {
+		t.Helper()
+		exec(`INSERT INTO tezroq.organizations(id,name) VALUES ($1,$2)`, org, slug)
+		exec(`INSERT INTO tezroq.stores(organization_id,id,name,slug) VALUES ($1,$2,$3,$3)`, org, shop, slug)
+		exec(`INSERT INTO tezroq.branches(organization_id,store_id,id,name) VALUES ($1,$2,$3,'Markaz')`, org, shop, branch)
+		exec(`INSERT INTO tezroq.warehouses(organization_id,store_id,branch_id,id,name,is_default) VALUES ($1,$2,$3,$4,'Ombor',true)`, org, shop, branch, warehouse)
+		member(org, shop, owner, session, "owner")
+		exec(`INSERT INTO tezroq.payment_methods(organization_id,store_id,method,enabled,kind,holder,account,confirmed_at,confirmed_by)
  VALUES ($1,$2,'transfer',true,'card','ALI VALIYEV','0000111122223333',now(),$3)`, org, shop, owner)
-	var variant string
-	must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
-		w, err := catalog.Open(ctx, tx, owner, org, shop)
-		if err != nil {
-			return err
-		}
-		category, err := w.Category(ctx, "Tortlar", nil)
-		if err != nil {
-			return err
-		}
-		product, err := w.Create(ctx, catalog.Product{Category: category, Name: "Tort", Unit: "pcs", Variants: []catalog.Variant{{SKU: "CHEK", Options: map[string]string{"size": "M"}}}})
-		if err != nil {
-			return err
-		}
-		if err = w.Transition(ctx, product, "published"); err != nil {
-			return err
-		}
-		if err = tx.QueryRow(ctx, `SELECT id::text FROM tezroq.variants WHERE product_id=$1`, product).Scan(&variant); err != nil {
-			return err
-		}
-		return inventory.Apply(ctx, tx, owner, org, shop, "chek-receipt", inventory.Movement{Kind: "receipt", Warehouse: warehouse, Variant: variant, Quantity: "9"})
-	}))
-	exec(`UPDATE tezroq.variants SET price_minor=45000000 WHERE id=$1`, variant)
+		must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
+			w, err := catalog.Open(ctx, tx, owner, org, shop)
+			if err != nil {
+				return err
+			}
+			category, err := w.Category(ctx, "Tortlar", nil)
+			if err != nil {
+				return err
+			}
+			product, err := w.Create(ctx, catalog.Product{Category: category, Name: "Tort", Unit: "pcs", Variants: []catalog.Variant{{SKU: "CHEK", Options: map[string]string{"size": "M"}}}})
+			if err != nil {
+				return err
+			}
+			if err = w.Transition(ctx, product, "published"); err != nil {
+				return err
+			}
+			if err = tx.QueryRow(ctx, `SELECT id::text FROM tezroq.variants WHERE product_id=$1`, product).Scan(&variant); err != nil {
+				return err
+			}
+			return inventory.Apply(ctx, tx, owner, org, shop, "chek-receipt", inventory.Movement{Kind: "receipt", Warehouse: warehouse, Variant: variant, Quantity: "9"})
+		}))
+		exec(`UPDATE tezroq.variants SET price_minor=45000000 WHERE id=$1`, variant)
+		return variant
+	}
+	variants := map[string]string{
+		"chek":   provision(org, shop, branch, warehouse, owner, "chek", "chek-owner"),
+		"chek-b": provision(orgB, shopB, branchB, storeB, ownerB, "chek-b", "chek-owner-b"),
+	}
 
 	router := chi.NewRouter()
 	service := login.Service{DB: pool, Origin: origin, Buyer: func(raw string, now time.Time) (login.Account, []byte) { return integrations.Telegram(token, raw, now) }}
@@ -146,6 +166,9 @@ func checkReceipts(t *testing.T, dsn string) {
 	stores := store.Handler{DB: pool, Origin: origin, Media: bucket}
 	cart.Register(router, stores)
 	payment.Register(router, stores, payment.Sandbox{})
+	quote.Register(router, stores)
+	bots := &bot.Service{DB: pool, Key: bot.NewKey(), Origin: origin, Shared: 9600, Transport: &chatTelegram{secrets: map[string]string{}}}
+	chat.Register(router, stores, &chat.Service{On: true, Bots: bots, Token: "9600:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"})
 	type caller struct{ cookie, telegram string }
 	send := func(c caller, method, path, key, typ, from, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "/api/v1/"+path, strings.NewReader(body))
@@ -190,14 +213,16 @@ func checkReceipts(t *testing.T, dsn string) {
 		return caller{w.Result().Cookies()[0].Value, telegram}
 	}
 	first, second, seller := enter("7201"), enter("7202"), caller{cookie: "chek-owner"}
-	place := func(c caller, key, method string) string {
+	shops := map[string]string{"chek": shop, "chek-b": shopB}
+	placeIn := func(slug string, c caller, key, method string) string {
 		t.Helper()
 		body := func(revision string) string {
-			return `{"lines":[{"variant_id":"` + variant + `","quantity":"1"}],"name":"Ali","phone":"901112233"` + options(shop, method, "pickup") + `,"pricing_revision":"` + revision + `"}`
+			return `{"lines":[{"variant_id":"` + variants[slug] + `","quantity":"1"}],"name":"Ali","phone":"901112233"` + options(shops[slug], method, "pickup") + `,"pricing_revision":"` + revision + `"}`
 		}
-		revision := call(c, "POST", "shop/chek/checkout/preview", "", body(""), 200)["pricing_revision"].(string)
-		return call(c, "POST", "shop/chek/checkout", key, body(revision), 201)["order_id"].(string)
+		revision := call(c, "POST", "shop/"+slug+"/checkout/preview", "", body(""), 200)["pricing_revision"].(string)
+		return call(c, "POST", "shop/"+slug+"/checkout", key, body(revision), 201)["order_id"].(string)
 	}
+	place := func(c caller, key, method string) string { t.Helper(); return placeIn("chek", c, key, method) }
 	start := func(c caller, order, key string, status int) string {
 		t.Helper()
 		return call(c, "POST", history+"/"+order+"/payment-attempts", key, "{}", status)["attempt_id"].(string)
@@ -316,10 +341,7 @@ func checkReceipts(t *testing.T, dsn string) {
 	reviewPath := "stores/" + shop + "/payment-receipts"
 	call(first, "GET", reviewPath, "", "", 401)
 	const viewerID = "30000000-0000-4000-8000-0000000e2003"
-	exec(`INSERT INTO tezroq.users(id,email) VALUES($1,'chek-viewer@example.org')`, viewerID)
-	exec(`INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role) VALUES($1,$2,$3,'seller')`, org, shop, viewerID)
-	vh := sha256.Sum256([]byte("chek-viewer"))
-	exec(`INSERT INTO tezroq.sessions(digest,provider,external_id,organization_id,store_id) VALUES($1,'email','chek-viewer@example.org',$2,$3)`, vh[:], org, shop)
+	member(org, shop, viewerID, "chek-viewer", "seller")
 	viewer := caller{cookie: "chek-viewer"}
 	call(viewer, "GET", reviewPath, "", "", 403)
 	call(viewer, "GET", reviewPath+"/"+attempt+"/image", "", "", 403)
@@ -350,10 +372,7 @@ func checkReceipts(t *testing.T, dsn string) {
 	// Both operators race to accept the same bank transaction. Only one ledger
 	// payment and one immutable review survive; retry returns the same decision.
 	const owner2 = "30000000-0000-4000-8000-0000000e2002"
-	exec(`INSERT INTO tezroq.users(id,email) VALUES($1,'chek2@example.org')`, owner2)
-	exec(`INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role) VALUES($1,$2,$3,'owner')`, org, shop, owner2)
-	hh := sha256.Sum256([]byte("chek-owner-2"))
-	exec(`INSERT INTO tezroq.sessions(digest,provider,external_id,organization_id,store_id) VALUES($1,'email','chek2@example.org',$2,$3)`, hh[:], org, shop)
+	member(org, shop, owner2, "chek-owner-2", "owner")
 	seller2 := caller{cookie: "chek-owner-2"}
 	exec(`UPDATE tezroq.reservations SET expires_at=now()-interval '1 minute' WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, order)
 	accept := `{"decision":"accepted","reference":"BANK-2026"}`
@@ -399,4 +418,137 @@ func checkReceipts(t *testing.T, dsn string) {
 			t.Fatalf("%s: %v", sql, err)
 		}
 	}
+
+	// A24: the first buyer is a customer of both stores. Each store and each
+	// buyer reads only the own order, receipt, quote and chat.
+	sellerB := caller{cookie: "chek-owner-b"}
+	exec(`UPDATE tezroq.orders SET recipient_phone='+998901112233' WHERE id=$1`, order)
+	exec(`UPDATE tezroq.order_history SET address='Mavzu 7',location='{"lat":41.285679,"lng":69.203456,"source":"manual","confirmed_at":"2026-01-01T00:00:00Z"}' WHERE order_id=$1`, order)
+	storeA, storeRootB := "stores/"+shop+"/", "stores/"+shopB+"/"
+	quoted := call(seller, "POST", storeA+"quotes", "", `{"warehouse_id":"`+warehouse+`","contact":"+998901112299","request":"Uch qavatli tort"}`, 201)["id"].(string)
+	var talk string
+	must(admin.QueryRow(ctx, `INSERT INTO tezroq.chat_conversations(organization_id,store_id,telegram_id,telegram_name) VALUES ($1,$2,'7201','Ali Suhbat') RETURNING id::text`, org, shop).Scan(&talk))
+	orderB := placeIn("chek-b", first, "one", "transfer")
+	historyB := "shop/chek-b/me/orders"
+	attemptB := call(first, "POST", historyB+"/"+orderB+"/payment-attempts", "a", "{}", 201)["attempt_id"].(string)
+	fileB := historyB + "/" + orderB + "/payment-attempts/" + attemptB + "/receipt"
+	check(upload(first, fileB, receiptImage(77)), 201)
+	call(first, "GET", fileB, "", "", 200, "/"+orgB+"/"+shopB+"/")
+	hidden := func(c caller, method, path string, status int) {
+		t.Helper()
+		w := send(c, method, path, "a24", "application/json", origin, "{}")
+		if w.Code != status {
+			t.Fatalf("%s %s: got %d want %d: %s", method, path, w.Code, status, w.Body)
+		}
+		for _, secret := range []string{"9011122", "Ali", "Mavzu", "41.28", "69.20", "tort", "media.test"} {
+			if strings.Contains(w.Body.String(), secret) {
+				t.Fatalf("%s %s shows %s", method, path, secret)
+			}
+		}
+	}
+	for _, path := range []string{historyB + "/" + order, history + "/" + orderB} {
+		hidden(first, "GET", path, 404)
+		hidden(first, "POST", path+"/payment-attempts", 404)
+		for _, id := range []string{rest, attemptB} {
+			hidden(first, "GET", path+"/payment-attempts/"+id+"/receipt", 404)
+			check(upload(first, path+"/payment-attempts/"+id+"/receipt", good), 404)
+		}
+	}
+	hidden(second, "GET", historyB+"/"+orderB, 404)
+	hidden(second, "GET", fileB, 404)
+	if body := send(first, "GET", historyB, "", "", origin, "").Body.String(); !strings.Contains(body, orderB) || strings.Contains(body, order) {
+		t.Fatalf("orders of the second store: %s", body)
+	}
+	call(seller, "GET", storeA+"orders/"+order, "", "", 200, "Mavzu 7", "41.285679")
+	for _, path := range []string{"orders/" + order, "payment-receipts/" + rest + "/image", "quotes/" + quoted, "chats/" + talk, "chats/" + talk + "/messages", "orders/" + order + "/chat"} {
+		call(seller, "GET", storeA+path, "", "", 200)
+		hidden(sellerB, "GET", storeRootB+path, 404)
+		hidden(sellerB, "GET", storeA+path, 404)
+		// These routes are for members only. The buyer has no session for them.
+		hidden(first, "GET", storeA+path, 401)
+	}
+
+	// A28: a refused money action changes no money and leaves an audit row
+	// with fixed codes only.
+	money := func(shop string) (state string) {
+		t.Helper()
+		must(admin.QueryRow(ctx, `SELECT concat_ws('/',
+ (SELECT concat(count(*),':',sum(amount_minor)) FROM tezroq.payments WHERE store_id=$1),
+ (SELECT concat(count(*),':',sum(amount_minor),':',count(cancelled_at)) FROM tezroq.refund_holds WHERE store_id=$1),
+ (SELECT concat(count(*),':',sum(amount_minor)) FROM tezroq.disbursements WHERE store_id=$1),
+ (SELECT count(*) FROM tezroq.receipt_reviews WHERE store_id=$1),
+ (SELECT string_agg(concat(id,status),',' ORDER BY id) FROM tezroq.payment_attempts WHERE store_id=$1))`, shop).Scan(&state))
+		return state
+	}
+	refusals := func(shop, user string) (list string) {
+		t.Helper()
+		must(admin.QueryRow(ctx, `SELECT coalesce(string_agg(concat(diff->>'operation',' ',diff->>'reason'),',' ORDER BY created_at),'')
+ FROM tezroq.audit_log WHERE resource='payment_refusal' AND store_id=$1 AND actor_id=$2`, shop, user).Scan(&list))
+		return list
+	}
+	const financeID = "30000000-0000-4000-8000-0000000e2004"
+	member(org, shop, financeID, "chek-finance", "finance")
+	finance := caller{cookie: "chek-finance"}
+	pay := `{"amount_minor":"100","currency":"UZS","method":"bank","reference":"SECRET-REF","confirmed":true}`
+	refund := `{"amount_minor":"1000000","currency":"UZS","reason":"Ali +998901112233"}`
+	refunds := storeA + "payments/" + paidID + "/refunds"
+	call(finance, "POST", refunds, "held", refund, 201)
+	before, beforeB := money(shop), money(shopB)
+	call(viewer, "POST", sellerOrder+"/payments", "v1", pay, 403, "FORBIDDEN")
+	call(viewer, "POST", refunds, "v2", refund, 403)
+	call(viewer, "POST", refunds+"/confirm", "v3", refund, 403)
+	call(viewer, "POST", refunds+"/cancel", "v4", refund, 403)
+	call(viewer, "POST", storeA+"expenses", "v5", `{"branch_id":"`+branch+`","register":"cash","currency":"UZS","amount_minor":"5","reason":"Ali +998901112233"}`, 403)
+	call(viewer, "POST", reviewPath+"/"+rest+"/review", "", accept, 403)
+	call(viewer, "POST", storeA+"journal/none/reversals", "v6", `{"reason":"x"}`, 422)
+	// Neither a page of another origin nor a missing session writes a row.
+	check(send(viewer, "POST", refunds, "v7", "application/json", "https://evil.test", refund), 403, "INVALID_ORIGIN")
+	call(caller{}, "POST", refunds, "v8", refund, 401)
+	if got := refusals(shop, viewerID); got != "receipt_review FORBIDDEN,payment FORBIDDEN,refund_hold FORBIDDEN,refund FORBIDDEN,refund_cancel FORBIDDEN,expense FORBIDDEN,receipt_review FORBIDDEN" {
+		t.Fatal("audit of the seller: " + got)
+	}
+	// The own permission of an owner gives nothing in the store of another owner.
+	call(sellerB, "POST", refunds, "b1", refund, 404)
+	call(sellerB, "POST", storeRootB+"payments/"+paidID+"/refunds", "b2", refund, 404)
+	call(sellerB, "POST", storeRootB+"orders/"+order+"/payments", "b3", pay, 404)
+	call(sellerB, "POST", storeRootB+"payment-receipts/"+rest+"/review", "", accept, 404)
+	if got, foreign := refusals(shopB, ownerB), refusals(shop, ownerB); foreign != "" || got != "refund_hold NOT_FOUND,refund_hold NOT_FOUND,payment NOT_FOUND,receipt_review NOT_FOUND" {
+		t.Fatalf("audit of the second owner: %s, in the foreign store: %s", got, foreign)
+	}
+	// The next action after a revocation is refused, also with an open hold.
+	exec(`UPDATE tezroq.memberships SET role='seller' WHERE user_id=$1`, financeID)
+	call(finance, "POST", refunds+"/confirm", "held", refund, 403)
+	exec(`UPDATE tezroq.memberships SET blocked_at=now() WHERE user_id=$1`, financeID)
+	call(finance, "POST", refunds+"/confirm", "held", refund, 404)
+	hidden(finance, "GET", reviewPath, 404)
+	if got := refusals(shop, financeID); got != "refund FORBIDDEN,refund NOT_FOUND" {
+		t.Fatal("audit after the revocation: " + got)
+	}
+	exec(`UPDATE tezroq.stores SET suspended_at=now(),suspended_reason='sinov' WHERE id=$1`, shop)
+	call(seller, "POST", refunds, "frozen", refund, 403, "STORE_SUSPENDED")
+	exec(`UPDATE tezroq.stores SET suspended_at=NULL,suspended_reason=NULL WHERE id=$1`, shop)
+	if got := refusals(shop, owner); !strings.HasSuffix(got, "refund_hold STORE_SUSPENDED") {
+		t.Fatal("audit of the suspension: " + got)
+	}
+	if after, afterB := money(shop), money(shopB); after != before || afterB != beforeB {
+		t.Fatalf("money after the refusals: %s and %s, before: %s and %s", after, afterB, before, beforeB)
+	}
+	var clean bool
+	must(admin.QueryRow(ctx, `SELECT bool_and(action='INSERT' AND request_id<>'' AND diff-ARRAY['operation','reason']='{}' AND diff->>'reason' ~ '^[A-Z_]+$')
+ AND bool_or(resource_id=$2) FROM tezroq.audit_log WHERE resource='payment_refusal' AND store_id=$1`, shop, paidID).Scan(&clean))
+	if !clean {
+		t.Fatal("a refusal has more than its codes, or does not name the payment")
+	}
+	var refused *pgconn.PgError
+	if _, err = pool.Exec(ctx, `SELECT tezroq.audit_refusal('refund','Ali +998901112233',$1)`, paidID); !errors.As(err, &refused) || refused.Code != "22023" {
+		t.Fatalf("free text in a refusal: %v", err)
+	}
+
+	// The contact of a quote needs customer.read, as in the order.
+	exec(`UPDATE tezroq.memberships SET role='warehouse' WHERE user_id=$1`, viewerID)
+	exec(`INSERT INTO tezroq.member_scopes(organization_id,store_id,user_id,branch_id) VALUES ($1,$2,$3,$4)`, org, shop, viewerID, branch)
+	if body := send(viewer, "GET", storeA+"quotes/"+quoted, "", "", origin, "").Body.String(); !strings.Contains(body, `"contact":""`) || strings.Contains(body, "9011122") {
+		t.Fatalf("quote for the warehouse: %s", body)
+	}
+	call(seller, "GET", storeA+"quotes/"+quoted, "", "", 200, "+998901112299")
 }

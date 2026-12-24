@@ -216,6 +216,13 @@ func (s Service) Get(ctx context.Context, tx pgx.Tx, id string) (Quote, error) {
 	if err != nil {
 		return q, err
 	}
+	m, err := access.Load(ctx, tx, s.Organization, s.Store, s.Actor)
+	if err != nil {
+		return q, err
+	}
+	if !m.Allows(access.CustomerRead) {
+		q.Contact = ""
+	}
 	if q.Version == 0 {
 		return q, nil
 	}
