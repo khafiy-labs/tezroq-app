@@ -195,7 +195,7 @@ func RefreshOrder(ctx context.Context, tx pgx.Tx, org, shop, id, actor string) (
 				return "", ErrCapacity
 			}
 			var fits bool
-			e = tx.QueryRow(ctx, `SELECT coalesce((SELECT sum(slot_units) FROM tezroq.reservations WHERE organization_id=$1 AND store_id=$2 AND slot_id=$3 AND status<>'released'),0)<=capacity FROM tezroq.calendar_slots WHERE organization_id=$1 AND store_id=$2 AND id=$3`, org, shop, slot.ID).Scan(&fits)
+			e = tx.QueryRow(ctx, `SELECT coalesce((SELECT sum(r.slot_units) FROM tezroq.reservations r WHERE r.organization_id=$1 AND r.store_id=$2 AND r.slot_id=$3 AND `+slotOccupies+`),0)<=capacity FROM tezroq.calendar_slots WHERE organization_id=$1 AND store_id=$2 AND id=$3`, org, shop, slot.ID).Scan(&fits)
 			if e != nil {
 				return "", e
 			}

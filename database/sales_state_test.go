@@ -672,6 +672,14 @@ func checkSalesState(t *testing.T, dsn string) {
 	if !preserved {
 		t.Fatal("D16 partial credit lost capacity or opened production too early")
 	}
+	// An expired-but-protected order must still occupy its capacity in the
+	// seller calendar and in a second attempted offer, not only on confirmation.
+	var protectedInquiry string
+	must(admin.QueryRow(ctx, `SELECT inquiry_id::text FROM tezroq.quotes WHERE order_id=$1`, under).Scan(&protectedInquiry))
+	call(owner, "GET", seat+"/quote-inquiries/"+protectedInquiry+"/offer", "", "", 200, `"available":0`)
+	competing := call(otherBuyer, "POST", qpath, "protected-slot-inquiry", `{"text":"Boshqa buyurtma","lines":[]}`, 200)["id"].(string)
+	competingDraft := fmt.Sprintf(`{"expected_version":0,"lines":[{"name":"Tort","quantity":1,"unit_minor":"30000000","discount_minor":"0"}],"fulfillment":"delivery","address":"Navoiy 2","phone":"+998901112233","delivery_minor":"2000000","ready_at":%q,"slot_id":%q,"slot_units":1,"payment_method":"transfer","timing":"advance","advance_percent":30}`, slotTime.UTC().Format(time.RFC3339Nano), slotID)
+	call(owner, "POST", seat+"/quote-inquiries/"+competing+"/offer", "", competingDraft, 409, "CAPACITY_UNAVAILABLE")
 	actualProof("D16-IND-6", "600000", 191)
 	call(buyer, "GET", history+under, "", "", 200, `"due_minor":"0"`, `"paid_minor":"9600000"`, `"remaining_minor":"22400000"`)
 	var v int
