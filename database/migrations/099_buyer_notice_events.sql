@@ -20,7 +20,6 @@ CREATE TABLE tezroq.buyer_notice_events (
  CHECK((kind='offer')=(order_id IS NULL)),
  CHECK((handled_at IS NULL)=(outcome IS NULL))
 );
-CREATE INDEX buyer_notice_pending ON tezroq.buyer_notice_events(next_attempt_at,created_at,id) WHERE handled_at IS NULL;
 REVOKE ALL ON tezroq.buyer_notice_events FROM PUBLIC,tezroq_worker,tezroq_api;
 GRANT SELECT,INSERT,UPDATE(handled_at,outcome,next_attempt_at) ON tezroq.buyer_notice_events TO tezroq_api;
 ALTER TABLE tezroq.buyer_notice_events ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
