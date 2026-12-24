@@ -1,6 +1,7 @@
 package webhook
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -15,7 +16,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/chat"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
@@ -26,10 +29,26 @@ type update struct {
 	ID       *int64 `json:"update_id"`
 	Callback *struct {
 		ID   string `json:"id"`
-		From struct{ ID int64 }
+		From struct {
+			ID       int64
+			Language string `json:"language_code"`
+		}
 		Data string
 	} `json:"callback_query"`
 	Message *message `json:"message"`
+	// Member tells that a user blocked or unblocked the bot.
+	Member *struct {
+		Chat struct {
+			ID   int64  `json:"id"`
+			Type string `json:"type"`
+		} `json:"chat"`
+		From struct {
+			ID int64 `json:"id"`
+		} `json:"from"`
+		Now struct {
+			Status string `json:"status"`
+		} `json:"new_chat_member"`
+	} `json:"my_chat_member"`
 }
 
 func read(w http.ResponseWriter, r *http.Request) (u update, ok bool) {
@@ -61,12 +80,14 @@ func answer(w http.ResponseWriter, callback, text string) {
 }
 
 // Telegram serves the shared bot with the ID ref. Every other ID is the bot of a store.
-func Telegram(pool *pgxpool.Pool, ref, secret string, bots *bot.Service) http.HandlerFunc {
+func Telegram(pool *pgxpool.Pool, ref, secret string, bots *bot.Service, chats *chat.Service) http.HandlerFunc {
 	shared, parseErr := strconv.ParseInt(ref, 10, 64)
-	return func(w http.ResponseWriter, r *http.Request) {
+	limit := &flood{}
+	// Telegram repeats an update after a 429, so a refusal loses nothing.
+	return api.NewLimiter(64).Wrap("telegram", "WEBHOOK_BUSY", func(w http.ResponseWriter, r *http.Request) {
 		keys := r.Header.Values("X-Telegram-Bot-Api-Secret-Token")
 		if id := bot.ParseID(chi.URLParam(r, "bot_ref")); id != 0 && len(keys) == 1 && chi.URLParam(r, "bot_ref") != ref && bots.Enabled() {
-			welcome(bots, w, r, id, keys[0])
+			welcome(bots, chats, limit, w, r, id, keys[0])
 			return
 		}
 		if parseErr != nil || shared <= 0 || chi.URLParam(r, "bot_ref") != ref || secret == "" || len(keys) != 1 || subtle.ConstantTimeCompare([]byte(keys[0]), []byte(secret)) != 1 {
@@ -79,8 +100,17 @@ func Telegram(pool *pgxpool.Pool, ref, secret string, bots *bot.Service) http.Ha
 			return
 		}
 		c := u.Callback
+		if chats.Enabled() && (c == nil || chat.IsButton(c.Data)) {
+			v := conversation{pool: pool, bots: bots, flood: limit, number: shared}
+			v.admit = func(ctx context.Context, tx pgx.Tx, _ *chat.Sender) error {
+				_, err := tx.Exec(ctx, "SELECT set_config('app.telegram_bot',$1,true)", strconv.FormatInt(shared, 10))
+				return err
+			}
+			finish(w, v.serve(w, r, u))
+			return
+		}
 		if c == nil || c.ID == "" || c.From.ID <= 0 {
-			// Messages, /start and other update types are not handled here.
+			// Without buyer chats, only the buttons of a seller work here.
 			w.WriteHeader(200)
 			return
 		}
@@ -102,11 +132,11 @@ func Telegram(pool *pgxpool.Pool, ref, secret string, bots *bot.Service) http.Ha
 				strconv.FormatInt(shared, 10), strconv.FormatInt(c.From.ID, 10)); e != nil {
 				return e
 			}
-			tag, e := tx.Exec(ctx, `INSERT INTO tezroq.telegram_updates(bot_id,update_id) VALUES($1,$2) ON CONFLICT DO NOTHING`, shared, *u.ID)
+			first, e := record(ctx, tx, shared, *u.ID)
 			if e != nil {
 				return e
 			}
-			if tag.RowsAffected() == 0 {
+			if !first {
 				duplicate = true
 				return nil
 			}
@@ -154,7 +184,7 @@ func Telegram(pool *pgxpool.Pool, ref, secret string, bots *bot.Service) http.Ha
 		default:
 			w.WriteHeader(500)
 		}
-	}
+	})
 }
 
 var (

@@ -1,0 +1,219 @@
+package webhook
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/khafiy-labs/tezroq-app/database/transaction"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/chat"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
+)
+
+// maxUpdates limits the messages and button presses of one account per bot and minute.
+const maxUpdates = 20
+
+// flood counts updates in one API process. It forgets everything each minute,
+// so it stays small.
+type flood struct {
+	mu    sync.Mutex
+	start time.Time
+	seen  map[[2]int64]int
+}
+
+func (f *flood) admit(bot, sender int64, now time.Time) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.seen == nil || now.Sub(f.start) >= time.Minute {
+		f.start, f.seen = now, map[[2]int64]int{}
+	}
+	f.seen[[2]int64{bot, sender}]++
+	return f.seen[[2]int64{bot, sender}] <= maxUpdates
+}
+
+var payload = regexp.MustCompile(`^/start(?:@\w+)? +(\S+)\s*$`)
+
+// admission checks the bot inside the transaction and sets app.telegram_bot.
+// It fills in the store of a store bot.
+type admission func(ctx context.Context, tx pgx.Tx, c *chat.Sender) error
+
+type conversation struct {
+	pool   *pgxpool.Pool
+	bots   *bot.Service
+	flood  *flood
+	admit  admission
+	number int64
+	// greet answers a plain /start in a store bot. Nil for the shared bot.
+	greet func(language string) map[string]any
+}
+
+// sender returns the account of an update in a private chat, or zero.
+func (u update) sender() (id int64, language string) {
+	switch {
+	case u.Member != nil:
+		if u.Member.Chat.Type == "private" && u.Member.Chat.ID == u.Member.From.ID {
+			return u.Member.From.ID, ""
+		}
+	case u.Callback != nil:
+		return u.Callback.From.ID, u.Callback.From.Language
+	case u.Message != nil:
+		// The ID of a private chat is the ID of its user.
+		if m := u.Message; m.Chat.Type == "private" && m.Chat.ID == m.From.ID {
+			return m.From.ID, m.From.Language
+		}
+	}
+	return 0, ""
+}
+
+// serve handles one update of a buyer. The caller verified the secret.
+func (v conversation) serve(w http.ResponseWriter, r *http.Request, u update) error {
+	id, language := u.sender()
+	if id <= 0 || u.Callback != nil && (u.Callback.ID == "" || !chat.IsButton(u.Callback.Data)) {
+		return nil
+	}
+	// A block must reach the database even during a flood.
+	if u.Member == nil && !v.flood.admit(v.number, id, time.Now()) {
+		return nil
+	}
+	ru := strings.HasPrefix(language, "ru")
+	var out map[string]any
+	err := transaction.WithinRetryableTx(r.Context(), v.pool, func(tx pgx.Tx) error {
+		ctx := r.Context()
+		out = nil
+		c := chat.Sender{Bot: v.number, ID: id}
+		if err := v.admit(ctx, tx, &c); err != nil {
+			return err
+		}
+		first, err := record(ctx, tx, v.number, *u.ID)
+		if err != nil || !first {
+			return err
+		}
+		if u.Member != nil {
+			switch u.Member.Now.Status {
+			case "kicked":
+				return chat.Seen(ctx, tx, c, true)
+			case "member":
+				return chat.Seen(ctx, tx, c, false)
+			}
+			return nil
+		}
+		if u.Callback != nil {
+			p, err := chat.Press(ctx, tx, c, u.Callback.Data)
+			if err != nil {
+				return err
+			}
+			text := say(ru, "Bu tugma endi ishlamaydi.", "Эта кнопка больше не работает.")
+			if p != nil {
+				text = say(ru, "Tanlandi: ", "Выбрано: ") + label(*p, ru)
+			}
+			out = map[string]any{"method": "answerCallbackQuery", "callback_query_id": u.Callback.ID, "text": clip(text, 200), "show_alert": true}
+			return nil
+		}
+		out, err = v.message(ctx, tx, c, u.Message.Text, ru, language)
+		return err
+	})
+	if err != nil || out == nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if u.Message != nil {
+		out["method"], out["chat_id"] = "sendMessage", id
+	}
+	_ = json.NewEncoder(w).Encode(out)
+	return nil
+}
+
+func (v conversation) message(ctx context.Context, tx pgx.Tx, c chat.Sender, text string, ru bool, language string) (map[string]any, error) {
+	starts := start.MatchString(text)
+	if m := payload.FindStringSubmatch(text); m != nil && chat.IsLink(m[1]) {
+		p, err := chat.Link(ctx, tx, c, m[1])
+		if err != nil {
+			return nil, err
+		}
+		if p != nil {
+			return v.reply(c, say(ru, "Bot ulandi: ", "Бот подключён: ")+label(*p, ru), ru), nil
+		}
+		if v.greet == nil {
+			return v.reply(c, say(ru, "Havola eskirgan yoki sizga tegishli emas. Do‘konni oching va tugmani qayta bosing.",
+				"Ссылка устарела или создана не для вас. Откройте магазин и нажмите кнопку ещё раз."), ru), nil
+		}
+	}
+	if starts && v.greet != nil {
+		// The bot belongs to one store, so /start needs no link.
+		if err := chat.Open(ctx, tx, c); err != nil {
+			return nil, err
+		}
+		return v.greet(language), nil
+	}
+	route, err := chat.Find(ctx, tx, c)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case len(route.Choices) > 0:
+		out := v.reply(c, say(ru, "Savolingiz qaysi do‘kon yoki buyurtma haqida?", "О каком магазине или заказе ваш вопрос?"), ru)
+		rows := [][]any{}
+		for _, p := range route.Choices {
+			rows = append(rows, []any{map[string]string{"text": label(p, ru), "callback_data": p.Button()}})
+		}
+		out["reply_markup"] = map[string]any{"inline_keyboard": rows}
+		return out, nil
+	case route.Place == nil:
+		return v.reply(c, say(ru, "Avval do‘konni oching va buyurtma sahifasidagi tugma orqali botga kiring.",
+			"Сначала откройте магазин и перейдите в бот по кнопке на странице заказа."), ru), nil
+	case starts:
+		return v.reply(c, say(ru, "Tanlangan: ", "Выбрано: ")+label(*route.Place, ru), ru), nil
+	}
+	// KHA-127 stores the message here. Until then, do not let the buyer think
+	// that the seller got it.
+	return v.reply(c, say(ru, "Xabar sotuvchiga yuborilmadi: bu botda yozishma hali ochilmagan.\nTanlangan: ",
+		"Сообщение не отправлено продавцу: переписка в этом боте пока не работает.\nВыбрано: ")+label(*route.Place, ru), ru), nil
+}
+
+// reply adds the button of the Mini App in a store bot.
+func (v conversation) reply(c chat.Sender, text string, ru bool) map[string]any {
+	out := map[string]any{"text": text}
+	if c.Shop != "" {
+		out["reply_markup"] = appButton(v.bots, v.number, say(ru, "Do‘konni ochish", "Открыть магазин"))
+	}
+	return out
+}
+
+func appButton(bots *bot.Service, id int64, text string) map[string]any {
+	return map[string]any{"inline_keyboard": [][]any{{map[string]any{"text": text, "web_app": map[string]string{"url": bots.AppURL(id)}}}}}
+}
+
+func say(ru bool, uzbek, russian string) string {
+	if ru {
+		return russian
+	}
+	return uzbek
+}
+
+func label(p chat.Place, ru bool) string {
+	if p.Order == "" {
+		return p.Name + say(ru, " · umumiy savol", " · общий вопрос")
+	}
+	// Both apps show an order by the end of its ID.
+	return p.Name + say(ru, " · buyurtma #", " · заказ #") + p.Order[max(0, len(p.Order)-8):]
+}
+
+// clip shortens text to the limit of Telegram.
+func clip(text string, limit int) string {
+	if r := []rune(text); len(r) > limit {
+		return string(r[:limit-1]) + "…"
+	}
+	return text
+}
+
+// record returns false for a repeated update.
+func record(ctx context.Context, tx pgx.Tx, id, update int64) (bool, error) {
+	tag, err := tx.Exec(ctx, `INSERT INTO tezroq.telegram_updates(bot_id,update_id) VALUES($1,$2) ON CONFLICT DO NOTHING`, id, update)
+	return tag.RowsAffected() == 1, err
+}

@@ -17,6 +17,7 @@ import {
 	openOrder,
 } from "./buyer";
 import { paymentChip, TransferPayment } from "./payment";
+import { ChatLink } from "./chat";
 import { problemText } from "./problems";
 import {
 	amount,
@@ -449,6 +450,7 @@ export function OrderStatus({
 					</p>
 				</div>
 				<Timeline order={order} ru={ru} />
+				<ChatLink slug={slug} order={order.order_id} ru={ru} />
 				{!transfer &&
 					order.status === "pending" &&
 					order.advance_minor !== "0" && (

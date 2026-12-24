@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/chat"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 )
 
@@ -20,6 +21,7 @@ type message struct {
 		Type string `json:"type"`
 	} `json:"chat"`
 	From struct {
+		ID       int64  `json:"id"`
 		Language string `json:"language_code"`
 	} `json:"from"`
 }
@@ -28,9 +30,10 @@ var start = regexp.MustCompile(`^/start(@\w+)?(\s|$)`)
 
 var errSecret = errors.New("unknown bot or wrong secret")
 
-// welcome serves the bot of a store. It answers only /start in a private chat.
-// The answer goes in the response, so Telegram gets no separate request.
-func welcome(bots *bot.Service, w http.ResponseWriter, r *http.Request, id int64, secret string) {
+// welcome serves the bot of a store. Without buyer chats it answers only
+// /start in a private chat. The answer goes in the response, so Telegram gets
+// no separate request.
+func welcome(bots *bot.Service, chats *chat.Service, limit *flood, w http.ResponseWriter, r *http.Request, id int64, secret string) {
 	ctx := r.Context()
 	var b *bot.Bot
 	err := pgx.BeginFunc(ctx, bots.DB, func(tx pgx.Tx) (err error) {
@@ -50,30 +53,53 @@ func welcome(bots *bot.Service, w http.ResponseWriter, r *http.Request, id int64
 		w.WriteHeader(400)
 		return
 	}
+	if chats.Enabled() {
+		var name string
+		v := conversation{pool: bots.DB, bots: bots, flood: limit, number: id}
+		v.admit = func(ctx context.Context, tx pgx.Tx, c *chat.Sender) error {
+			// The bot can change between the first check and this transaction.
+			if b, err = bot.Find(ctx, tx, id); err != nil {
+				return err
+			}
+			if b == nil || !bots.Webhook(b, secret) {
+				return errSecret
+			}
+			c.Org, c.Shop = b.Store()
+			return tx.QueryRow(ctx, "SELECT name FROM tezroq.stores WHERE organization_id=$1 AND id=$2", c.Org, c.Shop).Scan(&name)
+		}
+		v.greet = func(language string) map[string]any {
+			text, button := greeting(b.Texts, name, language)
+			return map[string]any{"text": text, "reply_markup": appButton(bots, id, button)}
+		}
+		finish(w, v.serve(w, r, u))
+		return
+	}
 	m := u.Message
 	if m == nil || m.Chat.Type != "private" || m.Chat.ID <= 0 || !start.MatchString(m.Text) {
 		w.WriteHeader(200)
 		return
 	}
 	first, name, err := receive(ctx, bots, id, secret, *u.ID)
-	if errors.Is(err, errSecret) {
-		w.WriteHeader(401)
-		return
-	}
-	if err != nil {
-		w.WriteHeader(500)
-		return
-	}
-	if !first {
-		w.WriteHeader(200)
+	if err != nil || !first {
+		finish(w, err)
 		return
 	}
 	text, button := greeting(b.Texts, name, m.From.Language)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"method": "sendMessage", "chat_id": m.Chat.ID, "text": text,
-		"reply_markup": map[string]any{"inline_keyboard": [][]any{{map[string]any{"text": button, "web_app": map[string]string{"url": bots.AppURL(id)}}}}},
+		"reply_markup": appButton(bots, id, button),
 	})
+}
+
+// finish writes the status of an update without an answer.
+func finish(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, errSecret):
+		w.WriteHeader(401)
+	case err != nil:
+		w.WriteHeader(500)
+	}
 }
 
 // receive records the update. It returns false for a repeated one.
@@ -86,11 +112,9 @@ func receive(ctx context.Context, bots *bot.Service, id int64, secret string, up
 		if b == nil || !bots.Webhook(b, secret) {
 			return errSecret
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO tezroq.telegram_updates(bot_id,update_id) VALUES($1,$2) ON CONFLICT DO NOTHING`, id, update)
-		if err != nil {
+		if first, err = record(ctx, tx, id, update); err != nil {
 			return err
 		}
-		first = tag.RowsAffected() == 1
 		org, shop := b.Store()
 		return tx.QueryRow(ctx, "SELECT name FROM tezroq.stores WHERE organization_id=$1 AND id=$2", org, shop).Scan(&name)
 	})

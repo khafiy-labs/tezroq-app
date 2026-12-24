@@ -13,7 +13,7 @@ components:
 paths:
   /webhooks/telegram/{bot_ref}:
     post:
-      summary: Process an order from the shared bot, or answer /start in the bot of a store
+      summary: Process an order from the shared bot, or serve the chat of a buyer
       security:
         - webhookSecret: []
       parameters:
@@ -45,7 +45,7 @@ paths:
                       example: process:00000000-0000-4000-8000-000000000001:4
                 message:
                   type: object
-                  description: Only the bot of a store reads it
+                  description: The bot of a store reads it. With BUYER_CHAT, the shared bot also reads it
                   properties:
                     text: { type: string, example: /start }
                     chat:
@@ -56,7 +56,25 @@ paths:
                     from:
                       type: object
                       properties:
+                        id: { type: integer, description: Must equal the chat ID }
                         language_code: { type: string, example: uz }
+                my_chat_member:
+                  type: object
+                  description: The user blocked (kicked) or unblocked (member) the bot. Read only with BUYER_CHAT
+                  properties:
+                    chat:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        type: { type: string, example: private }
+                    from:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                    new_chat_member:
+                      type: object
+                      properties:
+                        status: { type: string, example: kicked }
       description: >
         Telegram resends every update that gets no 2xx answer, so every outcome
         a retry cannot change returns 200. Other update types and unsupported
@@ -64,7 +82,10 @@ paths:
         answer it, and the seller sees the outcome (processed, no seller link,
         no permission, order not found, order already changed). The bot of a
         store has its own secret. It answers /start in a private chat with
-        sendMessage and a button that opens the store.
+        sendMessage and a button that opens the store. With BUYER_CHAT, a
+        private message or a chat button selects a store and an order of the
+        sender. Without a certain destination, the bot asks the buyer. Above
+        20 updates of one sender in a minute, the bot gives no answer.
       responses:
         '200':
           description: Handled, ignored or previously processed for this bot
@@ -79,4 +100,5 @@ paths:
                   text: { type: string }
         '400': { description: Malformed JSON or missing update_id }
         '401': { description: Unknown bot or invalid secret }
+        '429': { description: Too many parallel requests. Telegram sends the update again }
         '500': { description: Retry after database failure }
