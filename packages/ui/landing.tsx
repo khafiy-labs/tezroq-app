@@ -1,15 +1,18 @@
 import { Link } from "@tanstack/react-router";
 import {
+	ArrowUpRight,
 	ChartLine,
+	Check,
 	ClipboardList,
 	type LucideIcon,
 	Plus,
+	ShoppingBag,
 	Users,
 	Warehouse,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import collection from "./assets/forma.webp?url";
 import logoLight from "./assets/tijoratchi-wordmark-primary.svg";
-import logo from "./assets/tijoratchi-wordmark-reverse.svg";
 import { cn } from "./cn";
 import { initials } from "./format";
 
@@ -23,61 +26,15 @@ const colors: { name: Text; hex: string; on: string }[] = [
 	{ name: ["Binafsha", "Фиолетовый"], hex: "#6b3fd4", on: "#ffffff" },
 	{ name: ["Sariq", "Жёлтый"], hex: "#f5b81f", on: "#15161a" },
 ];
-const goods: {
-	name: Text;
-	price: string;
-	ground: string;
-	/** Path and fill of each part of the drawing. */
-	parts: [string, string][];
-}[] = [
+const goods: { name: Text; price: string; position: string }[] = [
 	{
-		name: ["Paxta futbolka", "Хлопковая футболка"],
+		name: ["Paxta futbolka", "Футболка"],
 		price: "120 000",
-		ground: "#dfe6ee",
-		parts: [
-			[
-				"M70 45 40 60 24 96 48 107 56 92v68h88V92l8 15 24-11-16-36-30-15c-8 15-52 15-60 0Z",
-				"#2b2f3a",
-			],
-			["M70 45c8 15 52 15 60 0l-8-3c-8 10-36 10-44 0Z", "#454b5a"],
-		],
+		position: "left top",
 	},
-	{
-		name: ["Yugurish krossovkasi", "Беговые кроссовки"],
-		price: "480 000",
-		ground: "#f3dfd6",
-		parts: [
-			[
-				"M28 128V90c12 9 27 7 33-7l36 21c16 12 44 10 64 18 12 4 16 10 16 18H28Z",
-				"#e4572e",
-			],
-			["M24 138h154c2 12-4 18-14 18H36c-8 0-12-6-12-18Z", "#ffffff"],
-			["M84 97l-9 15 8 4 9-15ZM101 107l-9 15 8 4 9-15Z", "#ffffff"],
-		],
-	},
-	{
-		name: ["Kepka", "Кепка"],
-		price: "120 000",
-		ground: "#dcebe3",
-		parts: [
-			["M46 120c-2-44 26-66 58-66s50 26 48 66Z", "#1f6b4f"],
-			["M46 118h76c30 0 54 9 62 22-34-7-94-4-138-10Z", "#17523c"],
-			["M98 48h12v8H98Z", "#17523c"],
-		],
-	},
-	{
-		name: ["Shahar ryukzagi", "Городской рюкзак"],
-		price: "260 000",
-		ground: "#e6e0f0",
-		parts: [
-			[
-				"M84 44c0-24 32-24 32 0 20 3 30 14 30 36v70c0 9-5 14-14 14H68c-9 0-14-5-14-14V80c0-22 10-33 30-36Zm8-2h16c0-10-16-10-16 0Z",
-				"#5b4a8a",
-			],
-			["M68 112h64v34c0 4-3 6-6 6H74c-3 0-6-2-6-6Z", "#46386d"],
-			["M66 86h68v6H66Z", "#f5b81f"],
-		],
-	},
+	{ name: ["Krossovka", "Кроссовки"], price: "480 000", position: "right top" },
+	{ name: ["Kepka", "Кепка"], price: "120 000", position: "left bottom" },
+	{ name: ["Ryukzak", "Рюкзак"], price: "260 000", position: "right bottom" },
 ];
 const sections: [string, Text][] = [
 	["qadamlar", ["Qanday ishlaydi", "Как это работает"]],
@@ -161,11 +118,13 @@ const questions: [Text, Text][] = [
 	],
 ];
 
-const wide = "mx-auto w-full max-w-310 px-5 sm:px-8";
-const section = "py-18 sm:py-30";
-const title = "font-display text-3xl/[1.12] text-balance sm:text-[2.75rem]";
-const cardTitle = "font-display text-[1.625rem]/[1.12] text-balance";
-const card = "rounded-[1.75rem] p-6 sm:p-9";
+const wide = "mx-auto w-full max-w-324 px-5 sm:px-8";
+const section = "py-16 sm:py-24";
+const title =
+	"font-bold tracking-[-0.045em] text-3xl/[1.12] text-balance sm:text-[2.75rem]";
+const cardTitle =
+	"font-bold tracking-[-0.045em] text-[1.625rem]/[1.12] text-balance";
+const card = "rounded-3xl p-6 sm:p-9";
 const move = "transition-colors duration-300 motion-reduce:transition-none";
 // The page has fixed colors, so the focus ring does not follow the theme.
 const onDark = "[&_:focus-visible]:outline-orange-500";
@@ -175,9 +134,9 @@ function OpenStore({ children }: { children: ReactNode }) {
 	return (
 		<Link
 			to="/sign-in"
-			className="relative inline-flex min-h-15 items-center justify-center rounded-[1.125rem] bg-orange-500 px-8 font-bold text-gray-950 transition-[background-color,scale] hover:bg-orange-400 motion-safe:active:scale-97"
+			className="relative inline-flex min-h-14 items-center justify-center gap-4 rounded-full bg-orange-500 px-7 font-bold text-gray-950 transition-[background-color,scale] hover:bg-orange-400 motion-safe:active:scale-97"
 		>
-			{children}
+			{children} <ArrowUpRight aria-hidden="true" size={21} />
 		</Link>
 	);
 }
@@ -203,13 +162,18 @@ function Phone({
 					"Ваш магазин в Telegram: товары, цены и корзина",
 				][i]
 			}
-			className="relative h-160 w-85 max-w-full rounded-t-[3.25rem] bg-gray-800 px-2.5 pt-2.5 motion-safe:transition-[opacity,translate] motion-safe:duration-900 starting:translate-y-15 starting:opacity-0"
+			className="relative w-[74%] max-w-66 rotate-[7deg] rounded-[2.3rem] border-2 border-gray-600 bg-[#121212] p-1.5 shadow-[4px_2px_0_#242021,12px_16px_18px_#58180055,52px_48px_45px_#66190088] sm:w-66"
 		>
-			<div className="flex h-full flex-col gap-3.5 overflow-hidden rounded-t-[2.625rem] bg-gray-100 px-4 pt-6 text-sm/[1.35] text-gray-950">
-				<div className="flex items-center gap-3">
+			<div className="rounded-[1.85rem] bg-white px-3 pb-3 pt-2 text-[11px]/tight text-gray-950">
+				<div className="relative mb-4 flex items-center justify-between px-2 text-[10px] font-bold">
+					9:41{" "}
+					<span className="absolute left-1/2 h-4 w-17 -translate-x-1/2 rounded-full bg-black" />
+					<span className="h-2 w-4 rounded-sm border border-white bg-black ring-1 ring-black" />
+				</div>
+				<div className="mb-3 flex items-center gap-2">
 					<div
 						className={cn(
-							"grid size-13.5 shrink-0 place-items-center rounded-[1.0625rem] text-lg font-bold",
+							"grid size-9 shrink-0 place-items-center rounded-xl text-sm font-bold",
 							move,
 						)}
 						style={paint}
@@ -217,54 +181,44 @@ function Phone({
 						{initials(name)}
 					</div>
 					<div className="min-w-0">
-						<div className="text-lg/[1.2] font-bold wrap-anywhere">{name}</div>
+						<div className="truncate text-base font-bold tracking-tight">
+							{name}
+						</div>
 						<div className="text-gray-600">
 							{["4 ta mahsulot", "4 товара"][i]}
 						</div>
 					</div>
 				</div>
-				<div className="flex gap-1.5 font-semibold">
-					<span className={cn("rounded-xl px-3.5 py-2.25", move)} style={paint}>
-						{["Hammasi", "Все товары"][i]}
-					</span>
-					<span className="rounded-xl bg-white px-3.5 py-2.25">
-						{["Kiyim", "Одежда"][i]}
-					</span>
-				</div>
-				<div className="grid grid-cols-2 gap-x-2.5 gap-y-3.5">
+				<div className="grid grid-cols-2 gap-x-2 gap-y-3">
 					{goods.map((item) => (
-						<div key={item.name[0]} className="flex min-w-0 flex-col gap-1.5">
+						<div key={item.name[0]}>
 							<div
-								className="aspect-[1/1.1] overflow-hidden rounded-[1.125rem]"
-								style={{ background: item.ground }}
-							>
-								<svg
-									aria-hidden="true"
-									viewBox="0 0 200 200"
-									className="size-full"
-								>
-									{item.parts.map(([d, fill]) => (
-										<path key={d} d={d} fill={fill} />
-									))}
-								</svg>
-							</div>
+								className="mb-1.5 aspect-square rounded-xl bg-size-[200%_200%]"
+								style={{
+									backgroundImage: `url(${collection})`,
+									backgroundPosition: item.position,
+								}}
+							/>
 							<div>{item.name[i]}</div>
-							<div className="text-[0.9375rem] font-bold">
+							<div className="mt-0.5 font-bold">
 								{item.price} {currency}
 							</div>
 						</div>
 					))}
 				</div>
-			</div>
-			<div
-				className={cn(
-					"absolute inset-x-5.5 bottom-5 flex h-14 items-center justify-between rounded-[1.125rem] px-5 text-base font-semibold shadow-[0_0_0_7px_#fff,0_14px_34px_rgb(21_22_26/0.3)]",
-					move,
-				)}
-				style={paint}
-			>
-				<span>{["Savatcha", "Корзина"][i]} · 2</span>
-				<span>240 000 {currency}</span>
+				<div
+					className={cn(
+						"mt-4 flex items-center justify-between rounded-xl px-2.5 py-3 font-bold",
+						move,
+					)}
+					style={paint}
+				>
+					<span className="flex items-center gap-1">
+						<ShoppingBag size={13} />
+						{["Savatcha", "Корзина"][i]} · 2
+					</span>
+					<span>240 000 {currency}</span>
+				</div>
 			</div>
 		</div>
 	);
@@ -285,22 +239,21 @@ export function Landing({
 	const t = (uz: string, rus: string) => (ru ? rus : uz);
 	const open = t("Do‘kon ochish", "Открыть магазин");
 	const quiet =
-		"inline-flex min-h-11.5 cursor-pointer items-center rounded-[0.875rem] px-4 font-semibold whitespace-nowrap transition-colors sm:px-5";
+		"inline-flex min-h-11.5 cursor-pointer items-center rounded-full px-4 font-semibold whitespace-nowrap transition-colors sm:px-5";
 	return (
-		<div className="min-h-dvh overflow-x-clip bg-white text-lg/[1.55] text-gray-950">
-			<div
-				className={cn(
-					"overflow-hidden bg-gray-950 pt-(--tg-safe-top) text-white",
-					onDark,
-				)}
-			>
+		<div className="min-h-dvh overflow-x-clip bg-[#fcfbf8] text-lg/[1.55] text-gray-950">
+			<div className={cn("pt-(--tg-safe-top)", onLight)}>
 				<header
 					className={cn(
 						wide,
-						"flex h-21 items-center justify-between gap-4 text-base",
+						"flex h-18 items-center justify-between gap-2 border-b border-gray-200 sm:h-22 text-base",
 					)}
 				>
-					<img src={logo} alt="Tijoratchi" className="h-auto w-33 sm:w-44" />
+					<img
+						src={logoLight}
+						alt="Tijoratchi"
+						className="h-auto w-33 sm:w-44"
+					/>
 					<nav
 						aria-label={t("Sahifa bo‘limlari", "Разделы страницы")}
 						className="hidden gap-9 font-medium lg:flex"
@@ -308,7 +261,7 @@ export function Landing({
 						{sections.map(([id, text]) => (
 							<a
 								key={id}
-								href={"#" + id}
+								href={`#${id}`}
 								className="underline-offset-5 hover:underline"
 							>
 								{text[i]}
@@ -320,17 +273,14 @@ export function Landing({
 							type="button"
 							lang={ru ? "uz-Latn" : "ru"}
 							aria-label={ru ? "O‘zbekcha" : "Русский"}
-							className={cn(quiet, "px-3 hover:bg-gray-800 sm:px-3")}
+							className={cn(quiet, "px-3 hover:bg-gray-100 sm:px-3")}
 							onClick={() => setLang(ru ? "uz-Latn" : "ru")}
 						>
 							{ru ? "UZ" : "RU"}
 						</button>
 						<Link
 							to="/sign-in"
-							className={cn(
-								quiet,
-								"max-sm:bg-gray-800 hover:bg-gray-800 max-sm:hover:bg-gray-700",
-							)}
+							className={cn(quiet, "max-sm:bg-gray-100 hover:bg-gray-100")}
 						>
 							{t("Kirish", "Войти")}
 						</Link>
@@ -338,7 +288,7 @@ export function Landing({
 							to="/sign-in"
 							className={cn(
 								quiet,
-								"bg-gray-800 hover:bg-gray-700 max-sm:hidden",
+								"bg-gray-950 text-white hover:bg-gray-800 max-sm:hidden sm:px-6",
 							)}
 						>
 							{open}
@@ -348,41 +298,47 @@ export function Landing({
 				<main
 					className={cn(
 						wide,
-						"grid items-start gap-12 pt-11 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-14 lg:pt-16",
+						"grid grid-cols-1 items-stretch gap-6 py-10 sm:py-14 md:grid-cols-2 md:gap-7 lg:gap-12",
 					)}
 				>
-					<div className="flex min-w-0 flex-col items-start gap-6">
-						<h1 className="font-display text-[2.375rem]/[1.12] text-balance sm:text-[3.625rem]">
+					<div className="flex min-w-0 flex-col items-start justify-center gap-6 max-md:contents md:py-8">
+						<h1 className="text-[clamp(2.25rem,10.4vw,4.5rem)]/[1.02] font-extrabold tracking-[-0.065em] text-balance md:text-[clamp(2.55rem,5.35vw,4.375rem)]">
 							{t(
 								"Do‘koningiz endi Telegramda",
 								"Ваш магазин теперь в Telegram",
 							)}
+							<span
+								aria-hidden="true"
+								className="ms-1 inline-block size-[0.14em] rounded-[20%] bg-orange-500"
+							/>
 						</h1>
-						<p className="max-w-125 text-xl text-gray-300">
+						<p className="max-w-120 text-lg text-gray-700 sm:text-xl">
 							{t(
-								"Dasturlashsiz o‘z internet-do‘koningizni oching. Xaridor havolani bosadi, tanlaydi va buyurtma beradi.",
-								"Откройте свой интернет-магазин без программирования. Покупатель нажимает на ссылку, выбирает и оформляет заказ.",
+								"Mahsulotlaringizni joylang, do‘kon havolasini ulashing va buyurtmalarni bir joyda boshqaring.",
+								"Добавьте товары, поделитесь ссылкой на магазин и управляйте заказами в одном месте.",
 							)}
 						</p>
-						<OpenStore>{open}</OpenStore>
-						<div className="mt-2 flex w-full max-w-125 flex-col gap-4.5 border-t border-gray-700 pt-7 sm:mt-7 lg:mb-16">
-							<label className="grid gap-2 text-base font-semibold">
+						<div>
+							<OpenStore>{open}</OpenStore>
+						</div>
+						<div className="mt-3 grid min-w-0 w-full max-md:order-last max-md:mt-0 max-w-125 gap-3 border-t border-gray-200 pt-6">
+							<label className="grid min-w-0 gap-2 text-base font-semibold">
 								{t(
-									"Sinab ko‘ring: do‘koningiz nomini yozing",
-									"Попробуйте: введите название магазина",
+									"Sinab ko‘ring — do‘koningizga nom bering",
+									"Попробуйте — дайте название магазину",
 								)}
 								<input
 									type="text"
 									maxLength={28}
 									value={name}
 									onChange={(e) => setName(e.target.value)}
-									placeholder={t("Do‘koningiz nomi", "Название магазина")}
-									className="h-14 w-full rounded-2xl border-[1.5px] border-gray-500 bg-transparent px-4.5 text-lg font-normal text-white placeholder:text-gray-400"
+									placeholder="Forma"
+									className="h-12 min-w-0 rounded-xl border border-gray-300 bg-white px-4 font-normal text-gray-950 placeholder:text-gray-500"
 								/>
 							</label>
 							<fieldset
 								aria-label={t("Do‘kon rangi", "Цвет магазина")}
-								className="flex min-w-0 flex-wrap items-center gap-1 sm:gap-2"
+								className="flex min-w-0 flex-wrap items-center gap-1 lg:gap-2"
 							>
 								<span className="pe-2 text-base font-semibold">
 									{t("Rangi", "Цвет")}
@@ -393,11 +349,11 @@ export function Landing({
 										type="button"
 										aria-label={item.name[i]}
 										aria-pressed={item === color}
-										className="size-11.5 cursor-pointer rounded-[0.9375rem] border-2 border-transparent p-1 aria-pressed:border-white"
+										className="size-11.5 cursor-pointer rounded-full border-2 border-transparent p-1.5 aria-pressed:border-gray-950"
 										onClick={() => setColor(item)}
 									>
 										<span
-											className="block size-full rounded-[0.5625rem]"
+											className="block size-full rounded-full"
 											style={{ background: item.hex }}
 										/>
 									</button>
@@ -405,22 +361,24 @@ export function Landing({
 							</fieldset>
 						</div>
 					</div>
-					<div className="relative flex min-w-0 justify-center self-end">
-						<svg
+					<div className="relative isolate flex min-w-0 items-center justify-center overflow-hidden rounded-3xl bg-[linear-gradient(125deg,#ff884c,#f45418_48%,#aa2a08)] pt-10 pb-21 sm:pt-14 sm:pb-24">
+						<div
 							aria-hidden="true"
-							viewBox="-34.2 -244 492.1 244"
-							className="absolute bottom-10 -left-22.5 h-auto w-180 max-w-none motion-safe:transition-[opacity,translate] motion-safe:duration-1000 starting:translate-x-30 starting:opacity-0"
-						>
-							<path
-								d="M457.88 -244C457.88 -97.6 353.08 0 195.88 0H9.83C-14.47 0 -34.17 -19.7 -34.17 -44V-92C-34.17 -116.3 -14.47 -136 9.83 -136H155.85C229.01 -136 273.85 -177.04 273.85 -244Z"
-								className="fill-orange-500"
-							/>
-						</svg>
-						<Phone
-							name={name.trim() || t("Sizning do‘koningiz", "Ваш магазин")}
-							color={color}
-							i={i}
+							className="absolute -bottom-1/4 -left-1/4 -z-10 h-2/5 w-[150%] -rotate-6 bg-[linear-gradient(110deg,#ffb078,#ff682c_55%,#b8310c)] shadow-[0_-1px_0_#ffffff66]"
 						/>
+						<Phone name={name.trim() || "Forma"} color={color} i={i} />
+						<div
+							aria-hidden="true"
+							className="absolute right-4 bottom-4 flex items-center gap-3 rounded-2xl bg-white px-4 py-3 text-sm shadow-xl sm:right-[5%] sm:bottom-6"
+						>
+							<Check className="size-8 rounded-full bg-emerald-700 p-1.5 text-white" />
+							<div>
+								<div className="font-bold">
+									{t("Yangi buyurtma", "Новый заказ")}
+								</div>
+								<div className="text-gray-600">480 000 {t("so‘m", "сум")}</div>
+							</div>
+						</div>
 					</div>
 				</main>
 			</div>
@@ -432,19 +390,21 @@ export function Landing({
 				<h2 className={cn(title, "max-w-160")}>
 					{t("Uch qadamda savdoga tayyor", "Готов к продажам за три шага")}
 				</h2>
-				<ol className="grid gap-10 lg:grid-cols-3">
+				<ol className="grid gap-9 md:grid-cols-3">
 					{steps.map(([head, text], n) => (
 						<li
 							key={head[0]}
-							className="flex flex-col gap-3.5 border-t-3 border-gray-950 pt-6"
+							className="flex flex-col gap-3.5 border-t border-gray-300 pt-6"
 						>
 							<span
 								aria-hidden="true"
-								className="font-display text-[2.5rem]/none text-orange-500"
+								className="font-bold tracking-[-0.045em] text-[2.5rem]/none text-orange-500"
 							>
-								{n + 1}
+								0{n + 1}
 							</span>
-							<h3 className="font-display text-2xl/[1.12]">{head[i]}</h3>
+							<h3 className="font-bold tracking-[-0.045em] text-2xl/[1.12]">
+								{head[i]}
+							</h3>
 							<p className="text-gray-700">{text[i]}</p>
 						</li>
 					))}
@@ -553,7 +513,7 @@ export function Landing({
 						<div
 							className={cn(
 								card,
-								"flex flex-col justify-between gap-7 bg-orange-500 lg:col-span-5",
+								"flex flex-col justify-between gap-7 bg-[#ffdfcf] lg:col-span-5",
 							)}
 						>
 							<div className="flex flex-col gap-3">
@@ -677,7 +637,7 @@ export function Landing({
 							className="fill-orange-500"
 						/>
 					</svg>
-					<h2 className="relative max-w-140 font-display text-3xl/[1.12] text-balance sm:text-5xl/[1.12]">
+					<h2 className="relative max-w-140 font-bold tracking-[-0.045em] text-3xl/[1.12] text-balance sm:text-5xl/[1.12]">
 						{t("Do‘koningizni bugun oching", "Откройте свой магазин сегодня")}
 					</h2>
 					<p className="relative max-w-110 text-xl text-gray-300">

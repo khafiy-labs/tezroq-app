@@ -303,7 +303,7 @@ for (const [width, theme] of [
 		await page.screenshot({ path: info.outputPath("sign-in.png") });
 	});
 
-for (const width of [1440, 768, 360])
+for (const width of [1440, 1024, 768, 390, 360])
 	test(`a visitor sees the public page at ${width}`, async ({ page }, info) => {
 		const errors: string[] = [];
 		page.on("pageerror", (e) => errors.push(e.message));
@@ -316,6 +316,10 @@ for (const width of [1440, 768, 360])
 		await expect(title).toHaveText("Do‘koningiz endi Telegramda");
 		await expect(page).toHaveTitle("Tijoratchi: Telegramdagi do‘koningiz");
 		await expect(page.locator("[data-loader]")).toBeHidden();
+		await expect(page.getByRole("img", { name: /Telegramdagi/ })).toContainText(
+			"Forma",
+		);
+		await page.screenshot({ path: info.outputPath("hero.png") });
 		await page.getByLabel(/^Sinab ko‘ring/).fill("Atlas Moda");
 		const phone = page.getByRole("img", { name: /Telegramdagi ko‘rinishi/ });
 		await expect(phone).toContainText("Atlas Moda");
@@ -336,6 +340,20 @@ for (const width of [1440, 768, 360])
 		});
 		await page.getByRole("button", { name: "Русский" }).first().click();
 		await expect(title).toHaveText("Ваш магазин теперь в Telegram");
+		await expect(page.getByRole("button", { name: "Зелёный" })).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
+		await expect(page.getByRole("img", { name: /Ваш магазин/ })).toContainText(
+			"Atlas Moda",
+		);
+		await page.getByLabel(/^Попробуйте/).fill("   ");
+		await expect(page.getByRole("img", { name: /Ваш магазин/ })).toContainText(
+			"Forma",
+		);
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth),
+		).toBe(width);
 		await page.getByRole("link", { name: "Открыть магазин" }).last().click();
 		await expect(page).toHaveURL(`${origin}/admin/sign-in`);
 		await expect(page.getByLabel("Электронная почта")).toBeVisible();
