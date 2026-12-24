@@ -12,7 +12,7 @@ import {
 	useLocation,
 } from "@tanstack/react-router";
 import { Logo } from "@tezroq/ui/brand";
-import { Button, buttonVariants } from "@tezroq/ui/button";
+import { Button, buttonVariants, LanguageButton } from "@tezroq/ui/button";
 import { cn } from "@tezroq/ui/cn";
 import { NavIcon, SidebarIcon } from "@tezroq/ui/icons";
 import { ApiError, useSignedOut } from "@tezroq/ui/session";
@@ -195,18 +195,13 @@ function Shell() {
 							</div>
 							{gate.data && (
 								<div className="flex shrink-0 items-center gap-1.5">
-									<Button
-										variant="secondary"
-										className="min-h-(--size-tap) px-2.5"
-										onClick={() => {
+									<LanguageButton
+										ru={ru}
+										onToggle={() => {
 											setRu(!ru);
 											keep("lang", ru ? "uz-Latn" : "ru");
 										}}
-										aria-label={ru ? "O‘zbekcha" : "Русский"}
-									>
-										<NavIcon name="globe" className="hidden size-4 sm:block" />
-										<span>{ru ? "UZ" : "RU"}</span>
-									</Button>
+									/>
 									<Button
 										variant="secondary"
 										aria-pressed={dark}

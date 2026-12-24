@@ -368,6 +368,30 @@ paths:
                   orders: {type: boolean}
                   finance: {type: boolean}
                   stock: {type: boolean}
+                  trend:
+                    type: array
+                    description: Up to 30 calendar days in the store time zone, newest first, including zero-activity days. Financial fields are omitted without store-wide finance.read; orders is omitted without store-wide order.read. Monetary amounts use the same handover and receipt journal entries as the KPI cards. Empty when neither permission is available.
+                    maxItems: 30
+                    items:
+                      type: object
+                      required: [day]
+                      properties:
+                        day: {type: string, format: date}
+                        sales_minor: {type: string, description: 'Recognized handovers, in minor units'}
+                        receipts_minor: {type: string, description: 'Gross receipts, in minor units'}
+                        orders: {type: string, description: Count of newly created orders}
+                  trend_before:
+                    type: array
+                    description: The 30 days before trend, with the same order, fields and permissions.
+                    maxItems: 30
+                    items:
+                      type: object
+                      required: [day]
+                      properties:
+                        day: {type: string, format: date}
+                        sales_minor: {type: string, description: 'Recognized handovers, in minor units'}
+                        receipts_minor: {type: string, description: 'Gross receipts, in minor units'}
+                        orders: {type: string, description: Count of newly created orders}
                   actions:
                     type: object
                     description: Permissions of the member with their scope. The API rechecks on use.
@@ -397,16 +421,6 @@ paths:
                         Total: {type: string, description: 'Order total of a tasks row. Empty for the others'}
                         Created: {type: [string, 'null'], format: date-time, description: Order time of a tasks row}
                         Customer: {type: string, description: 'Customer of a tasks row. It needs store-wide customer.read'}
-                  trend:
-                    type: array
-                    description: The last 60 days in the store time zone, oldest first. A hidden group has zeros.
-                    items:
-                      type: object
-                      properties:
-                        day: {type: string, format: date}
-                        sales_minor: {type: string}
-                        receipts_minor: {type: string}
-                        orders: {type: integer, description: New orders}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {description: STORE_NOT_FOUND (not the active store)}

@@ -117,6 +117,12 @@ func checkStaff(t *testing.T, p *pgxpool.Pool, url string) {
 	for _, u := range []string{"multi", "atlas", "admin", "seller", "courier"} {
 		expect("POST", "/api/v1/session/store", u, switchBody, 200, "")
 	}
+	for _, role := range []string{"seller", "courier"} {
+		out := expect("GET", "/api/v1/stores/"+seedChil+"/dashboard", role, "", 200, "")
+		if out["orders"] != false || out["finance"] != false || len(out["trend"].([]any)) != 0 {
+			t.Fatalf("restricted member %s received store-wide trend", role)
+		}
+	}
 	d1, d2 := seedBranches[seedChil][0], seedBranches[seedChil][1]
 
 	// T01: the dashboard refresh endpoint must deny foreign requests even

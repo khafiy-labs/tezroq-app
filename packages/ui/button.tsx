@@ -1,6 +1,7 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import type { ComponentProps } from "react";
 import { cn } from "./cn";
+import { NavIcon } from "./icons";
 
 export const buttonVariants = cva(
 	"inline-flex items-center justify-center gap-2 rounded-sm border border-transparent px-4 whitespace-nowrap transition-[background-color,border-color,color,box-shadow,scale] duration-200 ease-out motion-safe:enabled:active:scale-[0.98] motion-reduce:transition-none disabled:cursor-not-allowed disabled:bg-disabled disabled:text-on-disabled aria-busy:cursor-progress",
@@ -43,5 +44,29 @@ export function Button({
 			className={cn(buttonVariants({ variant, size }), className)}
 			{...props}
 		/>
+	);
+}
+
+/** Same compact language control in the seller and platform panels. */
+export function LanguageButton({
+	ru,
+	onToggle,
+	id,
+}: {
+	ru: boolean;
+	onToggle: () => void;
+	id?: string;
+}) {
+	return (
+		<Button
+			id={id}
+			variant="secondary"
+			className="min-h-(--size-tap) px-2.5"
+			onClick={onToggle}
+			aria-label={ru ? "O‘zbekcha" : "Русский"}
+		>
+			<NavIcon name="globe" className="hidden size-4 sm:block" />
+			<span>{ru ? "UZ" : "RU"}</span>
+		</Button>
 	);
 }

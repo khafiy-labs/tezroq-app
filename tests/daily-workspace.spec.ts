@@ -42,10 +42,10 @@ const variant = (n: number, color: string, free: string) => ({
 	available: free,
 });
 const trend = Array.from({ length: 60 }, (_, i) => ({
-	day: new Date(Date.UTC(2026, 9, 26 + i)).toISOString().slice(0, 10),
+	day: new Date(Date.UTC(2026, 11, 24 - i)).toISOString().slice(0, 10),
 	sales_minor: "100000",
 	receipts_minor: "50000",
-	orders: 1,
+	orders: "1",
 }));
 const answers: Record<string, (params: URLSearchParams) => unknown> = {
 	"/dashboard": () => ({
@@ -72,7 +72,8 @@ const answers: Record<string, (params: URLSearchParams) => unknown> = {
 			},
 			{ Kind: "handover", ID: id(2), OrderID: id(2), Value: "700000", Day: 0 },
 		],
-		trend,
+		trend: trend.slice(0, 30),
+		trend_before: trend.slice(30),
 		orders: true,
 		finance: true,
 		stock: true,
@@ -199,13 +200,16 @@ const answers: Record<string, (params: URLSearchParams) => unknown> = {
 		receipts_minor: "500000",
 		refunds_minor: "0",
 		expenses_minor: "20050",
-		days: trend.slice(-7).map(({ day, sales_minor, receipts_minor }) => ({
-			day,
-			sales_minor,
-			receipts_minor,
-			refunds_minor: "0",
-			expenses_minor: "0",
-		})),
+		days: trend
+			.slice(0, 7)
+			.reverse()
+			.map(({ day, sales_minor, receipts_minor }) => ({
+				day,
+				sales_minor,
+				receipts_minor,
+				refunds_minor: "0",
+				expenses_minor: "0",
+			})),
 		customers: [
 			{ id: id(90), name: "Dilnoza", orders: 2, sales_minor: "700000" },
 		],
@@ -372,13 +376,18 @@ test("the main page has periods, urgent orders and low stock", async ({
 		main.getByRole("heading", { name: /Kam qoldiq/ }),
 	).toBeInViewport();
 	await expect(main).toContainText("Asosiy ombor");
-	const sales = main.getByRole("button", { name: /Savdo/ });
+	const period = main.getByRole("group", { name: "Davr" }).first();
+	const sales = main.getByRole("button", {
+		name: /Savdo.*Kecha|Savdo.*Oldingi/,
+	});
 	await expect(sales).toContainText("7 000");
-	await main.getByRole("button", { name: "30 kun" }).click();
+	await period.getByRole("button", { name: "30 kun" }).click();
 	await expect(sales).toContainText("30 000");
-	await main.getByRole("button", { name: "7 kun" }).click();
+	await period.getByRole("button", { name: "7 kun" }).click();
 	await expect(sales).toContainText("Oldingi 7 kun");
-	await expect(main.getByRole("img", { name: /Savdo/ })).toBeVisible();
+	await expect(
+		main.getByRole("figure", { name: "Do‘kon dinamikasi" }),
+	).toBeVisible();
 });
 
 test("the stock groups variants and filters what ran out", async ({ page }) => {

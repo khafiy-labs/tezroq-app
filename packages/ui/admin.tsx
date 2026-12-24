@@ -1,9 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { buttonVariants } from "./button";
-import { DayBars } from "./charts";
 import { cn } from "./cn";
 import { StatusBadge, toneOf } from "./components";
+import { DashboardTrend, type TrendDay } from "./dashboard-trend";
 import { moneyText } from "./format";
 import { NavIcon } from "./icons";
 import { dateTime, Segments } from "./list";
@@ -198,20 +198,16 @@ type Item = {
 	Created?: string | null;
 	Customer?: string;
 };
-type TrendDay = {
-	day: string;
-	sales_minor: string;
-	receipts_minor: string;
-	orders: number;
-};
 export type Snapshot = {
 	items: Item[];
-	/** The last 60 days, oldest first. */
-	trend?: TrendDay[];
 	orders: boolean;
 	finance: boolean;
 	stock: boolean;
 	currency: string;
+	/** The last 30 days, newest first. */
+	trend?: TrendDay[];
+	/** The 30 days before them. */
+	trend_before?: TrendDay[];
 	actions: Record<string, string>;
 };
 /** Rows of a list on the first screen. The page behind its link has all of them. */
@@ -270,6 +266,7 @@ export function Overview({
 	const i = ru ? 1 : 0;
 	const days = Number(period);
 	const trend = data.trend ?? [];
+	const history = [...trend, ...(data.trend_before ?? [])];
 	const keys = (
 		[
 			["handover", data.finance],
@@ -286,8 +283,10 @@ export function Overview({
 		values.reduce((total, value) => total + BigInt(value), 0n);
 	const dayValue = (key: Key, row: TrendDay) =>
 		key === "new"
-			? BigInt(row.orders)
-			: BigInt(key === "receipt" ? row.receipts_minor : row.sales_minor);
+			? BigInt(row.orders ?? "0")
+			: BigInt(
+					(key === "receipt" ? row.receipts_minor : row.sales_minor) ?? "0",
+				);
 	/** The value of the period, or of the one before it. */
 	function amount(key: Key, before = false) {
 		if (key === "due") return sum(rows(key).map((row) => row.Value));
@@ -297,8 +296,8 @@ export function Overview({
 				? BigInt(found.length)
 				: sum(found.map((row) => row.Value));
 		}
-		return trend
-			.slice(-days * (before ? 2 : 1), before ? -days : undefined)
+		return history
+			.slice(before ? days : 0, before ? days * 2 : days)
 			.reduce((total, row) => total + dayValue(key, row), 0n);
 	}
 	const currency =
@@ -331,10 +330,8 @@ export function Overview({
 	}
 	const tasks = rows("tasks");
 	const low = rows("low");
-	const detailed = keys.includes(filter);
-	const now = amount(filter);
-	const last = amount(filter, true);
-	const peak = now > last ? now : last;
+	// The rows cover two days, so a longer period has only its totals.
+	const detail = keys.includes(filter) && (filter === "due" || days === 1);
 	const list = rows(filter);
 	return (
 		<section className="grid gap-4">
@@ -456,54 +453,25 @@ export function Overview({
 					)}
 				</div>
 			)}
-			{detailed && (
-				<div className="grid items-start gap-4 lg:auto-cols-fr lg:grid-flow-col">
-					{filter !== "due" && (days > 1 || peak > 0n) && (
-						<figure className="m-0 grid min-w-0 gap-4 rounded-md border border-divider bg-panel p-4 shadow-card">
-							<figcaption className="type-heading text-ink">
-								{metrics[filter][i]}
-							</figcaption>
-							{days > 1 ? (
-								<DayBars
-									ru={ru}
-									label={metrics[filter][i]}
-									bars={trend.slice(-days).map((row) => ({
-										day: row.day,
-										value: dayValue(filter, row),
-									}))}
-									format={(value) => total(filter, value)}
-								/>
-							) : (
-								[
-									[ru ? "Сегодня" : "Bugun", now, "bg-accent"] as const,
-									[previous, last, "bg-muted/55"] as const,
-								].map(([label, value, color]) => (
-									<div key={label}>
-										<div className="mb-2 flex flex-wrap justify-between gap-2 type-small">
-											<span className="text-muted">{label}</span>
-											<strong className="tabular-nums">
-												{total(filter, value)}
-											</strong>
-										</div>
-										<div
-											aria-hidden="true"
-											className="h-2.5 overflow-hidden rounded-full bg-panel-sunken"
-										>
-											<div
-												className={"h-full rounded-full " + color}
-												style={{
-													width:
-														Math.max(0, Number((value * 1000n) / peak) / 10) +
-														"%",
-												}}
-											/>
-										</div>
-									</div>
-								))
-							)}
-						</figure>
+			{(trend.length > 0 || detail) && (
+				<div
+					className={cn(
+						"grid min-w-0 items-start gap-4",
+						trend.length > 0 &&
+							detail &&
+							"xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]",
 					)}
-					{(filter === "due" || days === 1) && (
+				>
+					{trend.length > 0 && (
+						<DashboardTrend
+							trend={trend}
+							finance={data.finance}
+							orders={data.orders}
+							ru={ru}
+							currency={currency}
+						/>
+					)}
+					{detail && (
 						<section
 							aria-live="polite"
 							className="min-w-0 rounded-md border border-divider bg-panel p-4 shadow-card"

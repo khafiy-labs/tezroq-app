@@ -491,7 +491,20 @@ WITH journal AS (
  SELECT *, (created_at AT TIME ZONE $3::text)::date AS day
  FROM tezroq.journal_entries WHERE organization_id=$1 AND store_id=$2 AND currency=$4 AND $6
 ), dates AS (SELECT (now() AT TIME ZONE $3::text)::date AS today),
-items AS (
+calendar AS (
+ SELECT today-n AS day,n AS age FROM dates CROSS JOIN generate_series(0,59) AS g(n)
+ WHERE $5 OR $6
+), history_money AS (
+ SELECT day,sum(amount_minor) FILTER (WHERE kind='handover') AS sales,
+ sum(amount_minor) FILTER (WHERE kind='receipt') AS receipts
+ FROM journal CROSS JOIN dates WHERE kind IN ('handover','receipt') AND day BETWEEN today-59 AND today GROUP BY day
+), history_orders AS (
+ SELECT (created_at AT TIME ZONE $3::text)::date AS day,count(*) AS orders
+ FROM tezroq.order_history CROSS JOIN dates
+ WHERE organization_id=$1 AND store_id=$2 AND $5 AND version=1
+ AND created_at >= ((today-59)::timestamp AT TIME ZONE $3::text)
+ AND created_at < ((today+1)::timestamp AT TIME ZONE $3::text) GROUP BY 1
+), items AS (
  SELECT id,status,total FROM tezroq.orders WHERE organization_id=$1 AND store_id=$2 AND $5 AND currency=$4 AND status NOT IN ('completed','cancelled')
 ), balances AS (
  SELECT order_id,sum(CASE WHEN kind='refund' THEN -amount_minor ELSE amount_minor END) paid
@@ -505,6 +518,13 @@ UNION ALL SELECT 'tasks',id::text,status,0,id,NULL,NULL FROM items WHERE status 
 UNION ALL SELECT 'due',id::text,(total-coalesce(paid,0))::text,0,id,NULL,NULL FROM items LEFT JOIN balances ON order_id=id WHERE $6 AND total>coalesce(paid,0)
 UNION ALL SELECT 'low',warehouse_id::text||' / '||variant_id::text,(on_hand-reserved)::text,0,NULL,warehouse_id,variant_id FROM tezroq.stock_balances
  WHERE organization_id=$1 AND store_id=$2 AND $7 AND on_hand-reserved<=1
+UNION ALL SELECT 'trend',c.day::text,jsonb_strip_nulls(jsonb_build_object(
+ 'day',c.day::text,
+ 'sales_minor',CASE WHEN $6 THEN coalesce(m.sales,0)::text END,
+ 'receipts_minor',CASE WHEN $6 THEN coalesce(m.receipts,0)::text END,
+ 'orders',CASE WHEN $5 THEN coalesce(o.orders,0)::text END
+ ))::text,c.age,NULL,NULL,NULL FROM calendar c
+ LEFT JOIN history_money m USING(day) LEFT JOIN history_orders o USING(day)
 )
 SELECT f.kind,f.id,f.value,f.day,coalesce(f.order_id::text,''),coalesce(p.id::text,''),
  concat_ws(' · ',p.name,(SELECT string_agg(o,', ' ORDER BY n) FROM unnest(v.combination) WITH ORDINALITY c(o,n) WHERE n%2=0)),
@@ -541,36 +561,23 @@ ORDER BY f.kind,f.day,p.name,made.created_at,f.id`, s.OrganizationID, s.StoreID,
 		if err != nil {
 			return nil, err
 		}
-		// The client compares a period with the one before it, so 30 days need 60.
-		rows, err = tx.Query(ctx, `
-WITH dates AS (SELECT (now() AT TIME ZONE $3::text)::date AS today),
-money AS (
- SELECT (created_at AT TIME ZONE $3::text)::date AS day,
- sum(amount_minor) FILTER (WHERE kind='handover') AS sales,sum(amount_minor) FILTER (WHERE kind='receipt') AS receipts
- FROM tezroq.journal_entries WHERE organization_id=$1 AND store_id=$2 AND currency=$4 AND $6
- AND kind IN ('handover','receipt') AND created_at>=now()-interval '62 days' GROUP BY 1
-), made AS (
- SELECT (created_at AT TIME ZONE $3::text)::date AS day,count(*)::int AS orders
- FROM tezroq.order_history WHERE organization_id=$1 AND store_id=$2 AND $5 AND version=1 AND created_at>=now()-interval '62 days' GROUP BY 1
-)
-SELECT d.day::date::text,coalesce(money.sales,0)::text,coalesce(money.receipts,0)::text,coalesce(made.orders,0)
-FROM dates CROSS JOIN LATERAL generate_series(today-59,today,interval '1 day') d(day)
-LEFT JOIN money ON money.day=d.day::date LEFT JOIN made ON made.day=d.day::date ORDER BY d.day`,
-			s.OrganizationID, s.StoreID, settings.TimeZone, settings.Currency, orders, finance)
-		if err != nil {
-			return nil, err
+		// The daily aggregates and contributing rows come from one statement,
+		// so the graph matches today's and yesterday's KPI cards even under writes.
+		// The client compares a period with the one before it, so it also gets the
+		// 30 days before the trend.
+		trend, before := make([]json.RawMessage, 0, 30), make([]json.RawMessage, 0, 30)
+		visibleItems := make([]item, 0, len(items))
+		for _, row := range items {
+			switch {
+			case row.Kind != "trend":
+				visibleItems = append(visibleItems, row)
+			case row.Day < 30:
+				trend = append(trend, json.RawMessage(row.Value))
+			default:
+				before = append(before, json.RawMessage(row.Value))
+			}
 		}
-		type trendDay struct {
-			Day      string `json:"day"`
-			Sales    string `json:"sales_minor"`
-			Receipts string `json:"receipts_minor"`
-			Orders   int    `json:"orders"`
-		}
-		trend, err := pgx.CollectRows(rows, pgx.RowToStructByPos[trendDay])
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"currency": settings.Currency, "items": items, "trend": trend, "orders": orders, "finance": finance, "stock": stock, "actions": m.Permissions}, nil
+		return map[string]any{"currency": settings.Currency, "items": visibleItems, "orders": orders, "finance": finance, "stock": stock, "actions": m.Permissions, "trend": trend, "trend_before": before}, nil
 	})
 }
 
