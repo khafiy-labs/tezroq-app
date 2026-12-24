@@ -1,9 +1,4 @@
 -- +goose Up
--- Narrow tenant/date indexes for the report period and handover source.
-CREATE INDEX report_inquiries_day ON tezroq.quotes(organization_id,store_id,created_at,id);
-CREATE INDEX report_order_created_day ON tezroq.order_history(organization_id,store_id,created_at,order_id) WHERE version=1;
-CREATE INDEX report_completed_day ON tezroq.order_history(organization_id,store_id,created_at,order_id) WHERE status='completed' AND previous_status='ready';
-CREATE INDEX report_pickup_handover_day ON tezroq.pickup_fulfillments(organization_id,store_id,handed_at,order_id) WHERE handed_at IS NOT NULL;
 -- One physical sale source, including legacy completed orders without pickup evidence.
 CREATE VIEW tezroq.order_handovers WITH (security_invoker=true) AS
 SELECT organization_id,store_id,order_id,handed_by AS actor_id,handed_at AS created_at
@@ -229,4 +224,3 @@ SELECT jsonb_build_object('day',business_day,'currency',(SELECT currency FROM bo
 $$;
 -- +goose StatementEnd
 DROP VIEW tezroq.order_handovers;
-DROP INDEX tezroq.report_pickup_handover_day,tezroq.report_completed_day,tezroq.report_order_created_day,tezroq.report_inquiries_day;

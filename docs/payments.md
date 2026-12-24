@@ -273,14 +273,14 @@ A new ready pickup order has an independent pickup fulfillment record with origi
 
 The handed_over transition records actual physical pickup, even if payment is still outstanding. It consumes the confirmed hold and writes a single handover stock movement in the same transaction as the pickup evidence and history. Repeat key returns the original success, any second handover is refused. Cancellation after handover is refused; a return will be handled separately. The order remains ready until the actual net receipts equal the full total and the explicit completion transition succeeds. Completion does not consume stock again. Legacy orders without a pickup record keep their previous behavior. KHA-148 reconciles the journal at physical handover; KHA-149/159 add separate physical return and delivery flows. Until integrated validation, no production release.
 
-Migration 083 creates pickup_fulfillments and narrowly scoped worker privileges. Down refuses populated pickup evidence. Old API/worker cannot enforce the independent handover gate: use a proven maintenance gate or roll forward.
+Migration 083 creates pickup_fulfillments and narrowly scoped worker privileges (its due index is created concurrently in 085). Down refuses populated pickup evidence. Old API/worker cannot enforce the independent handover gate: use a proven maintenance gate or roll forward.
 
 ### Cash recognition and reporting (KHA-148)
 
 - A confirmed cash receipt is immutable and attributed to the actor, order, currency and time. The original idempotency key replays the same receipt. A different key cannot reuse the same cashier reference; one receipt and one outbox event are written under the order lock.
 - Physical pickup recognizes the sale immediately. Prior receipts are advances; later receipts settle receivables. Completion cannot recognize the same sale twice. Existing completed non-pickup orders retain the legacy handover source. Refund accounting uses genuine physical handover, not solely the order status. Excess amounts remain subject to later reconciliation.
 - Daily/range reports distinguish actual handover sales, receipts, refunds, expenses, created order count/value, price requests, completed order count and immutable payment count. Counts and sums are tenant-local and use the store business day. The journal is reconciled against actual source rows; receipt and sale are not interchangeable.
-- Migration 084 adds the recognized handover view and report-period indexes, updates the journal and reporting functions. Down refuses when physical pickup accounting exists; no rollback may reclassify a recognized handover to a later date.
+- Migration 084 adds the recognized handover view and updates journal/reporting functions; 085 builds pickup and report-period indexes concurrently. The unreleased 083 index was moved to 085 to honor online DDL. Down refuses when physical pickup accounting exists; no rollback may reclassify a recognized handover to a later date.
 
 ### Rollback of migration 081
 

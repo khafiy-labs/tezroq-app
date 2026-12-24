@@ -17,8 +17,6 @@ CREATE TABLE tezroq.pickup_fulfillments (
 COMMENT ON TABLE tezroq.pickup_fulfillments IS 'Pickup ready deadline, operator overdue task and immutable physical handover';
 COMMENT ON COLUMN tezroq.pickup_fulfillments.duration_minutes IS 'Original agreed policy duration, not current store settings';
 COMMENT ON COLUMN tezroq.pickup_fulfillments.overdue_at IS 'An open operator task; a rescheduled/cancelled/handed order is not overdue';
-CREATE INDEX pickup_due ON tezroq.pickup_fulfillments(due_at,organization_id,store_id,order_id)
- WHERE handed_at IS NULL AND cancelled_at IS NULL AND overdue_at IS NULL;
 REVOKE ALL ON tezroq.pickup_fulfillments FROM PUBLIC,tezroq_api,tezroq_worker;
 GRANT SELECT,INSERT,UPDATE(agreed_at,due_at,overdue_at,handed_at,handed_by,cancelled_at) ON tezroq.pickup_fulfillments TO tezroq_api;
 GRANT SELECT(organization_id,store_id,order_id,due_at,overdue_at,handed_at,cancelled_at),UPDATE(overdue_at) ON tezroq.pickup_fulfillments TO tezroq_worker;
