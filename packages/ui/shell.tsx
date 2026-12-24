@@ -46,7 +46,7 @@ import { SignInPage } from "./sign-in";
 import { StoreBotPage } from "./store-bot";
 import { Design } from "./store-design";
 import { StorePage } from "./store-form";
-import { Failure, StorePanel, StoreSwitch } from "./stores";
+import { Failure, OwnStore, StorePanel, StoreSwitch } from "./stores";
 import { SupportBar, SuspendedNotice } from "./support";
 import { Workspace } from "./workspace";
 import "@tezroq/design-tokens/theme.css";
@@ -544,6 +544,7 @@ export function mount(
 												{language("menu-language")}
 											</div>
 										)}
+										{known && <OwnStore stores={known} lang={lang} />}
 										{known && (
 											<Account
 												ru={lang === "ru"}
