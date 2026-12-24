@@ -140,6 +140,7 @@ Two stores never share a profile, also when one company owns both. Profiles are 
 | Name and username | Signed Mini App data | The username changes with each login. The name is only a suggestion. |
 | Phone | Typed, or the own contact in the bot | With an order and **Keyingi buyurtma uchun saqlash** |
 | Addresses and recipients | Typed | With the same choice. The five last used of each |
+| Delivery point | Confirmed on the [map](maps.md) | With the address it belongs to |
 
 Without that choice, the contact stays only in the order. A saved value is never replaced by the Telegram name.
 The choice does not permit marketing messages.

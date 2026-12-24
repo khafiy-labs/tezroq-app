@@ -16,6 +16,7 @@ import { Button } from "./button";
 import { cn } from "./cn";
 import { Select, StatusBadge, toneOf } from "./components";
 import { Journal } from "./finance";
+import { DeliveryLink } from "./courier";
 import { CustomerLink } from "./customer";
 import { formatMoney } from "./format";
 import { NavIcon } from "./icons";
@@ -401,7 +402,16 @@ function Records({
 		if (k === "order_id") {
 			const id = String(row.order_id ?? (reserved ? "" : (row.id ?? "")));
 			if (!id) return "—";
-			if (!permissions.includes("order.read")) return "#" + id.slice(-8);
+			if (!permissions.includes("order.read"))
+				return page === "delivery" && row.mine === true ? (
+					<DeliveryLink
+						path={`stores/${encodeURIComponent(store?.store_id ?? "")}/deliveries`}
+						id={id}
+						ru={ru}
+					/>
+				) : (
+					"#" + id.slice(-8)
+				);
 			return (
 				<OrderLink
 					path={`stores/${encodeURIComponent(store?.store_id ?? "")}/orders`}

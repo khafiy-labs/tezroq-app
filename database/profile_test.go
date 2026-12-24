@@ -347,6 +347,164 @@ func checkProfiles(t *testing.T, dsn string) {
 		t.Fatalf("a refused order saved %+v", p)
 	}
 
+	// The confirmed point belongs to the order address and to a saved address.
+	guli := enter("7104", "")
+	const (
+		contactG = `"name":"Guli","phone":"901113344"`
+		pin      = `"location":{"lat":41.2856789012,"lng":69.2034,"source":"gps","accuracy":18.04,"confirmed":true}`
+		moved    = `"location":{"lat":39.654,"lng":66.9597,"source":"manual","confirmed":true}`
+		rough    = `"location":{"lat":40.1,"lng":67.8,"source":"gps","accuracy":900,"confirmed":true}`
+	)
+	deliver := func(address, point string) string {
+		if point != "" {
+			point = "," + point
+		}
+		return contactG + `,"delivery":{"address":"` + address + `"` + point + `}`
+	}
+	for _, bad := range []string{
+		`{"lat":41.2,"lng":69.2,"source":"manual"}`, `{"lat":0,"lng":0,"source":"manual","confirmed":true}`, `{"lat":91,"lng":69.2,"source":"manual","confirmed":true}`,
+		`{"lng":69.2,"source":"manual","confirmed":true}`, `{"lat":41.2,"lng":69.2,"source":"manual","accuracy":5,"confirmed":true}`,
+	} {
+		expect(guli, "POST", "shop/profil-a/checkout/preview", "", `{"lines":[{"variant_id":"`+variants["profil-a"]+`","quantity":"1"}],`+deliver("Uy", `"location":`+bad)+`}`, 422, "delivery.location")
+	}
+	for _, bad := range []string{`{"lat":1e999,"lng":69.2,"source":"manual","confirmed":true}`, `{"lat":41.2,"lng":69.2,"altitude":400,"source":"gps","confirmed":true}`} {
+		expect(guli, "POST", "shop/profil-a/checkout/preview", "", `{"lines":[{"variant_id":"`+variants["profil-a"]+`","quantity":"1"}],`+deliver("Uy", `"location":`+bad)+`}`, 400, "INVALID_JSON")
+	}
+	type place4 struct {
+		Status      string
+		Lat, Lng    *float64
+		Accuracy    *float64
+		Source      string
+		ConfirmedAt time.Time `json:"confirmed_at"`
+	}
+	at := func(c caller, path string) *place4 {
+		t.Helper()
+		var out struct{ Location *place4 }
+		must(json.Unmarshal([]byte(expect(c, "GET", path, "", "", 200)), &out))
+		return out.Location
+	}
+	saved := func() map[string]*place4 {
+		t.Helper()
+		var out struct {
+			Addresses, Recipients []struct {
+				Address  string
+				Location *place4
+			}
+		}
+		must(json.Unmarshal([]byte(expect(guli, "GET", "shop/profil-a/me/profile", "", "", 200)), &out))
+		all := map[string]*place4{}
+		for _, x := range append(out.Addresses, out.Recipients...) {
+			all[x.Address] = x.Location
+		}
+		return all
+	}
+	is := func(p *place4, status string, lat float64) {
+		t.Helper()
+		if p == nil || p.Status != status || (lat == 0) != (p.Lat == nil) || lat != 0 && *p.Lat != lat {
+			t.Fatalf("location %+v, want %s %v", p, status, lat)
+		}
+	}
+	mine := "shop/profil-a/me/orders/"
+	shopPath := "stores/" + shopA + "/"
+	boss, clerkA := caller{cookie: "profile-owner-profil-a"}, caller{cookie: "profile-clerk-profil-a"}
+	pinned := place(guli, "profil-a", deliver("Mavzu 1", pin))
+	is(at(guli, mine+pinned), "confirmed", 41.285679)
+	if p := at(guli, mine+pinned); *p.Accuracy != 18 || p.Source != "gps" || time.Since(p.ConfirmedAt) > time.Minute {
+		t.Fatalf("point %+v", p)
+	}
+	if len(saved()) != 0 {
+		t.Fatal("a point was saved without the choice")
+	}
+	is(at(guli, mine+place(guli, "profil-a", deliver("Mavzu 2", rough))), "approximate", 40.1)
+	is(at(guli, mine+place(guli, "profil-a", deliver("Mavzu 3", ""))), "unconfirmed", 0)
+	if at(guli, mine+place(guli, "profil-a", contactG)) != nil {
+		t.Fatal("a pickup has a delivery point")
+	}
+	// The profile keeps the point with the address. The other person has the own one.
+	place(guli, "profil-a", deliver("Mavzu 1", pin)+`,"save":true`)
+	place(guli, "profil-a", deliver("Mavzu 1", "")+`,"save":true`)
+	const other = `,"recipient":{"name":"Ona","phone":"901115566"},"save":true`
+	place(guli, "profil-a", deliver("Vodiy 7", moved)+other)
+	if all := saved(); len(all) != 2 || *all["Mavzu 1"].Lat != 41.285679 || *all["Vodiy 7"].Lat != 39.654 {
+		t.Fatalf("saved points %+v", all)
+	}
+	// Another address of the same person drops the old point.
+	place(guli, "profil-a", deliver("Vodiy 8", "")+other)
+	if all := saved(); all["Vodiy 8"] != nil || all["Mavzu 1"] == nil {
+		t.Fatalf("a stale point stays %+v", all)
+	}
+	if n := count(`SELECT count(*) FROM tezroq.buyers WHERE store_id=$1 AND telegram_id='7104'`, shopB); n != 0 {
+		t.Fatal("the profile left its store")
+	}
+
+	// Only the staff that sees customers and the assigned courier read the point.
+	is(at(boss, shopPath+"orders/"+pinned), "confirmed", 41.285679)
+	exec("UPDATE tezroq.memberships SET role='admin' WHERE user_id=$1", clerk)
+	is(at(clerkA, shopPath+"orders/"+pinned), "confirmed", 41.285679)
+	expect(caller{cookie: "profile-owner-profil-b"}, "GET", shopPath+"orders/"+pinned, "", "", 404)
+	expect(caller{cookie: "profile-owner-profil-b"}, "GET", "stores/"+shopB+"/orders/"+pinned, "", "", 404)
+	exec("UPDATE tezroq.memberships SET role='warehouse' WHERE user_id=$1", clerk)
+	if w := send(clerkA, "GET", shopPath+"orders/"+pinned, "", "", origin); w.Code == 200 && strings.Contains(w.Body.String(), "41.28") {
+		t.Fatal("the warehouse sees the coordinates")
+	}
+	exec("UPDATE tezroq.memberships SET role='courier' WHERE user_id=$1", clerk)
+	contactPath := shopPath + "deliveries/" + pinned + "/contact"
+	expect(clerkA, "GET", contactPath, "", "", 404)
+	change := func(action, key, body string, status int) {
+		t.Helper()
+		method := "PATCH"
+		if action == "transitions" {
+			method = "POST"
+		}
+		expect(boss, method, shopPath+"orders/"+pinned+"/"+action, key, body, status)
+	}
+	// A courier cannot read orders, so the assignment comes from the history.
+	exec("UPDATE tezroq.order_history SET assignee=$1 WHERE order_id=$2", clerk, pinned)
+	is(at(clerkA, contactPath), "confirmed", 41.285679)
+	if strings.Contains(expect(clerkA, "GET", shopPath+"deliveries", "", "", 200, pinned), "41.28") {
+		t.Fatal("the list contains the coordinates")
+	}
+	// A note, the same address and a repeated request keep the point.
+	change("transitions", "note", `{"expected_version":1,"reason":"x","note":"x"}`, 200)
+	change("address", "same", `{"expected_version":2,"address":"Mavzu 1","reason":"x"}`, 200)
+	is(at(clerkA, contactPath), "confirmed", 41.285679)
+	// A changed address without a new point is unconfirmed for the courier too.
+	change("address", "text", `{"expected_version":3,"address":"Mavzu 1, uy 5","reason":"x"}`, 200)
+	is(at(clerkA, contactPath), "unconfirmed", 0)
+	is(at(guli, mine+pinned), "unconfirmed", 0)
+	const again = `{"expected_version":4,"address":"Registon 1","reason":"x",` + moved + `}`
+	change("address", "point", again, 200)
+	change("address", "point", again, 200)
+	change("address", "point", strings.Replace(again, "39.654", "39.7", 1), 409)
+	change("address", "stale", again, 409)
+	change("address", "wrong", `{"expected_version":5,"address":"x","reason":"x","location":{"lat":0,"lng":0,"source":"manual","confirmed":true}}`, 422)
+	is(at(clerkA, contactPath), "confirmed", 39.654)
+	if n := count(`SELECT count(*) FROM tezroq.order_history WHERE order_id=$1`, pinned); n != 5 {
+		t.Fatalf("%d revisions", n)
+	}
+	if n := count(`SELECT count(*) FROM tezroq.orders WHERE id=$1 AND delivery_minor=100`, pinned); n != 1 {
+		t.Fatal("the point changed the delivery fee")
+	}
+	if all := saved(); *all["Mavzu 1"].Lat != 41.285679 {
+		t.Fatal("the order edit changed the profile")
+	}
+	// The database refuses a point that skipped the API.
+	for _, bad := range []string{`{}`, `{"lat":0,"lng":0,"source":"manual","confirmed_at":"x"}`, `{"lat":41,"lng":190,"source":"gps","confirmed_at":"x"}`} {
+		if _, err := admin.Exec(ctx, "UPDATE tezroq.order_history SET location=$1::jsonb WHERE order_id=$2 AND version=5", bad, pinned); err == nil {
+			t.Fatalf("the database kept %s", bad)
+		}
+	}
+	if n := count(`SELECT count(*) FROM tezroq.audit_log WHERE organization_id=$1 AND diff::text ~ '41[.]28|39[.]65'`, org) +
+		count(`SELECT count(*) FROM tezroq.outbox WHERE organization_id=$1 AND outbox::text ~ '41[.]28|39[.]65'`, org); n != 0 {
+		t.Fatal("the coordinates are in the audit or in an event")
+	}
+	expect(guli, "DELETE", "shop/profil-a/me/profile", "", "", 200)
+	is(at(guli, mine+pinned), "confirmed", 39.654)
+	if len(saved()) != 0 {
+		t.Fatal("deleted points stay")
+	}
+	exec("UPDATE tezroq.memberships SET role='seller' WHERE user_id=$1", clerk)
+
 	// The seller sees the profile of the own store only, without the Telegram ID.
 	seller, sellerB, staff := caller{cookie: "profile-owner-profil-a"}, caller{cookie: "profile-owner-profil-b"}, caller{cookie: "profile-clerk-profil-a"}
 	place(enter("7101", `,"first_name":"Ali","username":"ali_new"`), "profil-a", `"name":"Vaqtincha","phone":"901119999"`)
@@ -473,7 +631,7 @@ func TestProfileMigration(t *testing.T) {
 		exec("INSERT INTO tezroq.order_history(organization_id,store_id,order_id,version,actor_id,status,reason,created_at) VALUES ($1,$2,$2,1,$3,'pending','x',now()+$4*interval '1 second')", org, shop, user, i)
 		exec("INSERT INTO tezroq.customer_orders(organization_id,store_id,order_id,customer_id) SELECT $1,$2,$2,customer_id FROM tezroq.buyers", org, shop)
 	}
-	_, err = p.UpTo(ctx, 70)
+	_, err = p.UpTo(ctx, 71)
 	must(err)
 	state := func() string {
 		t.Helper()
@@ -507,6 +665,14 @@ func TestProfileMigration(t *testing.T) {
 		return execOK(tx.Exec(ctx, `WITH s AS (SELECT set_config('app.store_id',$2,true) v), c AS (INSERT INTO tezroq.customers(organization_id,display_name,source) SELECT $1::uuid,'old','telegram' FROM s WHERE v<>'' RETURNING id)
  INSERT INTO tezroq.buyers(organization_id,telegram_id,user_id,customer_id) SELECT $1::uuid,'43',$2::uuid,id FROM c`, org, shopA))
 	}))
+	// A confirmed point stops a rollback, and the refusal keeps the row security.
+	const point = `{"lat":41.3,"lng":69.2,"source":"manual","confirmed_at":"2026-12-24T10:00:00Z"}`
+	exec("UPDATE tezroq.order_history SET location=$1::jsonb WHERE order_id=$2", point, shopA)
+	if _, err = p.DownTo(ctx, 70); err == nil || !strings.Contains(err.Error(), "refusing to roll back confirmed delivery locations") {
+		t.Fatalf("unsafe Down: %v", err)
+	}
+	checkRowSecurity(t, pool)
+	exec("UPDATE tezroq.order_history SET location=NULL")
 	// An old order phone is not an opt-in, and an attempted rollback
 	// must preserve both store-scoped profiles and their order links.
 	if _, err = p.DownTo(ctx, 69); err == nil || !strings.Contains(err.Error(), "refusing to roll back populated buyer profiles") {

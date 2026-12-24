@@ -47,6 +47,16 @@ migrate:
 down:
 	docker compose -p $(COMPOSE_PROJECT) down
 
+# Extracts the map of Uzbekistan for local work and for a release (docs/maps.md).
+# MAP_BUILD is a daily build of maps.protomaps.com/builds. They stay online for some days.
+MAP_REGION ?= infra/uzbekistan.geojson
+MAP_ZOOM ?= 15
+.PHONY: maps
+maps:
+	@test -n "$(MAP_BUILD)" || { echo "Usage: make maps MAP_BUILD=YYYYMMDD"; exit 1; }
+	mkdir -p .local-maps
+	go run github.com/protomaps/go-pmtiles@v1.31.2 extract https://build.protomaps.com/$(MAP_BUILD).pmtiles .local-maps/uzbekistan.pmtiles --region=$(MAP_REGION) --maxzoom=$(MAP_ZOOM)
+
 .PHONY: build dependencies generate-check acceptance
 build:
 	pnpm exec vite build apps/admin

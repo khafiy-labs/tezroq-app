@@ -13,8 +13,9 @@ import { useEffect, useState } from "react";
 import { BuyerError, canOrder, type Shop } from "./buyer";
 import { Checkout } from "./checkout";
 import { Confirm } from "./confirm";
-import type { Profile } from "./profile";
 import { OrderHistory, OrderStatus } from "./order";
+import type { AddressPin } from "./point";
+import type { Profile } from "./profile";
 
 export type Line = {
 	id: string;
@@ -115,6 +116,8 @@ const emptyForm = {
 	delivery: false,
 	address: "",
 	zone: "",
+	/** The confirmed point on the map. The device never stores it. */
+	pin: null as AddressPin | null,
 	other: false,
 	recipient: "",
 	recipientPhone: "",
