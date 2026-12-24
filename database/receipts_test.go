@@ -299,6 +299,7 @@ func checkReceipts(t *testing.T, dsn string) {
 	}
 	call(first, "GET", history, "", "", 200, `"payment":{"method":"transfer","status":"pending_review"`)
 	sellerOrder := "stores/" + shop + "/orders/" + order
+	call(seller, "POST", sellerOrder+"/payments", "pending-manual", `{"amount_minor":"1000000","currency":"UZS","method":"bank","reference":"manual-pending","confirmed":true}`, 409)
 	call(seller, "POST", sellerOrder+"/transitions", "early", `{"expected_version":1,"status":"confirmed","reason":"ok"}`, 409)
 	var receipts int
 	must(admin.QueryRow(ctx, `SELECT count(*) FROM tezroq.payments WHERE store_id=$1`, shop).Scan(&receipts))
@@ -312,7 +313,31 @@ func checkReceipts(t *testing.T, dsn string) {
 	call(seller, "GET", path, "", "", 401)
 
 	// A refusal shows its reason and lets the buyer send a new attempt.
-	exec(`UPDATE tezroq.payment_attempts SET status='rejected',reason='Summa mos emas' WHERE id=$1`, attempt)
+	reviewPath := "stores/" + shop + "/payment-receipts"
+	call(first, "GET", reviewPath, "", "", 401)
+	const viewerID = "30000000-0000-4000-8000-0000000e2003"
+	exec(`INSERT INTO tezroq.users(id,email) VALUES($1,'chek-viewer@example.org')`, viewerID)
+	exec(`INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role) VALUES($1,$2,$3,'seller')`, org, shop, viewerID)
+	vh := sha256.Sum256([]byte("chek-viewer"))
+	exec(`INSERT INTO tezroq.sessions(digest,provider,external_id,organization_id,store_id) VALUES($1,'email','chek-viewer@example.org',$2,$3)`, vh[:], org, shop)
+	viewer := caller{cookie: "chek-viewer"}
+	call(viewer, "GET", reviewPath, "", "", 403)
+	call(viewer, "GET", reviewPath+"/"+attempt+"/image", "", "", 403)
+	call(viewer, "POST", reviewPath+"/"+attempt+"/review", "", `{"decision":"rejected","reason":"no"}`, 403)
+	call(seller, "GET", "stores/20000000-0000-4000-8000-000000000001/payment-receipts", "", "", 404)
+
+	call(seller, "GET", reviewPath, "", "", 200, attempt, `"pending":1`)
+	call(first, "GET", reviewPath+"/"+attempt+"/image", "", "", 401)
+	call(seller, "GET", reviewPath+"/"+attempt+"/image", "", "", 200, "private=1")
+	if w := send(seller, "GET", reviewPath+"/"+attempt+"/image", "", "application/json", origin, ""); w.Header().Get("Cache-Control") != "private, no-store" {
+		t.Fatal("seller's receipt is cacheable")
+	}
+	reject := `{"decision":"rejected","reason":"Summa mos emas"}`
+	call(seller, "POST", reviewPath+"/"+attempt+"/review", "", "{}", 422)
+	call(seller, "POST", reviewPath+"/"+attempt+"/review", "", reject, 200, `"status":"rejected"`)
+	call(seller, "POST", reviewPath+"/"+attempt+"/review", "", reject, 200, `"status":"rejected"`)
+	call(seller, "POST", reviewPath+"/"+attempt+"/review", "", `{"decision":"accepted","reference":"ABC"}`, 409)
+	call(seller, "GET", reviewPath, "", "", 200, `"pending":0`)
 	call(first, "GET", history+"/"+order, "", "", 200, `"status":"rejected"`, `"reason":"Summa mos emas"`)
 	check(upload(first, path, good), 409, "ATTEMPT_CLOSED")
 	next := start(first, order, "second", 201)
@@ -322,14 +347,53 @@ func checkReceipts(t *testing.T, dsn string) {
 	rest := start(first, order, "third", 201)
 	check(upload(first, receipt(order, rest), good), 201, `"amount_minor":"25000000"`)
 	check(upload(first, receipt(order, next), good), 409, "ATTEMPT_CLOSED")
+	// Both operators race to accept the same bank transaction. Only one ledger
+	// payment and one immutable review survive; retry returns the same decision.
+	const owner2 = "30000000-0000-4000-8000-0000000e2002"
+	exec(`INSERT INTO tezroq.users(id,email) VALUES($1,'chek2@example.org')`, owner2)
+	exec(`INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role) VALUES($1,$2,$3,'owner')`, org, shop, owner2)
+	hh := sha256.Sum256([]byte("chek-owner-2"))
+	exec(`INSERT INTO tezroq.sessions(digest,provider,external_id,organization_id,store_id) VALUES($1,'email','chek2@example.org',$2,$3)`, hh[:], org, shop)
+	seller2 := caller{cookie: "chek-owner-2"}
+	exec(`UPDATE tezroq.reservations SET expires_at=now()-interval '1 minute' WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, order)
+	accept := `{"decision":"accepted","reference":"BANK-2026"}`
+	// Reusing another known bank reference is refused even in different case.
+	call(seller, "POST", reviewPath+"/"+rest+"/review", "", `{"decision":"accepted","reference":"Part"}`, 409)
+	for _, operator := range []caller{seller, seller2} {
+		go func() {
+			replies <- send(operator, "POST", reviewPath+"/"+rest+"/review", "", "application/json", origin, accept)
+		}()
+	}
+	var paidID string
+	for range 2 {
+		response := check(<-replies, 200, `"status":"accepted"`, `"stock_review":true`)
+		id := response["payment_id"].(string)
+		if paidID != "" && paidID != id {
+			t.Fatal("duplicate payment")
+		}
+		paidID = id
+	}
+	var exact bool
+	must(admin.QueryRow(ctx, `SELECT (SELECT count(*) FROM tezroq.receipt_reviews WHERE attempt_id=$1 AND decision='accepted')=1 AND
+     (SELECT count(*) FROM tezroq.payments WHERE order_id=$2)=2 AND
+     (SELECT status='pending' AND stock_review_at IS NOT NULL FROM tezroq.orders WHERE id=$2)`, rest, order).Scan(&exact))
+	if !exact {
+		t.Fatal("wrong review, receipt or stock state")
+	}
+	call(first, "GET", history+"/"+order, "", "", 200, `"paid_minor":"45000000"`, `"status":"paid"`)
+	// A confirmed image cannot credit another attempt, even with a fresh reference.
+	check(upload(second, receipt(foreign, other), good), 201)
+	call(seller, "POST", reviewPath+"/"+other+"/review", "", `{"decision":"accepted","reference":"BANK-OTHER"}`, 409)
+	call(seller, "POST", reviewPath+"/"+other+"/review", "", `{"decision":"rejected","reason":"Takroriy chek"}`, 200)
+	call(seller, "GET", reviewPath, "", "", 200, `"pending":0`)
 
 	// A cancelled order takes no receipt, and a cash order has no attempt.
 	call(second, "POST", history+"/"+place(second, "cash", "cash")+"/payment-attempts", "cash", "{}", 409, "PAYMENT_METHOD_UNAVAILABLE")
-	call(seller, "POST", "stores/"+shop+"/orders/"+foreign+"/transitions", "stop", `{"expected_version":1,"status":"cancelled","reason":"yo‘q"}`, 200)
-	check(upload(second, receipt(foreign, other), good), 409, "ORDER_CLOSED")
+	call(seller, "POST", "stores/"+shop+"/orders/"+foreign+"/transitions", "stop", `{"expected_version":2,"status":"cancelled","reason":"yo‘q"}`, 200)
+	check(upload(second, receipt(foreign, other), good), 409, "ATTEMPT_CLOSED")
 
-	// The API role cannot write a reason or an amount.
-	for _, sql := range []string{`UPDATE tezroq.payment_attempts SET reason='x'`, `UPDATE tezroq.payment_attempts SET amount_minor=1`} {
+	// The API role cannot change the original amount or rewrite immutable review evidence.
+	for _, sql := range []string{`UPDATE tezroq.receipt_reviews SET reason='x'`, `UPDATE tezroq.payment_attempts SET amount_minor=1`} {
 		var refused *pgconn.PgError
 		if _, err = pool.Exec(ctx, sql); !errors.As(err, &refused) || refused.Code != "42501" {
 			t.Fatalf("%s: %v", sql, err)

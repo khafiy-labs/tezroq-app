@@ -187,11 +187,15 @@ export function useBackButton(visible: boolean, onBack: () => void) {
 }
 
 /** Shows Telegram's Settings item in the Mini App menu; it calls `onOpen`. */
-export function useSettingsButton(onOpen: () => void) {
+export function useSettingsButton(onOpen: () => void, visible = true) {
 	const latest = useLatest(onOpen);
 	useEffect(() => {
 		const button = webApp()?.SettingsButton;
 		if (!button) return;
+		if (!visible) {
+			button.hide();
+			return;
+		}
 		const click = () => latest.current();
 		button.onClick(click);
 		button.show();
@@ -199,7 +203,7 @@ export function useSettingsButton(onOpen: () => void) {
 			button.offClick(click);
 			button.hide();
 		};
-	}, [latest]);
+	}, [latest, visible]);
 }
 
 /**

@@ -38,10 +38,13 @@ type Manual struct {
 }
 
 func (r Recorder) Record(ctx context.Context, tx pgx.Tx, key string, m Manual) (string, error) {
-	if !m.Confirmed || (m.Method != "cash" && m.Method != "bank") {
+	if strings.HasPrefix(key, "receipt/") || !m.Confirmed || (m.Method != "cash" && m.Method != "bank") {
 		return "", ErrInvalid
 	}
-	return r.save(ctx, tx, key, m.Method, m.Reference, m.Amount)
+	if m.Method == "bank" {
+		m.Reference = strings.ToUpper(strings.TrimSpace(m.Reference))
+	}
+	return r.save(ctx, tx, key, m.Method, m.Reference, m.Amount, false)
 }
 
 // Fake uses the store UUID as merchant and a per-store sandbox secret.
@@ -68,12 +71,12 @@ func (f Fake) Callback(ctx context.Context, tx pgx.Tx, expected Amount, e Event,
 	if !f.valid(expected, e, sig) {
 		return "", ErrInvalid
 	}
-	return f.save(ctx, tx, e.Transaction, "fake", e.Transaction, e.Amount)
+	return f.save(ctx, tx, e.Transaction, "fake", e.Transaction, e.Amount, false)
 }
 func validRef(v string) bool {
 	return len(v) > 0 && len(v) <= 128 && strings.TrimSpace(v) == v && utf8.ValidString(v)
 }
-func (r Recorder) save(ctx context.Context, t pgx.Tx, key, method, source string, a Amount) (string, error) {
+func (r Recorder) save(ctx context.Context, t pgx.Tx, key, method, source string, a Amount, receiptReview bool) (string, error) {
 	if !validRef(key) || !validRef(source) || a.Minor <= 0 {
 		return "", ErrInvalid
 	}
@@ -98,14 +101,21 @@ func (r Recorder) save(ctx context.Context, t pgx.Tx, key, method, source string
 	if currency != a.Currency {
 		return "", ErrInvalid
 	}
+	// Serialize a bank reference across orders and actors. Older records may
+	// contain lowercase references; compare canonically without rewriting history.
+	if method == "bank" {
+		if _, err = t.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", shop+"/bank/"+source); err != nil {
+			return "", err
+		}
+	}
 	var id string
 	var same bool
-	err = t.QueryRow(ctx, `SELECT id,order_id=$4 AND amount_minor=$5 AND method=$6 AND source=$7
+	err = t.QueryRow(ctx, `SELECT id,order_id=$4 AND amount_minor=$5 AND method=$6 AND (source=$7 OR $6='bank' AND upper(source)=$7)
  FROM tezroq.payments WHERE organization_id=$1 AND store_id=$2 AND
  ((method='fake' AND $6='fake' AND source=$7) OR
  (method<>'fake' AND $6<>'fake' AND actor_id=$3 AND request_key=$8))`, org, shop, actor, a.Order, a.Minor, method, source, key).Scan(&id, &same)
 	if err == nil {
-		if !same {
+		if !same || receiptReview {
 			return "", ErrConflict
 		}
 		return id, nil
@@ -113,11 +123,30 @@ func (r Recorder) save(ctx context.Context, t pgx.Tx, key, method, source string
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
 	}
+	if method == "bank" {
+		var used bool
+		if err = t.QueryRow(ctx, "SELECT EXISTS(SELECT FROM tezroq.payments WHERE organization_id=$1 AND store_id=$2 AND method='bank' AND upper(source)=$3)", org, shop, source).Scan(&used); err != nil {
+			return "", err
+		}
+		if used {
+			return "", ErrConflict
+		}
+	}
 	// A replay above still returns the receipt recorded before the order closed.
 	// The order row lock keeps a concurrent transition from closing it mid-insert.
 	if status == "cancelled" || status == "completed" {
 		return "", ErrClosed
 	}
+	if !receiptReview && method != "fake" {
+		var pending bool
+		if err = t.QueryRow(ctx, `SELECT EXISTS(SELECT FROM tezroq.payment_attempts WHERE organization_id=$1 AND store_id=$2 AND order_id=$3 AND method='transfer' AND status='pending_review')`, org, shop, a.Order).Scan(&pending); err != nil {
+			return "", err
+		}
+		if pending {
+			return "", ErrConflict
+		}
+	}
+
 	err = t.QueryRow(ctx, `INSERT INTO tezroq.payments
  (organization_id,store_id,actor_id,order_id,amount_minor,method,source,request_key,currency)
  SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9

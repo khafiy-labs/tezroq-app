@@ -19,6 +19,7 @@ import { type Invitation, Invitations } from "./invitations";
 import { KpiCard } from "./order";
 import { OrderChat } from "./order-chat";
 import { isPaid, OrderPayment } from "./order-payment";
+import { ReceiptQueue } from "./receipt-review";
 import { useWarehouses } from "./product-stock";
 import { ApiError, request, type Store } from "./session";
 import {
@@ -183,6 +184,7 @@ type OrderDetail = {
 	status: string;
 	version: number;
 	required_advance_minor?: string;
+	payment?: { status: string; method?: string | null };
 	contact?: string;
 	recipient_name?: string;
 	recipient_phone?: string;
@@ -239,12 +241,22 @@ function OrderActions({
 	const unpaid = order.status === "ready" && !isPaid(order);
 	const advance = order.required_advance_minor ?? "0";
 	const needsAdvance = BigInt(advance) > BigInt(order.paid_minor);
+	const needsTransfer =
+		order.status === "pending" &&
+		["transfer", "click"].includes(order.payment?.method ?? "") &&
+		BigInt(order.paid_minor) <
+			(BigInt(advance) > 0n ? BigInt(advance) : BigInt(order.total_minor));
 	return (
 		<div className="grid gap-3">
 			{order.status === "pending" && needsAdvance && (
 				<p className="m-0 type-small text-muted">
 					{ru ? "Нужна предоплата: " : "Kerakli avans: "}
 					{display(advance, "required_advance_minor", order.currency, ru)}
+				</p>
+			)}
+			{needsTransfer && (
+				<p className="m-0 type-small text-muted">
+					{ru ? "Сначала подтвердите оплату." : "Avval to‘lovni tasdiqlang."}
 				</p>
 			)}
 			{unpaid && (
@@ -304,7 +316,7 @@ function OrderActions({
 			) : (
 				<div className="flex flex-wrap gap-2">
 					<Button
-						disabled={busy || unpaid}
+						disabled={busy || unpaid || needsTransfer}
 						onClick={() => void move(step[0], "Admin panel")}
 					>
 						{step[ru ? 2 : 1]}
@@ -515,6 +527,11 @@ export function Workspace({ page, t, ru, store, waiting }: Props) {
 	return (
 		<div className="grid min-w-0 gap-4">
 			<QueryClientProvider client={client}>
+				{page === "transactions" &&
+					store?.permissions?.includes("finance.record") &&
+					!waiting && (
+						<ReceiptQueue key={store.store_id} store={store.store_id} ru={ru} />
+					)}
 				<Records
 					page={page}
 					ru={ru}

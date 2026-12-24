@@ -10,6 +10,7 @@ type Balance = {
 	total_minor: string;
 	paid_minor: string;
 	required_advance_minor?: string;
+	payment?: { status: string; method?: string | null };
 };
 const closed = ["draft", "completed", "cancelled"];
 
@@ -61,6 +62,14 @@ export function OrderPayment({
 			);
 			return;
 		}
+		if (method === "bank" && !reference.trim()) {
+			setError(
+				ru
+					? "Введите номер банковской операции."
+					: "Bank tranzaksiya raqamini kiriting.",
+			);
+			return;
+		}
 		const input = JSON.stringify([minor, method, reference.trim()]);
 		if (sent.current.input !== input)
 			sent.current = { input, key: crypto.randomUUID() };
@@ -76,7 +85,7 @@ export function OrderPayment({
 					currency: "UZS",
 					method,
 					// The API needs a unique reference, and cash has no receipt number.
-					reference: (method === "bank" && reference.trim()) || key,
+					reference: method === "bank" ? reference.trim() : key,
 					confirmed: true,
 				}),
 			});
@@ -119,7 +128,15 @@ export function OrderPayment({
 					</div>
 				)}
 			</dl>
+			{order.payment?.status === "pending_review" && (
+				<p className="m-0 type-small text-muted">
+					{ru
+						? "Чек ожидает проверки в разделе транзакций."
+						: "Chek Tranzaksiyalar bo‘limida tekshiruvni kutmoqda."}
+				</p>
+			)}
 			{editable &&
+				order.payment?.status !== "pending_review" &&
 				left > 0n &&
 				!closed.includes(order.status) &&
 				(open ? (
@@ -161,9 +178,7 @@ export function OrderPayment({
 						{method === "bank" && (
 							<FormField
 								label={
-									ru
-										? "Номер платежа (необязательно)"
-										: "To‘lov raqami (ixtiyoriy)"
+									ru ? "Номер банковской операции" : "Bank tranzaksiya raqami"
 								}
 							>
 								{(props) => (
