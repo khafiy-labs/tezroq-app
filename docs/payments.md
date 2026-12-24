@@ -102,15 +102,79 @@ Members with `store.read` read the policy. A change and an activation need
 
 ### Opening of a store
 
-The server refuses to open a closed store that is not ready. The answer is 422
-`STORE_NOT_READY`, and `field` names what the store lacks:
+`tezroq.sales_states` holds what the owner decided. Each change adds a version.
+Only the owner has the permission `store.sales_manage`, so an administrator
+cannot open or close the store. The page is **Savdo holati** (`/sales`).
 
-| Field | The store needs |
+| State | New questions | New offers | New orders |
+|---|---|---|---|
+| `draft` | only testers of the bot | no | only tests |
+| `inquiries_only` | yes | no | no |
+| `live` | by the sales policy | in a quote store | in a direct store |
+| `paused` | no | no | no |
+
+- In each state the orders that exist continue: payment, receipt, handover and
+  refund. An open conversation and a question about an order continue too.
+- An offer without an answer cannot be accepted while the store is paused. Its
+  time does not get longer. The seller can still reject it.
+- A refused order gets 409 `STORE_CLOSED`. A refused offer gets 409
+  `OFFERS_CLOSED`. The rule is the same for buyers and employees.
+- A change waits for the orders in progress, so no order appears after a pause.
+- Nobody returns to `draft`. A store never opens by itself.
+
+`GET S/sales-state` also returns the readiness. Only the status `ready` means
+that a step works now. A missing step refuses the change with 422
+`STORE_NOT_READY`, and `error.fields` names each step.
+
+| Step | `inquiries_only` | `live` |
+|---|---|---|
+| `product`: a published product | yes | yes |
+| `sales_policy`: active terms without an issue | no | yes |
+| `bot`: the bot is connected and its webhook works | yes | yes |
+| `question_test`: a question came, and Telegram took the answer | yes | in a quote store |
+| `order_test`: a passed test order | no | in a direct store |
+
+A store that is older than the setup (migration 077) needs no tests. It can use
+the shared bot and the default terms. An open store with a broken service keeps
+its state, but `accepts` and the panel show what does not work.
+
+Without a version, the state comes from the settings: an open store is `live`,
+a store that never opened since its setup is `draft`, and another one is `paused`.
+
+### Sections of the menu
+
+These are three different settings:
+
+| Setting | Effect |
 |---|---|
-| `product` | a published product |
-| `sales_policy` | an active sales policy |
+| Hide in the menu | Only the menu changes. The page opens, and new work continues |
+| Off for new work, in the sales terms | No new work. The open work stays under **Yakunlash kerak** |
+| On again, in the sales terms | New work starts by the current terms, and the section returns to the menu |
 
-A store that is already open stays open.
+`tezroq.store_panels` holds the hidden sections: `inventory`, `reservations`,
+`messages` and `delivery`. The setup hides `messages` and `delivery` when the
+first terms do not use them.
+
+### Rollback of migration 079
+
+An older API does not know the states. It reads only `storefront.open` in the
+settings and sells directly in an open store. So the current API writes
+`open: true` there only for a `live` direct store. A quote store always has
+`open: false`, and the trigger `quote_closed` refuses another value from any API.
+The migration closes the quote stores that are open and keeps them `live` in
+`sales_states`.
+
+1. Go back to the previous images and keep migration 079.
+2. A paused, draft or quote store is then closed for direct orders in the older
+   API too. It answers 409 `STORE_CLOSED`.
+3. The older API refuses no question, no offer and no order that an employee
+   enters by hand. Tell the owners of the stores that are not `live`.
+4. An owner can open a direct store in the older panel. The current API then
+   still uses its own state after the return.
+
+Down of 079 deletes the states and the hidden sections. The quote stores stay
+closed in the settings, but the trigger is gone, so do not use Down for a
+rollback of the API.
 
 ### Products without a price
 
@@ -267,7 +331,8 @@ backup before it.
 The API and the Mini App change their contract together (KHA-139). Go back to the
 previous images of both at the same time, and keep migration 075. The previous
 API ignores the table. Down of 075 deletes every policy. After the rollback a
-store with a policy sells by the default, so a quote store takes direct orders.
+store with a policy sells by the default. A quote store stays closed there, see
+[Rollback of migration 079](#rollback-of-migration-079).
 
 Without `CLICK_SANDBOX` the callback of CLICK does not exist, so removing the
 variable turns it off. The previous API works with migration 067. Its Down

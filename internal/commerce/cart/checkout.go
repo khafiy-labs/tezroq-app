@@ -54,6 +54,8 @@ type CheckoutRequest struct {
 	FulfillmentOption string `json:",omitempty"`
 	// buyer skips the membership check for a verified buyer session.
 	buyer bool
+	// trial is a test that the caller rolls back. It works in a closed store.
+	trial bool
 }
 
 // Checkout runs inside the caller's transaction. A savepoint protects callers
@@ -104,6 +106,11 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
+		}
+		if sales, err := store.HoldSales(ctx, t, org, shop); err != nil {
+			return err
+		} else if !sales.Orders() && !r.trial {
+			return store.ErrClosed
 		}
 		settings, err := q.GetCheckoutStore(ctx, dbsql.GetCheckoutStoreParams{OrganizationID: org, ID: shop})
 		if err != nil {

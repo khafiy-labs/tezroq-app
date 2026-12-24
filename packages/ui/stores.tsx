@@ -8,6 +8,7 @@ import { Select } from "./components";
 import { NavIcon } from "./icons";
 import { mayLeave } from "./leave";
 import { useLoading } from "./loader";
+import { NextStep } from "./sales-state";
 import {
 	ApiError,
 	type Language,
@@ -18,7 +19,7 @@ import {
 } from "./session";
 import { canEditStore } from "./settings";
 import { ErrorState } from "./states";
-import { FirstSteps, StoreSetup } from "./store-setup";
+import { StoreSetup } from "./store-setup";
 
 export const errors: Record<number, [string, string]> = {
 	401: ["Qayta kiring", "Войдите снова"],
@@ -159,9 +160,7 @@ export function StorePanel({
 		return <StoreSetup key={store.store_id} ru={lang === "ru"} store={store} />;
 	return (
 		<section key={store.store_id}>
-			{store.setup === "done" && editable && !create && (
-				<FirstSteps store={store} ru={lang === "ru"} />
-			)}
+			{editable && !create && <NextStep store={store} ru={lang === "ru"} />}
 			<Dashboard store={store} lang={lang} t={t} create={create} />
 		</section>
 	);
@@ -236,7 +235,13 @@ function Dashboard({
 						? "Нет доступа к показателям магазина. Вам доступны эти разделы:"
 						: "Do‘kon ko‘rsatkichlarini ko‘rishga ruxsat yo‘q. Sizga ochiq bo‘limlar:"}
 				</p>
-				<Menu ru={ru} t={t} permissions={store.permissions} home={false} />
+				<Menu
+					ru={ru}
+					t={t}
+					permissions={store.permissions}
+					hidden={store.hidden_sections}
+					home={false}
+				/>
 			</>
 		);
 	return <Overview create={create} ru={ru} data={query.data} store={store} />;

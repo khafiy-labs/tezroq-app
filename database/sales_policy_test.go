@@ -127,7 +127,7 @@ func checkSalesPolicy(t *testing.T, dsn string) {
 	stores.Register(router)
 	cart.Register(router, stores)
 	payment.Register(router, stores, payment.Sandbox{})
-	policy.Register(router, stores)
+	policy.Register(router, stores, true)
 	type caller struct{ cookie, telegram string }
 	call := func(c caller, method, path, key, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "/api/v1/"+path, strings.NewReader(body))

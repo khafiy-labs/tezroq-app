@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { salesState } from "./sales-mock";
 const origin = "https://admin.test";
 const permissions = [
 	"order.read",
@@ -44,6 +45,8 @@ async function serve(
 					})),
 				},
 			});
+		if (path.endsWith("/sales-state"))
+			return route.fulfill({ json: salesState() });
 		const rows = Array.from({ length: 6 }, (_, i) => ({
 			order_id: `${path.split("/")[1]}-order-${i}`,
 			user_id: String(i),

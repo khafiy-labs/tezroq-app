@@ -269,9 +269,13 @@ test("seller storefront preview and versioned save", async ({ page }) => {
 	await expect(preview.locator("textarea")).toHaveCount(0);
 	await page.getByRole("switch", { name: "Izoh maydoni" }).check();
 	await expect(preview.locator("textarea")).toBeVisible();
-	await page.getByRole("switch", { name: "Do‘kon ochiq" }).uncheck();
-	await expect(preview.getByText("Yopiq", { exact: true })).toBeVisible();
-	await expect(preview.locator("input[type=tel]")).toBeDisabled();
+	// The store opens and closes on its own page.
+	await expect(page.getByRole("switch", { name: "Do‘kon ochiq" })).toHaveCount(
+		0,
+	);
+	await expect(
+		page.getByRole("main").getByRole("link", { name: "Savdo holati" }).last(),
+	).toHaveAttribute("href", "/sales");
 	expect(body).toBeUndefined();
 	await save.click();
 	await expect(page.getByText("Saqlandi")).toBeVisible();
@@ -284,7 +288,7 @@ test("seller storefront preview and versioned save", async ({ page }) => {
 				color: "#cc0022",
 				logo: "",
 				logo_media: "",
-				open: false,
+				open: true,
 				require_name: false,
 				require_phone: true,
 				product_link: "",

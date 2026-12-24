@@ -128,7 +128,7 @@ components:
     session: {type: apiKey, in: cookie, name: __Host-session}
   responses:
     Error:
-      description: Authentication (401), permission (403), hidden resource (404), stale revision or key conflict (409), invalid input (422), overload (429)
+      description: Authentication (401), permission (403), hidden resource (404), stale revision, key conflict or STORE_CLOSED for a new order in a store that is not live (409), invalid input (422), overload (429)
   schemas:
     Basket:
       type: object

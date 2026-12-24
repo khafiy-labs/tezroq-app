@@ -86,7 +86,7 @@ Tashkilot ma’lumotlarni ajratishning asosiy chegarasi. Ma’lumotlar modeli bi
 | Kirish | users, identities, sessions, invitations | Provider va external_id jufti yagona, taklif bir martalik |
 | Biznes | organizations, stores, branches, warehouses, memberships, role_bindings | Bir do‘kon boshqa tashkilot filialini ishlata olmaydi |
 | Huquq | roles, permissions, role_permissions, member_scopes | Oxirgi faol egani olib tashlab bo‘lmaydi |
-| Sozlama | settings_versions, sales_policies, store_setups, feature_flags, plans, entitlements, quota_usage | Versiya nazorati, limit atomar tekshiriladi. Faollashtirilgan savdo siyosati o‘zgarmaydi |
+| Sozlama | settings_versions, sales_policies, sales_states, store_panels, store_setups, feature_flags, plans, entitlements, quota_usage | Versiya nazorati, limit atomar tekshiriladi. Faollashtirilgan savdo siyosati o‘zgarmaydi |
 | Infratuzilma | media, audit_log, outbox, inbox, idempotency_keys, deliveries_log | Har consumer va event jufti yagona |
 | Katalog | categories, products, variants, attributes, option_values, product_media | Do‘konda SKU yagona, option kombinatsiyasi takrorlanmaydi |
 | Narx | price_versions, discounts, custom_field_schemas | Valyuta va amaldagi versiya aniq |
@@ -335,6 +335,7 @@ API bazasi `/api/v1`. Quyida `S` sotuvchi uchun `/stores/{store_id}`, `P` xarido
 | Savatcha | POST P/carts, PUT P/carts/{id}/items/{line_id} | Savatcha egasi |
 | Hisob | POST P/checkout/preview, POST P/checkout | Checkout uchun identifikatsiya va idempotency |
 | Savdo siyosati ([tartib](payments.md#sales-policy)) | GET S/sales-policy, PUT S/sales-policy/draft, POST S/sales-policy/activate | store.read yoki store.settings_update |
+| Savdo holati ([tartib](payments.md#opening-of-a-store)) | GET/POST S/sales-state, PUT S/sales-state/sections | store.read, store.sales_manage (faqat ega) yoki store.settings_update |
 | Sotuvchi | GET/POST S/orders, GET S/orders/{id}, POST S/orders/{id}/transitions | orders.read, orders.create yoki orders.transition |
 | Xaridor | GET P/me/orders, GET P/me/orders/{id} | O‘z buyurtmasi |
 | To‘lov | POST S/orders/{id}/payments, POST S/payments/{id}/refunds | payments.record yoki refunds.create |

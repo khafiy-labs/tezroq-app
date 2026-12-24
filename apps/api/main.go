@@ -190,7 +190,7 @@ func routes(r chi.Router, svc *login.Service, stores store.Handler, bots *bot.Se
 	cart.Register(r, stores, chats.OrderStatus)
 	chat.Register(r, stores, chats)
 	quote.Register(r, stores)
-	policy.Register(r, stores)
+	policy.Register(r, stores, chats.Enabled())
 	setup.Register(r, stores)
 	inventory.Register(r, stores)
 	payment.Register(r, stores, api.sandbox, api.payments...)

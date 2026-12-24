@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { salesState } from "./sales-mock";
 
 const origin = "https://admin.test";
 test.beforeEach(async ({ page }) => {
@@ -66,6 +67,8 @@ test.beforeEach(async ({ page }) => {
 					currency: "UZS",
 				},
 			});
+		if (pathname.endsWith("/sales-state"))
+			return route.fulfill({ json: salesState() });
 		if (pathname.endsWith("/settings"))
 			return route.fulfill({ json: { layers: {} } });
 		return route.fulfill({

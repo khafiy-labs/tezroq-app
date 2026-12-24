@@ -31,6 +31,12 @@ const headings: Record<string, [string, string, string, string]> = {
 		"Xaridor Telegramda ko‘radigan vitrinani shu yerda sozlaysiz.",
 		"Настройте витрину, которую покупатель видит в Telegram.",
 	],
+	sales: [
+		"Savdo holati",
+		"Состояние продаж",
+		"Savdoni shu yerda ochasiz, vaqtincha yopasiz va nima yetishmasligini ko‘rasiz.",
+		"Здесь вы открываете продажи, временно закрываете их и видите, чего не хватает.",
+	],
 	terms: [
 		"Savdo shartlari",
 		"Условия продажи",

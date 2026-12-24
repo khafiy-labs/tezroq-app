@@ -197,6 +197,8 @@ export type FulfillmentOption = Option & {
 };
 export type Shop = {
 	open: boolean;
+	/** Only a live store is open. An older API does not send it. */
+	state?: "draft" | "inquiries_only" | "live" | "paused";
 	require_name: boolean;
 	require_phone: boolean;
 	/** A store that sells by a quote takes no direct order. */

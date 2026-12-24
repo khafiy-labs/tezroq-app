@@ -107,3 +107,26 @@ export function problemText(
 		? "Не удалось выполнить запрос. Повторите чуть позже."
 		: "So‘rov bajarilmadi. Birozdan keyin qayta urining.";
 }
+
+const closed: Record<string, [string, string]> = {
+	draft: [
+		"Do‘kon hali ochilmagan, buyurtma qabul qilinmaydi.",
+		"Магазин ещё не открылся и не принимает заказы.",
+	],
+	inquiries_only: [
+		"Do‘kon hozir faqat savollarga javob beradi. Buyurtma va to‘lov yopiq.",
+		"Магазин сейчас только отвечает на вопросы. Заказы и оплата закрыты.",
+	],
+	paused: [
+		"Do‘kon vaqtincha yopiq. Avvalgi buyurtmalaringiz bajariladi.",
+		"Магазин временно закрыт. Ваши прошлые заказы будут выполнены.",
+	],
+};
+/** Why the store takes no new order. Empty for an open store. */
+export function closedText(
+	shop: { open?: boolean; state?: string } | null | undefined,
+	ru: boolean,
+) {
+	if (shop?.open !== false) return "";
+	return (closed[shop.state ?? ""] ?? problems.STORE_CLOSED)[ru ? 1 : 0];
+}

@@ -50,7 +50,7 @@ func checkSetup(t *testing.T, p *pgxpool.Pool, url string) {
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
 	stores.Register(router)
-	policy.Register(router, stores)
+	policy.Register(router, stores, true)
 	setup.Register(router, stores)
 	cart.Register(router, stores)
 	catalog.Register(router, stores)
@@ -175,7 +175,12 @@ func checkSetup(t *testing.T, p *pgxpool.Pool, url string) {
 	slug := text(`SELECT slug FROM tezroq.stores WHERE id=$1`, shop)
 	call("baker", "GET", "shop/"+slug, "", 200, `"open":false`)
 
-	checkOpening(t, "baker", shop, slug, call, func(path, body string, want int, contains ...string) {
+	checkOpening(t, "baker", shop, slug, func(sql string) {
+		t.Helper()
+		if _, err := admin.Exec(ctx, sql, shop); err != nil {
+			t.Fatal(err)
+		}
+	}, call, func(path, body string, want int, contains ...string) {
 		t.Helper()
 		match := parseVersion(t, call("baker", "GET", path, "", 200))
 		req := httptest.NewRequest("PATCH", "/api/v1/"+path, strings.NewReader(body))

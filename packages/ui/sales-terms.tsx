@@ -94,7 +94,7 @@ const problems: Record<string, Text> = {
 		"Этот способ не принимает деньги в выбранный момент",
 	],
 };
-const describe = (code: string, ru: boolean) =>
+export const describe = (code: string, ru: boolean) =>
 	problems[code]?.[ru ? 1 : 0] ??
 	(ru ? "Проверьте это условие" : "Bu shartni tekshiring");
 
@@ -288,6 +288,13 @@ function Fields({
 					expected_version: result.version,
 				});
 			keep(result);
+			// Active terms change what is ready, and they can show a section of the menu.
+			for (const queryKey of [
+				["sales-state", id],
+				["store-settings", id],
+				["my-stores"],
+			])
+				void client.invalidateQueries({ queryKey });
 			return result;
 		},
 		onSuccess: () => {

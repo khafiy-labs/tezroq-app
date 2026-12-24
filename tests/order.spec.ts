@@ -72,6 +72,7 @@ async function shop(
 		tests: [] as { key: string; body: Record<string, unknown> }[],
 		status: "pending",
 		open: true,
+		state: undefined as string | undefined,
 		comment: false,
 		/** The saved order is a pickup. */
 		pickup: false,
@@ -124,6 +125,7 @@ async function shop(
 				json: {
 					name: "Atlas",
 					open: state.open,
+					state: state.state,
 					require_name: true,
 					require_phone: true,
 					comment: state.comment,
@@ -375,6 +377,28 @@ test("a closed store without delivery says so in the form", async ({
 	await expect(page.getByText("hozir yetkazib bermaydi")).toBeVisible();
 	await expect(page.getByRole("alert")).toContainText("hozir yopiq");
 });
+
+for (const [state, text] of [
+	["inquiries_only", "faqat savollarga javob beradi"],
+	["paused", "Do‘kon vaqtincha yopiq"],
+	["draft", "hali ochilmagan"],
+])
+	test(`the buyer learns that the store is ${state}`, async ({ page }) => {
+		const store = await shop(page);
+		store.open = false;
+		store.state = state;
+		store.preview = {
+			status: 409,
+			json: { error: { code: "STORE_CLOSED", fields: [] } },
+		};
+		await page.goto(`${origin}/?startapp=atlas`);
+		await expect(page.getByText(text)).toBeVisible();
+		await review(page, false);
+		await expect(send(page)).toBeDisabled();
+		await page.getByRole("button", { name: "O‘zgartirish" }).click();
+		await expect(page.getByRole("alert")).toContainText(text);
+		expect(store.orders).toEqual([]);
+	});
 
 test("the buyer sees where and when to take the order", async ({ page }) => {
 	const state = await shop(page);

@@ -100,7 +100,7 @@ paths:
     parameters: [{$ref: '#/components/parameters/store'}, {$ref: '#/components/parameters/id'}]
     post:
       summary: Accept the current version on the buyer's behalf and create its order (order.create)
-      description: Accepting the accepted version again returns the same order. An earlier version or an expired one returns 409.
+      description: Accepting the accepted version again returns the same order. An earlier version or an expired one returns 409. A store that is not live or does not sell by a quote returns 409 OFFERS_CLOSED.
       requestBody:
         required: true
         content:

@@ -152,6 +152,9 @@ Each store has one conversation for each Telegram account. A message can name an
 The API stores text, photos and captions. For other messages, the bot says that the seller did not get them.
 The text is plain. The API sends it to Telegram without a parse mode, and a client must show it as text.
 
+A new general question needs a store that takes questions ([states](payments.md#opening-of-a-store)) or a tester.
+Otherwise the bot tells the buyer that the message was not sent. A question about an order and an open conversation always continue.
+
 An answer goes to the bot of the newest message from the buyer. An answer with a quote goes only to the bot of that message.
 The table `tezroq.chat_messages` is the queue. The API saves the message first, and a loop in the API sends it. The worker does not.
 

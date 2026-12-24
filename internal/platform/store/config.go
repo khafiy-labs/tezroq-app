@@ -125,6 +125,8 @@ func overlay[T any](dst **T, src *T) {
 	}
 }
 
+var errStaleConfig = &api.Error{Status: 409, Code: "STALE_CONFIG", Field: "expected_version"}
+
 func invalidConfig(field string) error {
 	return &api.Error{Status: 422, Code: "INVALID_CONFIG", Field: field}
 }
@@ -212,7 +214,6 @@ func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 			Preview  bool    `json:"preview"`
 		}
 		q := dbsql.New(tx)
-		conflict := &api.Error{Status: 409, Code: "STALE_CONFIG", Field: "expected_version"}
 		if write {
 			if err := decode(w, r, &edit); err != nil {
 				return nil, err
@@ -221,7 +222,7 @@ func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 				return nil, invalidConfig("expected_version")
 			}
 			if *edit.Expected != version {
-				return nil, conflict
+				return nil, errStaleConfig
 			}
 			if edit.Schema != 1 {
 				return nil, invalidConfig("schema_version")
@@ -246,6 +247,12 @@ func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
+			// Only a change of the sales state opens or closes the store. A
+			// version of the settings can neither ask for it nor restore it.
+			if v := data.Storefront; edit.Layers != nil && v != nil && v.Open != open {
+				return nil, invalidConfig("open")
+			}
+			data.setOpen(open)
 		}
 		effective, err := data.resolve()
 		if err != nil {
@@ -259,11 +266,6 @@ func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 					return nil, invalidConfig("logo_media")
 				}
 				if err != nil {
-					return nil, err
-				}
-			}
-			if v := data.Storefront; !open && (v == nil || v.Open) {
-				if err := ready(ctx, q, s); err != nil {
 					return nil, err
 				}
 			}
@@ -282,7 +284,7 @@ func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 				return nil, err
 			}
 			if added != 1 {
-				return nil, conflict
+				return nil, errStaleConfig
 			}
 		}
 		// Schema 1 response layers are closed. Report policies separately so
@@ -309,20 +311,6 @@ func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 	// Signing can contact the object store, so it runs after the transaction.
 	out.(map[string]any)["logo_url"] = look.logoURL(r.Context(), h.Media, org, shop)
 	api.JSON(w, http.StatusOK, out)
-}
-
-// ready refuses to open a store that has nothing to sell or no terms of sale.
-func ready(ctx context.Context, q *dbsql.Queries, s *login.Seller) error {
-	has, err := q.GetOpening(ctx, dbsql.GetOpeningParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID})
-	switch {
-	case err != nil:
-		return err
-	case !has.HasProduct:
-		return &api.Error{Status: 422, Code: "STORE_NOT_READY", Field: "product"}
-	case !has.HasTerms:
-		return &api.Error{Status: 422, Code: "STORE_NOT_READY", Field: "sales_policy"}
-	}
-	return nil
 }
 
 // snapshot reads the plan and the latest revision under the active tenant.

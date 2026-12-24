@@ -15,6 +15,8 @@ type Shop struct {
 	// Settings is the current settings version.
 	Settings                        int64
 	Open, RequireName, RequirePhone bool
+	// State is the sales state. Open means that the store is live.
+	State string
 	// Suspended means that the platform stopped the store. It is then also closed.
 	Suspended bool
 	// Warehouse is where buyer orders reserve stock.
@@ -52,15 +54,20 @@ func OpenShop(ctx context.Context, tx pgx.Tx, slug string) (Shop, error) {
 		return s, err
 	}
 	s.Settings = version
-	// A store without storefront settings is open and asks for both contacts.
-	s.Open, s.RequireName, s.RequirePhone, s.Layout = true, true, true, "grid"
+	sales, err := LoadSales(ctx, tx, s.OrganizationID, s.StoreID)
+	if err != nil {
+		return s, err
+	}
+	s.State = sales.State
+	// A store without storefront settings asks for both contacts.
+	s.RequireName, s.RequirePhone, s.Layout = true, true, "grid"
 	if v := data.Storefront; v != nil {
-		s.Open, s.RequireName, s.RequirePhone = v.Open, v.Name, v.Phone
+		s.RequireName, s.RequirePhone = v.Name, v.Phone
 		s.Color, s.Description, s.Comment, s.look = v.Color, v.Description, v.Comment, *v
 		s.Layout = v.layout()
 	}
 	s.Suspended = row.Suspended
-	s.Open = s.Open && !row.Suspended
+	s.Open = sales.Orders() && !row.Suspended
 	effective, err := data.resolve()
 	if err != nil {
 		return s, err

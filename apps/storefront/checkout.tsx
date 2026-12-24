@@ -5,7 +5,7 @@ import { type ReactNode, useRef, useState } from "react";
 import { canOrder, type Shop } from "./buyer";
 import { validPhone } from "./phone";
 import { bindPin, DeliveryPin } from "./point";
-import { problemText } from "./problems";
+import { closedText, problemText } from "./problems";
 import {
 	confirmed,
 	Forget,
@@ -197,9 +197,11 @@ export function Checkout({ basket, slug, ru, go, store }: Props) {
 					role="alert"
 					className="m-0 rounded-md bg-warning-soft px-4 py-3.5 font-medium text-warning"
 				>
-					{ru
-						? "Магазин сейчас закрыт. Данные можно заполнить, а заказ отправить, когда магазин откроется."
-						: "Do‘kon hozir yopiq. Ma’lumotni to‘ldirib qo‘ysangiz bo‘ladi, buyurtma do‘kon ochilganda yuboriladi."}
+					{store.state && store.state !== "live"
+						? closedText(store, ru)
+						: ru
+							? "Магазин сейчас закрыт. Данные можно заполнить, а заказ отправить, когда магазин откроется."
+							: "Do‘kon hozir yopiq. Ma’lumotni to‘ldirib qo‘ysangiz bo‘ladi, buyurtma do‘kon ochilganda yuboriladi."}
 				</p>
 			)}
 			{store?.sales_path === "quote" && (

@@ -57,6 +57,59 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Policy'}
         default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/sales-state:
+    parameters: [{$ref: '#/components/parameters/Store'}]
+    get:
+      summary: What the store takes now, what is missing and the open work (no pagination)
+      description: store.read. steps are in the order of the work. Only the status ready means that the step works now.
+      responses:
+        '200': {$ref: '#/components/responses/State'}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      summary: Open the store, pause it or take only inquiries
+      description: >
+        store.sales_manage, which only the owner has. In each state the orders that exist, their receipts, refunds and handover continue.
+        inquiries_only takes questions and refuses orders, offers and payments of new orders. paused refuses new business of each kind.
+        A state with missing steps gets 422 STORE_NOT_READY, and error.fields has their keys. Nobody returns to draft, and a draft cannot be
+        paused. Another version than expected_version gets 409 STALE_STATE. A repeated request for the current state changes nothing.
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_version, state]
+              properties:
+                expected_version: {type: integer, minimum: 0, description: version of the last answer}
+                state: {type: string, enum: [inquiries_only, live, paused]}
+            example: {expected_version: 3, state: paused}
+      responses:
+        '200': {$ref: '#/components/responses/State'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/sales-state/sections:
+    parameters: [{$ref: '#/components/parameters/Store'}]
+    put:
+      summary: Select the sections that the menu does not show
+      description: >
+        store.settings_update. It changes only the menu. The section still opens, and it stops no work. The sales terms turn a section off
+        for new work. Terms that turn it on again also show it.
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [hidden]
+              properties:
+                hidden: {type: array, uniqueItems: true, items: {$ref: '#/components/schemas/SectionKey'}}
+            example: {hidden: [delivery]}
+      responses:
+        '200': {$ref: '#/components/responses/State'}
+        default: {$ref: '#/components/responses/Error'}
 components:
   securitySchemes:
     session: {type: apiKey, in: cookie, name: __Host-session}
@@ -80,10 +133,56 @@ components:
                 description: The latest version when it is not active
                 oneOf: [{$ref: '#/components/schemas/Policy'}, {type: 'null'}]
               choices: {$ref: '#/components/schemas/Choices'}
+    State:
+      description: State of the sales
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [version, state, path, accepts, steps, missing, open_work, sections]
+            properties:
+              version: {type: integer, description: Zero when nobody changed the state yet}
+              state: {type: string, enum: [draft, inquiries_only, live, paused]}
+              path: {type: string, enum: [direct, quote]}
+              accepts:
+                type: object
+                description: What works now. It is false also in a live store when a service that it needs does not work
+                required: [inquiries, offers, orders]
+                properties:
+                  inquiries: {type: boolean}
+                  offers: {type: boolean}
+                  orders: {type: boolean}
+              steps: {type: array, items: {$ref: '#/components/schemas/Step'}}
+              missing:
+                type: object
+                description: Keys of the steps that each state still needs
+                required: [inquiries_only, live]
+                properties:
+                  inquiries_only: {type: array, items: {type: string}}
+                  live: {type: array, items: {type: string}}
+              open_work:
+                type: object
+                description: Work that continues in each state
+                required: [orders, deliveries, offers, questions]
+                properties:
+                  orders: {type: integer}
+                  deliveries: {type: integer}
+                  offers: {type: integer, description: Offers that a buyer can still answer}
+                  questions: {type: integer}
+              sections:
+                type: array
+                items:
+                  type: object
+                  required: [key, hidden, new_work, open]
+                  properties:
+                    key: {$ref: '#/components/schemas/SectionKey'}
+                    hidden: {type: boolean}
+                    new_work: {type: [boolean, 'null'], description: Whether the sales terms allow new work here. Null for a part of every sale}
+                    open: {type: integer, description: Work that is not finished}
     Error:
       description: >
         INVALID_JSON (400), UNAUTHORIZED (401), FORBIDDEN, INVALID_ORIGIN or STORE_SUSPENDED (403), NOT_FOUND (404), STALE_CONFIG,
-        CONFLICT or STORE_NOT_SELECTED (409), INVALID_FIELD or POLICY_NOT_READY (422), TOO_MANY_REQUESTS (429)
+        STALE_STATE, CONFLICT or STORE_NOT_SELECTED (409), INVALID_FIELD, POLICY_NOT_READY or STORE_NOT_READY (422), TOO_MANY_REQUESTS (429)
       content:
         application/json:
           schema:
@@ -100,6 +199,15 @@ components:
                     type: array
                     items: {type: object, properties: {path: {type: string, example: 'terms.payments[0].method'}, code: {type: string, example: METHOD_OFF}}}
   schemas:
+    SectionKey: {type: string, enum: [inventory, reservations, messages, delivery]}
+    Step:
+      type: object
+      required: [key, status, issues, required_for]
+      properties:
+        key: {type: string, enum: [product, sales_policy, bot, question_test, order_test]}
+        status: {type: string, enum: [todo, progress, ready, error, unavailable]}
+        issues: {type: array, items: {type: object, required: [code, path], properties: {code: {type: string}, path: {type: string}}}}
+        required_for: {type: array, items: {type: string, enum: [inquiries_only, live]}}
     Choices:
       type: object
       description: What the terms can use now

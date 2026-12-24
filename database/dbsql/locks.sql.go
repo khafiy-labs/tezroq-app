@@ -18,6 +18,16 @@ func (q *Queries) LockKey(ctx context.Context, key string) error {
 	return err
 }
 
+const ShareKey = `-- name: ShareKey :exec
+SELECT pg_advisory_xact_lock_shared(hashtextextended($1::text,0))
+`
+
+// Many holders can share the key. LockKey waits for all of them.
+func (q *Queries) ShareKey(ctx context.Context, key string) error {
+	_, err := q.db.Exec(ctx, ShareKey, key)
+	return err
+}
+
 const TryLockKey = `-- name: TryLockKey :one
 SELECT pg_try_advisory_xact_lock(hashtextextended($1::text,0))::bool AS locked
 `

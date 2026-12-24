@@ -32,6 +32,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { asError, bot, canOrder, enter, type Shop, useShop } from "./buyer";
+import { closedText } from "./problems";
 import { Flow, freshFor, type Line, load, useBasket } from "./purchase";
 import "./storefront.css";
 
@@ -902,6 +903,11 @@ function Catalog({
 	return (
 		<>
 			<ShopHead shop={shop} count={count && countLabel(...count, ru)} />
+			{shop?.open === false && (
+				<output className="block rounded-md bg-warning-soft px-4 py-3 text-[15px]/5.5 font-medium text-warning">
+					{closedText(shop, ru)}
+				</output>
+			)}
 			<label className="relative block">
 				<Search
 					aria-hidden="true"

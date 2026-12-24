@@ -2,14 +2,15 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, Package, Plus, Search } from "lucide-react";
 import { useState } from "react";
-import { canOpen, extra } from "./admin";
-import { Button, buttonVariants } from "./button";
+import { extra } from "./admin";
+import { Button } from "./button";
 import { cn } from "./cn";
 import { controlClass, fieldLabel } from "./components";
 import { formatMoney, initials, type Money } from "./format";
 import { Switch } from "./inputs";
 import { Card } from "./product-form";
-import { ApiError, type Language, request, type Store } from "./session";
+import { useSalesState } from "./sales-state";
+import { type Language, request, type Store } from "./session";
 import { changed, SaveBar, type Storefront, useStorefront } from "./settings";
 import { storePreviewStyle, storeTheme } from "./store-theme";
 import { useDocumentScheme } from "./storefront";
@@ -25,13 +26,6 @@ const colors = [
 	["#f5b81f", "Sariq", "Жёлтый"],
 ] as const;
 const rules = [
-	[
-		"open",
-		"Do‘kon ochiq",
-		"Магазин открыт",
-		"O‘chirilsa, vitrina ko‘rinadi, lekin buyurtma berib bo‘lmaydi.",
-		"Если выключить, витрина видна, но заказать нельзя.",
-	],
 	[
 		"require_name",
 		"Ism majburiy",
@@ -71,20 +65,6 @@ const layouts = [
 	],
 ] as const;
 
-/** What a store needs before it takes orders: the text, the page and its name. */
-const needs: Record<string, [uz: string, ru: string, path: string]> = {
-	product: [
-		"Do‘konni ochish uchun kamida bitta mahsulotni e’lon qiling.",
-		"Чтобы открыть магазин, опубликуйте хотя бы один товар.",
-		"products",
-	],
-	sales_policy: [
-		"Do‘konni ochish uchun savdo shartlarini yoqing.",
-		"Чтобы открыть магазин, включите условия продажи.",
-		"terms",
-	],
-};
-
 export function Design({ store, lang }: { store: Store; lang: Language }) {
 	const front = useStorefront(store);
 	if (front.query.error)
@@ -111,6 +91,9 @@ function Fields({
 	const [draft, setDraft] = useState<Partial<Storefront>>({});
 	const [view, setView] = useState<"shop" | "form">("shop");
 	const products = usePreviewProducts(store, ru);
+	const sales = useSalesState(store);
+	// The settings call a store that sells by a quote closed.
+	const open = sales.data ? sales.data.state === "live" : front.values.open;
 	const scheme = useDocumentScheme();
 	const values = { ...front.values, ...draft };
 	const changes = changed(front.values, draft);
@@ -124,10 +107,6 @@ function Fields({
 		save.reset();
 	}
 	const color = values.color.toLowerCase();
-	const need =
-		save.error instanceof ApiError && save.error.code === "STORE_NOT_READY"
-			? needs[save.error.field ?? ""]
-			: undefined;
 	return (
 		<form
 			className="grid items-start gap-4 lg:gap-6 xl:grid-cols-[minmax(0,1fr)_23.75rem]"
@@ -249,36 +228,33 @@ function Fields({
 							</Switch>
 						))}
 					</div>
+					<p className="m-0 type-small text-muted">
+						{ru
+							? "Продажи открываются и закрываются на странице "
+							: "Savdo shu sahifada ochiladi va yopiladi: "}
+						<Link to="/sales" className="text-link">
+							{extra.sales[ru ? 1 : 0]}
+						</Link>
+					</p>
 				</Card>
 				<SaveBar
 					ru={ru}
 					dirty={dirty}
 					valid
 					saved={save.isSuccess}
-					error={need?.[ru ? 1 : 0] ?? save.error}
+					error={save.error}
 					onReset={() => {
 						setDraft({});
 						save.reset();
 					}}
 				/>
-				{need && canOpen(need[2], store.permissions) && (
-					<Link
-						to={`/${need[2]}`}
-						className={cn(
-							buttonVariants({ variant: "secondary" }),
-							"min-h-(--size-tap) justify-self-start no-underline",
-						)}
-					>
-						{extra[need[2] as keyof typeof extra]?.[ru ? 1 : 0] ??
-							(ru ? "Товары" : "Mahsulotlar")}
-					</Link>
-				)}
 			</fieldset>
 			<Preview
 				products={products}
 				name={store.name}
 				logo={front.logo}
 				values={values}
+				open={open}
 				view={view}
 				onView={setView}
 				ru={ru}
@@ -341,6 +317,7 @@ function Preview({
 	name,
 	logo,
 	values,
+	open,
 	view,
 	onView,
 	ru,
@@ -349,13 +326,13 @@ function Preview({
 	name: string;
 	logo: string;
 	values: Storefront;
+	open: boolean;
 	view: "shop" | "form";
 	onView: (view: "shop" | "form") => void;
 	ru: boolean;
 }) {
 	const scheme = useDocumentScheme();
 	const { borderTop: _, ...theme } = storePreviewStyle(values.color, scheme);
-	const { open } = values;
 	const list = values.layout === "list";
 	const action = !open
 		? ru

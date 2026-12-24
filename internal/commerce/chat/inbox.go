@@ -8,7 +8,10 @@ import (
 	"unicode/utf16"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/events/outbox"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
 
@@ -84,12 +87,36 @@ func Answered(ctx context.Context, tx pgx.Tx, c Sender, reply int64) (*Place, er
 	return &p, name(ctx, tx, &p)
 }
 
+// admits reports whether the store takes this message. An order and an open
+// conversation continue in each state. Only a new question needs a store that
+// takes them, or a tester of its bot.
+func admits(ctx context.Context, tx pgx.Tx, c Sender, p Place) (bool, error) {
+	if p.Order != "" {
+		return true, nil
+	}
+	sales, err := store.HoldSales(ctx, tx, p.org, p.Shop)
+	if err != nil || sales.Inquiries() {
+		return err == nil, err
+	}
+	ok, err := dbsql.New(tx).HasOpenConversation(ctx, dbsql.HasOpenConversationParams{OrganizationID: p.org, StoreID: p.Shop, TelegramID: c.account()})
+	if err != nil || ok || c.Shop == "" {
+		return ok, err
+	}
+	return bot.IsTester(ctx, tx, p.org, p.Shop, c.account())
+}
+
 // Receive stores the message in the conversation of the place. It returns
-// true when the buyer should learn where the messages now go. The caller has
-// recorded the update in the same transaction.
+// store.ErrClosed and stores nothing when the store takes no new questions. It
+// returns true when the buyer should learn where the messages now go. The
+// caller has recorded the update in the same transaction.
 func Receive(ctx context.Context, tx pgx.Tx, c Sender, p Place, m Incoming) (announce bool, err error) {
 	if err := tenant.Scope(ctx, tx, p.org, p.Shop); err != nil {
 		return false, err
+	}
+	if ok, err := admits(ctx, tx, c, p); err != nil {
+		return false, err
+	} else if !ok {
+		return false, store.ErrClosed
 	}
 	var id string
 	var seq int64

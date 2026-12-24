@@ -115,6 +115,7 @@ func checkRegression(t *testing.T, url, shop string, run func(*testing.T, string
 	t.Run("profiles", func(t *testing.T) { checkProfiles(t, u.String()) })
 	t.Run("payment methods", func(t *testing.T) { checkPaymentMethods(t, u.String()) })
 	t.Run("sales policy", func(t *testing.T) { checkSalesPolicy(t, u.String()) })
+	t.Run("sales state", func(t *testing.T) { checkSalesState(t, u.String()) })
 	t.Run("receipts", func(t *testing.T) { checkReceipts(t, u.String()) })
 	t.Run("click", func(t *testing.T) { checkClick(t, u.String()) })
 	t.Run("scenario", func(t *testing.T) {

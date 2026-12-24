@@ -1,0 +1,598 @@
+package database
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/catalog"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/chat"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/policy"
+	"github.com/khafiy-labs/tezroq-app/internal/integrations"
+	"github.com/khafiy-labs/tezroq-app/internal/integrations/webhook"
+	"github.com/khafiy-labs/tezroq-app/internal/modules/quote"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/operator"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
+	"github.com/pressly/goose/v3"
+)
+
+// openForQuotes makes the store sell by a quote and take offers now, as the
+// activation of such terms does.
+func openForQuotes(t *testing.T, admin *pgx.Conn, org, shop, user string) {
+	t.Helper()
+	err := pgx.BeginFunc(t.Context(), admin, func(tx pgx.Tx) error {
+		for _, sql := range []string{
+			`INSERT INTO tezroq.sales_policies(organization_id,store_id,version,terms,actor_id,activated_at)
+ SELECT $1,$2,count(*)+1,'{"path":"quote","consultation":true}',$3,now() FROM tezroq.sales_policies WHERE store_id=$2`,
+			`INSERT INTO tezroq.settings_versions(organization_id,store_id,version,schema_version,layers,actor_id)
+ SELECT $1,$2,coalesce(max(version),0)+1,1,coalesce((array_agg(layers ORDER BY version DESC))[1],'{}')||'{"storefront":{"color":"#126755","logo":"","open":false,"require_name":true,"require_phone":true,"product_link":""}}',$3
+ FROM tezroq.settings_versions WHERE store_id=$2`,
+			`INSERT INTO tezroq.sales_states(organization_id,store_id,version,state,actor_id)
+ SELECT $1,$2,count(*)+1,'live',$3 FROM tezroq.sales_states WHERE store_id=$2`,
+		} {
+			if _, err := tx.Exec(t.Context(), sql, org, shop, user); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// checkSalesState covers B05, B11 and D21 of docs/product.md on the server:
+// what each state refuses, and that the work in progress continues.
+func checkSalesState(t *testing.T, dsn string) {
+	const (
+		org, other        = "10000000-0000-4000-8000-0000000e5001", "10000000-0000-4000-8000-0000000e5002"
+		shop, foreign     = "20000000-0000-4000-8000-0000000e5001", "20000000-0000-4000-8000-0000000e5002"
+		branch, warehouse = "d0000000-0000-4000-8000-0000000e5001", "e0000000-0000-4000-8000-0000000e5001"
+		token             = "1:test"
+		botToken          = "9701:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		seat              = "stores/" + shop
+		read              = seat + "/sales-state"
+		history           = "shop/holat/me/orders/"
+	)
+	ctx := t.Context()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	admin, err := pgx.Connect(ctx, dsn)
+	must(err)
+	defer admin.Close(ctx)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		must(execOK(admin.Exec(ctx, sql, args...)))
+	}
+	u, err := url.Parse(dsn)
+	must(err)
+	u.User = url.User(API)
+	pool, err := Open(ctx, u.String(), API, "4", 5*time.Second)
+	must(err)
+	defer pool.Close()
+
+	for i, id := range []string{org, other} {
+		s, slug := []string{shop, foreign}[i], []string{"holat", "holat-ikki"}[i]
+		exec(`INSERT INTO tezroq.organizations(id,name) VALUES ($1,$2)`, id, slug)
+		exec(`INSERT INTO tezroq.stores(organization_id,id,name,slug) VALUES ($1,$2,$3,$3)`, id, s, slug)
+		exec(`INSERT INTO tezroq.branches(organization_id,store_id,id,name) VALUES ($1,$2,$3,'Markaz')`, id, s, branch)
+		exec(`INSERT INTO tezroq.warehouses(organization_id,store_id,branch_id,id,name,is_default) VALUES ($1,$2,$3,$4,'Ombor',true)`, id, s, branch, warehouse)
+	}
+	users := map[string]string{}
+	for i, role := range []string{"owner", "admin", "seller", "finance", "stranger"} {
+		id, o, s, r := fmt.Sprintf("30000000-0000-4000-8000-0000000e500%d", i), org, shop, role
+		if role == "stranger" {
+			o, s, r = other, foreign, "owner"
+		}
+		users[role] = id
+		exec(`INSERT INTO tezroq.users(id,email) VALUES ($1,$2)`, id, "state-"+role+"@example.org")
+		exec(`INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role) VALUES ($1,$2,$3,$4)`, o, s, id, r)
+		h := sha256.Sum256([]byte("state-" + role))
+		exec(`INSERT INTO tezroq.sessions(digest,provider,external_id,organization_id,store_id) VALUES ($1,'email',$2,$3,$4)`, h[:], "state-"+role+"@example.org", o, s)
+	}
+	root := sha256.Sum256([]byte("state-root"))
+	exec(`SELECT tezroq.add_platform_admin('state-root@example.org')`)
+	exec(`INSERT INTO tezroq.sessions(digest,provider,external_id) VALUES ($1,'email','state-root@example.org')`, root[:])
+	var variant string
+	must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
+		w, err := catalog.Open(ctx, tx, users["owner"], org, shop)
+		if err != nil {
+			return err
+		}
+		category, err := w.Category(ctx, "Tortlar", nil)
+		if err != nil {
+			return err
+		}
+		product, err := w.Create(ctx, catalog.Product{Category: category, Name: "Tort", Unit: "pcs", Variants: []catalog.Variant{{SKU: "HOLAT", Options: map[string]string{"size": "M"}}}})
+		if err != nil {
+			return err
+		}
+		if err = w.Transition(ctx, product, "published"); err != nil {
+			return err
+		}
+		if err = tx.QueryRow(ctx, `SELECT id::text FROM tezroq.variants WHERE product_id=$1`, product).Scan(&variant); err != nil {
+			return err
+		}
+		return inventory.Apply(ctx, tx, users["owner"], org, shop, "state-receipt", inventory.Movement{Kind: "receipt", Warehouse: warehouse, Variant: variant, Quantity: "50"})
+	}))
+	exec(`UPDATE tezroq.variants SET price_minor=45000000 WHERE id=$1`, variant)
+	exec(`INSERT INTO tezroq.payment_methods(organization_id,store_id,method,enabled,kind,holder,account,confirmed_at,confirmed_by)
+ VALUES ($1,$2,'transfer',true,'card','ALI VALIYEV','0000111122223333',now(),$3)`, org, shop, users["owner"])
+	defer exec(`DELETE FROM tezroq.outbox WHERE store_id=$1`, shop)
+
+	router := chi.NewRouter()
+	service := login.Service{DB: pool, Origin: origin, Buyer: func(raw string, now time.Time) (login.Account, []byte) { return integrations.Telegram(token, raw, now) }}
+	service.Register(router)
+	stores := store.Handler{DB: pool, Origin: origin, Platform: "/platform/", Media: &receiptBucket{data: map[string][]byte{}}}
+	stores.Register(router)
+	telegram := &fakeTelegram{secrets: map[string]string{}, fail: map[string]int{}}
+	bots := &bot.Service{DB: pool, Key: bot.NewKey(), Origin: origin, Shared: 9700, Transport: telegram}
+	chats := &chat.Service{On: true, Bots: bots, Token: "9700:ccccccccccccccccccccccccccccccccccc"}
+	operator.Register(router, stores, "/admin/", bots)
+	cart.Register(router, stores)
+	payment.Register(router, stores, payment.Sandbox{})
+	quote.Register(router, stores)
+	policy.Register(router, stores, true)
+	chat.Register(router, stores, chats)
+	router.Post("/api/v1/webhooks/telegram/{bot_ref}", webhook.Telegram(pool, "9700", "shared-secret", bots, chats))
+	type caller struct{ cookie, telegram string }
+	send := func(c caller, method, path, key, typ, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "/api/v1/"+path, strings.NewReader(body))
+		r.Header.Set("Content-Type", typ)
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Idempotency-Key", key)
+		r.Header.Set("X-Telegram-User", c.telegram)
+		r.AddCookie(&http.Cookie{Name: "__Host-session", Value: c.cookie})
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		return w
+	}
+	check := func(w *httptest.ResponseRecorder, status int, contains ...string) map[string]any {
+		t.Helper()
+		if w.Code != status {
+			t.Fatalf("got %d want %d: %s", w.Code, status, w.Body)
+		}
+		for _, part := range contains {
+			if !strings.Contains(w.Body.String(), part) {
+				t.Fatalf("missing %s in %s", part, w.Body)
+			}
+		}
+		out := map[string]any{}
+		must(json.Unmarshal(w.Body.Bytes(), &out))
+		return out
+	}
+	call := func(c caller, method, path, key, body string, status int, contains ...string) map[string]any {
+		t.Helper()
+		return check(send(c, method, path, key, "application/json", body), status, contains...)
+	}
+	owner, seller, finance := caller{cookie: "state-owner"}, caller{cookie: "state-seller"}, caller{cookie: "state-finance"}
+	enter := func(telegram string) caller {
+		t.Helper()
+		body, err := json.Marshal(map[string]string{"initData": signedInitData(token, telegram)})
+		must(err)
+		w := send(caller{}, "POST", "auth/telegram", "", "application/json", string(body))
+		if w.Code != 204 {
+			t.Fatalf("Mini App login %d", w.Code)
+		}
+		return caller{w.Result().Cookies()[0].Value, telegram}
+	}
+	buyer := enter("7501")
+	call(caller{cookie: "state-root"}, "PUT", "platform/"+seat+"/bot", "", `{"token":"`+botToken+`"}`, 200, `"pending":[]`)
+
+	order := func(method, revision string) string {
+		return `{"lines":[{"variant_id":"` + variant + `","quantity":"1"}],"name":"Ali","phone":"901112233"` + options(shop, method, "pickup") + `,"pricing_revision":"` + revision + `"}`
+	}
+	price := func(method string) string {
+		t.Helper()
+		return call(buyer, "POST", "shop/holat/checkout/preview", "", order(method, ""), 200)["pricing_revision"].(string)
+	}
+	sent := map[string]string{}
+	place := func(key, method string) string {
+		t.Helper()
+		sent[key] = order(method, price(method))
+		return call(buyer, "POST", "shop/holat/checkout", key, sent[key], 201)["order_id"].(string)
+	}
+	updates := 0
+	event := func(body string) string {
+		t.Helper()
+		updates++
+		r := httptest.NewRequest("POST", "/api/v1/webhooks/telegram/9701", strings.NewReader(fmt.Sprintf(`{"update_id":%d,%s}`, updates, body)))
+		r.Header.Set("X-Telegram-Bot-Api-Secret-Token", telegram.secrets["9701"])
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		if w.Code != 200 {
+			t.Fatalf("webhook: %d %s", w.Code, w.Body)
+		}
+		return w.Body.String()
+	}
+	write := func(from, text string) string {
+		t.Helper()
+		return event(fmt.Sprintf(`"message":{"message_id":%d,"text":"%s","chat":{"id":%s,"type":"private"},"from":{"id":%s}}`, updates+1, text, from, from))
+	}
+	// choose selects the place of the next messages: 0 is the newest order.
+	choose := func(from string, button int) {
+		t.Helper()
+		found := regexp.MustCompile(`"callback_data":"([^"]+)"`).FindAllStringSubmatch(write(from, "/menu"), -1)
+		if len(found) == 0 {
+			t.Fatal("no choice in the menu")
+		}
+		if button < 0 {
+			button += len(found)
+		}
+		event(fmt.Sprintf(`"callback_query":{"id":"cb","from":{"id":%s},"data":"%s"}`, from, found[button][1]))
+	}
+	count := func(sql string) (n int) {
+		t.Helper()
+		must(admin.QueryRow(ctx, sql, shop).Scan(&n))
+		return n
+	}
+	questions := func() int { t.Helper(); return count(`SELECT count(*) FROM tezroq.chat_messages WHERE store_id=$1`) }
+	// business counts what a refusal must not create.
+	business := func() int {
+		t.Helper()
+		return count(`SELECT (SELECT count(*) FROM tezroq.orders WHERE store_id=$1)+(SELECT count(*) FROM tezroq.reservations WHERE store_id=$1)
+ +(SELECT count(*) FROM tezroq.payment_attempts WHERE store_id=$1)+(SELECT count(*) FROM tezroq.quotes WHERE store_id=$1)+(SELECT count(*) FROM tezroq.quote_versions WHERE store_id=$1)`)
+	}
+	version := 0
+	set := func(state string, contains ...string) {
+		t.Helper()
+		call(owner, "POST", read, "", fmt.Sprintf(`{"expected_version":%d,"state":"%s"}`, version, state), 200, append(contains, `"state":"`+state+`"`)...)
+		version++
+	}
+	inquiry := `{"warehouse_id":"` + warehouse + `","contact":"+998901112233","request":"Katta tort"}`
+	offer := func(expected int) string {
+		return fmt.Sprintf(`{"expected_version":%d,"total_minor":90000000,"advance_percent":30,"valid_until":"%s"}`, expected, time.Now().Add(48*time.Hour).Format(time.RFC3339))
+	}
+
+	// A store that is older than the states is live as before.
+	call(owner, "GET", read, "", "", 200, `"version":0`, `"state":"live"`, `"path":"direct"`, `"accepts":{"inquiries":true,"offers":false,"orders":true}`, `"missing":{"inquiries_only":[],"live":[]}`)
+	call(seller, "GET", read, "", "", 200)
+	pause := `{"expected_version":0,"state":"paused"}`
+	for _, c := range []caller{{cookie: "state-admin"}, seller, finance} {
+		call(c, "POST", read, "", pause, 403, "FORBIDDEN")
+	}
+	call(caller{cookie: "state-stranger"}, "POST", read, "", pause, 404)
+	call(caller{cookie: "state-stranger"}, "GET", read, "", "", 404)
+	call(buyer, "POST", read, "", pause, 401)
+	call(owner, "POST", read, "", `{"expected_version":0,"state":"draft"}`, 422, `"state"`)
+	call(owner, "POST", read, "", `{"state":"paused"}`, 422, "expected_version")
+	call(owner, "POST", read, "", `{"expected_version":0,"state":"paused","actor":"x"}`, 400)
+	// The settings cannot open or close the store.
+	call(owner, "PATCH", seat+"/settings", "", `{"expected_version":0,"schema_version":1,"layers":{"storefront":{"color":"#b83a14","open":false,"require_name":true,"require_phone":true}}}`, 422, `"field":"open"`)
+
+	cashOrder, transferOrder := place("cash", "cash"), place("transfer", "transfer")
+	attempt := call(buyer, "POST", history+transferOrder+"/payment-attempts", "a", "{}", 201)["attempt_id"].(string)
+	revision := price("cash")
+	write("7501", "/start")
+	choose("7501", -1)
+	if text := write("7501", "salom"); questions() != 1 {
+		t.Fatalf("the live store lost a question: %s", text)
+	}
+
+	// B11: a method that is off takes nothing new, and its orders continue.
+	methods := func(method string, version int, on bool) {
+		t.Helper()
+		call(owner, "PATCH", seat+"/payment-methods/"+method, "", fmt.Sprintf(`{"expected_version":%d,"enabled":%t}`, version, on), 200)
+	}
+	var transfer int
+	must(admin.QueryRow(ctx, `SELECT version FROM tezroq.payment_methods WHERE store_id=$1 AND method='transfer'`, shop).Scan(&transfer))
+	methods("transfer", transfer, false)
+	if w := send(buyer, "POST", "shop/holat/checkout/preview", "", "application/json", order("cash", "")); !strings.Contains(w.Body.String(), `"type":"cash"`) || strings.Contains(w.Body.String(), "transfer") {
+		t.Fatalf("a new buyer sees %s", w.Body)
+	}
+	call(buyer, "POST", "shop/holat/checkout", "off", order("transfer", revision), 409, "PAYMENT_METHOD_UNAVAILABLE")
+	call(buyer, "GET", history+transferOrder, "", "", 200, `"method":"transfer"`)
+
+	// D21: after the pause nothing new starts, and the old work goes on.
+	set("paused", `"version":1`, `"accepts":{"inquiries":false,"offers":false,"orders":false}`, `"orders":2`, `"questions":1`)
+	call(owner, "POST", read, "", pause, 200, `"version":1`)
+	call(owner, "POST", read, "", `{"expected_version":0,"state":"live"}`, 409, "STALE_STATE")
+	call(caller{}, "GET", "shop/holat", "", "", 200, `"open":false`, `"state":"paused"`)
+	before := business()
+	call(buyer, "POST", "shop/holat/checkout/preview", "", order("cash", ""), 409, "STORE_CLOSED")
+	call(buyer, "POST", "shop/holat/checkout", "new", order("cash", revision), 409, "STORE_CLOSED")
+	staff := `{"lines":[{"variant_id":"` + variant + `","quantity":"1"}],"warehouse_id":"` + warehouse + `","contact":"+998901112233"}`
+	for _, path := range []string{"/orders", "/checkout"} {
+		if w := send(owner, "POST", seat+path, "staff", "application/json", staff); w.Code < 400 || w.Code >= 500 {
+			t.Fatalf("staff order in a paused store: %s %d %s", path, w.Code, w.Body)
+		}
+	}
+	call(owner, "POST", seat+"/quotes", "", inquiry, 409, "STORE_CLOSED")
+	if business() != before {
+		t.Fatal("a paused store has new business")
+	}
+	write("7599", "/start")
+	if text := write("7599", "yangi savol"); !strings.Contains(text, "yangi savol qabul qilmayapti") || questions() != 1 {
+		t.Fatalf("a new question in a paused store: %s", text)
+	}
+	write("7501", "davomi")
+	if questions() != 2 {
+		t.Fatal("an open conversation stopped")
+	}
+	// A question about an order goes on, also when the talk was closed.
+	exec(`UPDATE tezroq.chat_conversations SET status='resolved' WHERE store_id=$1`, shop)
+	if text := write("7501", "yana"); !strings.Contains(text, "yangi savol qabul qilmayapti") || questions() != 2 {
+		t.Fatalf("a closed conversation started again: %s", text)
+	}
+	choose("7501", 0)
+	write("7501", "buyurtmam qani")
+	if questions() != 3 {
+		t.Fatal("a question about an order is lost")
+	}
+	// A repeat after a lost answer still finds its order.
+	call(buyer, "POST", "shop/holat/checkout", "cash", sent["cash"], 200, cashOrder)
+	receipt := history + transferOrder + "/payment-attempts/" + attempt + "/receipt"
+	check(send(buyer, "POST", receipt, "", "image/png", receiptImage(33)), 201, `"status":"pending_review"`)
+	call(owner, "POST", seat+"/payment-receipts/"+attempt+"/review", "", `{"decision":"accepted","reference":"BANK-1"}`, 200, `"status":"accepted"`)
+	call(buyer, "GET", history+transferOrder, "", "", 200, `"status":"paid"`)
+	move := func(order, status string, version int) {
+		t.Helper()
+		call(owner, "POST", seat+"/orders/"+order+"/transitions", order+status, fmt.Sprintf(`{"expected_version":%d,"status":"%s","reason":"ok"}`, version, status), 200)
+	}
+	for i, status := range []string{"confirmed", "processing", "ready"} {
+		move(cashOrder, status, i+1)
+	}
+	call(owner, "POST", seat+"/orders/"+cashOrder+"/payments", "cash-paid", `{"amount_minor":"45000000","currency":"UZS","method":"cash","reference":"kassa","confirmed":true}`, 201)
+	move(cashOrder, "completed", 4)
+	var paid string
+	must(admin.QueryRow(ctx, `SELECT id::text FROM tezroq.payments WHERE store_id=$1 AND order_id=$2`, shop, transferOrder).Scan(&paid))
+	refund := `{"amount_minor":"45000000","currency":"UZS","reason":"test"}`
+	call(finance, "POST", seat+"/payments/"+paid+"/refunds", "back", refund, 201)
+	call(finance, "POST", seat+"/payments/"+paid+"/refunds/confirm", "back", refund, 201)
+	call(owner, "GET", seat+"/orders/"+transferOrder, "", "", 200, `"status":"refunded"`)
+
+	// B05: the store that takes only inquiries gets one, and nobody can pay.
+	call(owner, "PUT", read+"/sections", "", `{"hidden":["messages"]}`, 200, `{"key":"messages","hidden":true`)
+	set("inquiries_only", `"accepts":{"inquiries":true,"offers":false,"orders":false}`, `{"key":"messages","hidden":false,"new_work":true`)
+	call(caller{}, "GET", "shop/holat", "", "", 200, `"open":false`, `"state":"inquiries_only"`)
+	before = questions()
+	if text := write("7599", "tort bormi"); !strings.Contains(text, "yuborildi") || questions() != before+1 {
+		t.Fatalf("the inquiry is lost: %s", text)
+	}
+	request := call(owner, "POST", seat+"/quotes", "", inquiry, 201)["id"].(string)
+	before = business()
+	call(buyer, "POST", "shop/holat/checkout/preview", "", order("cash", ""), 409, "STORE_CLOSED")
+	call(buyer, "POST", "shop/holat/checkout", "new", order("cash", revision), 409, "STORE_CLOSED")
+	call(owner, "POST", seat+"/quotes/"+request+"/versions", "", offer(0), 409, "OFFERS_CLOSED")
+	if business() != before {
+		t.Fatal("a store that takes only inquiries sent an offer or a payment")
+	}
+
+	// A quote store is closed for an older API, and its offers wait in a pause.
+	set("live", `"accepts":{"inquiries":true,"offers":false,"orders":true}`)
+	call(owner, "POST", seat+"/quotes/"+request+"/versions", "", offer(0), 409, "OFFERS_CLOSED")
+	sell := func(expected int, terms, path string) {
+		t.Helper()
+		call(owner, "PUT", seat+"/sales-policy/draft", "", fmt.Sprintf(`{"expected_version":%d,"terms":%s}`, expected, terms), 200)
+		call(owner, "POST", seat+"/sales-policy/activate", "", fmt.Sprintf(`{"expected_version":%d}`, expected+1), 200)
+		version++
+		call(owner, "GET", read, "", "", 200, `"state":"live"`, `"path":"`+path+`"`, fmt.Sprintf(`"version":%d`, version))
+	}
+	mirror := func(want bool) {
+		t.Helper()
+		var open bool
+		must(admin.QueryRow(ctx, `SELECT (layers->'storefront'->>'open')::bool FROM tezroq.settings_versions WHERE store_id=$1 ORDER BY version DESC LIMIT 1`, shop).Scan(&open))
+		if open != want {
+			t.Fatalf("an older API sees open=%v", open)
+		}
+	}
+	sell(0, `{"path":"quote","consultation":true}`, "quote")
+	mirror(false)
+	old := `INSERT INTO tezroq.settings_versions(organization_id,store_id,version,schema_version,layers,actor_id)
+ SELECT organization_id,store_id,version+1,1,jsonb_set(layers,'{storefront,open}',$2::jsonb),actor_id FROM tezroq.settings_versions WHERE store_id=$1 ORDER BY version DESC LIMIT 1`
+	var refused *pgconn.PgError
+	if _, err = admin.Exec(ctx, old, shop, "true"); !errors.As(err, &refused) || refused.ConstraintName != "quote_store_closed" {
+		t.Fatalf("an older API opened a quote store: %v", err)
+	}
+	call(buyer, "POST", "shop/holat/checkout/preview", "", order("cash", ""), 409)
+	call(owner, "POST", seat+"/quotes/"+request+"/versions", "", offer(0), 201)
+	set("paused", `"offers":1`)
+	before = business()
+	call(owner, "POST", seat+"/quotes/"+request+"/accept", "", `{"version":1}`, 409, "OFFERS_CLOSED")
+	call(owner, "POST", seat+"/quotes/"+request+"/versions", "", offer(1), 409, "OFFERS_CLOSED")
+	if business() != before {
+		t.Fatal("a paused store took an offer")
+	}
+	set("live")
+	mirror(false)
+	call(owner, "POST", seat+"/quotes/"+request+"/accept", "", `{"version":1}`, 200, "order_id")
+
+	// Back on direct orders the older API sees an open store again. When it
+	// closes the store, the store is paused here too.
+	call(owner, "PATCH", seat+"/settings", "", fmt.Sprintf(`{"expected_version":%d,"schema_version":1,"layers":{"storefront":{"color":"#b83a14","open":false,"require_name":true,"require_phone":true,"pickup_address":"Navoiy 1","pickup_hours":"09:00"}}}`,
+		count(`SELECT max(version) FROM tezroq.settings_versions WHERE store_id=$1`)), 200)
+	sell(1, `{"path":"direct","pickup":true,"payments":[{"method":"cash","timing":"receipt","fulfillments":["pickup"]}]}`, "direct")
+	mirror(true)
+	exec(old, shop, "false")
+	call(owner, "GET", read, "", "", 200, `"state":"paused"`, fmt.Sprintf(`"version":%d`, version))
+	set("live", `"accepts":{"inquiries":false,"offers":false,"orders":true}`)
+	mirror(true)
+
+	// The panel does not call a broken service ready. The state stays.
+	methods("cash", 0, false)
+	broken := call(owner, "GET", read, "", "", 200, `"state":"live"`, `"orders":false`, "METHOD_OFF")
+	if !slices.Contains(broken["missing"].(map[string]any)["live"].([]any), any("sales_policy")) {
+		t.Fatalf("broken terms look ready: %v", broken)
+	}
+	set("paused")
+	call(owner, "POST", read, "", fmt.Sprintf(`{"expected_version":%d,"state":"live"}`, version), 422, "STORE_NOT_READY", `"sales_policy"`)
+	methods("cash", 1, true)
+	set("live")
+
+	// The pause waits for a checkout in progress, so no order appears after it.
+	tx, err := pool.Begin(ctx)
+	must(err)
+	_, err = tx.Exec(ctx, `SELECT set_config('app.organization_id',$1,true),set_config('app.store_id',$2,true)`, org, shop)
+	must(err)
+	held, err := store.HoldSales(ctx, tx, org, shop)
+	if err != nil || !held.Orders() {
+		t.Fatalf("the live store: %+v %v", held, err)
+	}
+	done := make(chan int, 1)
+	go func() {
+		done <- send(owner, "POST", read, "", "application/json", fmt.Sprintf(`{"expected_version":%d,"state":"paused"}`, version)).Code
+	}()
+	select {
+	case code := <-done:
+		t.Fatalf("the pause did not wait: %d", code)
+	case <-time.After(300 * time.Millisecond):
+	}
+	must(tx.Commit(ctx))
+	if code := <-done; code != 200 {
+		t.Fatalf("the pause after the checkout: %d", code)
+	}
+	version++
+	set("live")
+
+	// Hiding changes only the menu. Turning a module on shows it again.
+	hide := func(c caller, list string, status int, contains ...string) {
+		t.Helper()
+		call(c, "PUT", read+"/sections", "", `{"hidden":`+list+`}`, status, contains...)
+	}
+	hide(seller, `["messages"]`, 403)
+	hide(owner, `["orders"]`, 422, "hidden")
+	hide(owner, `["messages","messages"]`, 422, "hidden")
+	hide(owner, `null`, 422, "hidden")
+	hide(owner, `["messages","inventory"]`, 200, `{"key":"messages","hidden":true,"new_work":false,"open":2}`, `{"key":"inventory","hidden":true,"new_work":null,"open":0}`, `"state":"live"`)
+	call(owner, "GET", "stores", "", "", 200, `"hidden_sections":["messages","inventory"]`)
+	call(caller{cookie: "state-stranger"}, "GET", "stores", "", "", 200)
+	call(owner, "PUT", seat+"/sales-policy/draft", "", `{"expected_version":2,"terms":{"path":"direct","pickup":true,"consultation":true,"payments":[{"method":"cash","timing":"receipt","fulfillments":["pickup"]}]}}`, 200)
+	call(owner, "POST", seat+"/sales-policy/activate", "", `{"expected_version":3}`, 200)
+	call(owner, "GET", read, "", "", 200, `{"key":"messages","hidden":false,"new_work":true`, `{"key":"inventory","hidden":true`)
+
+	// Each change names its actor, and nobody changes the history.
+	if n := count(`SELECT count(*) FROM tezroq.audit_log WHERE store_id=$1 AND resource='sales_states' AND action='INSERT' AND actor_id='` + users["owner"] + `'`); n != version {
+		t.Fatalf("%d audit entries for %d changes", n, version)
+	}
+	for _, sql := range []string{`UPDATE tezroq.sales_states SET state='live'`, `DELETE FROM tezroq.sales_states`, `DELETE FROM tezroq.store_panels`} {
+		if _, err = pool.Exec(ctx, sql); !errors.As(err, &refused) || refused.Code != "42501" {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	var visible int
+	must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
+		if err := store.Scope(ctx, tx, users["stranger"], other, foreign); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM tezroq.sales_states)+(SELECT count(*) FROM tezroq.store_panels)`).Scan(&visible)
+	}))
+	if visible != 0 {
+		t.Fatalf("another tenant sees %d rows", visible)
+	}
+}
+
+// Stores that sold by a quote before the states stay closed for the previous
+// release, also after a rollback of the migration.
+func TestSalesStatesRollback(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set TEST_DATABASE_URL for a disposable PostgreSQL cluster")
+	}
+	const org, user = "10000000-0000-4000-8000-0000000e6001", "30000000-0000-4000-8000-0000000e6001"
+	ctx := t.Context()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	admin, err := pgx.Connect(ctx, dsn)
+	must(err)
+	defer admin.Close(ctx)
+	name := fmt.Sprintf("states_%d", time.Now().UnixNano())
+	must(execOK(admin.Exec(ctx, "CREATE DATABASE "+name+" OWNER tezroq_migrate")))
+	defer func() { _, _ = admin.Exec(ctx, "DROP DATABASE "+name+" WITH (FORCE)") }()
+	u, err := url.Parse(dsn)
+	must(err)
+	u.Path = "/" + name
+	super, err := pgx.Connect(ctx, u.String())
+	must(err)
+	defer super.Close(ctx)
+	u.User = url.User(Migrator)
+	pool, err := Open(ctx, u.String(), Migrator, "1", 2*time.Second)
+	must(err)
+	defer pool.Close()
+	db := stdlib.OpenDBFromPool(pool)
+	defer db.Close()
+	files, err := fs.Sub(migrations, "migrations")
+	must(err)
+	p, err := goose.NewProvider(goose.DialectPostgres, db, files)
+	must(err)
+	_, err = p.UpTo(ctx, 78)
+	must(err)
+	// "a" has no settings, "b" has a plain open version, "c" is already closed
+	// and "d" sells directly.
+	shops := map[string]string{}
+	must(execOK(super.Exec(ctx, `INSERT INTO tezroq.organizations(id,name) VALUES ($1,'rollback')`, org)))
+	must(execOK(super.Exec(ctx, `INSERT INTO tezroq.users(id,email) VALUES ($1,'rollback@example.org')`, user)))
+	for i, slug := range []string{"a", "b", "c", "d"} {
+		id := fmt.Sprintf("20000000-0000-4000-8000-0000000e600%d", i)
+		shops[slug] = id
+		must(execOK(super.Exec(ctx, `INSERT INTO tezroq.stores(organization_id,id,name,slug) VALUES ($1,$2,$3,$3)`, org, id, "rollback-"+slug)))
+		path := "quote"
+		if slug == "d" {
+			path = "direct"
+		}
+		must(execOK(super.Exec(ctx, `INSERT INTO tezroq.sales_policies(organization_id,store_id,version,terms,actor_id,activated_at) VALUES ($1,$2,1,jsonb_build_object('path',$4::text),$3,now())`, org, id, user, path)))
+		if slug != "a" {
+			must(execOK(super.Exec(ctx, `INSERT INTO tezroq.settings_versions(organization_id,store_id,version,schema_version,layers,actor_id)
+ VALUES ($1,$2,1,1,jsonb_build_object('made_to_order',true,'storefront',jsonb_build_object('color','#126755','logo','','open',$4::bool,'require_name',true,'require_phone',false,'product_link','','description','matn')),$3)`, org, id, user, slug != "c")))
+		}
+	}
+	look := func(slug string) (got string) {
+		t.Helper()
+		must(super.QueryRow(ctx, `SELECT coalesce((SELECT concat_ws(' ',version,layers->'storefront'->>'open',layers->'storefront'->>'description',layers->>'made_to_order') FROM tezroq.settings_versions WHERE store_id=$1 ORDER BY version DESC LIMIT 1),'none')`, shops[slug]).Scan(&got))
+		return got
+	}
+	verify := func(step string, want map[string]string) {
+		t.Helper()
+		for slug, text := range want {
+			if got := look(slug); got != text {
+				t.Fatalf("%s: store %s has %q, want %q", step, slug, got, text)
+			}
+		}
+	}
+	closed := map[string]string{"a": "1 false", "b": "2 false matn true", "c": "1 false matn true", "d": "1 true matn true"}
+	must(Migrate(ctx, pool))
+	verify("up", closed)
+	var live string
+	must(super.QueryRow(ctx, `SELECT string_agg(s.slug||':'||x.state,',' ORDER BY s.slug) FROM tezroq.sales_states x JOIN tezroq.stores s ON s.id=x.store_id`).Scan(&live))
+	if live != "rollback-a:live,rollback-b:live" {
+		t.Fatalf("states after the migration: %s", live)
+	}
+	_, err = p.DownTo(ctx, 78)
+	must(err)
+	verify("down", closed)
+	var exists bool
+	must(super.QueryRow(ctx, `SELECT to_regclass('tezroq.sales_states') IS NOT NULL OR to_regclass('tezroq.store_panels') IS NOT NULL OR to_regproc('tezroq.keep_quote_closed') IS NOT NULL
+ OR EXISTS (SELECT FROM tezroq.permissions WHERE code='store.sales_manage')`).Scan(&exists))
+	if exists {
+		t.Fatal("Down leaves its objects")
+	}
+	must(Migrate(ctx, pool))
+	verify("second up", closed)
+}
