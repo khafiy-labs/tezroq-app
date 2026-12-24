@@ -65,6 +65,15 @@ type OrderDetail = {
 	hold_expires_at?: string | null;
 	current_hold_expires_at?: string | null;
 	hold_time_zone?: string;
+	quick_ready?: boolean;
+	pickup?: {
+		ready_at: string;
+		due_at: string;
+		agreed_at?: string | null;
+		overdue_at?: string | null;
+		handed_at?: string | null;
+		cancelled_at?: string | null;
+	} | null;
 	required_advance_minor?: string;
 	payment?: { status: string; method?: string | null };
 	history?: { status: string; at: string }[] | null;
@@ -197,6 +206,141 @@ function HoldDeadline({
 		</Part>
 	);
 }
+function PickupPanel({
+	order,
+	path,
+	ru,
+	editable,
+	done,
+}: {
+	order: OrderDetail;
+	path: string;
+	ru: boolean;
+	editable: boolean;
+	done: () => Promise<unknown>;
+}) {
+	const [edit, setEdit] = useState(false),
+		[when, setWhen] = useState(""),
+		[why, setWhy] = useState(""),
+		[busy, setBusy] = useState(false),
+		[error, setError] = useState(false);
+	const sent = useRef({ body: "", key: "" });
+	const pickup = order.pickup;
+	if (!pickup) return null;
+	const displayTime = (value: string) =>
+		new Date(value).toLocaleString(ru ? "ru-RU" : "uz-UZ", {
+			timeZone: order.hold_time_zone || "Asia/Tashkent",
+			day: "2-digit",
+			month: "2-digit",
+			year: "numeric",
+			hour: "2-digit",
+			minute: "2-digit",
+		});
+	const valid =
+		Number.isFinite(Date.parse(when)) &&
+		Date.parse(when) > Date.now() &&
+		!!why.trim();
+	async function save() {
+		if (!valid) return;
+		const body = JSON.stringify({
+			expected_version: order.version,
+			appointment: new Date(when).toISOString(),
+			reason: why.trim(),
+		});
+		if (sent.current.body !== body)
+			sent.current = { body, key: crypto.randomUUID() };
+		setBusy(true);
+		setError(false);
+		try {
+			await request(path + "/pickup-time", {
+				method: "PATCH",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": sent.current.key,
+				},
+				body,
+			});
+			await done();
+			setEdit(false);
+			setWhy("");
+		} catch {
+			setError(true);
+		} finally {
+			setBusy(false);
+		}
+	}
+	return (
+		<Part title={ru ? "Самовывоз" : "Olib ketish"}>
+			{pickup.handed_at ? (
+				<StatusBadge tone="success">{ru ? "Выдан" : "Topshirildi"}</StatusBadge>
+			) : pickup.cancelled_at ? (
+				<StatusBadge tone="neutral">
+					{ru ? "Отменён" : "Bekor qilingan"}
+				</StatusBadge>
+			) : (
+				<>
+					<p className="m-0">
+						{ru ? "Забрать до: " : "Olib ketish muddati: "}
+						{displayTime(pickup.due_at)}
+					</p>
+					{pickup.agreed_at && (
+						<p className="m-0 type-small text-muted">
+							{ru ? "Согласовано: " : "Kelishilgan vaqt: "}
+							{displayTime(pickup.agreed_at)}
+						</p>
+					)}
+					{pickup.overdue_at && (
+						<p role="status" className="m-0 text-warning">
+							{ru
+								? "Срок прошёл. Свяжитесь с покупателем. Резерв сохраняется."
+								: "Muddat o‘tdi. Xaridor bilan bog‘laning. Bron saqlanadi."}
+						</p>
+					)}
+					{editable &&
+						(!edit ? (
+							<Button variant="secondary" onClick={() => setEdit(true)}>
+								{ru ? "Согласовать время" : "Vaqtni kelishish"}
+							</Button>
+						) : (
+							<div className="grid gap-2">
+								<label className="grid gap-1">
+									{ru ? "Время на вашем устройстве" : "Qurilmangizdagi vaqt"}
+									<input
+										className={controlClass}
+										type="datetime-local"
+										value={when}
+										onChange={(e) => setWhen(e.target.value)}
+									/>
+								</label>
+								<label className="grid gap-1">
+									{ru ? "Причина" : "Kelishuv sababi"}
+									<input
+										className={controlClass}
+										maxLength={500}
+										value={why}
+										onChange={(e) => setWhy(e.target.value)}
+									/>
+								</label>
+								{error && (
+									<p role="alert" className="m-0 text-danger">
+										{ru ? "Не удалось сохранить" : "Saqlanmadi"}
+									</p>
+								)}
+								<div className="flex gap-2">
+									<Button disabled={!valid || busy} onClick={() => void save()}>
+										{ru ? "Сохранить" : "Saqlash"}
+									</Button>
+									<Button variant="secondary" onClick={() => setEdit(false)}>
+										{ru ? "Отмена" : "Bekor qilish"}
+									</Button>
+								</div>
+							</div>
+						))}
+				</>
+			)}
+		</Part>
+	);
+}
 /** Moves an order to its next status or cancels it. */
 function OrderActions({
 	order,
@@ -215,7 +359,13 @@ function OrderActions({
 	const [error, setError] = useState<number>();
 	// A retry after a lost answer repeats the key, so the change applies once.
 	const sent = useRef({ body: "", key: "" });
-	const step = steps[order.status];
+	const newPickup = order.status === "ready" && !!order.pickup;
+	const handed = !!order.pickup?.handed_at;
+	const step = newPickup
+		? handed
+			? ["completed", "Yakunlash", "Завершить"]
+			: ["handed_over", "Topshirildi", "Выдан"]
+		: steps[order.status];
 	async function move(status: string, why: string) {
 		const body = JSON.stringify({
 			expected_version: order.version,
@@ -245,6 +395,7 @@ function OrderActions({
 	}
 	if (!step) return null;
 	const unpaid = order.status === "ready" && !isPaid(order);
+	const cannotFinish = unpaid && (!newPickup || handed);
 	const advance = order.required_advance_minor ?? "0";
 	const needsAdvance = BigInt(advance) > BigInt(order.paid_minor);
 	const needsTransfer =
@@ -267,9 +418,17 @@ function OrderActions({
 			)}
 			{unpaid && (
 				<p className="m-0 type-small text-muted">
-					{ru
-						? "Заказ можно выдать после полной оплаты."
-						: "Buyurtma to‘liq to‘langandan keyin topshiriladi."}
+					{newPickup
+						? handed
+							? ru
+								? "Заказ выдан. Подтвердите оплату перед завершением."
+								: "Buyurtma topshirildi. Yakunlash uchun pulni tasdiqlang."
+							: ru
+								? "Отметьте выдачу только после фактической передачи. Оплату можно подтвердить отдельно."
+								: "Mahsulot haqiqatan topshirilgandan keyin belgilang. Pul alohida tasdiqlanadi."
+						: ru
+							? "Заказ можно выдать после полной оплаты."
+							: "Buyurtma to‘liq to‘langandan keyin topshiriladi."}
 				</p>
 			)}
 			{error !== undefined && (
@@ -322,18 +481,29 @@ function OrderActions({
 			) : (
 				<div className="flex flex-wrap gap-2">
 					<Button
-						disabled={busy || unpaid || needsTransfer}
+						disabled={busy || cannotFinish || needsTransfer}
 						onClick={() => void move(step[0], "Admin panel")}
 					>
 						{step[ru ? 2 : 1]}
 					</Button>
-					<Button
-						variant="secondary"
-						disabled={busy}
-						onClick={() => setCancelling(true)}
-					>
-						{ru ? "Отменить" : "Bekor qilish"}
-					</Button>
+					{order.status === "confirmed" && order.quick_ready && (
+						<Button
+							variant="secondary"
+							disabled={busy}
+							onClick={() => void move("ready", "Prepared product")}
+						>
+							{ru ? "Уже готов" : "Tayyor mahsulot"}
+						</Button>
+					)}
+					{!handed && (
+						<Button
+							variant="secondary"
+							disabled={busy}
+							onClick={() => setCancelling(true)}
+						>
+							{ru ? "Отменить" : "Bekor qilish"}
+						</Button>
+					)}
 				</div>
 			)}
 		</div>
@@ -628,6 +798,13 @@ export function OrderDrawer({
 						) : (
 							<>
 								<Lines order={order} ru={ru} />
+								<PickupPanel
+									order={order}
+									path={address}
+									ru={ru}
+									editable={!!editable}
+									done={done}
+								/>
 								<HoldDeadline
 									order={order}
 									path={address}

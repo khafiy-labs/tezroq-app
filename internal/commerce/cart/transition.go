@@ -88,6 +88,47 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return 0, err
 	}
+	pickup, pickupErr := q.GetPickup(ctx, dbsql.GetPickupParams{OrganizationID: org, StoreID: shop, OrderID: e.OrderID})
+	hasPickup := pickupErr == nil
+	if pickupErr != nil && !errors.Is(pickupErr, pgx.ErrNoRows) {
+		return 0, pickupErr
+	}
+	if e.Status == "handed_over" {
+		if !hasPickup || from != "ready" || pickup.HandedAt != nil || pickup.CancelledAt != nil {
+			return 409, nil
+		}
+		n, err := q.AddTransition(ctx, dbsql.AddTransitionParams{ActorID: actor, Reason: "pickup_handover: " + e.Reason, Note: e.Note, TransitionKey: key, TransitionHash: hash[:], OrganizationID: org, StoreID: shop, OrderID: e.OrderID, Version: e.ExpectedVersion, Status: from})
+		if err != nil {
+			return 0, err
+		}
+		if n != 1 {
+			return 409, nil
+		}
+		if err = inventory.TransitionOrder(ctx, t, org, shop, res, actor, "completed"); err != nil {
+			return 409, err
+		}
+		n, err = q.RecordPickupHandover(ctx, dbsql.RecordPickupHandoverParams{OrganizationID: org, StoreID: shop, OrderID: e.OrderID, ActorID: &actor})
+		if err != nil {
+			return 0, err
+		}
+		if n != 1 {
+			return 409, ErrConflict
+		}
+		return 200, nil
+	}
+	if hasPickup && e.Status == "cancelled" && pickup.HandedAt != nil {
+		return 409, nil
+	}
+	if hasPickup && e.Status == "completed" {
+		if pickup.HandedAt == nil || pickup.CancelledAt != nil {
+			return 409, nil
+		}
+		f.Fulfillment = "picked_up"
+		f.Paid, err = q.GetPaidTotal(ctx, e.OrderID)
+		if err != nil {
+			return 0, err
+		}
+	}
 	// Transfers with no separate advance require the full sum before
 	// preparation. A submitted but unreviewed image is not a payment.
 	if e.Status == "confirmed" && (order.PaymentMethod == "transfer" || order.PaymentMethod == "click") {
@@ -134,14 +175,22 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 				return 409, err
 			}
 		}
-		if err = inventory.TransitionOrder(ctx, t, org, shop, res, actor, e.Status); err != nil {
-			if errors.Is(err, inventory.ErrStock) {
-				return 409, err
+		if !(hasPickup && e.Status == "completed") {
+			if err = inventory.TransitionOrder(ctx, t, org, shop, res, actor, e.Status); err != nil {
+				if errors.Is(err, inventory.ErrStock) {
+					return 409, err
+				}
+				return 0, err
 			}
-			return 0, err
 		}
 	}
 	err = q.SetOrderStatus(ctx, dbsql.SetOrderStatusParams{Status: e.Status, ReservationID: res, OrganizationID: org, StoreID: shop, ID: e.OrderID})
+	if err == nil && e.Status == "ready" {
+		_, err = q.StartPickup(ctx, dbsql.StartPickupParams{OrganizationID: org, StoreID: shop, OrderID: e.OrderID})
+	}
+	if err == nil && e.Status == "cancelled" && hasPickup {
+		err = q.CancelPickup(ctx, dbsql.CancelPickupParams{OrganizationID: org, StoreID: shop, OrderID: e.OrderID})
+	}
 	if err == nil && e.Status == "confirmed" {
 		err = quote.Convert(ctx, t, org, shop, e.OrderID)
 	}

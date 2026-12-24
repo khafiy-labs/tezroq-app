@@ -30,6 +30,8 @@ type Row = {
 	customer_name?: string | null;
 	item_name?: string | null;
 	item_count?: number;
+	pickup_handed_at?: string | null;
+	pickup_overdue_at?: string | null;
 	payment?: { status: string };
 };
 type Page = {
@@ -238,7 +240,12 @@ export function Orders({
 					</thead>
 					<tbody>
 						{rows.map((row) => {
-							const step = steps[row.status];
+							const step =
+								row.status === "ready" && row.pickup_handed_at
+									? row.payment?.status === "paid"
+										? ["completed", "Yakunlash", "Завершить"]
+										: ["payment", "Pulni tasdiqlash", "Подтвердить оплату"]
+									: steps[row.status];
 							const more = (row.item_count ?? 0) - 1;
 							const date = dateTime(row.created_at);
 							return (
@@ -285,6 +292,13 @@ export function Orders({
 										<StatusBadge tone={toneOf(row.status)}>
 											{localized(row.status, ru)}
 										</StatusBadge>
+										{row.status === "ready" &&
+											row.pickup_overdue_at &&
+											!row.pickup_handed_at && (
+												<span className="block type-small text-warning">
+													{ru ? "Срок прошёл" : "Muddat o‘tdi"}
+												</span>
+											)}
 									</td>
 									<td className={cn(cell, "max-lg:hidden")}>
 										<PaymentBadge status={row.payment?.status} ru={ru} />

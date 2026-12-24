@@ -134,6 +134,27 @@ paths:
       responses:
         '200': {description: 'Current reservation extended; original hold snapshot unchanged'}
         default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/orders/{id}/pickup-time:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    patch:
+      summary: Record a new agreed pickup time for a ready, unhanded order
+      parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expected_version, appointment, reason]
+              properties:
+                expected_version: {type: integer, minimum: 1}
+                appointment: {type: string, format: date-time}
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200': {description: 'Agreed pickup time and deadline recorded in one audited revision'}
+        default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/orders/{id}/transitions:
     parameters:
       - {name: store_id, in: path, required: true, schema: {type: string}}
@@ -210,6 +231,6 @@ components:
       properties:
         reason: {type: string}
         expected_version: {type: integer}
-        status: {enum: [confirmed, processing, ready, completed, cancelled]}
+        status: {enum: [confirmed, processing, ready, handed_over, completed, cancelled]}
         assignee: {type: string, format: uuid}
         note: {type: string}

@@ -60,6 +60,12 @@ type Detail = Omit<Order, "created_at" | "payment"> & {
 	pickup_point?: PickupPoint | null;
 	current_hold_expires_at?: string | null;
 	hold_time_zone?: string;
+	pickup?: {
+		due_at: string;
+		agreed_at?: string | null;
+		handed_at?: string | null;
+		cancelled_at?: string | null;
+	} | null;
 	comment?: string | null;
 	history: { status: string; at: string }[] | null;
 };
@@ -450,7 +456,11 @@ export function OrderStatus({
 						{ru ? "Заказ" : "Buyurtma"} #{order.order_id.slice(-8)}
 					</span>
 					<h1 className="m-0 font-display text-2xl/7.5 font-normal">
-						{statusText(order.status, ru)}
+						{order.status === "ready" && order.pickup?.handed_at
+							? ru
+								? "Выдан"
+								: "Topshirildi"
+							: statusText(order.status, ru)}
 					</h1>
 					<p className="m-0 text-muted">
 						{order.status === "ready" && order.delivery
@@ -461,7 +471,11 @@ export function OrderStatus({
 								? ru
 									? "Магазин подтвердит заказ, когда проверит оплату."
 									: "Do‘kon to‘lovni tekshirgach, buyurtmani tasdiqlaydi."
-								: hints[order.status]?.[ru ? 1 : 0]}
+								: order.status === "ready" && order.pickup?.handed_at
+									? ru
+										? "Заказ выдан. Ожидаем завершения расчёта."
+										: "Buyurtma topshirildi. Hisob-kitob yakunlanishi kutilmoqda."
+									: hints[order.status]?.[ru ? 1 : 0]}
 					</p>
 				</div>
 				{order.status === "pending" && order.current_hold_expires_at && (
@@ -480,6 +494,24 @@ export function OrderStatus({
 						)}
 					</p>
 				)}
+				{order.status === "ready" &&
+					order.pickup &&
+					!order.pickup.handed_at && (
+						<p className="m-0 text-muted">
+							{ru ? "Забрать до: " : "Olib ketish muddati: "}
+							{new Date(order.pickup.due_at).toLocaleString(
+								ru ? "ru-RU" : "uz-UZ",
+								{
+									timeZone: order.hold_time_zone || "Asia/Tashkent",
+									day: "2-digit",
+									month: "2-digit",
+									year: "numeric",
+									hour: "2-digit",
+									minute: "2-digit",
+								},
+							)}
+						</p>
+					)}
 				<Timeline order={order} ru={ru} />
 				<ChatLink slug={slug} order={order.order_id} ru={ru} />
 				{!transfer &&

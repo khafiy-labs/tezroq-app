@@ -595,11 +595,16 @@ func (s Service) buyerOrder(ctx context.Context, t pgx.Tx, telegram, id string) 
 		return nil, err
 	}
 	paid, err := payment.BuyerOrder(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
+	if err != nil {
+		return nil, err
+	}
+	pickup, err := pickupView(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
 	return struct {
 		dbsql.GetBuyerOrderRow
-		Location any `json:"location"`
-		Payment  any `json:"payment"`
-	}{order, location.Show(point, order.Delivery), paid}, err
+		Location any                 `json:"location"`
+		Payment  any                 `json:"payment"`
+		Pickup   *dbsql.GetPickupRow `json:"pickup"`
+	}{order, location.Show(point, order.Delivery), paid, pickup}, err
 }
 
 // buyerAttempt starts the payment of an own order.

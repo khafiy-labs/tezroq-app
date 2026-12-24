@@ -73,7 +73,7 @@ type StatusHook func(ctx context.Context, tx pgx.Tx, org, shop, user, order, sta
 func Register(router chi.Router, h store.Handler, changed ...StatusHook) {
 	registerBuyer(router, h)
 	slots := api.NewLimiter(64)
-	for _, route := range append(customerRoutes, "POST carts", "GET carts/{id}", "PUT carts/{id}/items/{line_id}", "POST checkout/preview", "POST checkout", "POST orders", "GET orders", "GET orders/{id}", "POST orders/{id}/transitions", "PATCH orders/{id}/address", "PATCH orders/{id}/deadline") {
+	for _, route := range append(customerRoutes, "POST carts", "GET carts/{id}", "PUT carts/{id}/items/{line_id}", "POST checkout/preview", "POST checkout", "POST orders", "GET orders", "GET orders/{id}", "POST orders/{id}/transitions", "PATCH orders/{id}/address", "PATCH orders/{id}/deadline", "PATCH orders/{id}/pickup-time") {
 		method, path, _ := strings.Cut(route, " ")
 		router.MethodFunc(method, "/api/v1/stores/{store_id}/"+path, slots.Wrap("cart", "", func(w http.ResponseWriter, r *http.Request) {
 			h.SellerStatus(w, r, method != "GET", 200, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
@@ -106,6 +106,14 @@ func Register(router chi.Router, h store.Handler, changed ...StatusHook) {
 						signLines(item, func(media string) string { return h.Preview(ctx, s.OrganizationID, s.StoreID, media) })
 					}
 					return out, failure(r, 0, err)
+				case "PATCH orders/{id}/pickup-time":
+					var b PickupTimeEdit
+					if !decode(&b) {
+						return nil, failure(r, 422, nil)
+					}
+					b.OrderID = id
+					status, err := svc.EditPickupTime(ctx, tx, user, key, b)
+					return result{"order_id": id}, failure(r, status, err)
 				case "PATCH orders/{id}/deadline":
 					var b DeadlineEdit
 					if !decode(&b) {
@@ -340,7 +348,7 @@ func (s Service) loadFacts(ctx context.Context, t pgx.Tx, id string) (OrderFacts
 	if err != nil {
 		return OrderFacts{}, err
 	}
-	f := OrderFacts{RequiredAdvance: order.RequiredAdvance, Fulfillment: "picked_up"}
+	f := OrderFacts{RequiredAdvance: order.RequiredAdvance, Fulfillment: "picked_up", Quick: order.QuickReady}
 	if order.Delivery {
 		f.Fulfillment = "delivered"
 	}

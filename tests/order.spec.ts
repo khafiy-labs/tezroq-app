@@ -76,6 +76,9 @@ async function shop(
 		comment: false,
 		/** The saved order is a pickup. */
 		pickup: false,
+		pickupStatus: undefined as
+			| { due_at: string; handed_at?: string | null }
+			| undefined,
 		// Answers for the next checkouts. An empty list accepts the order.
 		replies: [] as Reply[],
 		preview: undefined as Reply | undefined,
@@ -207,6 +210,8 @@ async function shop(
 			json: {
 				...order,
 				delivery: !state.pickup,
+				pickup: state.pickupStatus,
+				hold_time_zone: "Asia/Tashkent",
 				delivery_minor: "1500000",
 				advance_minor: "0",
 				address: "Chilonzor 9",
@@ -946,4 +951,25 @@ test("a tester checks the order, and no order appears", async ({
 	await send(page).click();
 	await expect(page.getByRole("alert")).toContainText("sinov rejimi yoqilgan");
 	expect(state.tests).toHaveLength(3);
+});
+
+test("buyer sees physical pickup before payment is completed", async ({
+	page,
+}) => {
+	const state = await shop(page);
+	state.pickup = true;
+	state.status = "ready";
+	state.pickupStatus = {
+		due_at: "2026-12-25T08:00:00Z",
+		handed_at: "2026-12-24T08:30:00Z",
+	};
+	await review(page, false);
+	await send(page).click();
+	await expect(page).toHaveURL(`${origin}/status`);
+	await expect(
+		page.getByRole("heading", { name: "Topshirildi", exact: true }),
+	).toBeVisible();
+	await expect(
+		page.getByText(/Hisob-kitob yakunlanishi kutilmoqda/),
+	).toBeVisible();
 });
