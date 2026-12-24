@@ -59,9 +59,9 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 	if err != nil {
 		return 0, err
 	}
-	var branch, from, res string
-	var total int64
-	err = t.QueryRow(ctx, `SELECT branch_id,status,reservation_id,total FROM tezroq.orders WHERE organization_id=$1 AND store_id=$2 AND id=$3 AND branch_id IS NOT NULL FOR UPDATE`, org, shop, e.OrderID).Scan(&branch, &from, &res, &total)
+	var branch, from, res, method string
+	var total, advance int64
+	err = t.QueryRow(ctx, `SELECT branch_id,status,reservation_id,total,required_advance,coalesce(payment_method,'') FROM tezroq.orders WHERE organization_id=$1 AND store_id=$2 AND id=$3 AND branch_id IS NOT NULL FOR UPDATE`, org, shop, e.OrderID).Scan(&branch, &from, &res, &total, &advance, &method)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 404, nil
 	}
@@ -87,6 +87,18 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return 0, err
+	}
+	// Transfers with no separate advance require the full sum before
+	// preparation. A submitted but unreviewed image is not a payment.
+	if e.Status == "confirmed" && (method == "transfer" || method == "click") {
+		if advance == 0 {
+			advance = total
+		}
+		f.RequiredAdvance = advance
+		f.Paid, err = paidTotal(ctx, t, e.OrderID)
+		if err != nil {
+			return 0, err
+		}
 	}
 	if !f.permits(from, e.Status, total) {
 		return 409, nil

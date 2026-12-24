@@ -525,7 +525,12 @@ test("the seller records payments and hands over an order", async ({
 
 	await accept.click();
 	await dialog.getByLabel("Usul").selectOption("bank");
-	await dialog.getByLabel(/To‘lov raqami/).fill("QR-17");
+	await save.click();
+	await expect(dialog.getByRole("alert")).toContainText(
+		"Bank tranzaksiya raqamini",
+	);
+	expect(payments).toHaveLength(2);
+	await dialog.getByLabel("Bank tranzaksiya raqami").fill("QR-17");
 	await save.click();
 	await expect(handOver).toBeEnabled();
 	await expect(accept).toHaveCount(0);
