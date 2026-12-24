@@ -132,6 +132,11 @@ const labels = new Map<string, [string, string]>([
 	["cancelled", ["Bekor qilingan", "Отменён"]],
 	["paid", ["To‘langan", "Оплачен"]],
 	["delivered", ["Yetkazilgan", "Доставлен"]],
+	["assigned", ["Biriktirilgan", "Назначен"]],
+	["on_road", ["Yo‘lda", "В пути"]],
+	["failed", ["Yetkazilmadi", "Не доставлен"]],
+	["returning", ["Qaytmoqda", "Возвращается"]],
+	["returned", ["Qaytarildi", "Возвращён"]],
 	["owner", ["Egasi", "Владелец"]],
 	["seller", ["Sotuvchi", "Продавец"]],
 	["admin", ["Administrator", "Администратор"]],
@@ -308,6 +313,7 @@ function Records({
 		enabled: ready && !waiting,
 		retry: false,
 		gcTime: 0,
+		refetchOnWindowFocus: page === "delivery" ? "always" : true,
 		// Keep the rows during a page or language change. Rows of another warehouse do not stay.
 		placeholderData: (old, query) =>
 			query?.queryKey[1] === value ? old : undefined,

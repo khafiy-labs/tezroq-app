@@ -85,7 +85,13 @@ func (s Service) ApproveReturn(ctx context.Context, t pgx.Tx, actor, key, id str
 		return nil, 0, err
 	}
 	if !handed {
-		return nil, 409, nil
+		courier, err := getCourierTask(ctx, t, org, shop, id)
+		if err != nil {
+			return nil, 0, err
+		}
+		if courier == nil || courier.Status != "returning" && courier.Status != "delivered" {
+			return nil, 409, nil
+		}
 	}
 	row, err := q.ApproveReturnLine(ctx, dbsql.ApproveReturnLineParams{OrganizationID: org, StoreID: shop, OrderID: id, LineNo: b.LineNo, Quantity: qty, ActorID: actor, Reason: b.Reason, RequestKey: key, RequestHash: hash})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -155,5 +161,8 @@ func (s Service) ReceiveReturn(ctx context.Context, t pgx.Tx, actor, key, id, ri
 			return 0, err
 		}
 	}
-	return 200, nil
+	// A returned shipment is closed only when the entire shipped quantity
+	// has been physically checked, including damaged goods (good_quantity=0).
+	err = q.CloseCourierReturn(ctx, dbsql.CloseCourierReturnParams{OrganizationID: org, StoreID: shop, OrderID: id})
+	return 200, err
 }

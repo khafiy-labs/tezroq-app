@@ -990,6 +990,21 @@ async function panel(page: Page, permissions: string[], role: string) {
 	const state = {
 		location: { status: "confirmed", ...here, source: "manual" } as object,
 		version: 1,
+		status: "pending",
+		courier: undefined as
+			| { status: string; assignee: string; cash_authorized: boolean }
+			| undefined,
+		options: undefined as { id: string; name: string }[] | undefined,
+		cash: undefined as
+			| {
+					payment_id: string;
+					amount_minor: string;
+					name: string;
+					settled: boolean;
+			  }[]
+			| undefined,
+		due: "14000000",
+		actions: [] as { key: string; body: Record<string, unknown> }[],
 		address: "Mavzu 1",
 		edits: [] as { key: string; body: Record<string, unknown> }[],
 		outside: [] as string[],
@@ -1042,12 +1057,48 @@ async function panel(page: Page, permissions: string[], role: string) {
 		if (path.endsWith("/contact"))
 			return route.fulfill({
 				json: {
-					phone: "+998901115566",
-					name: "Ona",
-					address: state.address,
-					location: state.location,
+					...(!state.courier ||
+					["assigned", "on_road"].includes(state.courier.status)
+						? {
+								phone: "+998901115566",
+								name: "Ona",
+								address: state.address,
+								location: state.location,
+							}
+						: {}),
+					courier: state.courier,
+					version: state.version,
+					cash_due_minor: state.due,
+					currency: "UZS",
 				},
 			});
+		if (path.endsWith("/actions")) {
+			const body = request.postDataJSON();
+			state.actions.push({
+				key: request.headers()["idempotency-key"] ?? "",
+				body,
+			});
+			state.version++;
+			if (body.action === "assign")
+				state.courier = {
+					status: "assigned",
+					assignee: body.assignee,
+					cash_authorized: body.cash_authorized,
+				};
+			if (state.courier && body.action === "dispatch")
+				state.courier.status = "on_road";
+			if (state.courier && body.action === "deliver")
+				state.courier.status = "delivered";
+			if (state.courier && body.action === "fail")
+				state.courier.status = "failed";
+			if (state.courier && body.action === "returning")
+				state.courier.status = "returning";
+			if (body.action === "collect_cash")
+				state.due = String(BigInt(state.due) - BigInt(body.amount_minor));
+			if (body.action === "settle_cash" && state.cash)
+				state.cash[0].settled = true;
+			return route.fulfill({ json: { order_id: id } });
+		}
 		if (path.endsWith("/address")) {
 			const body = request.postDataJSON();
 			state.edits.push({
@@ -1065,7 +1116,13 @@ async function panel(page: Page, permissions: string[], role: string) {
 			return route.fulfill({
 				json: {
 					order_id: id,
-					status: "pending",
+					status: state.status,
+					courier: state.courier,
+					courier_options: state.options,
+					courier_cash: state.cash,
+					payment: state.options
+						? { method: "cash", status: "unpaid" }
+						: undefined,
 					currency: "UZS",
 					total_minor: "14000000",
 					delivery_minor: "1500000",
@@ -1196,4 +1253,145 @@ test("the seller corrects the address and its point", async ({
 		address: "Navoiy 30",
 		location: { ...here, source: "gps", accuracy: 20, confirmed: true },
 	});
+});
+
+for (const width of [360, 390, 1440])
+	test("own courier desk and cash custody " + width, async ({ page }) => {
+		await page.setViewportSize({ width, height: 850 });
+		const s = await panel(
+			page,
+			[
+				"store.read",
+				"order.read",
+				"order.update",
+				"customer.read",
+				"delivery.read",
+				"finance.record",
+			],
+			"owner",
+		);
+		s.status = "ready";
+		s.options = [{ id: "courier-1", name: "Bobur" }];
+		await page.goto(origin + "/delivery");
+		await button(page, /^#55555555/).click();
+		const card = page.getByRole("dialog").first();
+		await card.getByRole("button", { name: "Kuryerni biriktirish" }).click();
+		await card
+			.getByRole("combobox", { name: "Kuryer", exact: true })
+			.selectOption("courier-1");
+		await card.getByLabel("Mijozdan naqd pul olishga ruxsat berish").check();
+		await shot(page, "courier-assignment-" + width);
+		await card
+			.getByRole("button", { name: "Biriktirish", exact: true })
+			.click();
+		await expect(
+			card.getByRole("button", { name: "Kuryerga berildi" }),
+		).toBeVisible();
+		await expect(
+			card.getByRole("button", { name: "Topshirildi", exact: true }),
+		).toHaveCount(0);
+		await card.getByRole("button", { name: "Kuryerga berildi" }).click();
+		await expect(card).toContainText("Ombordan bir marta chiqadi");
+		await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
+		await expect(
+			card.getByRole("button", { name: "Mijozga topshirildi" }),
+		).toBeVisible();
+		await card.getByRole("button", { name: "Yetkazilmadi" }).click();
+		await card.getByLabel("Sababi", { exact: true }).fill("Mijoz uyda yo‘q");
+		await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
+		await card.getByRole("button", { name: "Qaytmoqda", exact: true }).click();
+		await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
+		await expect(card).toContainText(
+			"Tovar omborda qabul qilinib tekshirilgachgina sotuvga qaytadi",
+		);
+		expect(s.actions.map((x) => x.body.action)).toEqual([
+			"assign",
+			"dispatch",
+			"fail",
+			"returning",
+		]);
+		expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+			true,
+		);
+	});
+test("courier collects cash after actual delivery", async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 850 });
+	const s = await panel(
+		page,
+		["store.read", "delivery.read", "delivery.update"],
+		"courier",
+	);
+	s.courier = {
+		status: "on_road",
+		assignee: "courier-1",
+		cash_authorized: true,
+	};
+	await page.goto(origin + "/delivery");
+	await button(page, /^#55555555/).click();
+	const card = page.getByRole("dialog");
+	await card.getByRole("button", { name: "Mijozga topshirildi" }).click();
+	await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
+	await expect(card.getByRole("link", { name: /998901115566/ })).toHaveCount(0);
+	await card.getByRole("button", { name: /Naqd pul olindi/ }).click();
+	await card.getByLabel("Haqiqatan olingan summa, so‘m").fill("150000");
+	await expect(
+		card.getByRole("button", { name: "Tasdiqlash", exact: true }),
+	).toBeDisabled();
+	await card.getByLabel("Haqiqatan olingan summa, so‘m").fill("40000");
+	await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
+	await expect(
+		card.getByRole("button", { name: /Naqd pul olindi.*100/ }),
+	).toBeVisible();
+	await card.getByRole("button", { name: /Naqd pul olindi/ }).click();
+	await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
+	await expect(
+		card.getByRole("button", { name: /Naqd pul olindi/ }),
+	).toHaveCount(0);
+	expect(s.actions.map((x) => x.body.action)).toEqual([
+		"deliver",
+		"collect_cash",
+		"collect_cash",
+	]);
+	expect(s.actions[1].body.amount_minor).toBe(4000000);
+	expect(s.actions[2].body.amount_minor).toBe(10000000);
+});
+
+test("cashier settles an existing courier receipt without another buyer collection", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 390, height: 850 });
+	const s = await panel(
+		page,
+		[
+			"store.read",
+			"order.read",
+			"customer.read",
+			"delivery.read",
+			"finance.record",
+		],
+		"finance",
+	);
+	s.status = "completed";
+	s.courier = {
+		status: "delivered",
+		assignee: "courier-1",
+		cash_authorized: true,
+	};
+	s.cash = [
+		{
+			payment_id: "pay-one",
+			amount_minor: "14000000",
+			name: "Bobur",
+			settled: false,
+		},
+	];
+	await page.goto(origin + "/delivery");
+	await button(page, /^#55555555/).click();
+	const card = page.getByRole("dialog");
+	await card.getByRole("button", { name: "Kassaga qabul qilish" }).click();
+	await expect(card).toContainText("Takroriy kirim yozilmaydi");
+	await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
+	await expect(card).toContainText("Kassaga qabul qilingan");
+	expect(s.actions.map((x) => x.body.action)).toEqual(["settle_cash"]);
+	expect(s.actions[0].body.payment_id).toBe("pay-one");
 });

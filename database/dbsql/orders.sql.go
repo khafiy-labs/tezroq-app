@@ -410,7 +410,7 @@ SELECT o.branch_id::text AS branch_id,o.recipient_phone::text AS recipient_phone
 FROM tezroq.orders o JOIN tezroq.order_history h ON (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id)
 WHERE o.organization_id= $1 AND o.store_id= $2 AND o.id= $3 AND h.assignee= $4::uuid
 AND h.version=(SELECT max(x.version) FROM tezroq.order_history x WHERE (x.organization_id,x.store_id,x.order_id)=(o.organization_id,o.store_id,o.id))
-AND o.recipient_phone IS NOT NULL AND o.status NOT IN ('completed','cancelled')
+AND o.recipient_phone IS NOT NULL AND (o.status NOT IN ('completed','cancelled') OR o.status='cancelled' AND EXISTS(SELECT FROM tezroq.courier_fulfillments f WHERE (f.organization_id,f.store_id,f.order_id)=(o.organization_id,o.store_id,o.id) AND f.status IN ('failed','returning')))
 `
 
 type GetCourierContactParams struct {

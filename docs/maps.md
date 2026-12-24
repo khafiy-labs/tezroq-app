@@ -134,3 +134,22 @@ The old interfaces work with the new API.
 To turn the map off, remove the map file. The checkout then works with the text only.
 To roll back, publish the previous interfaces and then the previous API. It runs on the new schema, but orders and address edits have no point then.
 Down of 071 refuses to run while confirmed points exist.
+
+### O‘z kuryeri · B21.23
+
+Buyurtma, topshirish va to‘lov holatlari alohida. Sotuvchi tayyor buyurtmaga
+faol kuryerni tanlaydi; tayinlash (va almashtirish) ombor chiqimi emas.
+Mahsulot kuryerga haqiqatan berilganda bron bir marta sarflanadi. Mijozga
+topshirilishi alohida savdo faktidir; naqd qoldiq to‘lanmaguncha buyurtma
+yakunlanmaydi. Qayta yuborilgan bir xil so‘rov takroriy chiqim yaratmaydi.
+
+COD qoldig‘i bo‘lsa kuryer naqd qabul qilish uchun vakolatli xodim tomonidan
+oldindan belgilanishi kerak. Faqat joriy kuryer haqiqiy tushumni yozishi
+mumkin. Kassir o‘sha yozuvning pulini qabul qiladi; bu ikkinchi mijoz kirimi
+emas. Eski kuryer qayta tayinlanganda manzil va amal ruxsatini yo‘qotadi.
+Topshirilgan yoki yetkazilmagan jo‘natmada kontakt qayta ko‘rsatilmaydi.
+
+Yetkazilmagan mahsulot: sabab → qaytmoqda → qator bo‘yicha ombor qabul
+qiladi va yaroqli miqdorni tasdiqlaydi. Bekor qilish, qaytishni ma’qullash
+yoki kuryerga berishning o‘zi qoldiqni tiklamaydi. Faqat haqiqiy, sifat
+tekshiruvidan o‘tgan miqdor erkin qoldiqqa qaytariladi.

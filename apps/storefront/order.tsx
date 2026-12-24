@@ -53,6 +53,7 @@ type Detail = Omit<Order, "created_at" | "payment"> & {
 	work?: OrderWork;
 	payment?: OrderPayment;
 	delivery: boolean;
+	delivery_status?: string;
 	delivery_minor: string;
 	advance_minor: string;
 	address: string | null;
@@ -79,6 +80,44 @@ const statuses: Record<string, [string, string]> = {
 	ready: ["Tayyor", "Готов"],
 	completed: ["Yakunlandi", "Завершён"],
 	cancelled: ["Bekor qilindi", "Отменён"],
+};
+const deliveryStates: Record<string, [string, string, string, string]> = {
+	assigned: [
+		"Yetkazishga tayyor",
+		"Готов к доставке",
+		"Kuryer biriktirildi. Mahsulot unga berilishi kutilmoqda.",
+		"Курьер назначен. Ожидается передача товара.",
+	],
+	on_road: [
+		"Yo‘lda",
+		"В пути",
+		"Buyurtmangiz manzilingizga yetkazilmoqda.",
+		"Ваш заказ доставляется по адресу.",
+	],
+	delivered: [
+		"Topshirildi",
+		"Доставлен",
+		"Buyurtma topshirildi. Hisob-kitob yakunlanishi kutilmoqda.",
+		"Заказ доставлен. Ожидаем завершения расчёта.",
+	],
+	failed: [
+		"Yetkazilmadi",
+		"Не доставлен",
+		"Do‘kon bilan bog‘lanib keyingi qadamni kelishing.",
+		"Свяжитесь с магазином, чтобы согласовать дальнейшие действия.",
+	],
+	returning: [
+		"Qaytmoqda",
+		"Возвращается",
+		"Mahsulot do‘konga qaytmoqda.",
+		"Товар возвращается в магазин.",
+	],
+	returned: [
+		"Qaytarildi",
+		"Возвращён",
+		"Mahsulot do‘konga qaytarildi.",
+		"Товар возвращён в магазин.",
+	],
 };
 const hints: Record<string, [string, string]> = {
 	pending: [
@@ -439,6 +478,10 @@ export function OrderStatus({
 		);
 	const transfer =
 		order.payment?.method === "transfer" ? order.payment : undefined;
+	const courierStatus = order.delivery_status
+		? deliveryStates[order.delivery_status]
+		: undefined;
+	const courierReady = order.status === "ready" && courierStatus;
 	const place = order.delivery
 		? order.address
 		: pointText(order.pickup_point) || point || shopName;
@@ -458,28 +501,37 @@ export function OrderStatus({
 						{ru ? "Заказ" : "Buyurtma"} #{order.order_id.slice(-8)}
 					</span>
 					<h1 className="m-0 font-display text-2xl/7.5 font-normal">
-						{order.status === "ready" && order.pickup?.handed_at
-							? ru
-								? "Выдан"
-								: "Topshirildi"
-							: statusText(order.status, ru)}
+						{courierReady
+							? courierReady[ru ? 1 : 0]
+							: order.status === "ready" && order.pickup?.handed_at
+								? ru
+									? "Выдан"
+									: "Topshirildi"
+								: statusText(order.status, ru)}
 					</h1>
 					<p className="m-0 text-muted">
-						{order.status === "ready" && order.delivery
-							? ru
-								? "Магазин доставит заказ по вашему адресу."
-								: "Do‘kon buyurtmani manzilingizga yetkazadi."
-							: transfer && order.status === "pending"
+						{courierReady
+							? courierReady[ru ? 3 : 2]
+							: order.status === "ready" && order.delivery
 								? ru
-									? "Магазин подтвердит заказ, когда проверит оплату."
-									: "Do‘kon to‘lovni tekshirgach, buyurtmani tasdiqlaydi."
-								: order.status === "ready" && order.pickup?.handed_at
+									? "Магазин доставит заказ по вашему адресу."
+									: "Do‘kon buyurtmani manzilingizga yetkazadi."
+								: transfer && order.status === "pending"
 									? ru
-										? "Заказ выдан. Ожидаем завершения расчёта."
-										: "Buyurtma topshirildi. Hisob-kitob yakunlanishi kutilmoqda."
-									: hints[order.status]?.[ru ? 1 : 0]}
+										? "Магазин подтвердит заказ, когда проверит оплату."
+										: "Do‘kon to‘lovni tekshirgach, buyurtmani tasdiqlaydi."
+									: order.status === "ready" && order.pickup?.handed_at
+										? ru
+											? "Заказ выдан. Ожидаем завершения расчёта."
+											: "Buyurtma topshirildi. Hisob-kitob yakunlanishi kutilmoqda."
+										: hints[order.status]?.[ru ? 1 : 0]}
 					</p>
 				</div>
+				{order.status === "cancelled" && courierStatus && (
+					<p className="m-0 text-muted">
+						{ru ? "Доставка" : "Yetkazish"}: {courierStatus[ru ? 1 : 0]}
+					</p>
+				)}
 				{order.status === "pending" && order.current_hold_expires_at && (
 					<p className="m-0 text-muted">
 						{ru ? "Резерв до: " : "Bron muddati: "}

@@ -5,6 +5,12 @@ import { X } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { Button } from "./button";
 import { controlClass, StatusBadge, type Tone, toneOf } from "./components";
+import {
+	CourierPanel,
+	type CourierTask,
+	type CourierOption,
+	type CourierCash,
+} from "./courier-actions";
 import { AddressEditor, DeliveryPoint } from "./delivery-point";
 import type { DeliveryLocation } from "./geo";
 import { parseMoney } from "./format";
@@ -56,6 +62,9 @@ type Line = {
 	image_url?: string;
 };
 type OrderDetail = {
+	courier?: CourierTask | null;
+	courier_options?: CourierOption[];
+	courier_cash?: CourierCash[];
 	work?: OrderWork;
 	production?: ProductionTask;
 	lines: Line[];
@@ -498,7 +507,11 @@ function OrderActions({
 	if (!step) return null;
 	const overpaid = BigInt(order.payment?.refund_due_minor ?? "0") > 0n;
 	const unpaid = order.status === "ready" && !isPaid(order);
-	const cannotFinish = unpaid && (!newPickup || handed);
+	const courierPending =
+		order.status === "ready" &&
+		!!order.courier &&
+		order.courier.status !== "delivered";
+	const cannotFinish = (unpaid && (!newPickup || handed)) || courierPending;
 	const advance = order.required_advance_minor ?? "0";
 	const needsAdvance = BigInt(advance) > BigInt(order.paid_minor);
 	const notPrepared =
@@ -534,17 +547,25 @@ function OrderActions({
 						? ru
 							? "Урегулируйте переплату перед завершением."
 							: "Ortiqcha to‘lovni yakunlashdan oldin solishtiring va qaytaring."
-						: newPickup
-							? handed
+						: order.courier
+							? order.courier.status === "delivered"
 								? ru
-									? "Заказ выдан. Подтвердите оплату перед завершением."
-									: "Buyurtma topshirildi. Yakunlash uchun pulni tasdiqlang."
+									? "Заказ доставлен. Подтвердите оплату, затем завершите."
+									: "Buyurtma yetkazildi. To‘lovni tasdiqlab, yakunlang."
 								: ru
-									? "Отметьте выдачу только после фактической передачи. Оплату можно подтвердить отдельно."
-									: "Mahsulot haqiqatan topshirilgandan keyin belgilang. Pul alohida tasdiqlanadi."
-							: ru
-								? "Заказ можно выдать после полной оплаты."
-								: "Buyurtma to‘liq to‘langandan keyin topshiriladi."}
+									? "Оплату при получении учитывайте отдельно от выдачи курьеру."
+									: "Naqd qoldiqni topshirishdan alohida, haqiqatan olganda qayd eting."
+							: newPickup
+								? handed
+									? ru
+										? "Заказ выдан. Подтвердите оплату перед завершением."
+										: "Buyurtma topshirildi. Yakunlash uchun pulni tasdiqlang."
+									: ru
+										? "Отметьте выдачу только после фактической передачи. Оплату можно подтвердить отдельно."
+										: "Mahsulot haqiqatan topshirilgandan keyin belgilang. Pul alohida tasdiqlanadi."
+								: ru
+									? "Заказ можно выдать после полной оплаты."
+									: "Buyurtma to‘liq to‘langandan keyin topshiriladi."}
 				</p>
 			)}
 			{notPrepared && (
@@ -611,12 +632,18 @@ function OrderActions({
 				</form>
 			) : (
 				<div className="flex flex-wrap gap-2">
-					<Button
-						disabled={busy || cannotFinish || needsTransfer || notPrepared}
-						onClick={() => void move(step[0], "Admin panel")}
-					>
-						{step[ru ? 2 : 1]}
-					</Button>
+					{!courierPending && (
+						<Button
+							disabled={busy || cannotFinish || needsTransfer || notPrepared}
+							onClick={() => void move(step[0], "Admin panel")}
+						>
+							{order.courier?.status === "delivered" && order.status === "ready"
+								? ru
+									? "Завершить"
+									: "Yakunlash"
+								: step[ru ? 2 : 1]}
+						</Button>
+					)}
 					{order.status === "confirmed" &&
 						order.quick_ready &&
 						(!order.production || order.production.status === "ready") && (
@@ -628,15 +655,19 @@ function OrderActions({
 								{ru ? "Уже готов" : "Tayyor mahsulot"}
 							</Button>
 						)}
-					{!handed && (
-						<Button
-							variant="secondary"
-							disabled={busy}
-							onClick={() => setCancelling(true)}
-						>
-							{ru ? "Отменить" : "Bekor qilish"}
-						</Button>
-					)}
+					{!handed &&
+						(!order.courier ||
+							["assigned", "failed", "returning", "returned"].includes(
+								order.courier.status,
+							)) && (
+							<Button
+								variant="secondary"
+								disabled={busy}
+								onClick={() => setCancelling(true)}
+							>
+								{ru ? "Отменить" : "Bekor qilish"}
+							</Button>
+						)}
 				</div>
 			)}
 		</div>
@@ -969,7 +1000,12 @@ function ReturnPanel({
 	});
 	if (
 		!rows.length &&
-		(!editable || !(order.status === "completed" || order.pickup?.handed_at))
+		(!editable ||
+			!(
+				order.status === "completed" ||
+				order.pickup?.handed_at ||
+				["returning", "delivered"].includes(order.courier?.status ?? "")
+			))
 	)
 		return null;
 	const money = (minor: string) =>
@@ -1097,7 +1133,9 @@ function ReturnPanel({
 				</div>
 			))}
 			{editable &&
-				(order.status === "completed" || order.pickup?.handed_at) &&
+				(order.status === "completed" ||
+					order.pickup?.handed_at ||
+					["returning", "delivered"].includes(order.courier?.status ?? "")) &&
 				(!open ? (
 					<Button
 						variant="secondary"
@@ -1524,7 +1562,7 @@ export function OrderDrawer({
 					(moved.current || (status && order && order.status !== status))
 				) {
 					moved.current = false;
-					for (const key of ["orders", "dashboard", "reservations"])
+					for (const key of ["orders", "dashboard", "reservations", "delivery"])
 						void client.invalidateQueries({ queryKey: [key] });
 				}
 			}}
@@ -1598,6 +1636,30 @@ export function OrderDrawer({
 									editable={editable}
 									done={done}
 								/>
+								{order.delivery && (
+									<CourierPanel
+										key={order.version}
+										path={address.replace("/orders/", "/deliveries/")}
+										version={order.version}
+										status={order.status}
+										task={order.courier}
+										options={order.courier_options}
+										cash={order.courier_cash}
+										cashMethod={order.payment?.method === "cash"}
+										cashRequired={
+											order.payment?.method === "cash" &&
+											BigInt(order.paid_minor) <
+												BigInt(
+													order.payment?.payable_minor ?? order.total_minor,
+												)
+										}
+										canFinance={payable}
+										editable={editable}
+										currency={order.currency}
+										ru={ru}
+										done={done}
+									/>
+								)}
 								<PickupPanel
 									order={order}
 									path={address}

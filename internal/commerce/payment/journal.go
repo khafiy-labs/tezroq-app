@@ -154,7 +154,7 @@ func (r Recorder) post(ctx context.Context, t pgx.Tx, d Disbursement, mode posti
 			return "", err
 		}
 		var physical bool
-		if err = t.QueryRow(ctx, `SELECT EXISTS(SELECT FROM tezroq.pickup_fulfillments WHERE organization_id=$1 AND store_id=$2 AND order_id=$3 AND handed_at IS NOT NULL)`, org, shop, orderID).Scan(&physical); err != nil {
+		if err = t.QueryRow(ctx, `SELECT EXISTS(SELECT FROM tezroq.pickup_fulfillments WHERE organization_id=$1 AND store_id=$2 AND order_id=$3 AND handed_at IS NOT NULL) OR EXISTS(SELECT FROM tezroq.courier_fulfillments WHERE organization_id=$1 AND store_id=$2 AND order_id=$3 AND delivered_at IS NOT NULL)`, org, shop, orderID).Scan(&physical); err != nil {
 			return "", err
 		}
 		if f.Order == "cancelled" || f.Returned > 0 || physical || f.Received > f.Total {

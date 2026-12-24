@@ -93,6 +93,30 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 	if pickupErr != nil && !errors.Is(pickupErr, pgx.ErrNoRows) {
 		return 0, pickupErr
 	}
+	courier, err := getCourierTask(ctx, t, org, shop, e.OrderID)
+	if err != nil {
+		return 0, err
+	}
+	// Internal courier assignment and custody can only change through the
+	// dedicated lifecycle. A generic status button cannot consume stock twice.
+	if courier != nil {
+		if e.Assignee != "" {
+			return 409, nil
+		}
+		if e.Status == "completed" {
+			if courier.Status != "delivered" {
+				return 409, nil
+			}
+			f.Fulfillment = "delivered"
+			f.Paid, err = q.GetPaidTotal(ctx, e.OrderID)
+			if err != nil {
+				return 0, err
+			}
+		}
+		if e.Status == "cancelled" && courier.Status != "assigned" && courier.Status != "failed" && courier.Status != "returning" && courier.Status != "returned" {
+			return 409, nil
+		}
+	}
 	if e.Status == "handed_over" {
 		if !hasPickup || from != "ready" || pickup.HandedAt != nil || pickup.CancelledAt != nil {
 			return 409, nil
@@ -167,7 +191,7 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 		if err != nil {
 			return 0, err
 		}
-		if a.Support || !a.Can(access.OrderRead, target) {
+		if a.Support || a.Role == "courier" || !a.Can(access.OrderRead, target) {
 			return 422, nil
 		}
 	}
@@ -198,7 +222,8 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 				return 409, err
 			}
 		}
-		if !(hasPickup && e.Status == "completed") {
+		courierConsumed := courier != nil && courier.Status != "assigned" && courier.Status != "cancelled"
+		if !(hasPickup && e.Status == "completed") && !courierConsumed {
 			if err = inventory.TransitionOrder(ctx, t, org, shop, res, actor, e.Status); err != nil {
 				if errors.Is(err, inventory.ErrStock) {
 					return 409, err
@@ -210,6 +235,9 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 	err = q.SetOrderStatus(ctx, dbsql.SetOrderStatusParams{Status: e.Status, ReservationID: res, OrganizationID: org, StoreID: shop, ID: e.OrderID})
 	if err == nil && e.Status == "ready" {
 		_, err = q.StartPickup(ctx, dbsql.StartPickupParams{OrganizationID: org, StoreID: shop, OrderID: e.OrderID})
+	}
+	if err == nil && e.Status == "cancelled" && courier != nil && courier.Status == "assigned" {
+		err = q.CancelCourierTask(ctx, dbsql.CancelCourierTaskParams{OrganizationID: org, StoreID: shop, OrderID: e.OrderID})
 	}
 	if err == nil && e.Status == "cancelled" && hasPickup {
 		err = q.CancelPickup(ctx, dbsql.CancelPickupParams{OrganizationID: org, StoreID: shop, OrderID: e.OrderID})
