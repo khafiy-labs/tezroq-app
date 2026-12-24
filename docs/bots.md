@@ -118,6 +118,7 @@ An order opens its conversation with **Mijozga yozish**. A chat never changes th
 - `/menu` shows the choice again.
 - When an order becomes confirmed, ready or cancelled, the bot tells the buyer once, in Uzbek and Russian.
   It writes only to a buyer who opened the bot, and it does not give the cancel reason.
+  A repeated request for the same change sends nothing, also when the chats were off during the change.
   These notices do not move a conversation up in the list. Their idempotency key starts with `order-status:`, which the API refuses from clients.
 
 ### Photos

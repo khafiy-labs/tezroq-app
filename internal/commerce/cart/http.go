@@ -81,7 +81,7 @@ func Register(router chi.Router, h store.Handler, changed ...StatusHook) {
 				if err != nil {
 					return nil, failure(r, 0, err)
 				}
-				svc := Service{Scope: Scope{OrganizationID: s.OrganizationID, StoreID: s.StoreID}, Book: pricing.Book{}}
+				svc := Service{Scope: Scope{OrganizationID: s.OrganizationID, StoreID: s.StoreID}, Book: pricing.Book{}, Changed: changed}
 				decode := func(v any) bool {
 					d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 					d.DisallowUnknownFields()
@@ -123,11 +123,6 @@ func Register(router chi.Router, h store.Handler, changed ...StatusHook) {
 						return nil, failure(r, 0, err)
 					}
 					status, err := svc.TransitionOrder(ctx, tx, user, key, Transition{id, b.Status, b.Reason, b.Note, b.Assignee, b.Expected}, facts)
-					for _, hook := range changed {
-						if err == nil && status == 200 && b.Status != "" {
-							err = hook(ctx, tx, s.OrganizationID, s.StoreID, user, id, b.Status)
-						}
-					}
 					return result{"order_id": id}, failure(r, status, err)
 				}
 				if !m.Allows(access.OrderCreate) {

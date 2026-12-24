@@ -180,7 +180,7 @@ func (h handler) seller(r *http.Request, write bool, action access.Action, then 
 		var branch, assignee string
 		err = tx.QueryRow(ctx, `SELECT coalesce(o.branch_id::text,''),coalesce(b.telegram_id,''),
  coalesce((SELECT assignee::text FROM tezroq.order_history h WHERE (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id) ORDER BY version DESC LIMIT 1),'')
- FROM tezroq.orders o LEFT JOIN tezroq.buyers b ON (b.organization_id,b.user_id)=(o.organization_id,o.actor_id)
+ FROM tezroq.orders o LEFT JOIN tezroq.buyers b ON (b.organization_id,b.store_id,b.user_id)=(o.organization_id,o.store_id,o.actor_id)
  WHERE o.organization_id=$1 AND o.store_id=$2 AND o.id::text=$3`, t.org, t.shop, chi.URLParam(r, "id")).Scan(&branch, &t.telegram, &assignee)
 		if errors.Is(err, pgx.ErrNoRows) || err == nil && (branch == "" || !m.Can(access.OrderRead, access.Target{BranchID: branch, AssigneeID: assignee})) {
 			return nil, missing

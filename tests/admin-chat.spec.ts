@@ -18,7 +18,7 @@ function message(seq: number, more: object = {}) {
 		id: `m${seq}`,
 		seq: String(seq),
 		direction: "in",
-		text: `Xabar ${seq}.`,
+		text: `Xabar ${seq}`,
 		photo: null as object | null,
 		order_id: null as string | null,
 		reply_to: null,
@@ -222,8 +222,11 @@ const open = (page: Page, query = `?chat=${chatID}`) =>
 	page.goto("https://chat.test/messages" + query);
 const posted = (api: { sent: Sent[] }, end: string) =>
 	api.sent.filter((s) => s.method === "POST" && s.path.endsWith(end));
+/** The message with exactly this text. The time and the status do not count. */
 const bubble = (page: Page, text: string) =>
-	page.getByRole("article").filter({ hasText: text });
+	page
+		.getByRole("article")
+		.filter({ has: page.locator("p").getByText(text, { exact: true }) });
 const shot = async (page: Page, name: string) => {
 	if (process.env.CHAT_SHOTS)
 		await page.screenshot({ path: `${process.env.CHAT_SHOTS}/${name}.png` });
@@ -255,7 +258,7 @@ for (const width of [360, 390, 1440])
 		await page.keyboard.type("Ertaga");
 		expect(posted(api, "/messages")).toHaveLength(0);
 		await page.keyboard.press("Enter");
-		await expect(bubble(page, "Ha, bor")).toContainText("Navbatda");
+		await expect(bubble(page, "Ha, bor\nErtaga")).toContainText("Navbatda");
 		await expect(field).toHaveValue("");
 		await expect(field).toBeFocused();
 		await expect(field).toBeInViewport();
@@ -305,8 +308,12 @@ test("a reconnect updates the same bubble and adds what was missed", async ({
 	await expect(bubble(page, "Kuting")).toHaveCount(1);
 	// More messages than one page came while the stream was away.
 	for (let seq = 5; seq <= 130; seq++) api.messages.push(message(seq));
-	await expect(bubble(page, "Xabar 130.")).toBeInViewport();
+	await expect(bubble(page, "Xabar 130")).toBeInViewport();
 	await expect(page.getByRole("article")).toHaveCount(130);
+	const texts = await page.getByRole("article").locator("p").allTextContents();
+	expect(texts.slice(4)).toEqual(
+		Array.from({ length: 126 }, (_, i) => `Xabar ${i + 5}`),
+	);
 	await expect(page.getByRole("log")).not.toContainText(/o‘qildi|yetkazildi/i);
 });
 
@@ -458,7 +465,7 @@ for (const [state, text] of [
 		await expect(
 			page.getByRole("textbox", { name: "Xabar matni" }),
 		).toHaveCount(0);
-		await expect(bubble(page, "Ko‘k rangi")).toBeVisible();
+		await expect(bubble(page, "Ko‘k rangi bormi?")).toBeVisible();
 		await shot(page, `${state}-360`);
 	});
 
@@ -530,15 +537,15 @@ test("older messages load without a jump", async ({ page }) => {
 	const api = await admin(page);
 	api.messages = Array.from({ length: 120 }, (_, i) => message(i + 1));
 	await open(page);
-	await expect(bubble(page, "Xabar 120.")).toBeInViewport();
+	await expect(bubble(page, "Xabar 120")).toBeInViewport();
 	await expect(page.getByRole("article")).toHaveCount(50);
 	const top = page.getByRole("article").first();
-	await expect(top).toContainText("Xabar 71.");
+	await expect(top.locator("p")).toHaveText("Xabar 71");
 	await page.getByRole("region", { name: "Xabarlar" }).evaluate((node) => {
 		node.scrollTop = 60;
 	});
 	await expect(page.getByRole("article")).toHaveCount(100);
-	await expect(bubble(page, "Xabar 71.")).toBeInViewport();
+	await expect(bubble(page, "Xabar 71")).toBeInViewport();
 	// A new message does not move the reader. A button leads to it.
 	api.messages.push(message(121));
 	api.unread = 1;
@@ -546,10 +553,10 @@ test("older messages load without a jump", async ({ page }) => {
 	await page.evaluate(() => window.dispatchEvent(new Event("online")));
 	const down = page.getByRole("button", { name: "Yangi xabarlar" });
 	await expect(down).toBeVisible();
-	await expect(bubble(page, "Xabar 71.")).toBeInViewport();
+	await expect(bubble(page, "Xabar 71")).toBeInViewport();
 	expect(posted(api, "/read")).toHaveLength(reads);
 	await down.click();
-	await expect(bubble(page, "Xabar 121.")).toBeInViewport();
+	await expect(bubble(page, "Xabar 121")).toBeInViewport();
 	await expect.poll(() => posted(api, "/read").length).toBe(reads + 1);
 });
 
@@ -567,9 +574,11 @@ test("the text of a buyer stays text, and a notice has its own label", async ({
 		}),
 	);
 	await open(page);
-	await expect(bubble(page, "<img src=x")).toBeVisible();
+	await expect(bubble(page, "<img src=x onerror=alert(1)>")).toBeVisible();
 	await expect(page.getByRole("log").locator("img")).toHaveCount(0);
-	await expect(bubble(page, "tasdiqlandi")).toContainText("Avtomatik xabar");
+	await expect(
+		bubble(page, "Atlas\nBuyurtma #55555555 tasdiqlandi."),
+	).toContainText("Avtomatik xabar");
 });
 
 test("another store never shows the open chat", async ({ page }) => {
@@ -611,7 +620,9 @@ test("the page speaks Russian in the dark theme", async ({ page }) => {
 	await admin(page);
 	await open(page);
 	await expect(page.getByRole("heading", { name: "Сообщения" })).toBeVisible();
-	await expect(bubble(page, "Vaalaykum")).toContainText("Принято Telegram");
+	await expect(bubble(page, "Vaalaykum assalom!")).toContainText(
+		"Принято Telegram",
+	);
 	await expect(
 		page.getByRole("textbox", { name: "Текст сообщения" }),
 	).toBeVisible();

@@ -42,7 +42,7 @@ func (s *Service) OrderStatus(ctx context.Context, tx pgx.Tx, org, shop, user, o
 	}
 	var telegram, name string
 	err := tx.QueryRow(ctx, `SELECT b.telegram_id,s.name FROM tezroq.orders o
- JOIN tezroq.buyers b ON (b.organization_id,b.user_id)=(o.organization_id,o.actor_id)
+ JOIN tezroq.buyers b ON (b.organization_id,b.store_id,b.user_id)=(o.organization_id,o.store_id,o.actor_id)
  JOIN tezroq.stores s ON (s.organization_id,s.id)=(o.organization_id,o.store_id)
  WHERE o.organization_id=$1 AND o.store_id=$2 AND o.id::text=$3`, org, shop, order).Scan(&telegram, &name)
 	if errors.Is(err, pgx.ErrNoRows) {

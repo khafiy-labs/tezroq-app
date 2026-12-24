@@ -147,5 +147,10 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 	if err == nil && e.Status == "confirmed" {
 		err = quote.Convert(ctx, t, org, shop, e.OrderID)
 	}
+	for _, hook := range s.Changed {
+		if err == nil {
+			err = hook(ctx, t, org, shop, actor, e.OrderID, e.Status)
+		}
+	}
 	return 200, err
 }
