@@ -52,7 +52,7 @@ paths:
                 type: object
                 required: [pricing_revision, currency, merchandise_minor, delivery_minor, total_minor, fulfillment_option_id, fulfillment_options, payment_options]
                 properties:
-                  pricing_revision: {type: string, description: Covers the prices, the sales policy and the payment options. The value is opaque}
+                  pricing_revision: {type: string, description: 'Covers the prices, the sales policy and the payment options. The value is opaque'}
                   currency: {type: string, example: UZS}
                   merchandise_minor: {type: string, example: '24900000'}
                   delivery_minor: {type: string, example: '1500000'}
