@@ -22,18 +22,26 @@ const measures = [
 ] as const;
 type Measure = (typeof measures)[number][0];
 type Sums = Partial<Record<Measure, string>>;
-type Report = Sums & {
-	currency: string;
-	cost_incomplete?: boolean;
-	journal_warning?: boolean;
-	days?: ({ day: string } & Sums)[];
-	customers?: {
-		id: string;
-		name?: string;
-		orders?: number;
-		sales_minor?: string;
-	}[];
+type Counts = {
+	inquiries?: number;
+	orders?: number;
+	order_value_minor?: string;
+	completed_orders?: number;
+	payment_count?: number;
 };
+type Report = Sums &
+	Counts & {
+		currency: string;
+		cost_incomplete?: boolean;
+		journal_warning?: boolean;
+		days?: ({ day: string } & Sums & Counts)[];
+		customers?: {
+			id: string;
+			name?: string;
+			orders?: number;
+			sales_minor?: string;
+		}[];
+	};
 const maxDays = 92;
 const isoDay = (date: Date) => new Intl.DateTimeFormat("sv-SE").format(date);
 function daysAgo(count: number) {
@@ -53,13 +61,42 @@ const plain = (minor = "0") => {
 };
 function download(report: Report, from: string, to: string, ru: boolean) {
 	const index = ru ? 2 : 1;
+	const hasCounts = report.orders !== undefined;
+	const countLabels = ru
+		? ["Запросы", "Заказы", "Сумма заказов", "Завершённые", "Платежи"]
+		: [
+				"Narx so‘rovlari",
+				"Buyurtmalar",
+				"Buyurtmalar qiymati",
+				"Yakunlangan",
+				"To‘lovlar",
+			];
+	const counts = (r: Counts) =>
+		hasCounts
+			? [
+					String(r.inquiries ?? 0),
+					String(r.orders ?? 0),
+					plain(r.order_value_minor),
+					String(r.completed_orders ?? 0),
+					String(r.payment_count ?? 0),
+				]
+			: [];
 	const lines = [
-		[ru ? "Дата" : "Sana", ...measures.map((m) => m[index])],
+		[
+			ru ? "Дата" : "Sana",
+			...measures.map((m) => m[index]),
+			...(hasCounts ? countLabels : []),
+		],
 		...(report.days ?? []).map((row) => [
 			row.day,
 			...measures.map(([key]) => plain(row[key])),
+			...counts(row),
 		]),
-		[ru ? "Итого" : "Jami", ...measures.map(([key]) => plain(report[key]))],
+		[
+			ru ? "Итого" : "Jami",
+			...measures.map(([key]) => plain(report[key])),
+			...counts(report),
+		],
 	];
 	// Excel reads UTF-8 only with this mark.
 	const text =
@@ -209,6 +246,44 @@ export function Reports({
 							/>
 						))}
 					</div>
+					{report?.orders !== undefined && (
+						<section
+							aria-label={ru ? "Воронка продаж" : "Savdo natijalari"}
+							className="grid grid-cols-2 gap-3 rounded-md border border-divider bg-panel p-4 sm:grid-cols-3 xl:grid-cols-5"
+						>
+							{(
+								[
+									[
+										ru ? "Запросы цены" : "Narx so‘rovlari",
+										String(report.inquiries ?? 0),
+									],
+									[
+										ru ? "Создано заказов" : "Yaratilgan buyurtmalar",
+										String(report.orders ?? 0),
+									],
+									[
+										ru ? "Сумма заказов" : "Buyurtmalar qiymati",
+										moneyText(report.order_value_minor ?? "0") + " " + currency,
+									],
+									[
+										ru ? "Завершено" : "Yakunlangan",
+										String(report.completed_orders ?? 0),
+									],
+									[
+										ru ? "Подтверждено платежей" : "Tasdiqlangan to‘lovlar",
+										String(report.payment_count ?? 0),
+									],
+								] as const
+							).map(([label, value]) => (
+								<div key={label} className="grid gap-1">
+									<span className="type-small text-muted">{label}</span>
+									<strong className="type-body-strong tabular-nums">
+										{value}
+									</strong>
+								</div>
+							))}
+						</section>
+					)}
 					{!!(report?.cost_incomplete || report?.journal_warning) && (
 						<p role="alert" className="m-0 text-warning">
 							{ru

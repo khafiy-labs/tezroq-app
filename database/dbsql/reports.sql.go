@@ -195,7 +195,7 @@ WITH days AS MATERIALIZED (
  SELECT l.customer_id::text AS id,max(c.display_name) AS name,count(*) AS orders,sum(o.total) AS sales
  FROM span CROSS JOIN tezroq.orders o
  JOIN tezroq.stores s ON (s.organization_id,s.id)=(o.organization_id,o.store_id) AND s.currency=o.currency
- JOIN tezroq.order_history h ON (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id) AND h.status='completed'
+ JOIN tezroq.order_handovers h ON (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id)
  JOIN tezroq.customer_orders l ON (l.organization_id,l.store_id,l.order_id)=(o.organization_id,o.store_id,o.id)
  JOIN tezroq.customers c ON (c.organization_id,c.id)=(l.organization_id,l.customer_id)
  WHERE o.organization_id= $1::uuid AND o.store_id= $2::uuid AND h.created_at>=span.first_day::timestamp AT TIME ZONE s.time_zone
@@ -203,6 +203,8 @@ WITH days AS MATERIALIZED (
  GROUP BY l.customer_id ORDER BY sales DESC,l.customer_id LIMIT 10
 )
 SELECT jsonb_build_object('from',min(day),'to',max(day),'currency',max(r->>'currency'),
+ 'inquiries',sum((r->>'inquiries')::bigint),'orders',sum((r->>'orders')::bigint),
+ 'order_value_minor',sum((r->>'order_value_minor')::numeric)::text,'completed_orders',sum((r->>'completed_orders')::bigint),'payment_count',sum((r->>'payment_count')::bigint),
  'sales_minor',sum((r->>'sales_minor')::numeric)::text,'receipts_minor',sum((r->>'receipts_minor')::numeric)::text,
  'refunds_minor',sum((r->>'refunds_minor')::numeric)::text,'expenses_minor',sum((r->>'expenses_minor')::numeric)::text,
  'cost_minor',sum((r->>'cost_minor')::numeric)::text,'cost_incomplete',bool_or((r->>'cost_incomplete')::boolean),
