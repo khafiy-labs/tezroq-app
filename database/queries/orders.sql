@@ -53,8 +53,10 @@ SELECT branch_id::text AS branch_id,status,reservation_id::text AS reservation_i
 FROM tezroq.orders WHERE organization_id= @organization_id AND store_id= @store_id AND id= @id AND branch_id IS NOT NULL FOR UPDATE;
 
 -- name: LockOrderFacts :one
-SELECT required_advance,(recipient_phone IS NOT NULL)::bool AS delivery FROM tezroq.orders
-WHERE organization_id= @organization_id AND store_id= @store_id AND id= @id FOR UPDATE;
+SELECT o.required_advance,(o.recipient_phone IS NOT NULL)::bool AS delivery,
+ coalesce(o.source='buyer' AND o.payment_snapshot ? 'deadlines' AND r.slot_id IS NULL,false)::bool AS quick_ready
+FROM tezroq.orders o JOIN tezroq.reservations r ON (r.organization_id,r.store_id,r.id)=(o.organization_id,o.store_id,o.reservation_id)
+WHERE o.organization_id= @organization_id AND o.store_id= @store_id AND o.id= @id FOR UPDATE OF o;
 
 -- name: GetTransitionHash :one
 SELECT transition_hash FROM tezroq.order_history
@@ -110,8 +112,9 @@ SELECT o.id::text AS order_id,o.status,o.currency,o.total::text AS total_minor,o
  (SELECT max(h.version) FROM tezroq.order_history h WHERE (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id))::bigint AS version,
  page.created_at,(o.recipient_phone IS NOT NULL)::bool AS delivery,
  CASE WHEN @customers::bool THEN coalesce(nullif(c.display_name,''),nullif(o.recipient_name,''),nullif(o.contact,'')) END AS customer_name,
- items.name AS item_name,items.count AS item_count
+ items.name AS item_name,items.count AS item_count,pickup.handed_at AS pickup_handed_at,pickup.overdue_at AS pickup_overdue_at
 FROM page JOIN tezroq.orders o ON (o.organization_id,o.store_id,o.id)=(@organization_id::uuid,@store_id::uuid,page.id)
+LEFT JOIN tezroq.pickup_fulfillments pickup ON (pickup.organization_id,pickup.store_id,pickup.order_id)=(o.organization_id,o.store_id,o.id)
 LEFT JOIN tezroq.customer_orders l ON (l.organization_id,l.store_id,l.order_id)=(o.organization_id,o.store_id,o.id)
 LEFT JOIN tezroq.customers c ON (c.organization_id,c.id)=(l.organization_id,l.customer_id)
 LEFT JOIN LATERAL (SELECT (array_agg(i.name ORDER BY i.line_no))[1] AS name,count(*) AS count FROM tezroq.order_items i
@@ -135,6 +138,7 @@ SELECT (SELECT h.created_at FROM tezroq.order_history h WHERE (h.organization_id
  (o.recipient_phone IS NOT NULL)::bool AS delivery,
  o.hold_expires_at,
  current_hold.expires_at AS current_hold_expires_at,hold_store.time_zone AS hold_time_zone,
+ coalesce(o.source='buyer' AND o.payment_snapshot ? 'deadlines' AND NOT EXISTS(SELECT FROM tezroq.reservations r WHERE (r.organization_id,r.store_id,r.id)=(o.organization_id,o.store_id,o.reservation_id) AND r.slot_id IS NOT NULL),false)::bool AS quick_ready,
  (SELECT json_agg(json_build_object('status',a.status,'at',a.created_at) ORDER BY a.version) FROM tezroq.order_history a
  WHERE (a.organization_id,a.store_id,a.order_id)=(o.organization_id,o.store_id,o.id) AND a.status IS DISTINCT FROM a.previous_status AND a.edit_key IS NULL)::json AS history,
  (SELECT coalesce(json_agg(json_build_object('method',p.method,'amount_minor',p.amount_minor::text,'at',p.created_at) ORDER BY p.created_at,p.id),'[]') FROM tezroq.payments p

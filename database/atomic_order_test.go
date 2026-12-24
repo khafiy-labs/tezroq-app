@@ -19,6 +19,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/catalog"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/policy"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
@@ -137,6 +138,7 @@ func checkAtomicOrder(t *testing.T, dsn string) {
 	service.Register(router)
 	cart.Register(router, store.Handler{DB: pool, Origin: origin})
 	policy.Register(router, store.Handler{DB: pool, Origin: origin}, false)
+	payment.Register(router, store.Handler{DB: pool, Origin: origin}, payment.Sandbox{})
 	type caller struct{ cookie, telegram string }
 	call := func(c caller, method, path, key, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "/api/v1/"+path, strings.NewReader(body))
@@ -547,4 +549,65 @@ func checkAtomicOrder(t *testing.T, dsn string) {
 	if n := number(`SELECT count(*) FROM tezroq.order_history WHERE order_id=$1 AND reason='system_cash_hold_expired'`, first); n != 1 {
 		t.Fatal("cash cancellation was not exactly once")
 	}
+	// D10, D13, A12: ready cash pickup has an independent fulfillment, not
+	// an implicit paid completion. Even a stale pickup task cannot free stock.
+	orderPath := seat + "/orders/" + confirmed
+	change := func(key, status string, version int, want int) {
+		expect(seller, "POST", orderPath+"/transitions", key, fmt.Sprintf(`{"expected_version":%d,"status":%q,"reason":"pickup test"}`, version, status), want)
+	}
+	change("ready-pickup", "ready", 2, 200)
+	var dueOK bool
+	must(admin.QueryRow(ctx, `SELECT due_at=ready_at+interval '48 hours' AND handed_at IS NULL FROM tezroq.pickup_fulfillments WHERE order_id=$1`, confirmed).Scan(&dueOK))
+	if !dueOK {
+		t.Fatal("missing pickup deadline")
+	}
+	expect(seller, "GET", orderPath, "", "", 200, `"pickup":{`, `"due_at":`)
+	expect(guest, "GET", "shop/atom/me/orders/"+confirmed, "", "", 200, `"pickup":{`)
+	exec(`UPDATE tezroq.pickup_fulfillments SET ready_at=now()-interval '49 hours',due_at=now()-interval '1 hour' WHERE order_id=$1`, confirmed)
+	must(cart.SweepPickups(ctx, wp))
+	must(cart.SweepPickups(ctx, wp))
+	var late time.Time
+	must(admin.QueryRow(ctx, `SELECT overdue_at FROM tezroq.pickup_fulfillments WHERE order_id=$1`, confirmed).Scan(&late))
+	must(admin.QueryRow(ctx, `SELECT status='confirmed' FROM tezroq.reservations WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, confirmed).Scan(&dueOK))
+	if !dueOK {
+		t.Fatal("overdue pickup lost the hold")
+	}
+	appointment := time.Now().UTC().Add(72 * time.Hour).Truncate(time.Microsecond)
+	appointmentBody := fmt.Sprintf(`{"expected_version":3,"appointment":%q,"reason":"buyer agreed later pickup"}`, appointment.Format(time.RFC3339Nano))
+	expect(seller, "PATCH", orderPath+"/pickup-time", "pickup-time", appointmentBody, 200)
+	expect(seller, "PATCH", orderPath+"/pickup-time", "pickup-time", appointmentBody, 200)
+	must(cart.SweepPickups(ctx, wp))
+	must(admin.QueryRow(ctx, `SELECT due_at=agreed_at+interval '48 hours' AND overdue_at IS NULL FROM tezroq.pickup_fulfillments WHERE order_id=$1`, confirmed).Scan(&dueOK))
+	if !dueOK {
+		t.Fatal("later appointment not respected")
+	}
+	change("premature-complete", "completed", 4, 409)
+	expect(caller{cookie: "atom-ikki"}, "POST", orderPath+"/transitions", "foreign-pickup", `{"expected_version":4,"status":"handed_over","reason":"foreign"}`, 404)
+	handovers := make(chan int, 2)
+	for range 2 {
+		go func() {
+			handovers <- call(seller, "POST", orderPath+"/transitions", "physical", `{"expected_version":4,"status":"handed_over","reason":"pickup test"}`).Code
+		}()
+	}
+	if a, b := <-handovers, <-handovers; a != 200 || b != 200 {
+		t.Fatalf("parallel handover: %d %d", a, b)
+	}
+	change("duplicate-physical", "handed_over", 5, 409)
+	change("cancel-handed", "cancelled", 5, 409)
+	change("unpaid-complete", "completed", 5, 409)
+	must(admin.QueryRow(ctx, `SELECT o.status='ready' AND r.status='consumed' AND p.handed_at IS NOT NULL AND (SELECT count(*) FROM tezroq.stock_movements m JOIN tezroq.reservation_items ri ON m.request_key='order/'||ri.movement_id::text AND m.organization_id=ri.organization_id AND m.store_id=ri.store_id WHERE ri.reservation_id=r.id AND m.kind='handover')=1 FROM tezroq.orders o JOIN tezroq.reservations r ON (r.organization_id,r.store_id,r.id)=(o.organization_id,o.store_id,o.reservation_id) JOIN tezroq.pickup_fulfillments p ON (p.organization_id,p.store_id,p.order_id)=(o.organization_id,o.store_id,o.id) WHERE o.id=$1`, confirmed).Scan(&dueOK))
+	if !dueOK {
+		t.Fatal("physical handover was not recorded exactly once")
+	}
+	var total string
+	must(admin.QueryRow(ctx, `SELECT total::text FROM tezroq.orders WHERE id=$1`, confirmed).Scan(&total))
+	expect(seller, "POST", orderPath+"/payments", "pickup-cash", fmt.Sprintf(`{"amount_minor":%q,"currency":"UZS","method":"cash","reference":"pickup-cash","confirmed":true}`, total), 201)
+	v := number(`SELECT max(version)::int FROM tezroq.order_history WHERE order_id=$1`, confirmed)
+	change("final-paid", "completed", v, 200)
+	change("final-paid", "completed", v, 200)
+	must(admin.QueryRow(ctx, `SELECT status='completed' FROM tezroq.orders WHERE id=$1`, confirmed).Scan(&dueOK))
+	if !dueOK {
+		t.Fatal("paid handed order did not complete")
+	}
+
 }

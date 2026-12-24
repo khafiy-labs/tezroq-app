@@ -535,6 +535,7 @@ SELECT (SELECT h.created_at FROM tezroq.order_history h WHERE (h.organization_id
  (o.recipient_phone IS NOT NULL)::bool AS delivery,
  o.hold_expires_at,
  current_hold.expires_at AS current_hold_expires_at,hold_store.time_zone AS hold_time_zone,
+ coalesce(o.source='buyer' AND o.payment_snapshot ? 'deadlines' AND NOT EXISTS(SELECT FROM tezroq.reservations r WHERE (r.organization_id,r.store_id,r.id)=(o.organization_id,o.store_id,o.reservation_id) AND r.slot_id IS NOT NULL),false)::bool AS quick_ready,
  (SELECT json_agg(json_build_object('status',a.status,'at',a.created_at) ORDER BY a.version) FROM tezroq.order_history a
  WHERE (a.organization_id,a.store_id,a.order_id)=(o.organization_id,o.store_id,o.id) AND a.status IS DISTINCT FROM a.previous_status AND a.edit_key IS NULL)::json AS history,
  (SELECT coalesce(json_agg(json_build_object('method',p.method,'amount_minor',p.amount_minor::text,'at',p.created_at) ORDER BY p.created_at,p.id),'[]') FROM tezroq.payments p
@@ -566,6 +567,7 @@ type GetOrderDetailsRow struct {
 	HoldExpiresAt        *time.Time      `json:"hold_expires_at"`
 	CurrentHoldExpiresAt *time.Time      `json:"current_hold_expires_at"`
 	HoldTimeZone         string          `json:"hold_time_zone"`
+	QuickReady           bool            `json:"quick_ready"`
 	History              json.RawMessage `json:"history"`
 	Receipts             json.RawMessage `json:"receipts"`
 	Lines                json.RawMessage `json:"lines"`
@@ -582,6 +584,7 @@ func (q *Queries) GetOrderDetails(ctx context.Context, arg GetOrderDetailsParams
 		&i.HoldExpiresAt,
 		&i.CurrentHoldExpiresAt,
 		&i.HoldTimeZone,
+		&i.QuickReady,
 		&i.History,
 		&i.Receipts,
 		&i.Lines,
@@ -729,8 +732,9 @@ SELECT o.id::text AS order_id,o.status,o.currency,o.total::text AS total_minor,o
  (SELECT max(h.version) FROM tezroq.order_history h WHERE (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id))::bigint AS version,
  page.created_at,(o.recipient_phone IS NOT NULL)::bool AS delivery,
  CASE WHEN $1::bool THEN coalesce(nullif(c.display_name,''),nullif(o.recipient_name,''),nullif(o.contact,'')) END AS customer_name,
- items.name AS item_name,items.count AS item_count
+ items.name AS item_name,items.count AS item_count,pickup.handed_at AS pickup_handed_at,pickup.overdue_at AS pickup_overdue_at
 FROM page JOIN tezroq.orders o ON (o.organization_id,o.store_id,o.id)=($2::uuid,$3::uuid,page.id)
+LEFT JOIN tezroq.pickup_fulfillments pickup ON (pickup.organization_id,pickup.store_id,pickup.order_id)=(o.organization_id,o.store_id,o.id)
 LEFT JOIN tezroq.customer_orders l ON (l.organization_id,l.store_id,l.order_id)=(o.organization_id,o.store_id,o.id)
 LEFT JOIN tezroq.customers c ON (c.organization_id,c.id)=(l.organization_id,l.customer_id)
 LEFT JOIN LATERAL (SELECT (array_agg(i.name ORDER BY i.line_no))[1] AS name,count(*) AS count FROM tezroq.order_items i
@@ -751,17 +755,19 @@ type ListOrdersParams struct {
 }
 
 type ListOrdersRow struct {
-	OrderID       string      `json:"order_id"`
-	Status        string      `json:"status"`
-	Currency      string      `json:"currency"`
-	TotalMinor    string      `json:"total_minor"`
-	DeliveryMinor string      `json:"delivery_minor"`
-	Version       int64       `json:"version"`
-	CreatedAt     time.Time   `json:"created_at"`
-	Delivery      bool        `json:"delivery"`
-	CustomerName  interface{} `json:"customer_name"`
-	ItemName      interface{} `json:"item_name"`
-	ItemCount     int64       `json:"item_count"`
+	OrderID         string      `json:"order_id"`
+	Status          string      `json:"status"`
+	Currency        string      `json:"currency"`
+	TotalMinor      string      `json:"total_minor"`
+	DeliveryMinor   string      `json:"delivery_minor"`
+	Version         int64       `json:"version"`
+	CreatedAt       time.Time   `json:"created_at"`
+	Delivery        bool        `json:"delivery"`
+	CustomerName    interface{} `json:"customer_name"`
+	ItemName        interface{} `json:"item_name"`
+	ItemCount       int64       `json:"item_count"`
+	PickupHandedAt  *time.Time  `json:"pickup_handed_at"`
+	PickupOverdueAt *time.Time  `json:"pickup_overdue_at"`
 }
 
 // The query picks one page first, so that only its rows read the lines and the
@@ -798,6 +804,8 @@ func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]ListO
 			&i.CustomerName,
 			&i.ItemName,
 			&i.ItemCount,
+			&i.PickupHandedAt,
+			&i.PickupOverdueAt,
 		); err != nil {
 			return nil, err
 		}
@@ -861,8 +869,10 @@ func (q *Queries) LockOrder(ctx context.Context, arg LockOrderParams) (LockOrder
 }
 
 const LockOrderFacts = `-- name: LockOrderFacts :one
-SELECT required_advance,(recipient_phone IS NOT NULL)::bool AS delivery FROM tezroq.orders
-WHERE organization_id= $1 AND store_id= $2 AND id= $3 FOR UPDATE
+SELECT o.required_advance,(o.recipient_phone IS NOT NULL)::bool AS delivery,
+ coalesce(o.source='buyer' AND o.payment_snapshot ? 'deadlines' AND r.slot_id IS NULL,false)::bool AS quick_ready
+FROM tezroq.orders o JOIN tezroq.reservations r ON (r.organization_id,r.store_id,r.id)=(o.organization_id,o.store_id,o.reservation_id)
+WHERE o.organization_id= $1 AND o.store_id= $2 AND o.id= $3 FOR UPDATE OF o
 `
 
 type LockOrderFactsParams struct {
@@ -874,12 +884,13 @@ type LockOrderFactsParams struct {
 type LockOrderFactsRow struct {
 	RequiredAdvance int64 `json:"required_advance"`
 	Delivery        bool  `json:"delivery"`
+	QuickReady      bool  `json:"quick_ready"`
 }
 
 func (q *Queries) LockOrderFacts(ctx context.Context, arg LockOrderFactsParams) (LockOrderFactsRow, error) {
 	row := q.db.QueryRow(ctx, LockOrderFacts, arg.OrganizationID, arg.StoreID, arg.ID)
 	var i LockOrderFactsRow
-	err := row.Scan(&i.RequiredAdvance, &i.Delivery)
+	err := row.Scan(&i.RequiredAdvance, &i.Delivery, &i.QuickReady)
 	return i, err
 }
 

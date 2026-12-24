@@ -569,3 +569,56 @@ test("pending cash hold shows a deadline and an audited extension form", async (
 	});
 	expect(key).toBeTruthy();
 });
+
+test("physical pickup is separate from payment and completion", async ({
+	page,
+}) => {
+	await open(page, "/orders", 390);
+	let handed: string | null = null;
+	let body: Record<string, unknown> | undefined;
+	await page.route("**/orders/" + id(1), (route) =>
+		route.fulfill({
+			json: {
+				...(answers["/orders/" + id(1)](new URLSearchParams()) as Record<
+					string,
+					unknown
+				>),
+				status: "ready",
+				version: handed ? 4 : 3,
+				payment: { status: "unpaid", method: "cash" },
+				paid_minor: "0",
+				pickup: {
+					ready_at: "2026-12-22T08:00:00Z",
+					due_at: "2026-12-24T08:00:00Z",
+					overdue_at: "2026-12-24T08:00:01Z",
+					handed_at: handed,
+				},
+				hold_time_zone: "Asia/Tashkent",
+			},
+		}),
+	);
+	await page.route("**/orders/" + id(1) + "/transitions", (route) => {
+		body = route.request().postDataJSON();
+		handed = "2026-12-24T08:30:00Z";
+		return route.fulfill({ json: { order_id: id(1) } });
+	});
+	await page.getByRole("button", { name: "#00000001", exact: true }).click();
+	const drawer = page.getByRole("dialog");
+	await expect(drawer.getByText(/Muddat o‘tdi. Xaridor/)).toBeVisible();
+	await expect(
+		drawer.getByRole("button", { name: "Topshirildi", exact: true }),
+	).toBeEnabled();
+	await drawer
+		.getByRole("button", { name: "Topshirildi", exact: true })
+		.click();
+	await expect(
+		drawer.getByRole("button", { name: "Yakunlash", exact: true }),
+	).toBeDisabled();
+	await expect(
+		drawer.getByText(/Yakunlash uchun pulni tasdiqlang/),
+	).toBeVisible();
+	await expect(
+		drawer.getByRole("button", { name: "Bekor qilish", exact: true }),
+	).toHaveCount(0);
+	expect(body).toMatchObject({ expected_version: 3, status: "handed_over" });
+});

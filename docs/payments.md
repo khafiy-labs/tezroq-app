@@ -267,6 +267,14 @@ a rollback gets `SALES_TERMS_CHANGED` once. Down of 080 deletes the copies.
 - Buyer/seller see the current cash deadline in the store time zone. Legacy standalone holds retain their behavior. Noncash order cancellation and proof reconciliation follow KHA-151–153; quote/prepayment and pickup timing follow KHA-155–158. Until those tickets are integrated, new noncash holds are conservatively protected rather than released by this cash worker.
 - Migration 082 introduces a narrowly scoped worker function and API expiry column grant. Retaining 082 with an old worker does not enforce the new cancellation/protection logic: production rollback must honor a proven entry/worker maintenance gate, or forward-fix. Never use Down against live active orders.
 
+### Physical pickup (KHA-147)
+
+A new ready pickup order has an independent pickup fulfillment record with original configured duration and a due time (default 48 hours from ready, or a later agreed pickup time). An authorized seller may record an appointment through PATCH /stores/{store_id}/orders/{id}/pickup-time, preserving the reason and the history revision. A due worker marks one open operator task; rescheduling clears the overdue flag, and handover/cancellation stops it. Expiry alone never frees confirmed inventory.
+
+The handed_over transition records actual physical pickup, even if payment is still outstanding. It consumes the confirmed hold and writes a single handover stock movement in the same transaction as the pickup evidence and history. Repeat key returns the original success, any second handover is refused. Cancellation after handover is refused; a return will be handled separately. The order remains ready until the actual net receipts equal the full total and the explicit completion transition succeeds. Completion does not consume stock again. Legacy orders without a pickup record keep their previous behavior. KHA-148 will reconcile the journal at physical handover; KHA-149/159 add separate physical return and delivery flows. Until integrated validation, no production release.
+
+Migration 083 creates pickup_fulfillments and narrowly scoped worker privileges. Down refuses populated pickup evidence. Old API/worker cannot enforce the independent handover gate: use a proven maintenance gate or roll forward.
+
 ### Rollback of migration 081
 
 Go back to the previous images and keep the migration. The previous API ignores
