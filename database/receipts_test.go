@@ -421,6 +421,7 @@ func checkReceipts(t *testing.T, dsn string) {
 	// A24: the first buyer is a customer of both stores. Each store and each
 	// buyer reads only the own order, receipt, quote and chat.
 	sellerB := caller{cookie: "chek-owner-b"}
+	exec(`UPDATE tezroq.orders SET recipient_phone='+998901112233' WHERE id=$1`, order)
 	exec(`UPDATE tezroq.order_history SET address='Mavzu 7',location='{"lat":41.285679,"lng":69.203456,"source":"manual","confirmed_at":"2026-01-01T00:00:00Z"}' WHERE order_id=$1`, order)
 	storeA, storeRootB := "stores/"+shop+"/", "stores/"+shopB+"/"
 	quoted := call(seller, "POST", storeA+"quotes", "", `{"warehouse_id":"`+warehouse+`","contact":"+998901112299","request":"Uch qavatli tort"}`, 201)["id"].(string)
@@ -544,6 +545,7 @@ func checkReceipts(t *testing.T, dsn string) {
 
 	// The contact of a quote needs customer.read, as in the order.
 	exec(`UPDATE tezroq.memberships SET role='warehouse' WHERE user_id=$1`, viewerID)
+	exec(`INSERT INTO tezroq.member_scopes(organization_id,store_id,user_id,branch_id) VALUES ($1,$2,$3,$4)`, org, shop, viewerID, branch)
 	if body := send(viewer, "GET", storeA+"quotes/"+quoted, "", "", origin, "").Body.String(); !strings.Contains(body, `"contact":""`) || strings.Contains(body, "9011122") {
 		t.Fatalf("quote for the warehouse: %s", body)
 	}
