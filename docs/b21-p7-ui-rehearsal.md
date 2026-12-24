@@ -66,3 +66,25 @@ yoki muvaffaqiyatli ekanini anglatmaydi. Keng regressiya alohida 30 daqiqa
 mahalliy limit bilan qayta ishga tushirildi; yakuniy dalil P7 KHA-163
 va umumiy chiqarish tekshiruviga tegishli. Testning biznes qoidasi yoki
 CI tekshiruvi o‘chirilmadi.
+
+### Browser regressiyasi
+
+Integratsiya asosida dastlabki to‘liq Chromium suite: 529 testdan
+521 PASS, 8 muvaffaqiyatsiz (14.9 min). Ikki test eski kutuvga bog‘liq
+(font fallback va 60:00 formati); to‘rtta uzun test yuklama ostida
+muddatga yetgan (uch workspace marshrut matritsasi, bitta Vite UI-kit);
+ikki browser target ishlayotgan paytda qulagan (logout va rasm yuklash).
+Yakuniy kod qayta build qilingach, shu 8 testning hammasi bittadan workerda
+qayta ishga tushirildi: **8/8 PASS (1.3 min)**. Workspace matritsasiga
+60 soniya umumiy muddat berildi, individual assertion o‘zgarmadi.
+Alohida sinovlar haqiqiy nosozlikni yashirmaydi; umumiy release CI
+yakunida to‘liq qayta o‘tkaziladi.
+
+UI status xabarlari semantik `output` bilan ifodalanadi; o‘zgarmas tarix
+qatorlari uchun mas’ul linter istisnosi faqat shu ikki kalitga tegishli.
+Repo lint (179 fayl), format (176 fayl), TypeScript va to‘liq web build
+o‘tdi.
+
+Yakuniy aynan build qilingan kodda qo‘shimcha 26 P7 va ta’sirlangan UI
+sinovlari: **26/26 PASS (1.3 min)**; sozlash, to‘g‘ridan-to‘g‘ri buyurtma,
+UZ/RU taklif tasdig‘i, avans, olib ketish, qaytarish va ishlab chiqarish.
