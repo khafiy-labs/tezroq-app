@@ -33,6 +33,8 @@ func Register(r chi.Router, stores store.Handler, chats *Service) {
 	r.Get("/api/v1/shop/{slug}/me/chat", slots.Wrap("chat", "RATE_LIMITED", h.state))
 	r.Post("/api/v1/shop/{slug}/me/chat", slots.Wrap("chat", "RATE_LIMITED", h.link))
 	r.Get("/api/v1/stores/{store_id}/orders/{id}/chat", slots.Wrap("chat", "RATE_LIMITED", h.order))
+	r.Post("/api/v1/stores/{store_id}/orders/{id}/chat", slots.Wrap("chat", "RATE_LIMITED", h.open))
+	h.registerMessages(r)
 	r.Post("/api/v1/stores/{store_id}/orders/{id}/chat/check", api.NewLimiter(8).Wrap("chat", "RATE_LIMITED", h.check))
 }
 
@@ -44,7 +46,10 @@ const (
 	stateBlocked    = "blocked"
 )
 
-var errDisabled = &api.Error{Status: 409, Code: "CHAT_DISABLED"}
+var (
+	errDisabled   = &api.Error{Status: 409, Code: "CHAT_DISABLED"}
+	errNotStarted = &api.Error{Status: 409, Code: "CHAT_NOT_STARTED"}
+)
 
 // buyer runs fn for the Mini App session in the store of the path.
 func (h handler) buyer(r *http.Request, fn func(tx pgx.Tx, shop store.Shop, telegram string, id int64) error) error {
@@ -79,7 +84,7 @@ func (h handler) state(w http.ResponseWriter, r *http.Request) {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil
 			}
-			out["state"] = reach(blocked)
+			out["state"] = reachable(blocked)
 			return err
 		})
 		if err != nil {
@@ -90,7 +95,7 @@ func (h handler) state(w http.ResponseWriter, r *http.Request) {
 	api.JSON(w, http.StatusOK, out)
 }
 
-func reach(blocked bool) string {
+func reachable(blocked bool) string {
 	if blocked {
 		return stateBlocked
 	}
@@ -156,14 +161,15 @@ type target struct {
 
 // seller finds the chat of the order in the path. The member needs the order
 // and the contacts of its buyer.
-func (h handler) seller(r *http.Request, write bool) (t target, err error) {
+// then runs in the same transaction with the found chat.
+func (h handler) seller(r *http.Request, write bool, action access.Action, then func(pgx.Tx, target) error) (t target, err error) {
 	ctx := r.Context()
 	missing := &api.Error{Status: 404, Code: "ORDER_NOT_FOUND"}
 	_, err = h.stores.SellerTx(r, write, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
 		if chi.URLParam(r, "store_id") != s.StoreID {
 			return nil, &api.Error{Status: 404, Code: "STORE_NOT_FOUND"}
 		}
-		if err := store.Active(ctx, tx, user, s, access.CustomerRead); err != nil {
+		if err := store.Active(ctx, tx, user, s, action); err != nil {
 			return nil, err
 		}
 		m, err := access.Load(ctx, tx, s.OrganizationID, s.StoreID, user)
@@ -182,20 +188,28 @@ func (h handler) seller(r *http.Request, write bool) (t target, err error) {
 		if err != nil || t.telegram == "" {
 			return nil, err
 		}
-		t.state = stateNotStarted
-		var blocked bool
-		// A chat with a disconnected bot cannot take a message.
-		err = tx.QueryRow(ctx, `SELECT c.bot_id,c.blocked_at IS NOT NULL FROM tezroq.buyer_chats c
- WHERE c.organization_id=$1 AND c.store_id=$2 AND c.telegram_id=$3 AND (c.bot_id=$4 OR EXISTS
- (SELECT FROM tezroq.store_bots s WHERE (s.organization_id,s.store_id,s.bot_id)=(c.organization_id,c.store_id,c.bot_id)))
- ORDER BY c.blocked_at IS NOT NULL,c.linked_at DESC LIMIT 1`, t.org, t.shop, t.telegram, h.shared()).Scan(&t.bot, &blocked)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, nil
+		t.bot, t.state, err = h.reach(ctx, tx, t.org, t.shop, t.telegram, 0, 0)
+		if err == nil && then != nil {
+			err = then(tx, t)
 		}
-		t.state = reach(blocked)
 		return nil, err
 	})
 	return t, err
+}
+
+// reach chooses the bot that can write to the account. A chat with a
+// disconnected bot cannot take a message. only is zero or the only permitted
+// bot, and first is the bot to prefer.
+func (s *Service) reach(ctx context.Context, tx pgx.Tx, org, shop, telegram string, only, first int64) (id int64, state string, err error) {
+	var blocked bool
+	err = tx.QueryRow(ctx, `SELECT c.bot_id,c.blocked_at IS NOT NULL FROM tezroq.buyer_chats c
+ WHERE c.organization_id=$1 AND c.store_id=$2 AND c.telegram_id=$3 AND ($5::bigint=0 OR c.bot_id=$5) AND (c.bot_id=$4 OR EXISTS
+ (SELECT FROM tezroq.store_bots s WHERE (s.organization_id,s.store_id,s.bot_id)=(c.organization_id,c.store_id,c.bot_id)))
+ ORDER BY c.blocked_at IS NOT NULL,c.bot_id=$6 DESC,c.linked_at DESC LIMIT 1`, org, shop, telegram, s.shared(), only, first).Scan(&id, &blocked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, stateNotStarted, nil
+	}
+	return id, reachable(blocked), err
 }
 
 func (h handler) order(w http.ResponseWriter, r *http.Request) {
@@ -203,7 +217,7 @@ func (h handler) order(w http.ResponseWriter, r *http.Request) {
 		api.JSON(w, http.StatusOK, map[string]any{"enabled": false, "state": stateNotStarted})
 		return
 	}
-	t, err := h.seller(r, false)
+	t, err := h.seller(r, false, access.CustomerRead, nil)
 	if err != nil {
 		store.Fail(w, err)
 		return
@@ -211,16 +225,45 @@ func (h handler) order(w http.ResponseWriter, r *http.Request) {
 	api.JSON(w, http.StatusOK, map[string]any{"enabled": true, "state": t.state})
 }
 
+// open returns the conversation with the buyer of the order. It creates an
+// empty one, so a store can write first to a buyer who opened the bot.
+func (h handler) open(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if !h.Enabled() {
+		store.Fail(w, errDisabled)
+		return
+	}
+	var id string
+	t, err := h.seller(r, true, access.ChatWrite, func(tx pgx.Tx, t target) error {
+		if t.bot == 0 {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO tezroq.chat_conversations(organization_id,store_id,telegram_id) VALUES($1,$2,$3)
+ ON CONFLICT (organization_id,store_id,telegram_id) DO NOTHING`, t.org, t.shop, t.telegram); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, "SELECT id::text FROM tezroq.chat_conversations WHERE organization_id=$1 AND store_id=$2 AND telegram_id=$3", t.org, t.shop, t.telegram).Scan(&id)
+	})
+	if err == nil && id == "" {
+		err = errNotStarted
+	}
+	if err != nil {
+		store.Fail(w, err)
+		return
+	}
+	api.JSON(w, http.StatusOK, map[string]any{"conversation_id": id, "state": t.state})
+}
+
 // check asks Telegram whether the bot can write to the buyer now. The buyer
 // gets no message.
 func (h handler) check(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	t, err := h.seller(r, true)
+	t, err := h.seller(r, true, access.CustomerRead, nil)
 	if err == nil && !h.Enabled() {
 		err = errDisabled
 	}
 	if err == nil && t.bot == 0 {
-		err = &api.Error{Status: 409, Code: "CHAT_NOT_STARTED"}
+		err = errNotStarted
 	}
 	var code string
 	if err == nil {
@@ -235,44 +278,60 @@ func (h handler) check(w http.ResponseWriter, r *http.Request) {
 
 // probe returns an empty code only when Telegram accepted the call.
 func (h handler) probe(ctx context.Context, t *target) (string, error) {
-	token := h.Token
-	if t.bot != h.shared() {
-		var b *bot.Bot
-		if err := h.scoped(ctx, t, func(tx pgx.Tx) (err error) {
-			b, err = bot.Load(ctx, tx, t.org, t.shop)
-			return err
-		}); err != nil {
-			return "", err
-		}
-		if b == nil || b.Number() != t.bot {
-			return "", bot.ErrNotFound
-		}
-		var err error
-		if token, err = h.Bots.Token(b); err != nil {
-			return "", err
-		}
-	}
 	id, err := strconv.ParseInt(t.telegram, 10, 64)
 	if err != nil {
 		return "", err
 	}
-	err = h.client(token).Typing(ctx, id)
+	var callErr error
+	if err := h.withBotToken(ctx, t.org, t.shop, t.bot, func(token string) {
+		callErr = h.client(token).Typing(ctx, id)
+	}); err != nil {
+		return "", err
+	}
+	err = callErr
 	code := failure(err)
 	if code != "" && code != "BOT_BLOCKED" {
 		return code, nil
 	}
-	t.state = reach(code != "")
+	t.state = reachable(code != "")
 	ctx = context.WithoutCancel(ctx)
-	return code, h.scoped(ctx, t, func(tx pgx.Tx) error {
+	return code, h.scoped(ctx, t.org, t.shop, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE tezroq.buyer_chats SET blocked_at=CASE WHEN $5 THEN coalesce(blocked_at,now()) END
  WHERE organization_id=$1 AND store_id=$2 AND bot_id=$3 AND telegram_id=$4`, t.org, t.shop, t.bot, t.telegram, code != "")
 		return err
 	})
 }
 
-func (h handler) scoped(ctx context.Context, t *target, fn func(pgx.Tx) error) error {
-	return transaction.WithinRetryableTx(ctx, h.stores.DB, func(tx pgx.Tx) error {
-		if err := tenant.Scope(ctx, tx, t.org, t.shop); err != nil {
+// withBotToken holds the dedicated bot assignment stable for a bounded call.
+// The transaction is deliberately not retryable: an external send cannot be replayed.
+func (s *Service) withBotToken(ctx context.Context, org, shop string, id int64, call func(string)) error {
+	if id == s.shared() && id != 0 {
+		call(s.Token)
+		return nil
+	}
+	return pgx.BeginFunc(ctx, s.Bots.DB, func(tx pgx.Tx) error {
+		if err := tenant.Scope(ctx, tx, org, shop); err != nil {
+			return err
+		}
+		b, err := bot.LockForUse(ctx, tx, org, shop)
+		if err != nil {
+			return err
+		}
+		if b == nil || b.Number() != id {
+			return bot.ErrNotFound
+		}
+		token, err := s.Bots.Token(b)
+		if err != nil {
+			return err
+		}
+		call(token)
+		return nil
+	})
+}
+
+func (s *Service) scoped(ctx context.Context, org, shop string, fn func(pgx.Tx) error) error {
+	return transaction.WithinRetryableTx(ctx, s.Bots.DB, func(tx pgx.Tx) error {
+		if err := tenant.Scope(ctx, tx, org, shop); err != nil {
 			return err
 		}
 		return fn(tx)

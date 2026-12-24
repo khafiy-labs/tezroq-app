@@ -338,6 +338,7 @@ API bazasi `/api/v1`. Quyida `S` sotuvchi uchun `/stores/{store_id}`, `P` xarido
 | To‘lov | POST S/orders/{id}/payments, POST S/payments/{id}/refunds | payments.record yoki refunds.create |
 | To‘lov usuli ([tartib](payments.md)) | GET S/payment-methods, PATCH S/payment-methods/{method}, POST P/me/orders/{id}/payment-attempts, GET/POST P/me/orders/{id}/payment-attempts/{attempt}/receipt | finance.read, finance.settings yoki o‘z buyurtmasi |
 | Integratsiya | POST /webhooks/payments/{provider}/{merchant_ref}, /webhooks/telegram/{bot_ref} | Provider bo‘yicha tekshirilgan so‘rov |
+| Mijoz chati ([tartib](bots.md#buyer-chats)) | GET S/chats, GET/PATCH/DELETE S/chats/{id}, POST S/chats/{id}/read, GET/POST S/chats/{id}/messages, POST S/chats/{id}/photos, POST S/orders/{id}/chat | chat.read, chat.write yoki chat.delete |
 | Mijoz, moliya | GET S/customers, GET S/journal, POST S/expenses | Resurs bo‘yicha ruxsat |
 | Hisobot | GET S/reports/sales, POST S/exports, GET S/jobs/{id} | reports.read yoki exports.create |
 | P1 | GET P/slots, POST S/quotes, POST P/quotes/{id}/accept | Faol modul va egasi |

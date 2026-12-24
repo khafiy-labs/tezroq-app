@@ -12,6 +12,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
 
@@ -31,7 +32,7 @@ func registerReceipt(router chi.Router, h store.Handler) {
 // queries of the payment package find it only when both belong together.
 func (s Service) ownAttempt(r *http.Request, tx pgx.Tx, telegram string) (payment.Target, error) {
 	t := payment.Target{Organization: s.Scope.OrganizationID, Store: s.Scope.StoreID, Order: chi.URLParam(r, "id"), Attempt: chi.URLParam(r, "attempt")}
-	buyer, err := customer.FindBuyer(r.Context(), tx, t.Organization, telegram)
+	buyer, err := customer.FindBuyer(r.Context(), tx, t.Organization, t.Store, telegram)
 	t.Actor = buyer.UserID
 	return t, err
 }
@@ -53,8 +54,8 @@ func sendReceipt(r *http.Request, h store.Handler) (any, error) {
 	}
 	var target payment.Target
 	step := func(r *http.Request, next func(context.Context, pgx.Tx) error) error {
-		return withBuyer(r, h, func(tx pgx.Tx, s Service, _ store.Shop, telegram string) error {
-			found, err := s.ownAttempt(r, tx, telegram)
+		return withBuyer(r, h, func(tx pgx.Tx, s Service, _ store.Shop, session login.Buyer) error {
+			found, err := s.ownAttempt(r, tx, session.Telegram)
 			if err != nil {
 				return err
 			}
@@ -115,8 +116,8 @@ func sendReceipt(r *http.Request, h store.Handler) (any, error) {
 func readReceipt(r *http.Request, h store.Handler) (any, error) {
 	var target payment.Target
 	var media string
-	if err := withBuyer(r, h, func(tx pgx.Tx, s Service, _ store.Shop, telegram string) (err error) {
-		if target, err = s.ownAttempt(r, tx, telegram); err == nil {
+	if err := withBuyer(r, h, func(tx pgx.Tx, s Service, _ store.Shop, session login.Buyer) (err error) {
+		if target, err = s.ownAttempt(r, tx, session.Telegram); err == nil {
 			media, err = target.Media(r.Context(), tx)
 		}
 		return err

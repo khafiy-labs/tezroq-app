@@ -3,8 +3,11 @@ info:
   title: Tezroq buyer chats
   description: >
     A buyer opens a Telegram bot from the Mini App. The link connects the Telegram account to one store and order.
-    The API does not send messages here. No response says that the buyer read or got a message.
-  version: 1.0.0
+    A store reads and answers in one conversation for each Telegram account. The API queues an answer and sends it later.
+    No response says that the buyer read or got a message. The stream /stores/{store_id}/events sends chat.message.v1,
+    chat.status.v1 and chat.updated.v1 to members with chat.read. These events have no content. After an event or a
+    reconnect, read the conversation again.
+  version: 1.1.0
 servers: [{url: /api/v1}]
 paths:
   /shop/{slug}/me/chat:
@@ -64,6 +67,227 @@ paths:
           description: State of the chat
           content: {application/json: {schema: {$ref: '#/components/schemas/Chat'}}}
         default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: openOrderChat
+      summary: Get or create the conversation with the buyer of the order (order.read and chat.write). The buyer gets no message
+      security: [{seller: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      responses:
+        '200':
+          description: The conversation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conversation_id, state]
+                properties:
+                  conversation_id: {type: string, format: uuid}
+                  state: {$ref: '#/components/schemas/State'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/chats:
+    parameters: [{$ref: '#/components/parameters/Store'}]
+    get:
+      operationId: listChats
+      summary: Conversations with messages, newest first (chat.read)
+      security: [{seller: []}]
+      parameters:
+        - {name: status, in: query, schema: {type: string, enum: [open, resolved]}}
+        - {name: unread, in: query, description: Only conversations with unread messages, schema: {type: string, enum: ['true']}}
+        - {name: cursor, in: query, schema: {type: string}}
+        - {$ref: '#/components/parameters/Limit'}
+      responses:
+        '200':
+          description: One page. A new message moves its conversation to the top
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor, unread_chats]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Conversation'}}
+                  next_cursor: {type: [string, 'null']}
+                  unread_chats: {type: integer, description: Conversations of the store with unread messages}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/chats/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Store'}
+      - {$ref: '#/components/parameters/Conversation'}
+    get:
+      operationId: getChat
+      summary: One conversation and whether a bot can write to the buyer (chat.read)
+      security: [{seller: []}]
+      responses:
+        '200':
+          description: The conversation with state
+          content: {application/json: {schema: {$ref: '#/components/schemas/Conversation'}}}
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      operationId: setChatStatus
+      summary: Resolve or reopen a conversation (chat.write). A new message of the buyer also reopens it
+      security: [{seller: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/ChatStatus'}}}
+      responses:
+        '200':
+          description: The saved status
+          content: {application/json: {schema: {$ref: '#/components/schemas/ChatStatus'}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: deleteChat
+      summary: Delete the stored messages and photos (chat.delete). Unsent messages are cancelled. Telegram keeps its copy
+      security: [{seller: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      responses:
+        '204': {description: Deleted. The files disappear in the next minutes}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/chats/{id}/read:
+    parameters:
+      - {$ref: '#/components/parameters/Store'}
+      - {$ref: '#/components/parameters/Conversation'}
+    post:
+      operationId: markChatRead
+      summary: Mark the messages up to seq as read for the store (chat.read). The buyer does not see it
+      security: [{seller: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [seq]
+              properties:
+                seq: {type: string, description: The newest message that the member saw, example: '12'}
+      responses:
+        '200':
+          description: Messages that remain unread
+          content: {application/json: {schema: {type: object, required: [unread], properties: {unread: {type: integer}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/chats/{id}/messages:
+    parameters:
+      - {$ref: '#/components/parameters/Store'}
+      - {$ref: '#/components/parameters/Conversation'}
+    get:
+      operationId: listChatMessages
+      summary: Messages in ascending order (chat.read)
+      description: >
+        Without cursor and after, the newest page. After a reconnect, call with after until more_after is false. Then read
+        the newest page again, because the status of an older message can change.
+      security: [{seller: []}]
+      parameters:
+        - {name: cursor, in: query, description: next_cursor for older messages. Not together with after, schema: {type: string}}
+        - {name: after, in: query, description: The seq of the newest message that the client has, schema: {type: string}}
+        - {$ref: '#/components/parameters/Limit'}
+      responses:
+        '200':
+          description: One page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor, last_seq, more_after]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Message'}}
+                  next_cursor: {type: [string, 'null'], description: Older messages}
+                  last_seq: {type: string}
+                  more_after: {type: boolean}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: sendChatMessage
+      summary: Queue a message to the buyer (chat.write)
+      description: >
+        The message goes to the bot of the newest message from the buyer. With reply_to, it goes only to the bot of that
+        message. The messages of one conversation go out one after another.
+      security: [{seller: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {name: Idempotency-Key, in: header, required: true, description: One key makes one message. The same key with another body gets 409, schema: {type: string, maxLength: 128}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              description: text or photo_id is required
+              properties:
+                text: {type: string, description: 'Plain text. At most 4096 UTF-16 units, or 1024 with a photo'}
+                photo_id: {type: string, format: uuid, description: Own unused photo from uploadChatPhoto}
+                order_id: {type: string, format: uuid, description: Order of this buyer. Empty for a general message}
+                reply_to: {type: string, format: uuid, description: Message of this conversation that is in Telegram}
+      responses:
+        '201':
+          description: The queued message, or the first one for a repeated key
+          content: {application/json: {schema: {$ref: '#/components/schemas/Message'}}}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/chats/{id}/messages/{message_id}/retry:
+    parameters:
+      - {$ref: '#/components/parameters/Store'}
+      - {$ref: '#/components/parameters/Conversation'}
+      - {name: message_id, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: retryChatMessage
+      summary: Queue a failed or uncertain message again (chat.write)
+      security: [{seller: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                confirm_duplicate: {type: boolean, description: Necessary for an uncertain message. The buyer can get it twice}
+      responses:
+        '200':
+          description: The message. A message that is already in the queue does not change
+          content: {application/json: {schema: {$ref: '#/components/schemas/Message'}}}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/chats/{id}/photos:
+    parameters:
+      - {$ref: '#/components/parameters/Store'}
+      - {$ref: '#/components/parameters/Conversation'}
+    post:
+      operationId: uploadChatPhoto
+      summary: Upload a photo for the next message (chat.write). An unused photo is deleted after one hour
+      security: [{seller: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        description: At most 10 MB and 16 megapixels. Width plus height at most 10000, and the ratio at most 20
+        content:
+          image/jpeg: {schema: {type: string, format: binary}}
+          image/png: {schema: {type: string, format: binary}}
+      responses:
+        '201':
+          description: The photo
+          content: {application/json: {schema: {$ref: '#/components/schemas/Photo'}}}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/chats/{id}/photos/{photo_id}:
+    parameters:
+      - {$ref: '#/components/parameters/Store'}
+      - {$ref: '#/components/parameters/Conversation'}
+      - {name: photo_id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: getChatPhoto
+      summary: Private addresses of one photo for two minutes (chat.read)
+      security: [{seller: []}]
+      responses:
+        '200':
+          description: Signed addresses. Do not store them
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, preview_url]
+                properties:
+                  url: {type: string, format: uri}
+                  preview_url: {type: string, format: uri}
+        default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/orders/{id}/chat/check:
     parameters:
       - {$ref: '#/components/parameters/Store'}
@@ -93,7 +317,78 @@ components:
   parameters:
     Store: {name: store_id, in: path, required: true, description: The active store of the session, schema: {type: string, format: uuid}}
     Order: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    Conversation: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    Origin: {name: Origin, in: header, required: true, description: Must equal LOGIN_ORIGIN, schema: {type: string}}
+    Limit: {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
   schemas:
+    ChatStatus:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: {type: string, enum: [open, resolved]}
+    Conversation:
+      type: object
+      required: [id, customer, status, unread, last_seq, last_message, last_message_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        customer:
+          type: object
+          required: [id, name]
+          properties:
+            id: {type: [string, 'null'], format: uuid, description: Null when the buyer never opened the Mini App}
+            name: {type: string, description: 'Name in the store, or the name that the buyer chose in Telegram'}
+        status: {type: string, enum: [open, resolved]}
+        unread: {type: integer}
+        last_seq: {type: string}
+        last_message:
+          description: Null when there is no message
+          type: [object, 'null']
+          properties:
+            text: {type: string, description: The first 160 characters}
+            direction: {type: string, enum: [in, out]}
+            status: {$ref: '#/components/schemas/Delivery'}
+            photo: {type: boolean}
+        last_message_at: {type: [string, 'null'], format: date-time}
+        updated_at: {type: string, format: date-time}
+        state: {$ref: '#/components/schemas/State'}
+    Delivery:
+      type: string
+      enum: [received, pending, retry, sent, failed, uncertain]
+      description: >
+        received - from the buyer. pending - in the queue. retry - sent again at next_attempt_at. sent - the Telegram API
+        accepted it, not more. failed - not sent, see error. uncertain - Telegram gave no answer, so the buyer may have it.
+        The API never sends an uncertain message again by itself
+    Photo:
+      type: object
+      required: [id, status, error, width, height]
+      properties:
+        id: {type: string, format: uuid}
+        status: {type: string, enum: [pending, ready, failed]}
+        error: {type: string, example: INVALID_IMAGE}
+        width: {type: [integer, 'null']}
+        height: {type: [integer, 'null']}
+    Message:
+      type: object
+      required: [id, seq, direction, text, photo, order_id, reply_to, actor_id, status, error, next_attempt_at, sent_at, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        seq: {type: string, description: Position in the conversation, example: '12'}
+        direction: {type: string, enum: [in, out]}
+        text: {type: string, description: Plain text of an unknown person. Show it as text and never as HTML}
+        photo:
+          description: Null without a photo
+          anyOf: [{$ref: '#/components/schemas/Photo'}, {type: 'null'}]
+        order_id: {type: [string, 'null'], format: uuid}
+        reply_to: {type: [string, 'null'], format: uuid}
+        actor_id: {type: [string, 'null'], format: uuid, description: The member who wrote it}
+        status: {$ref: '#/components/schemas/Delivery'}
+        error:
+          type: string
+          enum: ['', BOT_BLOCKED, BOT_DISCONNECTED, BOT_TOKEN_REVOKED, BOT_RATE_LIMITED, BOT_REJECTED, BOT_UNAVAILABLE, MEDIA_UNAVAILABLE, DELIVERY_UNCERTAIN]
+        next_attempt_at: {type: [string, 'null'], format: date-time}
+        sent_at: {type: [string, 'null'], format: date-time}
+        created_at: {type: string, format: date-time}
     State:
       type: string
       enum: [no_telegram, not_started, linked, blocked]
@@ -110,8 +405,10 @@ components:
     Error:
       description: >
         INVALID_JSON (400), UNAUTHORIZED (401), INVALID_ORIGIN, FORBIDDEN or STORE_SUSPENDED (403), NOT_FOUND, STORE_NOT_FOUND,
-        ORDER_NOT_FOUND or BOT_NOT_FOUND (404), CHAT_DISABLED, CHAT_NOT_STARTED or STORE_NOT_SELECTED (409), TOO_MANY_LINKS
-        or RATE_LIMITED (429), BOTS_DISABLED or BOT_UNAVAILABLE (503)
+        ORDER_NOT_FOUND, BOT_NOT_FOUND, CHAT_NOT_FOUND, MESSAGE_NOT_FOUND or PHOTO_NOT_FOUND (404), CHAT_DISABLED,
+        CHAT_NOT_STARTED, CHAT_BLOCKED, STORE_NOT_SELECTED, IDEMPOTENCY_KEY_REUSED, DELIVERY_UNCERTAIN, ALREADY_SENT or
+        PHOTO_NOT_READY (409), INVALID_MESSAGE or INVALID_IMAGE (422), TOO_MANY_LINKS, CHAT_QUEUE_FULL, UPLOAD_LIMIT or
+        RATE_LIMITED (429), BOTS_DISABLED, BOT_UNAVAILABLE or MEDIA_UNAVAILABLE (503)
       content:
         application/json:
           schema:

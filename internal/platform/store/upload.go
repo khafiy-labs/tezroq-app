@@ -53,6 +53,24 @@ func ReadUpload(r *http.Request, owner string) (u *Upload, release func(), err e
 	return u, func() { uploads.release(owner) }, nil
 }
 
+// Image is a checked JPEG, PNG or WebP file and its preview.
+type Image struct {
+	Data, Preview []byte
+	Mime          string
+	Width, Height int
+}
+
+// ParseImage applies the limits of every upload to an image that did not come
+// through ReadUpload.
+func ParseImage(data []byte, content string) (Image, error) {
+	thumb, size, err := preview(data, content)
+	if err != nil {
+		return Image{}, invalidImage
+	}
+	typ, _, _ := mime.ParseMediaType(content)
+	return Image{data, thumb, typ, size.Width, size.Height}, nil
+}
+
 // Reserve records the image before it is stored. The cleanup removes the
 // objects of a reservation that nobody keeps.
 func (u *Upload) Reserve(ctx context.Context, tx pgx.Tx, org, storeID string) error {

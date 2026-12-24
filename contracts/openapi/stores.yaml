@@ -434,7 +434,7 @@ paths:
         record of this store only: `id` is the event id, `event` its kind and
         `data` a JSON object. Order events need store-wide order.read, payment
         and refund events finance.read, stock and inventory events
-        inventory.read. Access is checked again on every poll (about once a
+        inventory.read, chat events chat.read. Access is checked again on every poll (about once a
         second); when the session expires or the membership or permission is
         gone, the server sends `event: closed` with `{"code": ...}` and ends
         the stream. A comment line keeps an idle stream alive every 15 seconds.

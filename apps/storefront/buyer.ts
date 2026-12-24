@@ -142,7 +142,7 @@ export function enter() {
 
 export async function buyerRequest<T>(
 	path: string,
-	order?: { body: string | File; key?: string },
+	order?: { body?: string | File; key?: string; method?: "DELETE" },
 ): Promise<T> {
 	await enter();
 	const headers: Record<string, string> = { "X-Telegram-User": account };
@@ -152,7 +152,11 @@ export async function buyerRequest<T>(
 	const run = () =>
 		send(
 			path,
-			{ method: order ? "POST" : "GET", headers, body: order?.body },
+			{
+				method: order ? (order.method ?? "POST") : "GET",
+				headers,
+				body: order?.body,
+			},
 			// The server stops reading a file after 35 seconds.
 			file && 45_000,
 		);

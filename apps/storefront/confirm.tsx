@@ -74,6 +74,7 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 	const [method, setMethod] = useState<PaymentChoice["method"]>();
 	const sending = useRef(false);
 	const delivery = delivers(form, store);
+	const zoned = store?.delivery?.zones.length !== 0;
 	const order = useMemo(
 		() => ({
 			lines: lines.map((l) => ({
@@ -83,14 +84,19 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 			name: form.name,
 			phone: form.phone,
 			delivery: form.delivery
-				? { address: form.address, zone: form.zone }
+				? {
+						address: form.address,
+						// A saved address can have a zone from before the store removed them.
+						zone: zoned ? form.zone : "",
+					}
 				: undefined,
 			recipient: form.other
 				? { name: form.recipient, phone: form.recipientPhone }
 				: undefined,
 			comment: form.comment.trim() || undefined,
+			save: (canOrder && form.save) || undefined,
 		}),
-		[lines, form],
+		[lines, form, zoned],
 	);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a new attempt repeats the check
 	useEffect(() => {

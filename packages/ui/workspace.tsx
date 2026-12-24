@@ -16,6 +16,7 @@ import { Button } from "./button";
 import { cn } from "./cn";
 import { Select, StatusBadge, toneOf } from "./components";
 import { Journal } from "./finance";
+import { CustomerLink } from "./customer";
 import { formatMoney } from "./format";
 import { NavIcon } from "./icons";
 import { type Invitation, Invitations } from "./invitations";
@@ -408,6 +409,33 @@ function Records({
 					ru={ru}
 					editable={permissions.includes("order.update")}
 					payable={permissions.includes("finance.record")}
+				/>
+			);
+		}
+		if (page === "customers" && k === "display_name" && data && row.id) {
+			const stores = `stores/${encodeURIComponent(store?.store_id ?? "")}`;
+			return (
+				<CustomerLink
+					id={String(row.id)}
+					name={value}
+					path={stores + "/customers"}
+					ru={ru}
+					orders={permissions.includes("order.read")}
+					owner={store?.role === "owner"}
+					renderOrder={(order) => (
+						<>
+							<OrderLink
+								path={stores + "/orders"}
+								id={order.id}
+								ru={ru}
+								editable={permissions.includes("order.update")}
+								payable={permissions.includes("finance.record")}
+							/>
+							<StatusBadge tone={toneOf(order.status)}>
+								{localized(order.status, ru)}
+							</StatusBadge>
+						</>
+					)}
 				/>
 			);
 		}

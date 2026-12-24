@@ -96,6 +96,7 @@ func checkRegression(t *testing.T, url, shop string, run func(*testing.T, string
 			t.Run("support", func(t *testing.T) { checkSupport(t, runtime, u.String()) })
 			t.Run("bots", func(t *testing.T) { checkBots(t, runtime, u.String()) })
 			t.Run("chats", func(t *testing.T) { checkChats(t, runtime, u.String()) })
+			t.Run("chat messages", func(t *testing.T) { checkChatMessages(t, runtime, u.String()) })
 		}
 		if role == Worker {
 			u.User = urlpkg.User("postgres")
@@ -107,6 +108,7 @@ func checkRegression(t *testing.T, url, shop string, run func(*testing.T, string
 	}
 	t.Run("checkout", func(t *testing.T) { checkCheckout(t, u.String()) })
 	t.Run("buyer", func(t *testing.T) { checkBuyer(t, u.String()) })
+	t.Run("profiles", func(t *testing.T) { checkProfiles(t, u.String()) })
 	t.Run("payment methods", func(t *testing.T) { checkPaymentMethods(t, u.String()) })
 	t.Run("receipts", func(t *testing.T) { checkReceipts(t, u.String()) })
 	t.Run("click", func(t *testing.T) { checkClick(t, u.String()) })
