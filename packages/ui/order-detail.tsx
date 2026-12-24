@@ -62,6 +62,9 @@ type OrderDetail = {
 	status: string;
 	version: number;
 	created_at?: string;
+	hold_expires_at?: string | null;
+	current_hold_expires_at?: string | null;
+	hold_time_zone?: string;
 	required_advance_minor?: string;
 	payment?: { status: string; method?: string | null };
 	history?: { status: string; at: string }[] | null;
@@ -76,6 +79,124 @@ type OrderDetail = {
 	/** Null for a pickup. Missing without the permission to see customers. */
 	location?: DeliveryLocation | null;
 };
+function HoldDeadline({
+	order,
+	path,
+	ru,
+	editable,
+	done,
+}: {
+	order: OrderDetail;
+	path: string;
+	ru: boolean;
+	editable: boolean;
+	done: () => Promise<unknown>;
+}) {
+	const [open, setOpen] = useState(false);
+	const [hours, setHours] = useState("24");
+	const [reason, setReason] = useState("");
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState(false);
+	const sent = useRef({ body: "", key: "" });
+	if (!order.current_hold_expires_at || order.status !== "pending") return null;
+	const original = order.current_hold_expires_at;
+	const number = Number(hours);
+	const valid =
+		Number.isSafeInteger(number) &&
+		number > 0 &&
+		number <= 8760 &&
+		!!reason.trim();
+	async function save() {
+		if (!valid) return;
+		const deadline = new Date(
+			new Date(original).getTime() + number * 3600000,
+		).toISOString();
+		const body = JSON.stringify({
+			deadline,
+			reason: reason.trim(),
+			expected_version: order.version,
+		});
+		if (sent.current.body !== body)
+			sent.current = { body, key: crypto.randomUUID() };
+		setBusy(true);
+		setError(false);
+		try {
+			await request(path + "/deadline", {
+				method: "PATCH",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": sent.current.key,
+				},
+				body,
+			});
+			await done();
+			setOpen(false);
+			setReason("");
+		} catch {
+			setError(true);
+		} finally {
+			setBusy(false);
+		}
+	}
+	return (
+		<Part title={ru ? "Срок резерва" : "Bron muddati"}>
+			<p className="m-0">
+				{new Date(original).toLocaleString(ru ? "ru-RU" : "uz-UZ", {
+					timeZone: order.hold_time_zone || "Asia/Tashkent",
+					day: "2-digit",
+					month: "2-digit",
+					year: "numeric",
+					hour: "2-digit",
+					minute: "2-digit",
+				})}
+			</p>
+			{editable &&
+				(!open ? (
+					<Button variant="secondary" onClick={() => setOpen(true)}>
+						{ru ? "Продлить" : "Uzaytirish"}
+					</Button>
+				) : (
+					<div className="grid gap-2">
+						<label className="grid gap-1">
+							{ru ? "Добавить часов" : "Qo‘shimcha soat"}
+							<input
+								className={controlClass}
+								type="number"
+								min={1}
+								max={8760}
+								value={hours}
+								onChange={(e) => setHours(e.target.value)}
+							/>
+						</label>
+						<label className="grid gap-1">
+							{ru ? "Причина" : "Sabab"}
+							<input
+								className={controlClass}
+								maxLength={500}
+								value={reason}
+								onChange={(e) => setReason(e.target.value)}
+							/>
+						</label>
+						{error && (
+							<p role="alert" className="m-0 text-danger">
+								{ru
+									? "Не удалось продлить. Проверьте заказ."
+									: "Uzaytirilmadi. Buyurtmani tekshiring."}
+							</p>
+						)}
+						<div className="flex gap-2">
+							<Button disabled={!valid || busy} onClick={() => void save()}>
+								{ru ? "Сохранить" : "Saqlash"}
+							</Button>
+							<Button variant="secondary" onClick={() => setOpen(false)}>
+								{ru ? "Отмена" : "Bekor qilish"}
+							</Button>
+						</div>
+					</div>
+				))}
+		</Part>
+	);
+}
 /** Moves an order to its next status or cancels it. */
 function OrderActions({
 	order,
@@ -507,6 +628,13 @@ export function OrderDrawer({
 						) : (
 							<>
 								<Lines order={order} ru={ru} />
+								<HoldDeadline
+									order={order}
+									path={address}
+									ru={ru}
+									editable={!!editable}
+									done={done}
+								/>
 								<Part title={ru ? "Оплата" : "To‘lov"}>
 									<Payments order={order} ru={ru} />
 									<OrderPayment

@@ -13,12 +13,29 @@ export type Rule = {
 	amount_minor?: string | null;
 	fulfillments: Way[];
 };
+export type Deadlines = {
+	cash_hold_minutes: number;
+	transfer_minutes: number;
+	receipt_review_minutes: number;
+	quote_minutes: number;
+	individual_payment_minutes: number;
+	pickup_minutes: number;
+};
+export const defaultDeadlines: Deadlines = {
+	cash_hold_minutes: 1440,
+	transfer_minutes: 15,
+	receipt_review_minutes: 1440,
+	quote_minutes: 4320,
+	individual_payment_minutes: 1440,
+	pickup_minutes: 2880,
+};
 export type Terms = {
 	path: "" | "direct" | "quote";
 	consultation: boolean;
 	pickup: boolean;
 	delivery: boolean;
 	payments: Rule[];
+	deadlines?: Deadlines;
 };
 type Issue = { code: string; path: string };
 type Policy = { version: number; terms: Terms; issues: Issue[] };

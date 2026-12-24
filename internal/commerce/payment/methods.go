@@ -181,9 +181,10 @@ func Methods(ctx context.Context, tx pgx.Tx, org, shop string) ([]Method, error)
 
 // Agreement is what the buyer accepted together with the method.
 type Agreement struct {
-	Option string `json:"option_id"`
-	Policy int64  `json:"policy_version"`
-	Timing string `json:"timing"`
+	Option    string          `json:"option_id"`
+	Policy    int64           `json:"policy_version"`
+	Timing    string          `json:"timing"`
+	Deadlines json.RawMessage `json:"deadlines,omitempty"`
 }
 
 // Snapshot is the JSON that the order keeps.

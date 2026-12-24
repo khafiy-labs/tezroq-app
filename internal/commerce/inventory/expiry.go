@@ -3,6 +3,7 @@ package inventory
 import (
 	"context"
 	"fmt"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 	"time"
@@ -55,7 +56,8 @@ func expire(ctx context.Context, tx pgx.Tx, org, shop, id string) error {
 	if err := tenant.Scope(ctx, tx, org, shop); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "SELECT tezroq.lock_reservation_order($1,$2,$3)", org, shop, id); err != nil {
+	allowed, err := dbsql.New(tx).ExpireOrderHold(ctx, dbsql.ExpireOrderHoldParams{OrganizationID: org, StoreID: shop, Hold: id})
+	if err != nil || !allowed {
 		return err
 	}
 	// The conditional transition serializes competing workers and rolls back with the ledger.
@@ -186,4 +188,15 @@ func RefreshOrder(ctx context.Context, tx pgx.Tx, org, shop, id, actor string) (
 		return ReserveScheduledOrder(ctx, tx, actor, org, shop, lines, slot)
 	}
 	return ReserveOrder(ctx, tx, actor, org, shop, lines)
+}
+
+// CurrentHoldForUpdate reads the active hold under the order lock already held by
+// the caller. It is the inventory boundary for audited seller extensions.
+func CurrentHoldForUpdate(ctx context.Context, tx pgx.Tx, org, shop, id string) (time.Time, error) {
+	return dbsql.New(tx).LockCurrentHold(ctx, dbsql.LockCurrentHoldParams{OrganizationID: org, StoreID: shop, ID: id})
+}
+
+// ExtendHold changes only an active hold, without changing stock units.
+func ExtendHold(ctx context.Context, tx pgx.Tx, org, shop, id string, deadline time.Time) (int64, error) {
+	return dbsql.New(tx).ExtendCurrentHold(ctx, dbsql.ExtendCurrentHoldParams{OrganizationID: org, StoreID: shop, ID: id, Deadline: deadline})
 }

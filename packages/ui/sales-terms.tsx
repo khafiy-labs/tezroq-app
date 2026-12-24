@@ -12,6 +12,8 @@ import { Card } from "./product-form";
 import { ApiError, request, type Store } from "./session";
 import { changed, SaveBar, useStorefront } from "./settings";
 import {
+	defaultDeadlines,
+	type Deadlines,
 	type Method,
 	policyKey,
 	policyPath,
@@ -214,20 +216,36 @@ function Fields({
 	// Only the edits stay here, so a newer version from the server shows its other values.
 	const [edits, setEdits] = useState<Partial<Form>>({});
 	const [cellEdits, setCellEdits] = useState<Cells>({});
+	const [deadlineEdits, setDeadlineEdits] = useState<
+		Partial<Record<keyof Deadlines, string>>
+	>({});
 	const [checked, setChecked] = useState(false);
 	const [asking, setAsking] = useState(false);
 	const formRef = useRef<HTMLFormElement>(null);
 	const form = { ...saved, ...edits };
 	const cells = { ...savedCells, ...cellEdits };
 	const methods = choices.payments.map(({ method }) => method);
+	const savedDeadlines = terms.deadlines ?? defaultDeadlines;
+	const deadlineValues = Object.fromEntries(
+		Object.entries(savedDeadlines).map(([key, value]) => [
+			key,
+			Number(deadlineEdits[key as keyof Deadlines] ?? value),
+		]),
+	) as Deadlines;
+	const deadlinesChanged = Object.keys(deadlineEdits).some(
+		(key) =>
+			deadlineValues[key as keyof Deadlines] !==
+			savedDeadlines[key as keyof Deadlines],
+	);
 	const next = termsOf(form, cells, methods);
+	if (deadlinesChanged || terms.deadlines) next.deadlines = deadlineValues;
 	const point = changed(
 		{ pickup_address: saved.address, pickup_hours: saved.hours },
 		{ pickup_address: form.address.trim(), pickup_hours: form.hours.trim() },
 	);
 	const newTerms =
-		JSON.stringify(next) !==
-		JSON.stringify(termsOf(saved, savedCells, methods));
+		JSON.stringify(termsOf(form, cells, methods)) !==
+			JSON.stringify(termsOf(saved, savedCells, methods)) || deadlinesChanged;
 	const dirty = newTerms || Object.keys(point).length > 0;
 	const quote = form.purchase === "quote";
 
@@ -258,6 +276,10 @@ function Fields({
 			)
 				refuse(`${key}:percent`, "INVALID_ADVANCE");
 		}
+	}
+	for (const [key, value] of Object.entries(deadlineValues)) {
+		if (!Number.isSafeInteger(value) || value < 1 || value > 525600)
+			wrong[key] = ru ? "От 1 до 525600 минут" : "1 dan 525600 daqiqagacha";
 	}
 	const valid = Object.keys(wrong).length === 0;
 	const error = (key: string) => (checked ? wrong[key] : undefined);
@@ -300,6 +322,7 @@ function Fields({
 		onSuccess: () => {
 			setEdits({});
 			setCellEdits({});
+			setDeadlineEdits({});
 			setChecked(false);
 		},
 		onError: (failure) => {
@@ -633,6 +656,54 @@ function Fields({
 						</Link>
 					</p>
 				)}
+				<Card title={ru ? "Сроки" : "Muddatlar"}>
+					<p className="m-0 type-small text-muted">
+						{ru
+							? "Новые сроки применяются только к новым заказам и предложениям. Единица: минуты."
+							: "Yangi muddatlar faqat yangi buyurtma va takliflarga amal qiladi. Birlik: daqiqa."}
+					</p>
+					<div className="grid gap-3 sm:grid-cols-2">
+						{(
+							[
+								["cash_hold_minutes", "Naqd bron", "Резерв при наличных"],
+								["transfer_minutes", "Bank o‘tkazmasi", "Банковский перевод"],
+								["receipt_review_minutes", "Chek tekshiruvi", "Проверка чека"],
+								["quote_minutes", "Narx taklifi", "Предложение цены"],
+								[
+									"individual_payment_minutes",
+									"Individual ish to‘lovi",
+									"Оплата индивидуального заказа",
+								],
+								["pickup_minutes", "Olib ketish", "Самовывоз"],
+							] as const
+						).map(([key, uz, russian]) => (
+							<label key={key} className="grid gap-1">
+								<span>{ru ? russian : uz}</span>
+								<input
+									aria-label={ru ? russian : uz}
+									className={controlClass}
+									type="number"
+									min={1}
+									max={525600}
+									step={1}
+									value={deadlineEdits[key] ?? savedDeadlines[key]}
+									onChange={(e) => {
+										setDeadlineEdits({
+											...deadlineEdits,
+											[key]: e.target.value,
+										});
+										save.reset();
+									}}
+								/>
+								{error(key) && (
+									<span role="alert" className="type-small text-danger">
+										{error(key)}
+									</span>
+								)}
+							</label>
+						))}
+					</div>
+				</Card>
 				<SaveBar
 					ru={ru}
 					dirty={dirty}
@@ -642,6 +713,7 @@ function Fields({
 					onReset={() => {
 						setEdits({});
 						setCellEdits({});
+						setDeadlineEdits({});
 						setChecked(false);
 						save.reset();
 					}}
