@@ -215,7 +215,12 @@ export function NotFoundPage({
 						404
 					</span>
 				)}
-				<h1 className="m-0 text-[24px]/8 font-semibold">
+				<h1
+					className={cn(
+						"m-0 text-[24px]/8",
+						telegramOnly ? "font-display" : "font-semibold",
+					)}
+				>
 					{telegramOnly ? "404 · " + title : title}
 				</h1>
 				<p className="m-0 max-w-xs text-muted">
