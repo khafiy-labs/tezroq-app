@@ -71,6 +71,7 @@ async function shop(
 		orders: [] as { key: string; body: Record<string, unknown> }[],
 		tests: [] as { key: string; body: Record<string, unknown> }[],
 		status: "pending",
+		deliveryStatus: undefined as string | undefined,
 		open: true,
 		state: undefined as string | undefined,
 		comment: false,
@@ -260,6 +261,7 @@ async function shop(
 			json: {
 				...order,
 				delivery: !state.pickup,
+				delivery_status: state.deliveryStatus,
 				pickup: state.pickupStatus,
 				hold_time_zone: "Asia/Tashkent",
 				delivery_minor: "1500000",
@@ -1413,4 +1415,33 @@ test("a changed delivery tariff shows the old and new fee and requires fresh con
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
 		390,
 	);
+});
+
+test("buyer sees actual courier progress separately from order status", async ({
+	page,
+}) => {
+	test.setTimeout(75000);
+	await page.setViewportSize({ width: 390, height: 800 });
+	const s = await shop(page);
+	await review(page);
+	await send(page).click();
+	await expect(page).toHaveURL(origin + "/status");
+	s.status = "ready";
+	s.deliveryStatus = "on_road";
+	await expect(
+		page.getByRole("heading", { name: "Yo‘lda", exact: true }),
+	).toBeVisible({ timeout: 23000 });
+	s.deliveryStatus = "delivered";
+	await expect(
+		page.getByRole("heading", { name: "Topshirildi", exact: true }),
+	).toBeVisible({ timeout: 23000 });
+	await expect(
+		page.getByText(
+			"Buyurtma topshirildi. Hisob-kitob yakunlanishi kutilmoqda.",
+		),
+	).toBeVisible();
+	s.status = "completed";
+	await expect(
+		page.getByRole("heading", { name: "Yakunlandi", exact: true }),
+	).toBeVisible({ timeout: 23000 });
 });

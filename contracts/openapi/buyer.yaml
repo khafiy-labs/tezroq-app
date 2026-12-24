@@ -183,6 +183,7 @@ paths:
                     type: [string, 'null']
                     format: date-time
                     description: Current active cash hold; may be extended by the seller. Null when not active
+                  delivery_status: {type: string, enum: [assigned, on_road, delivered, failed, returning, returned, cancelled], description: Optional internal delivery status, without courier identity or cash custody}
                   pickup:
                     type: [object, 'null']
                     description: Pickup fulfillment separate from order and payment state. A handover does not itself complete payment

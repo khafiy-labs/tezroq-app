@@ -95,6 +95,17 @@ func (r Recorder) save(ctx context.Context, t pgx.Tx, key, method, source string
 }
 
 func (r Recorder) saveConfirmed(ctx context.Context, t pgx.Tx, key, method, source string, a Amount, receiptReview bool, actualReason string) (string, error) {
+	return r.saveScoped(ctx, t, key, method, source, a, receiptReview, actualReason, false)
+}
+
+// RecordCourierCash is restricted to the explicitly authorized courier of a
+// delivered internal task. It writes the same immutable buyer receipt as an
+// ordinary cash collection, never a second receipt at cashier settlement.
+func (r Recorder) RecordCourierCash(ctx context.Context, t pgx.Tx, key, source string, a Amount) (string, error) {
+	return r.saveScoped(ctx, t, key, "cash", source, a, false, "", true)
+}
+
+func (r Recorder) saveScoped(ctx context.Context, t pgx.Tx, key, method, source string, a Amount, receiptReview bool, actualReason string, courierCash bool) (string, error) {
 	if !validRef(key) || !validRef(source) || a.Minor <= 0 {
 		return "", ErrInvalid
 	}
@@ -113,7 +124,18 @@ func (r Recorder) saveConfirmed(ctx context.Context, t pgx.Tx, key, method, sour
 	if err != nil {
 		return "", err
 	}
-	if !m.Can(access.FinanceRecord, access.Target{BranchID: branch}) {
+	if courierCash {
+		var authorized bool
+		if err = t.QueryRow(ctx, `SELECT EXISTS(SELECT FROM tezroq.courier_fulfillments f JOIN tezroq.orders o
+ ON (o.organization_id,o.store_id,o.id)=(f.organization_id,f.store_id,f.order_id)
+ WHERE f.organization_id=$1 AND f.store_id=$2 AND f.order_id=$3 AND f.assignee=$4 AND f.status='delivered'
+ AND f.cash_authorized AND o.payment_method='cash')`, org, shop, a.Order, actor).Scan(&authorized); err != nil {
+			return "", err
+		}
+		if !authorized || m.Role != "courier" || !m.Can(access.DeliveryUpdate, access.Target{BranchID: branch, AssigneeID: actor}) {
+			return "", ErrDenied
+		}
+	} else if !m.Can(access.FinanceRecord, access.Target{BranchID: branch}) {
 		return "", ErrDenied
 	}
 	if currency != a.Currency {

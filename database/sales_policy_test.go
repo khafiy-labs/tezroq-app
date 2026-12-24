@@ -85,10 +85,16 @@ func checkSalesPolicy(t *testing.T, dsn string) {
 		exec(`INSERT INTO tezroq.warehouses(organization_id,store_id,branch_id,id,name,is_default) VALUES ($1,$2,$3,$4,'Ombor',true)`, id, s, branch, warehouse)
 	}
 	users := map[string]string{}
-	for i, role := range []string{"owner", "seller", "finance", "stranger"} {
+	for i, role := range []string{"owner", "seller", "finance", "stranger", "courier", "courier2", "foreigncourier"} {
 		id, o, s, r := fmt.Sprintf("30000000-0000-4000-8000-0000000e400%d", i), org, shop, role
 		if role == "stranger" {
 			o, s, r = other, foreign, "owner"
+		}
+		if role == "courier2" {
+			r = "courier"
+		}
+		if role == "foreigncourier" {
+			o, s, r = other, foreign, "courier"
 		}
 		users[role] = id
 		exec(`INSERT INTO tezroq.users(id,email) VALUES ($1,$2)`, id, "policy-"+role+"@example.org")
@@ -461,6 +467,139 @@ func checkSalesPolicy(t *testing.T, dsn string) {
 	exec(`UPDATE tezroq.stores SET delivery_rates='{"Flat":0}' WHERE id=$1`, shop)
 	expect(caller{}, "GET", "shop/shart", "", "", 200, `"type":"delivery"`, `"price_minor":"0"`)
 	quote(options(shop, "transfer", "delivery")+delivery, `"total_minor":"45000000"`)
+
+	// D12/A19/C11/D13/A27: real COD courier lifecycle and stock/cash custody.
+	cod := `{"path":"direct","consultation":false,"pickup":false,"delivery":true,"payments":[{"method":"cash","timing":"receipt","fulfillments":["delivery"]}]}`
+	expect(owner, "PUT", draft, "", terms(8, cod), 200, `"issues":[]`)
+	expect(owner, "POST", activate, "", version(9), 200)
+	c1, c2, cross := caller{cookie: "policy-courier"}, caller{cookie: "policy-courier2"}, caller{cookie: "policy-foreigncourier"}
+	ready := func(k string, quantity string) string {
+		extra := options(shop, "cash", "delivery") + delivery
+		body := func(rev string) string {
+			return strings.Replace(order(extra, rev), `"quantity":"1"`, `"quantity":"`+quantity+`"`, 1)
+		}
+		var quoted map[string]any
+		must(json.Unmarshal([]byte(expect(buyer, "POST", preview, "", body(""), 200)), &quoted))
+		var placed map[string]string
+		must(json.Unmarshal([]byte(expect(buyer, "POST", checkout, k, body(quoted["pricing_revision"].(string)), 201)), &placed))
+		id := placed["order_id"]
+		for i, status := range []string{"confirmed", "processing", "ready"} {
+			expect(owner, "POST", seat+"/orders/"+id+"/transitions", k+status, fmt.Sprintf(`{"expected_version":%d,"status":"%s","reason":"test"}`, i+1, status), 200)
+		}
+		return id
+	}
+	action := func(c caller, id, k, action string, v int, extra string, status int) {
+		t.Helper()
+		expect(c, "POST", seat+"/deliveries/"+id+"/actions", k, fmt.Sprintf(`{"action":"%s","expected_version":%d,"reason":"test"%s}`, action, v, extra), status)
+	}
+	assign := func(user string, auth bool) string {
+		return fmt.Sprintf(`,"assignee":"%s","cash_authorized":%t`, users[user], auth)
+	}
+	stock := func(id string, consumed int) {
+		t.Helper()
+		var n int
+		must(admin.QueryRow(ctx, `SELECT count(*) FROM tezroq.stock_movements m JOIN tezroq.reservation_items ri ON m.request_key='order/'||ri.movement_id JOIN tezroq.orders o ON (o.organization_id,o.store_id,o.reservation_id)=(ri.organization_id,ri.store_id,ri.reservation_id) WHERE o.id=$1 AND m.kind='handover'`, id).Scan(&n))
+		if n != consumed {
+			t.Fatalf("handover count %d want %d", n, consumed)
+		}
+	}
+	shipment := ready("courier-order", "1")
+	action(owner, shipment, "unauthorized-cod", "assign", 4, assign("courier", false), 409)
+	action(owner, shipment, "foreign-assignment", "assign", 4, assign("foreigncourier", true), 422)
+	action(owner, shipment, "assign1", "assign", 4, assign("courier", true), 200)
+	stock(shipment, 0)
+	expect(c1, "GET", seat+"/deliveries/"+shipment+"/contact", "", "", 200, "Chilonzor 9")
+	action(owner, shipment, "assign2", "assign", 5, assign("courier2", true), 200)
+	expect(c1, "GET", seat+"/deliveries/"+shipment+"/contact", "", "", 404)
+	expect(cross, "GET", seat+"/deliveries/"+shipment+"/contact", "", "", 404)
+	expect(c2, "GET", seat+"/deliveries/"+shipment+"/contact", "", "", 200, "Chilonzor 9")
+	action(c1, shipment, "old-courier", "deliver", 6, "", 404)
+	action(owner, shipment, "dispatch", "dispatch", 6, "", 200)
+	action(owner, shipment, "dispatch", "dispatch", 6, "", 200)
+	stock(shipment, 1)
+	action(owner, shipment, "in-road-assign", "assign", 7, assign("courier", true), 200)
+	stock(shipment, 1)
+	expect(c2, "GET", seat+"/deliveries/"+shipment+"/contact", "", "", 404)
+	absent(expect(c2, "GET", seat+"/deliveries", "", "", 200), shipment)
+	expect(c1, "GET", seat+"/deliveries/"+shipment+"/contact", "", "", 200, "Chilonzor 9", `"cash_due_minor":"45000000"`)
+	action(c2, shipment, "in-road-old", "deliver", 8, "", 404)
+	expect(buyer, "GET", "shop/shart/me/orders/"+shipment, "", "", 200, `"delivery_status":"on_road"`)
+	action(c1, shipment, "delivered", "deliver", 8, "", 200)
+	action(c1, shipment, "delivered", "deliver", 8, "", 200)
+	absent(expect(buyer, "GET", "shop/shart/me/orders/"+shipment, "", "", 200, `"delivery_status":"delivered"`), users["courier"], "cash_authorized", "courier_cash")
+	stock(shipment, 1)
+	absent(expect(c1, "GET", seat+"/deliveries/"+shipment+"/contact", "", "", 200, `"cash_due_minor":"45000000"`), "Chilonzor 9")
+	action(c1, shipment, "overpayment", "collect_cash", 9, `,"amount_minor":45000001`, 409)
+	action(c1, shipment, "cash", "collect_cash", 9, `,"amount_minor":10000000`, 200)
+	action(c1, shipment, "cash", "collect_cash", 9, `,"amount_minor":10000000`, 200)
+	expect(c1, "GET", seat+"/deliveries/"+shipment+"/contact", "", "", 200, `"cash_due_minor":"35000000"`)
+	action(c1, shipment, "new-key-overpayment", "collect_cash", 10, `,"amount_minor":35000001`, 409)
+	action(c1, shipment, "cash-balance", "collect_cash", 10, `,"amount_minor":35000000`, 200)
+	action(c1, shipment, "cash-balance", "collect_cash", 10, `,"amount_minor":35000000`, 200)
+	action(c1, shipment, "no-remaining", "collect_cash", 11, `,"amount_minor":1`, 409)
+	var paymentIDs []string
+	must(admin.QueryRow(ctx, `SELECT array_agg(payment_id::text ORDER BY collected_at,payment_id) FROM tezroq.courier_cash WHERE order_id=$1`, shipment).Scan(&paymentIDs))
+	if len(paymentIDs) != 2 {
+		t.Fatal("expected two actual partial receipts")
+	}
+	action(c1, shipment, "no-cashier", "settle_cash", 11, `,"payment_id":"`+paymentIDs[0]+`"`, 403)
+	expect(owner, "POST", seat+"/orders/"+shipment+"/transitions", "done-courier", `{"status":"completed","expected_version":11,"reason":"test"}`, 200)
+	action(finance, shipment, "settlement", "settle_cash", 12, `,"payment_id":"`+paymentIDs[0]+`"`, 200)
+	action(finance, shipment, "settlement", "settle_cash", 12, `,"payment_id":"`+paymentIDs[0]+`"`, 200)
+	action(finance, shipment, "settlement-balance", "settle_cash", 13, `,"payment_id":"`+paymentIDs[1]+`"`, 200)
+	action(finance, shipment, "new-settlement", "settle_cash", 14, `,"payment_id":"`+paymentIDs[0]+`"`, 409)
+	stock(shipment, 1)
+	var paidOnce bool
+	must(admin.QueryRow(ctx, `SELECT count(*)=2 AND sum(p.amount_minor)=45000000 AND bool_and(c.settled_at IS NOT NULL) FROM tezroq.payments p JOIN tezroq.courier_cash c ON (c.organization_id,c.store_id,c.payment_id)=(p.organization_id,p.store_id,p.id) WHERE p.order_id=$1`, shipment).Scan(&paidOnce))
+	if !paidOnce {
+		t.Fatal("cash collected or settled twice")
+	}
+	var journalOnce bool
+	must(admin.QueryRow(ctx, `SELECT count(*) FILTER(WHERE kind='receipt')=2 AND sum(amount_minor) FILTER(WHERE kind='receipt')=45000000 AND sum(amount_minor) FILTER(WHERE kind='handover')=45000000 FROM tezroq.journal_entries WHERE order_id=$1`, shipment).Scan(&journalOnce))
+	if !journalOnce {
+		t.Fatal("delivery/custody duplicated income")
+	}
+
+	failed := ready("failed-shipment", "2")
+	action(owner, failed, "fail-assign", "assign", 4, assign("courier", true), 200)
+	action(owner, failed, "fail-dispatch", "dispatch", 5, "", 200)
+	action(c1, failed, "fail", "fail", 6, "", 200)
+	expect(owner, "POST", seat+"/orders/"+failed+"/transitions", "cancel-failed", `{"status":"cancelled","expected_version":7,"reason":"test"}`, 200)
+	absent(expect(c1, "GET", seat+"/deliveries/"+failed+"/contact", "", "", 200, `"status":"failed"`), "Chilonzor 9")
+	expect(c1, "GET", seat+"/deliveries", "", "", 200, failed)
+	action(c1, failed, "back", "returning", 8, "", 200)
+	stock(failed, 1)
+	var physical string
+	must(admin.QueryRow(ctx, `SELECT trim_scale(on_hand)::text FROM tezroq.stock_balances WHERE store_id=$1 AND variant_id=$2 AND warehouse_id=$3`, shop, variant, warehouse).Scan(&physical))
+	var ret map[string]any
+	must(json.Unmarshal([]byte(expect(owner, "POST", seat+"/orders/"+failed+"/returns", "return-approval", `{"line_no":1,"quantity":"1","reason":"not delivered"}`, 200)), &ret))
+	var still string
+	must(admin.QueryRow(ctx, `SELECT trim_scale(on_hand)::text FROM tezroq.stock_balances WHERE store_id=$1 AND variant_id=$2 AND warehouse_id=$3`, shop, variant, warehouse).Scan(&still))
+	if still != physical {
+		t.Fatal("approval restored stock before physical check")
+	}
+	expect(owner, "POST", seat+"/orders/"+failed+"/returns/"+ret["return_id"].(string)+"/receive", "return-received", `{"warehouse_id":"`+warehouse+`","good_quantity":"1"}`, 200)
+	var returned bool
+	must(admin.QueryRow(ctx, `SELECT status='returned' FROM tezroq.courier_fulfillments WHERE order_id=$1`, failed).Scan(&returned))
+	if returned {
+		t.Fatal("partially returned shipment closed")
+	}
+	must(json.Unmarshal([]byte(expect(owner, "POST", seat+"/orders/"+failed+"/returns", "return-damaged", `{"line_no":1,"quantity":"1","reason":"damaged return"}`, 200)), &ret))
+	expect(owner, "POST", seat+"/orders/"+failed+"/returns/"+ret["return_id"].(string)+"/receive", "damaged-received", `{"warehouse_id":"`+warehouse+`","good_quantity":"0"}`, 200)
+	must(admin.QueryRow(ctx, `SELECT status='returned' FROM tezroq.courier_fulfillments WHERE order_id=$1`, failed).Scan(&returned))
+	if !returned {
+		t.Fatal("all physically checked items did not close return")
+	}
+	expect(c1, "GET", seat+"/deliveries/"+failed+"/contact", "", "", 404)
+	absent(expect(c1, "GET", seat+"/deliveries", "", "", 200), failed)
+	must(admin.QueryRow(ctx, `SELECT (on_hand=$4::numeric+1) FROM tezroq.stock_balances WHERE store_id=$1 AND variant_id=$2 AND warehouse_id=$3`, shop, variant, warehouse, physical).Scan(&returned))
+	if !returned {
+		t.Fatal("checked good unit did not return to stock")
+	}
+	must(admin.QueryRow(ctx, `SELECT NOT EXISTS(SELECT FROM tezroq.order_handovers WHERE order_id=$1) AND NOT EXISTS(SELECT FROM tezroq.payments WHERE order_id=$1)`, failed).Scan(&returned))
+	if !returned {
+		t.Fatal("failed delivery recorded income or customer handover")
+	}
 
 }
 

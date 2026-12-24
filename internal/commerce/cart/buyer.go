@@ -612,14 +612,25 @@ func (s Service) buyerOrder(ctx context.Context, t pgx.Tx, telegram, id string) 
 	if err != nil {
 		return nil, err
 	}
+	var deliveryStatus string
+	if order.Delivery {
+		task, err := getCourierTask(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
+		if err != nil {
+			return nil, err
+		}
+		if task != nil {
+			deliveryStatus = task.Status
+		}
+	}
 	work, err := quote.TermsForOrder(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
 	return struct {
 		dbsql.GetBuyerOrderRow
-		Location any                 `json:"location"`
-		Payment  any                 `json:"payment"`
-		Pickup   *dbsql.GetPickupRow `json:"pickup"`
-		Work     *quote.WorkTerms    `json:"work,omitempty"`
-	}{order, location.Show(point, order.Delivery), paid, pickup, work}, err
+		Location       any                 `json:"location"`
+		Payment        any                 `json:"payment"`
+		Pickup         *dbsql.GetPickupRow `json:"pickup"`
+		Work           *quote.WorkTerms    `json:"work,omitempty"`
+		DeliveryStatus string              `json:"delivery_status,omitempty"`
+	}{order, location.Show(point, order.Delivery), paid, pickup, work, deliveryStatus}, err
 }
 
 // buyerAttempt starts the payment of an own order.
