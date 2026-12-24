@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/location"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
@@ -88,18 +89,12 @@ func (s Service) AssignedContact(ctx context.Context, t pgx.Tx, actor, id string
 	if err != nil {
 		return c, err
 	}
-	var branch string
-	err = t.QueryRow(ctx, `SELECT o.branch_id,o.recipient_phone,h.address,coalesce(o.recipient_name,''),h.location FROM tezroq.orders o
- CROSS JOIN LATERAL (SELECT assignee,address,location FROM tezroq.order_history
- WHERE (organization_id,store_id,order_id)=(o.organization_id,o.store_id,o.id)
- ORDER BY version DESC LIMIT 1) h
- WHERE o.organization_id=$1 AND o.store_id=$2 AND o.id=$3 AND h.assignee=$4
- AND o.recipient_phone IS NOT NULL AND o.status NOT IN ('completed','cancelled')`, org, shop, id, actor).Scan(&branch, &c.Phone, &c.Address, &c.Name, &c.Location)
+	row, err := dbsql.New(t).GetCourierContact(ctx, dbsql.GetCourierContactParams{OrganizationID: org, StoreID: shop, ID: id, Assignee: actor})
 	if err != nil {
-		return CourierContact{}, err
+		return c, err
 	}
-	if !m.Can(access.DeliveryRead, access.Target{BranchID: branch, AssigneeID: actor}) {
+	if !m.Can(access.DeliveryRead, access.Target{BranchID: row.BranchID, AssigneeID: actor}) {
 		return CourierContact{}, pgx.ErrNoRows
 	}
-	return c, nil
+	return CourierContact{Phone: row.RecipientPhone, Address: row.Address, Name: row.RecipientName, Location: row.Location}, nil
 }

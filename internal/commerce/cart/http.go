@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"io"
 	"net/http"
@@ -115,7 +116,7 @@ func Register(router chi.Router, h store.Handler) {
 					if !decode(&b) {
 						return nil, failure(r, 422, nil)
 					}
-					facts, err := loadFacts(r, tx, id)
+					facts, err := svc.loadFacts(ctx, tx, id)
 					if err != nil {
 						return nil, failure(r, 0, err)
 					}
@@ -154,6 +155,7 @@ func (s Service) basket(r *http.Request, t pgx.Tx, user, route string, b basket)
 	ctx := r.Context()
 	org, shop := s.Scope.OrganizationID, s.Scope.StoreID
 	key := r.Header.Get("Idempotency-Key")
+	q := dbsql.New(t)
 	sale := route == "POST checkout" || route == "POST orders"
 	body, err := json.Marshal(b)
 	if err != nil {
@@ -165,26 +167,29 @@ func (s Service) basket(r *http.Request, t pgx.Tx, user, route string, b basket)
 			return nil, ErrScope
 		}
 		// Wait for this actor's first transaction before inspecting its committed result.
-		if _, err = t.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", strings.Join([]string{org, shop, user, "checkout", key}, "/")); err != nil {
+		if err = q.LockKey(ctx, strings.Join([]string{org, shop, user, "checkout", key}, "/")); err != nil {
 			return nil, err
 		}
-		var id string
-		var prior []byte
-		err = t.QueryRow(ctx, "SELECT id,request_hash FROM tezroq.orders WHERE actor_id=$1 AND request_key=$2", user, key).Scan(&id, &prior)
+		prior, err := q.FindOrderByKey(ctx, dbsql.FindOrderByKeyParams{OrganizationID: org, StoreID: shop, ActorID: user, RequestKey: key})
 		if err == nil {
-			if !bytes.Equal(prior, hash[:]) {
+			if !bytes.Equal(prior.RequestHash, hash[:]) {
 				return nil, ErrConflict
 			}
-			return result{"order_id": id}, nil
+			return result{"order_id": prior.ID}, nil
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return nil, err
 		}
 	}
-	var version int64
-	if err = t.QueryRow(ctx, `SELECT currency,delivery_rates,coalesce((SELECT max(version) FROM tezroq.settings_versions WHERE store_id=$1),0) FROM tezroq.stores WHERE id=$1`, shop).Scan(&s.Scope.Currency, &s.Rates, &version); err != nil {
+	settings, err := q.GetCheckoutStore(ctx, dbsql.GetCheckoutStoreParams{OrganizationID: org, ID: shop})
+	if err == nil {
+		err = json.Unmarshal(settings.DeliveryRates, &s.Rates)
+	}
+	if err != nil {
 		return nil, err
 	}
+	s.Scope.Currency = settings.Currency
+	version := settings.SettingsVersion
 	s.AdvanceBPS, s.AdvanceMinor, err = store.AdvancePolicy(ctx, t, org, shop, version)
 	if err != nil {
 		return nil, err
@@ -199,7 +204,11 @@ func (s Service) basket(r *http.Request, t pgx.Tx, user, route string, b basket)
 		if route == "POST carts" || route == "POST orders" {
 			return nil, ErrScope
 		}
-		err = t.QueryRow(ctx, "SELECT lines,version FROM tezroq.carts WHERE id=$1 FOR UPDATE", id).Scan(&items, &rev)
+		saved, err := q.LockCart(ctx, dbsql.LockCartParams{OrganizationID: org, StoreID: shop, ID: id})
+		if err == nil {
+			items, rev = nil, saved.Version
+			err = json.Unmarshal(saved.Lines, &items)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -247,15 +256,19 @@ func (s Service) basket(r *http.Request, t pgx.Tx, user, route string, b basket)
 			return nil, ErrScope
 		}
 	}
+	if items == nil {
+		items = []ManualLine{}
+	}
+	lines, err := json.Marshal(items)
+	if err != nil {
+		return nil, err
+	}
 	if route == "POST carts" {
-		if items == nil {
-			items = []ManualLine{}
-		}
-		err = t.QueryRow(ctx, "INSERT INTO tezroq.carts(organization_id,store_id,owner_id,shared,lines) VALUES($1,$2,$3,$4,$5) RETURNING id", org, shop, user, b.Shared, items).Scan(&id)
+		id, err = q.CreateCart(ctx, dbsql.CreateCartParams{OrganizationID: org, StoreID: shop, OwnerID: user, Shared: b.Shared, Lines: lines})
 		return created{"cart_id": id, "version": 1}, err
 	}
 	if r.Method == "PUT" {
-		_, err = t.Exec(ctx, "UPDATE tezroq.carts SET lines=$2,version=version+1 WHERE id=$1", id, items)
+		err = q.UpdateCart(ctx, dbsql.UpdateCartParams{Lines: lines, OrganizationID: org, StoreID: shop, ID: id})
 		return result{"cart_id": id, "version": rev + 1}, err
 	}
 	if id != "" {
@@ -276,23 +289,16 @@ func (s Service) basket(r *http.Request, t pgx.Tx, user, route string, b basket)
 // loadBook reads the current prices of published variants into s.Book and locks
 // them. It returns pgx.ErrNoRows unless every variant is on sale.
 func (s Service) loadBook(ctx context.Context, t pgx.Tx, ids []string) error {
-	rows, err := t.Query(ctx, `SELECT v.id::text,p.unit,v.price_minor,v.extras FROM tezroq.variants v JOIN tezroq.products p
- ON (p.organization_id,p.store_id,p.id)=(v.organization_id,v.store_id,v.product_id)
- WHERE v.organization_id=$1 AND v.store_id=$2 AND v.id=ANY($3::uuid[]) AND v.price_minor IS NOT NULL AND p.status='published' ORDER BY v.id FOR SHARE OF v,p`, s.Scope.OrganizationID, s.Scope.StoreID, ids)
+	rows, err := dbsql.New(t).LockPrices(ctx, dbsql.LockPricesParams{OrganizationID: s.Scope.OrganizationID, StoreID: s.Scope.StoreID, IDs: ids})
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var variant string
-		rate := pricing.Rate{Currency: s.Scope.Currency}
-		if err = rows.Scan(&variant, &rate.Unit, &rate.Minor, &rate.Extras); err != nil {
+	for _, row := range rows {
+		rate := pricing.Rate{Unit: row.Unit, Currency: s.Scope.Currency, Minor: row.PriceMinor}
+		if err = json.Unmarshal(row.Extras, &rate.Extras); err != nil {
 			return err
 		}
-		s.Book[variant] = rate
-	}
-	if rows.Err() != nil {
-		return rows.Err()
+		s.Book[row.ID] = rate
 	}
 	for _, id := range ids {
 		if _, ok := s.Book[id]; !ok {
@@ -303,24 +309,20 @@ func (s Service) loadBook(ctx context.Context, t pgx.Tx, ids []string) error {
 }
 
 // Lock before aggregating so a concurrent refund cannot invalidate the decision.
-func loadFacts(r *http.Request, t pgx.Tx, id string) (OrderFacts, error) {
-	ctx := r.Context()
-	var f OrderFacts
-	err := t.QueryRow(ctx, `SELECT required_advance,CASE WHEN recipient_phone IS NULL THEN 'picked_up' ELSE 'delivered' END FROM tezroq.orders WHERE id=$1 FOR UPDATE`, id).Scan(&f.RequiredAdvance, &f.Fulfillment)
+func (s Service) loadFacts(ctx context.Context, t pgx.Tx, id string) (OrderFacts, error) {
+	q := dbsql.New(t)
+	order, err := q.LockOrderFacts(ctx, dbsql.LockOrderFactsParams{OrganizationID: s.Scope.OrganizationID, StoreID: s.Scope.StoreID, ID: id})
 	if err != nil {
-		return f, err
+		return OrderFacts{}, err
+	}
+	f := OrderFacts{RequiredAdvance: order.RequiredAdvance, Fulfillment: "picked_up"}
+	if order.Delivery {
+		f.Fulfillment = "delivered"
 	}
 	// Stock reservations are the only P0 resource. Completion records handover.
 	f.SlotAvailable = true
-	f.Paid, err = paidTotal(ctx, t, id)
+	f.Paid, err = q.GetPaidTotal(ctx, id)
 	return f, err
-}
-
-// paidTotal returns the receipts of an order without its refunds.
-func paidTotal(ctx context.Context, t pgx.Tx, id string) (int64, error) {
-	var paid int64
-	err := t.QueryRow(ctx, `SELECT coalesce(sum(p.amount_minor-coalesce((SELECT sum(CASE d.kind WHEN 'refund' THEN d.amount_minor WHEN 'reversal' THEN -d.amount_minor ELSE 0 END) FROM tezroq.disbursements d WHERE d.payment_id=p.id),0)),0)::bigint FROM tezroq.payments p WHERE p.order_id=$1`, id).Scan(&paid)
-	return paid, err
 }
 
 func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id string) (any, error) {
@@ -331,40 +333,24 @@ func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id strin
 		return s.orderList(r, t, m)
 	}
 	ctx := r.Context()
-	rows, err := t.Query(ctx, `SELECT o.id,o.branch_id,o.status,o.currency,o.total::text,h.version,coalesce(h.assignee::text,''),coalesce(h.address,''),o.delivery_minor::text,o.required_advance::text,o.contact,coalesce(o.recipient_name,''),coalesce(o.recipient_phone,''),coalesce(o.buyer_comment,''),h.location
- FROM tezroq.orders o JOIN LATERAL (SELECT version,address,assignee,location FROM tezroq.order_history WHERE order_id=o.id ORDER BY version DESC LIMIT 1) h ON true
- WHERE o.branch_id IS NOT NULL AND o.id=$1 AND o.organization_id=$2 AND o.store_id=$3`, id, s.Scope.OrganizationID, s.Scope.StoreID)
+	q := dbsql.New(t)
+	o, err := q.GetOrder(ctx, dbsql.GetOrderParams{OrganizationID: s.Scope.OrganizationID, StoreID: s.Scope.StoreID, ID: id})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	if !rows.Next() {
-		if rows.Err() != nil {
-			return nil, rows.Err()
-		}
+	if !m.Can(access.OrderRead, access.Target{BranchID: o.BranchID, AssigneeID: o.Assignee}) {
 		return nil, pgx.ErrNoRows
 	}
-	var order, branch, status, currency, total, assigned, address, delivery, advance, contact, recipient, phone, comment string
-	var version int64
-	var point *location.Point
-	if err = rows.Scan(&order, &branch, &status, &currency, &total, &version, &assigned, &address, &delivery, &advance, &contact, &recipient, &phone, &comment, &point); err != nil {
-		return nil, err
-	}
-	if !m.Can(access.OrderRead, access.Target{BranchID: branch, AssigneeID: assigned}) {
-		return nil, pgx.ErrNoRows
-	}
-	item := result{"order_id": order, "status": status, "currency": currency, "total_minor": total, "version": version, "delivery_minor": delivery, "required_advance_minor": advance}
+	item := result{"order_id": o.ID, "status": o.Status, "currency": o.Currency, "total_minor": o.Total, "version": o.Version, "delivery_minor": o.DeliveryMinor, "required_advance_minor": o.RequiredAdvance}
 	// The coordinates are contact data: only for the staff that sees customers
 	// and for the assigned courier.
-	if m.Allows(access.CustomerRead) || m.Can(access.DeliveryRead, access.Target{BranchID: branch, AssigneeID: assigned}) && assigned == m.UserID {
-		item["location"] = location.Show(point, phone != "")
+	if m.Allows(access.CustomerRead) || m.Can(access.DeliveryRead, access.Target{BranchID: o.BranchID, AssigneeID: o.Assignee}) && o.Assignee == m.UserID {
+		item["location"] = location.Show(o.Location, o.RecipientPhone != "")
 	}
 	if m.Allows(access.CustomerRead) {
-		item["contact"], item["recipient_name"], item["recipient_phone"], item["comment"] = contact, recipient, phone, comment
+		item["contact"], item["recipient_name"], item["recipient_phone"], item["comment"] = o.Contact, o.RecipientName, o.RecipientPhone, o.BuyerComment
 	}
-
-	rows.Close()
-	paid, err := paidTotal(ctx, t, id)
+	paid, err := q.GetPaidTotal(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -372,6 +358,6 @@ func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id strin
 		return nil, err
 	}
 	item["paid_minor"] = strconv.FormatInt(paid, 10)
-	item["address"] = address
+	item["address"] = o.Address
 	return item, s.orderDetails(ctx, t, m, id, item)
 }

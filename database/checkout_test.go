@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/go-chi/chi/v5"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations/webhook"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 	"net/http"
@@ -201,7 +202,7 @@ func checkCheckout(t *testing.T, dsn string) {
 		_, err = tx.Exec(ctx, "ANALYZE tezroq.orders; ANALYZE tezroq.order_history; SET LOCAL ROLE tezroq_api")
 		must(err)
 		must(store.Scope(ctx, tx, seedMulti, seedAtlas, seedChil))
-		rows, err := tx.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+cart.OrderListSQL, seedAtlas, seedChil, true, nil, "", "", "", nil, 26)
+		rows, err := tx.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+dbsql.ListOrders, true, seedAtlas, seedChil, nil, "", "", "", nil, 26)
 		must(err)
 		plan, err := pgx.CollectRows(rows, pgx.RowTo[string])
 		must(err)

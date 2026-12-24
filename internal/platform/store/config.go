@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
@@ -194,6 +196,7 @@ func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 			Restore  *int64  `json:"restore_version"`
 			Preview  bool    `json:"preview"`
 		}
+		q := dbsql.New(tx)
 		conflict := &api.Error{Status: 409, Code: "STALE_CONFIG", Field: "expected_version"}
 		if write {
 			if err := decode(w, r, &edit); err != nil {
@@ -216,9 +219,12 @@ func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 			} else {
 				data = layers{}
 				if *edit.Restore != 0 {
-					err := tx.QueryRow(ctx, `SELECT layers FROM tezroq.settings_versions WHERE organization_id=$1 AND store_id=$2 AND version=$3`, s.OrganizationID, s.StoreID, *edit.Restore).Scan(&data)
+					raw, err := q.GetSettingsVersion(ctx, dbsql.GetSettingsVersionParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID, Version: *edit.Restore})
 					if errors.Is(err, pgx.ErrNoRows) {
 						return nil, invalidConfig("restore_version")
+					}
+					if err == nil {
+						err = json.Unmarshal(raw, &data)
 					}
 					if err != nil {
 						return nil, err
@@ -243,13 +249,15 @@ func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 			}
 			// Competing edits of the same revision contend on the primary key.
 			version++
-			tag, err := tx.Exec(ctx, `INSERT INTO tezroq.settings_versions
- (organization_id,store_id,version,schema_version,layers,actor_id)
- VALUES ($1,$2,$3,1,$4,$5) ON CONFLICT DO NOTHING`, s.OrganizationID, s.StoreID, version, data, user)
+			raw, err := json.Marshal(data)
 			if err != nil {
 				return nil, err
 			}
-			if tag.RowsAffected() != 1 {
+			added, err := q.AddSettingsVersion(ctx, dbsql.AddSettingsVersionParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID, Version: version, Layers: raw, ActorID: user})
+			if err != nil {
+				return nil, err
+			}
+			if added != 1 {
 				return nil, conflict
 			}
 		}
@@ -279,25 +287,26 @@ func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 	api.JSON(w, http.StatusOK, out)
 }
 
-// Read the plan and latest revision in one statement under the active tenant.
+// snapshot reads the plan and the latest revision under the active tenant.
 func snapshot(ctx context.Context, tx pgx.Tx, s *login.Seller) (int64, layers, bool, error) {
-	var version int64
 	var data layers
-	var entitled bool
-	err := tx.QueryRow(ctx, `SELECT coalesce(v.version,0),coalesce(v.layers,'{}'::jsonb),s.staff_invite_entitled
- FROM tezroq.stores s LEFT JOIN LATERAL (
- SELECT version,layers FROM tezroq.settings_versions
- WHERE organization_id=s.organization_id AND store_id=s.id ORDER BY version DESC LIMIT 1
- ) v ON true WHERE s.organization_id=$1 AND s.id=$2`, s.OrganizationID, s.StoreID).Scan(&version, &data, &entitled)
-	return version, data, entitled, err
+	row, err := dbsql.New(tx).GetStoreConfig(ctx, dbsql.GetStoreConfigParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID})
+	if err == nil {
+		err = json.Unmarshal(row.Layers, &data)
+	}
+	return row.Version, data, row.StaffInviteEntitled, err
 }
 
 func AdvancePolicy(ctx context.Context, tx pgx.Tx, org, shop string, version int64) (bps, minor int64, err error) {
 	var data layers
-	err = tx.QueryRow(ctx, `SELECT advance_minor,coalesce((SELECT layers FROM tezroq.settings_versions WHERE organization_id=$1 AND store_id=$2 AND version=$3),'{}'::jsonb) FROM tezroq.stores WHERE organization_id=$1 AND id=$2`, org, shop, version).Scan(&minor, &data)
+	row, err := dbsql.New(tx).GetAdvancePolicy(ctx, dbsql.GetAdvancePolicyParams{Version: version, OrganizationID: org, StoreID: shop})
+	if err == nil {
+		err = json.Unmarshal(row.Layers, &data)
+	}
 	if err != nil {
 		return
 	}
+	minor = row.AdvanceMinor
 	effective, err := data.resolve()
 	if err != nil {
 		return

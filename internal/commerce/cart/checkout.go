@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/location"
@@ -85,31 +86,30 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 			return err
 		}
 		branch := stock.Branch()
-		var locked bool
-		if err = t.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))`, strings.Join([]string{org, shop, actor, "checkout", key}, "/")).Scan(&locked); err != nil {
+		q := dbsql.New(t)
+		locked, err := q.TryLockKey(ctx, strings.Join([]string{org, shop, actor, "checkout", key}, "/"))
+		if err != nil {
 			return err
 		}
 		if !locked {
 			return ErrPending
 		}
-		var prior []byte
-		err = t.QueryRow(ctx, `SELECT id,request_hash FROM tezroq.orders WHERE organization_id=$1 AND store_id=$2 AND actor_id=$3 AND request_key=$4`, org, shop, actor, key).Scan(&id, &prior)
+		prior, err := q.FindOrderByKey(ctx, dbsql.FindOrderByKeyParams{OrganizationID: org, StoreID: shop, ActorID: actor, RequestKey: key})
 		if err == nil {
-			if !bytes.Equal(prior, hash[:]) {
+			if !bytes.Equal(prior.RequestHash, hash[:]) {
 				return ErrConflict
 			}
+			id = prior.ID
 			return nil
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		var currency string
-		var version int64
-		err = t.QueryRow(ctx, `SELECT currency,coalesce((SELECT max(version) FROM tezroq.settings_versions WHERE organization_id=$1 AND store_id=$2),0)
- FROM tezroq.stores WHERE organization_id=$1 AND id=$2`, org, shop).Scan(&currency, &version)
+		settings, err := q.GetCheckoutStore(ctx, dbsql.GetCheckoutStoreParams{OrganizationID: org, ID: shop})
 		if err != nil {
 			return err
 		}
+		currency, version := settings.Currency, settings.SettingsVersion
 		if currency != s.Scope.Currency || version != r.SettingsVersion {
 			return ErrConfig
 		}
@@ -160,7 +160,7 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		if err != nil {
 			return err
 		}
-		if err = t.QueryRow(ctx, "SELECT gen_random_uuid()").Scan(&id); err != nil {
+		if id, err = q.NewID(ctx); err != nil {
 			return err
 		}
 		lines := make([]inventory.ReservationLine, len(r.Draft.Lines))
@@ -193,27 +193,29 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 
 func saveItems(ctx context.Context, t pgx.Tx, id string, d Draft, q pricing.Quote, book pricing.Book) error {
 	type row struct {
-		Variant, Unit, Quantity string
-		Extras                  []string
-		Price, Gross, Discount  int64
-		N                       int
+		Variant  string   `json:"variant"`
+		Unit     string   `json:"unit"`
+		Quantity string   `json:"quantity"`
+		Extras   []string `json:"extras"`
+		Price    int64    `json:"price"`
+		Gross    int64    `json:"gross"`
+		Discount int64    `json:"discount"`
+		N        int      `json:"n"`
 	}
 	items := make([]row, len(d.Lines))
 	for i, line := range d.Lines {
 		x := line.Selection
 		items[i] = row{x.VariantID, x.Unit, x.Quantity, x.Extras, book[x.VariantID].Minor, q.Gross[i], q.Gross[i] - q.Lines[i], i + 1}
 	}
-	tag, err := t.Exec(ctx, `INSERT INTO tezroq.order_items
- (organization_id,store_id,order_id,line_no,variant_id,name,sku,combination,cost_minor,unit,quantity,selected_fields,unit_price,gross,discount)
- SELECT v.organization_id,v.store_id,$3,x."N",v.id,p.name,v.sku,v.combination,p.cost_minor,x."Unit",x."Quantity",coalesce(x."Extras",'{}'),x."Price",x."Gross",x."Discount"
- FROM jsonb_to_recordset($4::jsonb) x("Variant" uuid,"Unit" text,"Quantity" numeric,"Extras" text[],"Price" bigint,"Gross" bigint,"Discount" bigint,"N" int)
- JOIN tezroq.variants v ON v.organization_id=$1 AND v.store_id=$2 AND v.id=x."Variant"
- JOIN tezroq.products p ON (p.organization_id,p.store_id,p.id)=(v.organization_id,v.store_id,v.product_id)
- WHERE p.status='published' FOR SHARE OF p`, d.Scope.OrganizationID, d.Scope.StoreID, id, items)
+	lines, err := json.Marshal(items)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() != int64(len(items)) {
+	added, err := dbsql.New(t).AddOrderItems(ctx, dbsql.AddOrderItemsParams{OrderID: id, Lines: lines, OrganizationID: d.Scope.OrganizationID, StoreID: d.Scope.StoreID})
+	if err != nil {
+		return err
+	}
+	if added != int64(len(items)) {
 		return ErrScope
 	}
 	return nil

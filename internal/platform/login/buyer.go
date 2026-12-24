@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 )
 
 // Buyer is an active Mini App session.
@@ -24,16 +25,12 @@ type Account struct{ ID, Name, Username string }
 // until the operation completes. It returns pgx.ErrNoRows for any other cookie,
 // including a seller session.
 func ActiveBuyer(ctx context.Context, tx pgx.Tx, cookie string) (Buyer, error) {
-	var b Buyer
-	err := tx.QueryRow(ctx, `SELECT external_id,coalesce(bot_id,0),created_at,telegram_name,telegram_username FROM tezroq.sessions
- WHERE digest=$1 AND provider='telegram' AND expires_at>now() FOR SHARE`, digest(cookie)).Scan(&b.Telegram, &b.Bot, &b.Opened, &b.Name, &b.Username)
-	return b, err
+	s, err := dbsql.New(tx).LockBuyerSession(ctx, digest(cookie))
+	return Buyer{Telegram: s.ExternalID, Bot: s.Bot, Opened: s.CreatedAt, Name: s.TelegramName, Username: s.TelegramUsername}, err
 }
 
 // CreateBuyer adds the user that acts for one buyer in one organization. It has
 // no email, identity or membership, so no login can open it.
 func CreateBuyer(ctx context.Context, tx pgx.Tx) (string, error) {
-	var id string
-	err := tx.QueryRow(ctx, "INSERT INTO tezroq.users(email) VALUES (NULL) RETURNING id::text").Scan(&id)
-	return id, err
+	return dbsql.New(tx).CreateBuyerUser(ctx)
 }

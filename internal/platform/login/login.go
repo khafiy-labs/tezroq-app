@@ -8,7 +8,7 @@ import (
 	"errors"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"io"
 	"net"
 	"net/http"
@@ -20,9 +20,8 @@ import (
 )
 
 type DB interface {
+	dbsql.DBTX
 	Begin(context.Context) (pgx.Tx, error)
-	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
-	QueryRow(context.Context, string, ...any) pgx.Row
 }
 type Service struct {
 	DB      DB
@@ -145,7 +144,8 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) in
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 	secret := rand.Text()
-	var tag pgconn.CommandTag
+	q := dbsql.New(s.DB)
+	var changed int64
 	maxAge := 3600
 	if path == "email/verify" {
 		maxAge = sellerIdle
@@ -159,22 +159,16 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) in
 		current := digest(cookie.Value)
 		switch path {
 		case "refresh":
-			err = s.DB.QueryRow(ctx, `UPDATE tezroq.sessions SET digest=$2, expires_at=least(
- now()+CASE provider WHEN 'telegram' THEN interval '1 hour' ELSE make_interval(secs=>$3) END,created_at+interval '30 days')
- WHERE digest=$1 AND expires_at>now() AND created_at>now()-interval '30 days'
- RETURNING ceil(extract(epoch FROM expires_at-now()))::int`, current, digest(secret), sellerIdle).Scan(&maxAge)
+			var left int32
+			left, err = q.RefreshSession(ctx, dbsql.RefreshSessionParams{NewDigest: digest(secret), IdleSeconds: sellerIdle, Digest: current})
 			if errors.Is(err, pgx.ErrNoRows) {
 				return 401
 			}
+			maxAge = int(left)
 		case "logout":
-			tag, err = s.DB.Exec(ctx, `UPDATE tezroq.sessions SET expires_at=now()
- WHERE digest=$1 AND expires_at>now()`, current)
+			changed, err = q.EndSession(ctx, current)
 		case "logout-all":
-			// Preserve proof uniqueness after revocation. Lock the authorizing session before revoking siblings.
-			tag, err = s.DB.Exec(ctx, `WITH active AS (
- SELECT provider,external_id,bot_id FROM tezroq.sessions WHERE digest=$1 AND expires_at>now() FOR UPDATE
- ) UPDATE tezroq.sessions s SET expires_at=now() FROM active a
- WHERE s.provider=a.provider AND s.external_id=a.external_id AND s.bot_id IS NOT DISTINCT FROM a.bot_id AND s.expires_at>now()`, current)
+			changed, err = q.EndAllSessions(ctx, current)
 		}
 		if path != "refresh" {
 			secret = ""
@@ -191,16 +185,13 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) in
 		if s.Send == nil {
 			return 503
 		}
-		_, err = s.DB.Exec(ctx, "INSERT INTO tezroq.login_links(digest,email) VALUES ($1,$2)", digest(secret), input.Email)
+		err = q.CreateLoginLink(ctx, dbsql.CreateLoginLinkParams{Digest: digest(secret), Email: input.Email})
 		if err != nil || s.Send(input.Email, s.Origin+"/login#"+secret) != nil {
 			return 503
 		}
 		return 202
 	case "email/verify":
-		tag, err = s.DB.Exec(ctx, `WITH used AS (
- DELETE FROM tezroq.login_links WHERE digest=$1 AND expires_at>now() RETURNING email
- ) INSERT INTO tezroq.sessions(digest,provider,external_id,expires_at)
- SELECT $2,'email',lower(email),now()+make_interval(secs=>$3) FROM used`, digest(input.Token), digest(secret), sellerIdle)
+		changed, err = q.OpenEmailSession(ctx, dbsql.OpenEmailSessionParams{Digest: digest(secret), IdleSeconds: sellerIdle, LinkDigest: digest(input.Token)})
 	case "telegram":
 		// Never try a second token. The owner of a store bot can sign data for
 		// any Telegram user, so the session must keep the bot that signed it.
@@ -220,13 +211,13 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) in
 		if !s.allow("telegram:"+input.Bot+":"+account.ID, 10) {
 			return 429
 		}
-		tag, err = s.DB.Exec(ctx, `INSERT INTO tezroq.sessions(digest,provider,external_id,telegram_proof,bot_id,telegram_name,telegram_username)
- VALUES ($1,'telegram',$2,$3,nullif($4,'')::bigint,$5,$6) ON CONFLICT(telegram_proof) DO NOTHING`, digest(secret), account.ID, proof, input.Bot, account.Name, account.Username)
+		changed, err = q.OpenBuyerSession(ctx, dbsql.OpenBuyerSessionParams{Digest: digest(secret), ExternalID: account.ID, Proof: proof,
+			Bot: input.Bot, Name: account.Name, Username: account.Username})
 	}
 	if err != nil {
 		return 503
 	}
-	if path != "refresh" && tag.RowsAffected() == 0 {
+	if path != "refresh" && changed == 0 {
 		return 401
 	}
 	setSession(w, secret, maxAge)
@@ -250,24 +241,20 @@ func ActiveSeller(ctx context.Context, tx pgx.Tx, cookie string) (Seller, error)
 
 // LockSeller takes an exclusive lock before writes that may consume session quota.
 func LockSeller(ctx context.Context, tx pgx.Tx, cookie string, write bool) (Seller, error) {
-	lock := " FOR SHARE"
+	q := dbsql.New(tx)
 	if write {
-		lock = " FOR UPDATE"
+		s, err := q.LockSellerSession(ctx, digest(cookie))
+		return Seller(s), err
 	}
-	var s Seller
-	err := tx.QueryRow(ctx, `SELECT CASE provider WHEN 'email' THEN external_id ELSE '' END,
- CASE provider WHEN 'user' THEN external_id ELSE '' END, coalesce(organization_id::text,''), coalesce(store_id::text,'')
- FROM tezroq.sessions WHERE digest=$1 AND provider IN ('email','user') AND expires_at>now()`+lock, digest(cookie)).
-		Scan(&s.Email, &s.UserID, &s.OrganizationID, &s.StoreID)
-	return s, err
+	s, err := q.ShareSellerSession(ctx, digest(cookie))
+	return Seller(s), err
 }
 
 // SelectStore records the active store on the seller session. The caller
 // must have verified the membership in the same transaction.
 func SelectStore(ctx context.Context, tx pgx.Tx, cookie, organizationID, storeID string) error {
-	tag, err := tx.Exec(ctx, `UPDATE tezroq.sessions SET organization_id=$2, store_id=$3
- WHERE digest=$1 AND provider IN ('email','user') AND expires_at>now()`, digest(cookie), organizationID, storeID)
-	if err == nil && tag.RowsAffected() != 1 {
+	changed, err := dbsql.New(tx).SelectSessionStore(ctx, dbsql.SelectSessionStoreParams{OrganizationID: organizationID, StoreID: storeID, Digest: digest(cookie)})
+	if err == nil && changed != 1 {
 		err = pgx.ErrNoRows
 	}
 	return err
@@ -278,8 +265,7 @@ func FindUser(ctx context.Context, tx pgx.Tx, s Seller) (string, error) {
 	if s.UserID != "" {
 		return s.UserID, nil
 	}
-	var id string
-	err := tx.QueryRow(ctx, "SELECT id::text FROM tezroq.users WHERE email=$1", s.Email).Scan(&id)
+	id, err := dbsql.New(tx).FindUserByEmail(ctx, s.Email)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -289,8 +275,7 @@ func FindUser(ctx context.Context, tx pgx.Tx, s Seller) (string, error) {
 // EnsureUser creates the user of a verified email on first use.
 func EnsureUser(ctx context.Context, tx pgx.Tx, s Seller) (string, error) {
 	if s.UserID == "" {
-		// Two unique indexes cover the email, so a parallel insert can meet either one.
-		if _, err := tx.Exec(ctx, "INSERT INTO tezroq.users(email) VALUES ($1) ON CONFLICT DO NOTHING", s.Email); err != nil {
+		if err := dbsql.New(tx).EnsureEmailUser(ctx, s.Email); err != nil {
 			return "", err
 		}
 	}
@@ -299,11 +284,11 @@ func EnsureUser(ctx context.Context, tx pgx.Tx, s Seller) (string, error) {
 
 // ReserveMedia counts successful reservations across refreshes and store switches.
 func ReserveMedia(ctx context.Context, tx pgx.Tx, cookie string) (bool, error) {
-	tag, err := tx.Exec(ctx, `UPDATE tezroq.sessions SET uploads=uploads+1 WHERE digest=$1 AND uploads<100`, digest(cookie))
-	return tag.RowsAffected() == 1, err
+	reserved, err := dbsql.New(tx).ReserveSessionUpload(ctx, digest(cookie))
+	return reserved == 1, err
 }
 
 func ReserveOrganization(ctx context.Context, tx pgx.Tx, cookie string) (bool, error) {
-	tag, err := tx.Exec(ctx, `UPDATE tezroq.sessions SET organizations=organizations+1 WHERE digest=$1 AND organizations<5`, digest(cookie))
-	return tag.RowsAffected() == 1, err
+	reserved, err := dbsql.New(tx).ReserveSessionOrganization(ctx, digest(cookie))
+	return reserved == 1, err
 }

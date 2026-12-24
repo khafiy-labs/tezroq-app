@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/location"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
@@ -44,19 +45,18 @@ func (s Service) EditAddress(ctx context.Context, t pgx.Tx, actor, key string, e
 	if err != nil {
 		return 0, err
 	}
-	var branch string
-	var delivery bool
-	err = t.QueryRow(ctx, `SELECT branch_id,recipient_phone IS NOT NULL FROM tezroq.orders WHERE organization_id=$1 AND store_id=$2 AND id=$3 AND branch_id IS NOT NULL`, org, shop, e.OrderID).Scan(&branch, &delivery)
+	q := dbsql.New(t)
+	order, err := q.GetOrderBranch(ctx, dbsql.GetOrderBranchParams{OrganizationID: org, StoreID: shop, ID: e.OrderID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return http.StatusNotFound, nil
 	}
 	if err != nil {
 		return 0, err
 	}
-	if !m.Can(access.OrderUpdate, access.Target{BranchID: branch}) {
+	if !m.Can(access.OrderUpdate, access.Target{BranchID: order.BranchID}) {
 		return http.StatusForbidden, nil
 	}
-	if point != nil && !delivery {
+	if point != nil && !order.Delivery {
 		return http.StatusUnprocessableEntity, nil
 	}
 	body, err := json.Marshal(e)
@@ -64,17 +64,20 @@ func (s Service) EditAddress(ctx context.Context, t pgx.Tx, actor, key string, e
 		return 0, err
 	}
 	hash := sha256.Sum256(body)
-	tag, err := t.Exec(ctx, `INSERT INTO tezroq.order_history(organization_id,store_id,order_id,version,actor_id,status,reason,address,location,assignee,edit_key,edit_hash)
- SELECT organization_id,store_id,order_id,version+1,$5,status,$6,$7,
- CASE WHEN $10::jsonb IS NOT NULL THEN $10::jsonb WHEN btrim(address)=btrim($7) THEN location END,assignee,$8,$9 FROM tezroq.order_history
- WHERE organization_id=$1 AND store_id=$2 AND order_id=$3 AND version=$4 AND status='pending'
- ON CONFLICT DO NOTHING`, org, shop, e.OrderID, e.ExpectedVersion, actor, e.Reason, e.Address, key, hash[:], point)
+	// A nil value is NULL. The JSON text null is a different value.
+	var place json.RawMessage
+	if point != nil {
+		if place, err = json.Marshal(point); err != nil {
+			return 0, err
+		}
+	}
+	added, err := q.AddAddressEdit(ctx, dbsql.AddAddressEditParams{ActorID: actor, Reason: e.Reason, Address: e.Address, Location: place,
+		EditKey: key, EditHash: hash[:], OrganizationID: org, StoreID: shop, OrderID: e.OrderID, Version: e.ExpectedVersion})
 	if err != nil {
 		return 0, err
 	}
-	if tag.RowsAffected() == 0 {
-		var prior []byte
-		err = t.QueryRow(ctx, `SELECT edit_hash FROM tezroq.order_history WHERE organization_id=$1 AND store_id=$2 AND actor_id=$3 AND edit_key=$4`, org, shop, actor, key).Scan(&prior)
+	if added == 0 {
+		prior, err := q.GetEditHash(ctx, dbsql.GetEditHashParams{OrganizationID: org, StoreID: shop, ActorID: actor, EditKey: key})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return 0, err
 		}

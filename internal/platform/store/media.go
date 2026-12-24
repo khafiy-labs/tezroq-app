@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
@@ -111,14 +112,15 @@ func (h Handler) media(w http.ResponseWriter, r *http.Request) {
 		if err := tenant.Actor(ctx, tx, user); err != nil {
 			return nil, err
 		}
+		q := dbsql.New(tx)
 		if upload {
 			// A new login must not bypass the pending-upload quota. Scope is
 			// already checked and RLS restricts this count to this owner.
-			if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", "media/"+s.OrganizationID+"/"+s.StoreID+"/"+user); err != nil {
+			if err := q.LockKey(ctx, "media/"+s.OrganizationID+"/"+s.StoreID+"/"+user); err != nil {
 				return nil, err
 			}
-			var pending int
-			if err := tx.QueryRow(ctx, "SELECT count(*) FROM tezroq.media WHERE organization_id=$1 AND store_id=$2 AND owner_id=$3 AND expires_at>clock_timestamp()", s.OrganizationID, s.StoreID, user).Scan(&pending); err != nil {
+			pending, err := q.CountPendingUploads(ctx, dbsql.CountPendingUploadsParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID, OwnerID: user})
+			if err != nil {
 				return nil, err
 			}
 			if pending >= maxTemporaryUploads {
@@ -132,14 +134,13 @@ func (h Handler) media(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return nil, &api.Error{Status: 429, Code: "SESSION_QUOTA"}
 			}
-			err = tx.QueryRow(ctx, "INSERT INTO tezroq.media(organization_id,store_id,owner_id) VALUES ($1,$2,$3) RETURNING id::text", s.OrganizationID, s.StoreID, user).Scan(&id)
+			id, err := q.ReserveUpload(ctx, dbsql.ReserveUploadParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID, OwnerID: user})
 			return map[string]string{"id": id}, err
 		}
 		if !uuidPattern.MatchString(id) {
 			return nil, errNotFound
 		}
-		var ready bool
-		err := tx.QueryRow(ctx, "SELECT mime IS NOT NULL FROM tezroq.media WHERE id=$1 AND (expires_at IS NULL OR expires_at>clock_timestamp()) FOR UPDATE", id).Scan(&ready)
+		state, err := q.LockUpload(ctx, id)
 		if err == pgx.ErrNoRows {
 			return nil, errNotFound
 		}
@@ -147,7 +148,7 @@ func (h Handler) media(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		key := s.OrganizationID + "/" + s.StoreID + "/" + id
-		if !ready {
+		if !state.Ready {
 			return nil, errNotFound
 		}
 		original, err := h.Media.URL(ctx, key)
@@ -174,12 +175,13 @@ func AttachMedia(ctx context.Context, tx pgx.Tx, org, storeID, owner string, ids
 	if err := tenant.Actor(ctx, tx, owner); err != nil {
 		return err
 	}
+	q := dbsql.New(tx)
 	for _, id := range ids {
-		tag, err := tx.Exec(ctx, `UPDATE tezroq.media SET expires_at=NULL WHERE organization_id=$1 AND store_id=$2 AND id=$3 AND owner_id=$4 AND mime IS NOT NULL AND (expires_at IS NULL OR expires_at>clock_timestamp())`, org, storeID, id, owner)
+		attached, err := q.AttachUpload(ctx, dbsql.AttachUploadParams{OrganizationID: org, StoreID: storeID, ID: id, OwnerID: owner})
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() != 1 {
+		if attached != 1 {
 			return ErrMediaUnavailable
 		}
 	}
@@ -190,8 +192,7 @@ func AttachMedia(ctx context.Context, tx pgx.Tx, org, storeID, owner string, ids
 // serialize cleanup workers. The cleanup policy skips active upload leases.
 func (h Handler) Cleanup(ctx context.Context) error {
 	return pgx.BeginFunc(ctx, h.DB, func(tx pgx.Tx) error {
-		var key string
-		err := tx.QueryRow(ctx, "SELECT k FROM tezroq.take_expired_media() k WHERE k IS NOT NULL").Scan(&key)
+		key, err := dbsql.New(tx).TakeExpiredMedia(ctx)
 		if err == pgx.ErrNoRows {
 			return nil
 		}
@@ -233,33 +234,34 @@ func (h Handler) complete(w http.ResponseWriter, r *http.Request, id string) {
 		if !uuidPattern.MatchString(id) {
 			return nil, errNotFound
 		}
+		q := dbsql.New(tx)
 		k := s.OrganizationID + "/" + s.StoreID + "/" + id
 		if finish {
 			if owner != user || key != k {
 				return nil, errForbidden
 			}
-			tag, err := tx.Exec(ctx, "UPDATE tezroq.media SET expires_at=clock_timestamp()+interval '1 day',mime=$2,width=$3,height=$4,uploading_until=NULL WHERE id=$1 AND uploading_until=$5 AND uploading_until>clock_timestamp() AND expires_at>clock_timestamp()", id, typ, cfg.Width, cfg.Height, lease)
+			finished, err := q.FinishUpload(ctx, dbsql.FinishUploadParams{Mime: typ, Width: int32(cfg.Width), Height: int32(cfg.Height), ID: id, Lease: lease})
 			if err != nil {
 				return nil, err
 			}
-			if tag.RowsAffected() != 1 {
+			if finished != 1 {
 				return nil, errNotFound
 			}
 			return nil, nil
 		}
 		owner, key = user, k
-		var ready, busy bool
-		err := tx.QueryRow(ctx, "SELECT mime IS NOT NULL,coalesce(uploading_until>clock_timestamp(),false) FROM tezroq.media WHERE id=$1 AND (expires_at IS NULL OR expires_at>clock_timestamp()) FOR UPDATE", id).Scan(&ready, &busy)
+		state, err := q.LockUpload(ctx, id)
 		if err == pgx.ErrNoRows {
 			return nil, errNotFound
 		}
 		if err != nil {
 			return nil, err
 		}
-		if ready || busy {
+		if state.Ready || state.Busy {
 			return nil, &api.Error{Status: 409, Code: "ALREADY_COMPLETE"}
 		}
-		return nil, tx.QueryRow(ctx, "UPDATE tezroq.media SET uploading_until=clock_timestamp()+interval '2 minutes' WHERE id=$1 RETURNING uploading_until", id).Scan(&lease)
+		lease, err = q.LeaseUpload(ctx, id)
+		return nil, err
 	}
 	if _, err := h.sellerTx(r, true, false, stage); err != nil {
 		fail(w, err)
@@ -278,8 +280,7 @@ func (h Handler) complete(w http.ResponseWriter, r *http.Request, id string) {
 			if _, err := active(ctx, tx, user, s, access.MediaWrite); err != nil {
 				return nil, err
 			}
-			_, err := tx.Exec(ctx, "UPDATE tezroq.media SET uploading_until=NULL WHERE id=$1 AND uploading_until=$2", id, lease)
-			return nil, err
+			return nil, dbsql.New(tx).ReleaseUpload(ctx, dbsql.ReleaseUploadParams{ID: id, Lease: lease})
 		})
 	}()
 	if !uploads.acquire(owner) {
