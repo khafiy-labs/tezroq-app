@@ -373,7 +373,7 @@ function WorkQueue({
 				</p>
 			) : (
 				<>
-					<fieldset className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0">
+					<fieldset className="m-0 grid min-w-0 grid-cols-2 gap-2 border-0 p-0 sm:flex sm:flex-wrap">
 						<legend className="sr-only">
 							{ru ? "Тип задач" : "Vazifa turi"}
 						</legend>
@@ -384,14 +384,16 @@ function WorkQueue({
 								aria-pressed={k === current}
 								onClick={() => setSelected(k)}
 								className={cn(
-									"flex min-h-9 max-w-full items-center gap-2 rounded-md border px-2.5 py-1.5 type-small",
+									"flex min-h-10 min-w-0 max-w-full items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-start type-small sm:px-2.5",
 									k === current
 										? "border-link bg-accent-soft text-link"
 										: "border-divider text-ink",
 								)}
 							>
-								<span>{workKinds[k][i]}</span>
-								<strong>{work.find((r) => r.kind === k)?.count ?? 0}</strong>
+								<span className="min-w-0 break-words">{workKinds[k][i]}</span>
+								<strong className="shrink-0 tabular-nums">
+									{work.find((r) => r.kind === k)?.count ?? 0}
+								</strong>
 							</button>
 						))}
 					</fieldset>
