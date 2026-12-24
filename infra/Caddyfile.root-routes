@@ -18,11 +18,30 @@
 			redir {$TEZROQ_PUBLIC_ORIGIN}{uri} 308
 		}
 	}
-	# The map file (docs/maps.md). A missing file must stay a 404, not the start page.
-	handle_path /maps/* {
-		root * {$TEZROQ_MAPS_DIR}
-		header Cache-Control "public, max-age=86400"
-		file_server
+	# The map file (docs/maps.md). Only this one file is public. The default directory
+	# can be absent. Everything else below /maps is a 404 and never the start page.
+	handle /maps/uzbekistan.pmtiles {
+		root * "{$TEZROQ_MAPS_DIR:/var/lib/tezroq/maps}"
+		@published file /uzbekistan.pmtiles
+		# Caddy would answer 404 first without route.
+		route {
+			# A missing file must not stay in the cache after somebody publishes it.
+			header @published Cache-Control "public, max-age=86400"
+			rewrite @published /uzbekistan.pmtiles
+			file_server @published
+			respond 404
+		}
+	}
+	handle /maps {
+		respond 404
+	}
+	handle /maps/* {
+		respond 404
+	}
+	# Dots can leave the directory, for example /maps/%2e%2e/x.
+	@brokenMapPath expression `{http.request.uri}.startsWith("/maps/")`
+	handle @brokenMapPath {
+		respond 404
 	}
 	redir /app /app/?{query} 308
 	handle_path /app/* {

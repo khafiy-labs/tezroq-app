@@ -83,4 +83,6 @@ acceptance:
 	pnpm exec playwright test -c tests/playwright.config.ts
 	TEST_DATABASE_URL="postgres://postgres@$$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $$(docker compose -p $(COMPOSE_PROJECT) ps -q postgres))/postgres?sslmode=disable" go test -race -count=1 -v ./database ./apps/api
 	sh tests/health.sh
+	GOBIN=$(CURDIR)/.local-bin go install github.com/caddyserver/caddy/v2/cmd/caddy@v2.10.2
+	CADDY=.local-bin/caddy sh tests/caddy.sh
 endif
