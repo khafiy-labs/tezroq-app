@@ -18,6 +18,13 @@ WHERE o.organization_id= @organization_id AND o.store_id= @store_id AND o.id= @i
 AND (r.organization_id,r.store_id,r.id)=(o.organization_id,o.store_id,o.reservation_id)
 AND (r.status='released' OR (r.status='active' AND r.expires_at<=clock_timestamp()));
 
+-- name: ClearRefundedStockReview :exec
+UPDATE tezroq.orders o SET stock_review_at=NULL
+WHERE o.organization_id= @organization_id AND o.store_id= @store_id AND o.id= @id AND o.status='cancelled' AND o.stock_review_at IS NOT NULL
+AND (SELECT coalesce(sum(p.amount_minor-coalesce((SELECT sum(CASE d.kind WHEN 'refund' THEN d.amount_minor WHEN 'reversal' THEN -d.amount_minor ELSE 0 END)
+ FROM tezroq.disbursements d WHERE (d.organization_id,d.store_id,d.payment_id)=(p.organization_id,p.store_id,p.id)),0)),0) FROM tezroq.payments p
+ WHERE (p.organization_id,p.store_id,p.order_id)=(o.organization_id,o.store_id,o.id))=0;
+
 -- name: AddReceiptReview :exec
 INSERT INTO tezroq.order_history(organization_id,store_id,order_id,version,actor_id,status,previous_status,reason,address,location,assignee,internal_note,refund_required)
 SELECT h.organization_id,h.store_id,h.order_id,h.version+1,@actor_id::uuid,h.status,h.status,@reason::text,h.address,h.location,h.assignee,h.internal_note,h.refund_required

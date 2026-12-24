@@ -257,7 +257,12 @@ const permissions = [
 	"report.read",
 	"report.export",
 ];
-async function open(page: Page, path: string, width = 1440) {
+async function open(
+	page: Page,
+	path: string,
+	width = 1440,
+	extraPermissions: string[] = [],
+) {
 	const asked: string[] = [];
 	await page.clock.setFixedTime(at(24));
 	await page.route("**/*", (route) => {
@@ -281,7 +286,7 @@ async function open(page: Page, path: string, width = 1440) {
 							name: "Test",
 							active: true,
 							role: "owner",
-							permissions,
+							permissions: [...permissions, ...extraPermissions],
 						},
 					],
 				},
@@ -813,4 +818,106 @@ test("manual transfer retry needs explicit verified no money and reason", async 
 		reason: "Bank tekshirildi",
 	});
 	expect(key).toBeTruthy();
+});
+
+test("cashier can record a verified late credit without reopening the order", async ({
+	page,
+}) => {
+	await open(page, "/orders", 390, ["finance.record"]);
+	let payload: Record<string, unknown> | undefined;
+	await page.route("**/orders/" + id(1), (route) =>
+		route.fulfill({
+			json: {
+				...(answers["/orders/" + id(1)](new URLSearchParams()) as Record<
+					string,
+					unknown
+				>),
+				status: "cancelled",
+				paid_minor: payload ? "9600000" : "0",
+				payment: {
+					status: payload ? "partial" : "unpaid",
+					method: "transfer",
+					payable_minor: "0",
+					refund_due_minor: payload ? "9600000" : "0",
+					stock_review: !!payload,
+					remaining_minor: "0",
+					received_minor: payload ? "9600000" : "0",
+				},
+			},
+		}),
+	);
+	await page.route("**/orders/" + id(1) + "/payments", (route) => {
+		payload = route.request().postDataJSON();
+		return route.fulfill({ status: 201, json: { id: id(70) } });
+	});
+	await page.getByRole("button", { name: "#00000001", exact: true }).click();
+	const drawer = page.getByRole("dialog");
+	await drawer
+		.getByRole("button", { name: "Haqiqiy kirimni qayd etish", exact: true })
+		.click();
+	await drawer
+		.getByRole("textbox", { name: "Summa", exact: true })
+		.fill("96000");
+	await drawer.getByLabel("Bank tranzaksiya raqami").fill("BANK-LATE");
+	await drawer.getByLabel("Solishtirish sababi").fill("Kech tushgan pul");
+	await drawer.getByLabel("Pul haqiqatan tushganini tasdiqlayman.").check();
+	await drawer.getByRole("button", { name: "To‘lovni saqlash" }).click();
+	await expect(
+		drawer.getByText("Qaytarilishi kerak", { exact: true }),
+	).toBeVisible();
+	await expect(
+		drawer.getByText("Bekor qilingan", { exact: true }),
+	).toBeVisible();
+	await expect(
+		drawer.getByText(/Yopilgan buyurtma qayta ochilmaydi/),
+	).toBeVisible();
+	expect(payload).toMatchObject({
+		amount_minor: "9600000",
+		currency: "UZS",
+		method: "bank",
+		reference: "BANK-LATE",
+		actual_reason: "Kech tushgan pul",
+		confirmed: true,
+	});
+});
+
+test("late receipt reconciliation appears as an actionable dashboard task", async ({
+	page,
+}) => {
+	await open(page, "/", 390);
+	await page.route("**/dashboard*", (route) => {
+		const data = answers["/dashboard"](new URLSearchParams()) as {
+			items: object[];
+		};
+		return route.fulfill({
+			json: {
+				...data,
+				items: [
+					...data.items,
+					{
+						Kind: "review",
+						ID: id(1),
+						OrderID: id(1),
+						Value: "cancelled",
+						Day: 0,
+						Total: "9600000",
+					},
+				],
+			},
+		});
+	});
+	await page.reload();
+	const heading = page.getByRole("heading", {
+		name: /To‘lov va zaxirani solishtirish/,
+	});
+	await expect(heading).toBeVisible();
+	await expect(page.getByText(/Qaytarilishi kerak: 96/)).toBeVisible();
+	// The existing order drawer is reused; it remains the authorized detail.
+	const task = page
+		.locator("section,div")
+		.filter({ has: heading })
+		.filter({ has: page.getByText(/Qaytarilishi kerak: 96/) })
+		.last();
+	await task.getByRole("button", { name: "#00000001", exact: true }).click();
+	await expect(page.getByRole("dialog")).toBeVisible();
 });

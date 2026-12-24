@@ -165,6 +165,7 @@ func checkReceipts(t *testing.T, dsn string) {
 	service.Register(router)
 	bucket := &receiptBucket{data: map[string][]byte{}}
 	stores := store.Handler{DB: pool, Origin: origin, Media: bucket}
+	stores.Register(router)
 	cart.Register(router, stores)
 	payment.Register(router, stores, payment.Sandbox{})
 	quote.Register(router, stores)
@@ -758,5 +759,144 @@ func checkReceipts(t *testing.T, dsn string) {
 	if !once {
 		t.Fatal("manual first grant allowed an additional automatic retry")
 	}
+
+	// KHA-153 P4 reconciliation: all amounts use the same verified money
+	// ledger. A different real credit is not a fabricated expected amount.
+	must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
+		return inventory.Apply(ctx, tx, owner, org, shop, "p4-fixture-stock", inventory.Movement{Kind: "receipt", Warehouse: warehouse, Variant: variants["chek"], Quantity: "20"})
+	}))
+	exec(`UPDATE tezroq.variants SET price_minor=32000000 WHERE id=$1`, variants["chek"])
+	exec(`INSERT INTO tezroq.settings_versions(organization_id,store_id,version,schema_version,layers,actor_id) VALUES($1,$2,1,1,'{"storefront":{"color":"#126755","logo":"","open":true,"require_name":true,"require_phone":true,"product_link":"","pickup_address":"Markaz","pickup_hours":"09:00"}}',$3)`, org, shop, owner)
+	exec(`INSERT INTO tezroq.sales_policies(organization_id,store_id,version,terms,actor_id,activated_at) VALUES($1,$2,1,'{"path":"direct","consultation":false,"pickup":true,"delivery":false,"payments":[{"method":"transfer","timing":"advance","percent":30,"fulfillments":["pickup"]}],"deadlines":{"cash_hold_minutes":1440,"transfer_minutes":15,"receipt_review_minutes":1440,"quote_minutes":4320,"individual_payment_minutes":1440,"pickup_minutes":2880}}',$3,now())`, org, shop, owner)
+	exec(`INSERT INTO tezroq.sales_states(organization_id,store_id,version,state,actor_id) VALUES($1,$2,1,'live',$3)`, org, shop, owner)
+	p4 := enter("7205")
+	actualProof := func(order, key, received string, pixel uint8) string {
+		t.Helper()
+		a := start(p4, order, key+"-attempt", 201)
+		check(upload(p4, receipt(order, a), receiptImage(pixel)), 201)
+		body := fmt.Sprintf(`{"decision":"accepted","reference":%q,"received_minor":%q}`, key, received)
+		res := call(seller, "POST", reviewPath+"/"+a+"/review", "", body, 200, `"received_minor":`+fmt.Sprintf("%q", received))
+		again := call(seller, "POST", reviewPath+"/"+a+"/review", "", body, 200)
+		if res["payment_id"] != again["payment_id"] {
+			t.Fatal("actual bank credit replay duplicated")
+		}
+		return res["payment_id"].(string)
+	}
+	under := place(p4, "d16-under", "transfer")
+	call(p4, "GET", history+"/"+under, "", "", 200, `"advance_minor":"9600000"`, `"due_minor":"9600000"`)
+	actualProof(under, "D16-90", "9000000", 131)
+	call(p4, "GET", history+"/"+under, "", "", 200, `"due_minor":"600000"`, `"paid_minor":"9000000"`, `"remaining_minor":"23000000"`)
+	exec(`UPDATE tezroq.reservations SET expires_at=now()-interval '1 second' WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, under)
+	must(inventory.Sweep(ctx, wp))
+	must(admin.QueryRow(ctx, `SELECT o.status='pending' AND r.status='active' FROM tezroq.orders o JOIN tezroq.reservations r ON r.id=o.reservation_id WHERE o.id=$1`, under).Scan(&once))
+	if !once {
+		t.Fatal("D16 partial credit lost stock")
+	}
+	actualProof(under, "D16-6", "600000", 132)
+	call(p4, "GET", history+"/"+under, "", "", 200, `"paid_minor":"9600000"`, `"remaining_minor":"22400000"`)
+	must(admin.QueryRow(ctx, `SELECT max(version) FROM tezroq.order_history WHERE order_id=$1`, under).Scan(&version))
+	call(seller, "POST", storeA+"orders/"+under+"/transitions", "d16-confirm", fmt.Sprintf(`{"expected_version":%d,"status":"confirmed","reason":"Advance received"}`, version), 200)
+	// C17/A11: accepted partial balance and a declined next proof preserve
+	// previously confirmed advance and balance; next retry is only remaining.
+	actualProof(under, "C17-100", "10000000", 133)
+	residual := start(p4, under, "c17-next", 201)
+	check(upload(p4, receipt(under, residual), receiptImage(134)), 201, `"amount_minor":"12400000"`)
+	call(seller, "POST", reviewPath+"/"+residual+"/review", "", noMoney, 200, `"retry_until":`)
+	call(p4, "GET", history+"/"+under, "", "", 200, `"paid_minor":"19600000"`, `"remaining_minor":"12400000"`, `"due_minor":"12400000"`)
+	call(p4, "POST", history+"/"+under+"/payment-attempts", "c17-retry", "{}", 201, `"amount_minor":"12400000"`)
+
+	more := place(p4, "d17-more", "transfer")
+	actualProof(more, "D17-100", "10000000", 135)
+	call(p4, "GET", history+"/"+more, "", "", 200, `"paid_minor":"10000000"`, `"remaining_minor":"22000000"`, `"due_minor":"22000000"`)
+	excess := place(p4, "d17-excess", "transfer")
+	excessPayment := actualProof(excess, "D17-325", "32500000", 136)
+	call(p4, "GET", history+"/"+excess, "", "", 200, `"paid_minor":"32500000"`, `"remaining_minor":"0"`, `"refund_due_minor":"500000"`, `"due_minor":"0"`)
+	must(admin.QueryRow(ctx, `SELECT actual_reason IS NOT NULL AND expected_now_minor=9600000 AND order_status_at_receipt='pending' FROM tezroq.payments WHERE id=$1`, excessPayment).Scan(&once))
+	if !once {
+		t.Fatal("D17 actual receipt audit missing")
+	}
+	refundPath := storeA + "payments/" + excessPayment + "/refunds"
+	excessRefund := `{"amount_minor":"500000","currency":"UZS","reason":"Overpayment"}`
+	call(seller, "POST", refundPath, "d17-refund", excessRefund, 201)
+	call(seller, "POST", refundPath+"/confirm", "d17-refund", excessRefund, 201)
+	call(seller, "POST", refundPath+"/confirm", "d17-refund", excessRefund, 201)
+	call(seller, "POST", refundPath, "d17-extra", `{"amount_minor":"1","currency":"UZS","reason":"Too much"}`, 409)
+	call(p4, "GET", history+"/"+excess, "", "", 200, `"paid_minor":"32000000"`, `"refund_due_minor":"0"`)
+
+	// D19: the last unit is reassigned after timeout. Late verified cash/bank
+	// credit must be recorded against the old closed order without taking stock.
+	var lastVariant string
+	must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
+		w, err := catalog.Open(ctx, tx, owner, org, shop)
+		if err != nil {
+			return err
+		}
+		category, err := w.Category(ctx, "P4 Late fixture", nil)
+		if err != nil {
+			return err
+		}
+		product, err := w.Create(ctx, catalog.Product{Category: category, Name: "Oxirgi dona", Unit: "pcs", Variants: []catalog.Variant{{SKU: "P4-LAST"}}})
+		if err != nil {
+			return err
+		}
+		if err = w.Transition(ctx, product, "published"); err != nil {
+			return err
+		}
+		if err = tx.QueryRow(ctx, `SELECT id::text FROM tezroq.variants WHERE product_id=$1`, product).Scan(&lastVariant); err != nil {
+			return err
+		}
+		return inventory.Apply(ctx, tx, owner, org, shop, "p4-last-receipt", inventory.Movement{Kind: "receipt", Warehouse: warehouse, Variant: lastVariant, Quantity: "1"})
+	}))
+	exec(`UPDATE tezroq.variants SET price_minor=32000000 WHERE id=$1`, lastVariant)
+	variants["chek"] = lastVariant
+	late := place(p4, "d19-late", "transfer")
+	exec(`UPDATE tezroq.reservations SET expires_at=now()-interval '1 second' WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, late)
+	must(inventory.Sweep(ctx, wp))
+	otherBuyer := enter("7206")
+	reassigned := place(otherBuyer, "d19-reassigned", "transfer")
+	latePath := storeA + "orders/" + late + "/payments"
+	lateBody := `{"amount_minor":"9600000","currency":"UZS","method":"bank","reference":"D19-LATE","confirmed":true,"actual_reason":"Verified late bank credit"}`
+	call(seller, "POST", latePath, "d19-unverified", `{"amount_minor":"9600000","currency":"UZS","method":"bank","reference":"D19-LATE","confirmed":true}`, 409)
+	firstLate := call(seller, "POST", latePath, "d19-actual", lateBody, 201)
+	sameLate := call(seller, "POST", latePath, "d19-actual", lateBody, 201)
+	if firstLate["id"] != sameLate["id"] {
+		t.Fatal("D19 duplicate late receipt")
+	}
+	call(seller, "POST", latePath, "d19-different-key", lateBody, 409)
+	call(p4, "GET", history+"/"+late, "", "", 200, `"status":"cancelled"`, `"paid_minor":"9600000"`, `"refund_due_minor":"9600000"`, `"stock_review":true`)
+	must(admin.QueryRow(ctx, `SELECT (SELECT status='cancelled' FROM tezroq.orders WHERE id=$1) AND (SELECT status='active' FROM tezroq.reservations WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$2))
+ AND (SELECT on_hand=1 AND reserved=1 FROM tezroq.stock_balances WHERE store_id=$3 AND variant_id=$4)
+ AND (SELECT count(*) FROM tezroq.payments WHERE order_id=$1)=1`, late, reassigned, shop, lastVariant).Scan(&once))
+	if !once {
+		t.Fatal("D19 late receipt reopened order or took another reservation")
+	}
+
+	// Resolving a late cancelled order's refund removes the open stock-review
+	// task, but never reopens it or changes the newly assigned reservation.
+	dashReview := func(want bool) {
+		t.Helper()
+		d := call(seller, "GET", storeA+"dashboard", "", "", 200)
+		found := false
+		for _, row := range d["items"].([]any) {
+			item := row.(map[string]any)
+			if item["Kind"] == "review" && item["OrderID"] == late {
+				found = true
+			}
+		}
+		if found != want {
+			t.Fatalf("late receipt dashboard reconciliation task = %v want %v", found, want)
+		}
+	}
+	dashReview(true)
+	lateRefund := storeA + "payments/" + firstLate["id"].(string) + "/refunds"
+	lr := `{"amount_minor":"9600000","currency":"UZS","reason":"Return late deposit"}`
+	call(seller, "POST", lateRefund, "d19-refund", lr, 201)
+	call(seller, "POST", lateRefund+"/confirm", "d19-refund", lr, 201)
+	call(p4, "GET", history+"/"+late, "", "", 200, `"status":"cancelled"`, `"refund_due_minor":"0"`, `"paid_minor":"0"`)
+	must(admin.QueryRow(ctx, `SELECT stock_review_at IS NULL AND status='cancelled' FROM tezroq.orders WHERE id=$1`, late).Scan(&once))
+	if !once {
+		t.Fatal("resolved late refund still has open stock review")
+	}
+	dashReview(false)
 
 }

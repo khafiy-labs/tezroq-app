@@ -87,6 +87,10 @@ type OrderDetail = {
 		retry_until?: string | null;
 		retry_blocked?: boolean;
 		retry_verified?: boolean;
+		remaining_minor?: string;
+		received_minor?: string;
+		due_minor?: string;
+		stock_review?: boolean;
 	};
 	returns?: {
 		id: string;
@@ -486,6 +490,7 @@ function OrderActions({
 		}
 	}
 	if (!step) return null;
+	const overpaid = BigInt(order.payment?.refund_due_minor ?? "0") > 0n;
 	const unpaid = order.status === "ready" && !isPaid(order);
 	const cannotFinish = unpaid && (!newPickup || handed);
 	const advance = order.required_advance_minor ?? "0";
@@ -500,7 +505,12 @@ function OrderActions({
 			{order.status === "pending" && needsAdvance && (
 				<p className="m-0 type-small text-muted">
 					{ru ? "Нужна предоплата: " : "Kerakli avans: "}
-					{display(advance, "required_advance_minor", order.currency, ru)}
+					{display(
+						String(BigInt(advance) - BigInt(order.paid_minor)),
+						"required_advance_minor",
+						order.currency,
+						ru,
+					)}
 				</p>
 			)}
 			{needsTransfer && (
@@ -510,17 +520,21 @@ function OrderActions({
 			)}
 			{unpaid && (
 				<p className="m-0 type-small text-muted">
-					{newPickup
-						? handed
-							? ru
-								? "Заказ выдан. Подтвердите оплату перед завершением."
-								: "Buyurtma topshirildi. Yakunlash uchun pulni tasdiqlang."
+					{overpaid
+						? ru
+							? "Урегулируйте переплату перед завершением."
+							: "Ortiqcha to‘lovni yakunlashdan oldin solishtiring va qaytaring."
+						: newPickup
+							? handed
+								? ru
+									? "Заказ выдан. Подтвердите оплату перед завершением."
+									: "Buyurtma topshirildi. Yakunlash uchun pulni tasdiqlang."
+								: ru
+									? "Отметьте выдачу только после фактической передачи. Оплату можно подтвердить отдельно."
+									: "Mahsulot haqiqatan topshirilgandan keyin belgilang. Pul alohida tasdiqlanadi."
 							: ru
-								? "Отметьте выдачу только после фактической передачи. Оплату можно подтвердить отдельно."
-								: "Mahsulot haqiqatan topshirilgandan keyin belgilang. Pul alohida tasdiqlanadi."
-						: ru
-							? "Заказ можно выдать после полной оплаты."
-							: "Buyurtma to‘liq to‘langandan keyin topshiriladi."}
+								? "Заказ можно выдать после полной оплаты."
+								: "Buyurtma to‘liq to‘langandan keyin topshiriladi."}
 				</p>
 			)}
 			{error !== undefined && (

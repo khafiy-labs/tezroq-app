@@ -156,11 +156,16 @@ func (rec Recorder) write(w http.ResponseWriter, r *http.Request, tx pgx.Tx, pat
 			money
 			Method, Reference string
 			Confirmed         bool
+			ActualReason      string `json:"actual_reason,omitempty"`
 		}
 		if !decode(w, r, &b) {
 			return "", ErrInvalid
 		}
-		return rec.Record(ctx, tx, key, Manual{Amount{id, b.Currency, b.Minor}, b.Method, b.Reference, b.Confirmed})
+		m := Manual{Amount{id, b.Currency, b.Minor}, b.Method, b.Reference, b.Confirmed}
+		if b.ActualReason != "" {
+			return rec.RecordActual(ctx, tx, key, m, b.ActualReason)
+		}
+		return rec.Record(ctx, tx, key, m)
 	case reserve, cancelHold, confirm:
 		var b struct {
 			money
