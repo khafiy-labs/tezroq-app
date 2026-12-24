@@ -31,6 +31,8 @@ const (
 	maxLoose = 20
 	pageSize = 25
 	maxPage  = 100
+	// maxSearch limits the text of a search.
+	maxSearch = 100
 )
 
 var (
@@ -115,9 +117,11 @@ type lastView struct {
 type conversationView struct {
 	ID       string       `json:"id"`
 	Customer customerView `json:"customer"`
-	Status   string       `json:"status"`
-	Unread   int          `json:"unread"`
-	LastSeq  int64        `json:"last_seq,string"`
+	// Order is the newest order that a message names.
+	Order   *string `json:"order_id"`
+	Status  string  `json:"status"`
+	Unread  int     `json:"unread"`
+	LastSeq int64   `json:"last_seq,string"`
 	// Last is nil while the conversation has no message.
 	Last    *lastView  `json:"last_message"`
 	At      *time.Time `json:"last_message_at"`
@@ -126,19 +130,23 @@ type conversationView struct {
 	State string `json:"state,omitempty"`
 }
 
-// The profile name of the store has priority over the name in Telegram.
+// The profile name of the store has priority over the name in Telegram. The
+// last message skips the notices about an order, because they need no answer.
 const conversationQuery = `SELECT c.id::text,cu.id::text,coalesce(cu.display_name,c.telegram_name),c.status,c.unread,c.last_seq,c.last_message_at,c.updated_at,
- left(m.body,160),m.direction,m.status,p.id IS NOT NULL,c.telegram_id,coalesce(c.bot_id,0) FROM tezroq.chat_conversations c
+ left(m.body,160),m.direction,m.status,p.id IS NOT NULL,c.telegram_id,coalesce(c.bot_id,0),
+ (SELECT x.order_id::text FROM tezroq.chat_messages x WHERE (x.organization_id,x.store_id,x.conversation_id)=(c.organization_id,c.store_id,c.id)
+  AND x.order_id IS NOT NULL ORDER BY x.seq DESC LIMIT 1) FROM tezroq.chat_conversations c
  LEFT JOIN tezroq.buyers b ON (b.organization_id,b.telegram_id)=(c.organization_id,c.telegram_id)
  LEFT JOIN tezroq.customers cu ON (cu.organization_id,cu.id)=(b.organization_id,b.customer_id)
- LEFT JOIN tezroq.chat_messages m ON (m.organization_id,m.store_id,m.conversation_id,m.seq)=(c.organization_id,c.store_id,c.id,c.last_seq)
+ LEFT JOIN LATERAL (SELECT * FROM tezroq.chat_messages x WHERE (x.organization_id,x.store_id,x.conversation_id)=(c.organization_id,c.store_id,c.id)
+  AND NOT starts_with(coalesce(x.client_key,''),'` + noticeKey + `') ORDER BY x.seq DESC LIMIT 1) m ON true
  LEFT JOIN tezroq.chat_photos p ON (p.organization_id,p.store_id,p.message_id)=(m.organization_id,m.store_id,m.id)
  WHERE c.organization_id=$1 AND c.store_id=$2 `
 
 func scanConversation(row pgx.Row) (v conversationView, telegram string, bot int64, err error) {
 	var text, direction, status *string
 	var photo bool
-	err = row.Scan(&v.ID, &v.Customer.ID, &v.Customer.Name, &v.Status, &v.Unread, &v.LastSeq, &v.At, &v.Updated, &text, &direction, &status, &photo, &telegram, &bot)
+	err = row.Scan(&v.ID, &v.Customer.ID, &v.Customer.Name, &v.Status, &v.Unread, &v.LastSeq, &v.At, &v.Updated, &text, &direction, &status, &photo, &telegram, &bot, &v.Order)
 	if err == nil && text != nil {
 		v.Last = &lastView{*text, *direction, public(*status), photo}
 	}
@@ -167,7 +175,10 @@ func pageLimit(raw string) (int, error) {
 func (h handler) inbox(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit, err := pageLimit(q.Get("limit"))
-	status, unread := q.Get("status"), q.Get("unread")
+	status, unread, search := q.Get("status"), q.Get("unread"), clean(q.Get("q"))
+	if err == nil && units(search) > maxSearch {
+		err = invalid("q")
+	}
 	if err == nil && status != "" && status != "open" && status != "resolved" {
 		err = invalid("status")
 	}
@@ -187,8 +198,12 @@ func (h handler) inbox(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.member(r, false, access.ChatRead, func(ctx context.Context, tx pgx.Tx, s scope) (any, error) {
 		rows, err := tx.Query(ctx, conversationQuery+`AND c.last_message_at IS NOT NULL AND ($3='' OR c.status=$3) AND (NOT $4 OR c.unread>0)
- AND ($5::timestamptz IS NULL OR (c.last_message_at,c.id)<($5,$6::uuid)) ORDER BY c.last_message_at DESC,c.id DESC LIMIT $7`,
-			s.org, s.shop, status, unread != "", at, id, limit+1)
+ AND ($5::timestamptz IS NULL OR (c.last_message_at,c.id)<($5,$6::uuid))
+ AND ($8='' OR strpos(lower(coalesce(cu.display_name,'')),lower($8))>0 OR strpos(lower(c.telegram_name),lower($8))>0
+  OR ($8 LIKE '#_%' OR length($8)>=6) AND EXISTS (SELECT FROM tezroq.chat_messages x
+   WHERE (x.organization_id,x.store_id,x.conversation_id)=(c.organization_id,c.store_id,c.id) AND strpos(x.order_id::text,lower(ltrim($8,'#')))>0))
+ ORDER BY c.last_message_at DESC,c.id DESC LIMIT $7`,
+			s.org, s.shop, status, unread != "", at, id, limit+1, search)
 		if err != nil {
 			return nil, err
 		}
@@ -351,17 +366,19 @@ type messageView struct {
 	Retry   *time.Time `json:"next_attempt_at"`
 	Sent    *time.Time `json:"sent_at"`
 	Created time.Time  `json:"created_at"`
+	// Automatic is true for a notice about an order that no person wrote.
+	Automatic bool `json:"automatic"`
 }
 
 const messageQuery = `SELECT m.id::text,m.seq,m.direction,m.body,m.order_id::text,m.reply_to_id::text,m.actor_id::text,m.status,m.error_code,
- CASE WHEN m.status='retry' THEN m.next_attempt_at END,m.sent_at,m.created_at,p.id::text,p.status,p.error_code,p.width,p.height
+ CASE WHEN m.status='retry' THEN m.next_attempt_at END,m.sent_at,m.created_at,p.id::text,p.status,p.error_code,p.width,p.height,starts_with(coalesce(m.client_key,''),'` + noticeKey + `')
  FROM tezroq.chat_messages m LEFT JOIN tezroq.chat_photos p ON (p.organization_id,p.store_id,p.message_id)=(m.organization_id,m.store_id,m.id)
  WHERE m.organization_id=$1 AND m.store_id=$2 `
 
 func scanMessage(row pgx.Row) (m messageView, err error) {
 	var id, status, code *string
 	var p photoView
-	err = row.Scan(&m.ID, &m.Seq, &m.Direction, &m.Text, &m.Order, &m.ReplyTo, &m.Actor, &m.Status, &m.Error, &m.Retry, &m.Sent, &m.Created, &id, &status, &code, &p.Width, &p.Height)
+	err = row.Scan(&m.ID, &m.Seq, &m.Direction, &m.Text, &m.Order, &m.ReplyTo, &m.Actor, &m.Status, &m.Error, &m.Retry, &m.Sent, &m.Created, &id, &status, &code, &p.Width, &p.Height, &m.Automatic)
 	if err == nil && id != nil {
 		p.ID, p.Status, p.Error = *id, *status, *code
 		m.Photo = &p
@@ -461,7 +478,7 @@ func (h handler) compose(w http.ResponseWriter, r *http.Request) {
 	}
 	idempotency := r.Header.Get("Idempotency-Key")
 	err := d.check()
-	if err == nil && (idempotency == "" || len(idempotency) > 128 || clean(idempotency) != idempotency) {
+	if err == nil && (idempotency == "" || len(idempotency) > 128 || clean(idempotency) != idempotency || strings.HasPrefix(idempotency, noticeKey)) {
 		err = invalid("Idempotency-Key")
 	}
 	if err == nil && !h.Enabled() {

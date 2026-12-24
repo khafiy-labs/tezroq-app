@@ -31,6 +31,7 @@ import {
 	TrendingUp,
 	Store,
 	CircleUserRound,
+	MessagesSquare,
 } from "lucide-react";
 import { cn } from "./cn";
 const icons: Record<string, LucideIcon> = {
@@ -42,6 +43,7 @@ const icons: Record<string, LucideIcon> = {
 	inventory: Warehouse,
 	reservations: CalendarClock,
 	customers: UsersRound,
+	messages: MessagesSquare,
 	addresses: MapPin,
 	delivery: Truck,
 	transactions: ArrowLeftRight,

@@ -265,12 +265,25 @@ func checkChats(t *testing.T, p *pgxpool.Pool, url string) {
 		t.Fatal(got)
 	}
 	want(text("9300", buyer, "salom"), pick)
+	// The menu offers every place again, and the store does not get the command.
+	stored := count("SELECT count(*) FROM tezroq.chat_messages")
+	a = text("9300", buyer, "/menu")
+	if want(a, "Nima haqida"); len(a.Markup.Rows) != 5 {
+		t.Fatalf("menu %+v", a)
+	}
+	want(text("9300", other, "/menu"), "Avval do‘konni oching")
+	if count("SELECT count(*) FROM tezroq.chat_messages") != stored {
+		t.Fatal("the store got the menu command")
+	}
 	if n := count("SELECT count(*) FROM tezroq.buyer_chats WHERE bot_id=9300 AND telegram_id=$1 AND selected_at IS NOT NULL", buyer); n != 1 {
 		t.Fatalf("%d stores are selected", n)
 	}
 
 	// The bot of a store knows its store. The Mini App of that bot links to it.
 	want(text("9302", buyer, "/start"), "chat-b")
+	if a = text("9302", buyer, "/menu"); len(a.Markup.Rows) != 2 {
+		t.Fatalf("the menu of a store bot %+v", a)
+	}
 	want(text("9302", buyer, "salom"), "chat-b", "#"+foreign[28:])
 	want(text("9301", buyer, start("chat-buyer-a", buyer, linkA, second, "bot_9301")), pick)
 	want(text("9301", buyer, "salom"), pick)
