@@ -12,6 +12,8 @@ type Row = {
 	amount_minor: string;
 	currency: string;
 	submitted_at: string;
+	review_due_at?: string | null;
+	review_overdue_at?: string | null;
 	total_minor: string;
 	advance_minor: string;
 	due_minor: string;
@@ -219,6 +221,21 @@ function ReceiptRow({
 						{new Date(row.submitted_at).toLocaleString(ru ? "ru-RU" : "uz-UZ")}
 					</span>
 				</div>
+				{row.review_due_at && (
+					<span
+						className={
+							row.review_overdue_at
+								? "type-small text-danger font-semibold"
+								: "type-small text-muted"
+						}
+					>
+						{row.review_overdue_at
+							? msg(ru, "Tekshiruv kechikdi", "Проверка просрочена")
+							: msg(ru, "Tekshirish muddati", "Срок проверки")}{" "}
+						·{" "}
+						{new Date(row.review_due_at).toLocaleString(ru ? "ru-RU" : "uz-UZ")}
+					</span>
+				)}
 				<strong className="tabular-nums">{money(row.amount_minor)}</strong>
 				<Button
 					variant="secondary"

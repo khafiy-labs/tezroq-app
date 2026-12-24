@@ -446,6 +446,26 @@ func checkAtomicOrder(t *testing.T, dsn string) {
 		must(json.Unmarshal([]byte(old[i]), &prev))
 		delete(n, "current_hold_expires_at")
 		delete(prev, "current_hold_expires_at")
+		// The immutable checkout snapshot remains unchanged. The synthetic
+		// reservation extension above changes the exposed *current* transfer
+		// deadline, not the original payment terms.
+		if before, ok := prev["payment"].(map[string]any); ok {
+			if after, ok := n["payment"].(map[string]any); ok {
+				if old, ok := before["payment_deadline"].(string); ok {
+					a, e := time.Parse(time.RFC3339Nano, old)
+					must(e)
+					b, e := time.Parse(time.RFC3339Nano, after["payment_deadline"].(string))
+					must(e)
+					if !b.Equal(a.Add(24 * time.Hour)) {
+						t.Fatal("current payment deadline did not follow reservation")
+					}
+				}
+				delete(before, "payment_deadline")
+				delete(after, "payment_deadline")
+				delete(before, "payment_expired")
+				delete(after, "payment_expired")
+			}
+		}
 		a, _ := json.Marshal(n)
 		b, _ := json.Marshal(prev)
 		if string(a) != string(b) {

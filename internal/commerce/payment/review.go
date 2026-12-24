@@ -19,16 +19,18 @@ import (
 )
 
 type reviewRow struct {
-	Attempt   string    `json:"attempt_id"`
-	Order     string    `json:"order_id"`
-	Customer  string    `json:"customer"`
-	Amount    int64     `json:"amount_minor,string"`
-	Currency  string    `json:"currency"`
-	Submitted time.Time `json:"submitted_at"`
-	Total     int64     `json:"total_minor,string"`
-	Advance   int64     `json:"advance_minor,string"`
-	Due       int64     `json:"due_minor,string"`
-	Status    string    `json:"order_status"`
+	Attempt       string     `json:"attempt_id"`
+	Order         string     `json:"order_id"`
+	Customer      string     `json:"customer"`
+	Amount        int64      `json:"amount_minor,string"`
+	Currency      string     `json:"currency"`
+	Submitted     time.Time  `json:"submitted_at"`
+	ReviewDue     *time.Time `json:"review_due_at,omitempty"`
+	ReviewOverdue *time.Time `json:"review_overdue_at,omitempty"`
+	Total         int64      `json:"total_minor,string"`
+	Advance       int64      `json:"advance_minor,string"`
+	Due           int64      `json:"due_minor,string"`
+	Status        string     `json:"order_status"`
 }
 
 type reviewInput struct {
@@ -85,13 +87,13 @@ func (rec Recorder) queue(ctx context.Context, tx pgx.Tx) (any, error) {
 	if m.Permissions[access.FinanceRecord] == access.ScopeBranch {
 		branches = m.BranchList()
 	}
-	rows, err := tx.Query(ctx, `SELECT a.id::text,a.order_id::text,a.amount_minor,a.currency,a.submitted_at,o.total,o.required_advance,o.status,o.branch_id::text,coalesce(c.display_name,o.recipient_name,''),count(*) OVER()
+	rows, err := tx.Query(ctx, `SELECT a.id::text,a.order_id::text,a.amount_minor,a.currency,a.submitted_at,a.review_due_at,a.review_overdue_at,o.total,o.required_advance,o.status,o.branch_id::text,coalesce(c.display_name,o.recipient_name,''),count(*) OVER()
  FROM tezroq.payment_attempts a JOIN tezroq.orders o ON (a.organization_id,a.store_id,a.order_id)=(o.organization_id,o.store_id,o.id)
  LEFT JOIN tezroq.customer_orders co ON (co.organization_id,co.store_id,co.order_id)=(o.organization_id,o.store_id,o.id)
  LEFT JOIN tezroq.customers c ON (c.organization_id,c.id)=(co.organization_id,co.customer_id)
  WHERE a.organization_id=$1 AND a.store_id=$2 AND a.method='transfer' AND a.status='pending_review' AND a.receipt_id IS NOT NULL
  AND o.branch_id IS NOT NULL AND ($3::uuid[] IS NULL OR o.branch_id=ANY($3))
- ORDER BY a.submitted_at,a.id LIMIT 50`, rec.Organization, rec.Store, branches)
+ ORDER BY (a.review_overdue_at IS NOT NULL) DESC,a.submitted_at,a.id LIMIT 50`, rec.Organization, rec.Store, branches)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +103,7 @@ func (rec Recorder) queue(ctx context.Context, tx pgx.Tx) (any, error) {
 	for rows.Next() {
 		var row reviewRow
 		var branch, customer string
-		if err = rows.Scan(&row.Attempt, &row.Order, &row.Amount, &row.Currency, &row.Submitted, &row.Total, &row.Advance, &row.Status, &branch, &customer, &count); err != nil {
+		if err = rows.Scan(&row.Attempt, &row.Order, &row.Amount, &row.Currency, &row.Submitted, &row.ReviewDue, &row.ReviewOverdue, &row.Total, &row.Advance, &row.Status, &branch, &customer, &count); err != nil {
 			rows.Close()
 			return nil, err
 		}

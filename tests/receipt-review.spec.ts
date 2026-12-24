@@ -8,6 +8,8 @@ const row = {
 	amount_minor: "5000000",
 	currency: "UZS",
 	submitted_at: "2026-12-24T00:00:00Z",
+	review_due_at: "2026-12-25T00:00:00Z",
+	review_overdue_at: "2026-12-25T00:01:00Z",
 	total_minor: "5000000",
 	advance_minor: "0",
 	due_minor: "5000000",
@@ -75,6 +77,7 @@ for (const width of [360, 1440])
 		await expect(
 			page.getByRole("heading", { name: "Tekshirilayotgan cheklar · 1" }),
 		).toBeVisible();
+		await expect(page.getByText(/Tekshiruv kechikdi/)).toBeVisible();
 		await page.getByRole("button", { name: "Chekni ko‘rish" }).click();
 		await expect(
 			page.getByRole("img", { name: "Xaridor yuborgan chek" }),

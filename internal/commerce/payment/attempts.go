@@ -26,14 +26,16 @@ var ErrNothingDue = errors.New("nothing is due")
 
 // facts is everything that decides the payment status of one order.
 type facts struct {
-	Order, Method, Currency      string
-	Total, Advance               int64
-	Received, Refunded, Returned int64
-	Terms                        *terms
-	AttemptID, AttemptStatus     string
-	AttemptMinor                 int64
-	AttemptReason                string
-	Submitted                    *time.Time
+	Order, Method, Currency                   string
+	Total, Advance                            int64
+	Received, Refunded, Returned              int64
+	Terms                                     *terms
+	AttemptID, AttemptStatus                  string
+	AttemptMinor                              int64
+	AttemptReason                             string
+	Submitted                                 *time.Time
+	PaymentDeadline, ReviewDue, ReviewOverdue *time.Time
+	DeadlineElapsed                           bool
 }
 
 func (f facts) payable() int64 {
@@ -41,6 +43,9 @@ func (f facts) payable() int64 {
 		return 0
 	}
 	return max(0, f.Total-f.Returned)
+}
+func (f facts) transferExpired() bool {
+	return f.Method == Transfer && f.Order == "pending" && f.PaymentDeadline != nil && f.DeadlineElapsed && f.AttemptStatus != PendingReview && f.Received == 0
 }
 func (f facts) closed() bool { return f.Order == "completed" || f.Order == "cancelled" }
 
@@ -96,9 +101,11 @@ func loadAll(ctx context.Context, tx pgx.Tx, org, shop string, orders []string) 
  FROM tezroq.disbursements d JOIN tezroq.payments p ON (p.organization_id,p.store_id,p.id)=(d.organization_id,d.store_id,d.payment_id)
  WHERE (p.organization_id,p.store_id,p.order_id)=(o.organization_id,o.store_id,o.id)),0)::bigint,
  coalesce((SELECT sum(r.amount_minor) FROM tezroq.order_returns r WHERE (r.organization_id,r.store_id,r.order_id)=(o.organization_id,o.store_id,o.id)),0)::bigint,
- coalesce(a.id::text,''),coalesce(a.status,''),coalesce(a.amount_minor,0),coalesce(a.reason,''),a.submitted_at
- FROM tezroq.orders o LEFT JOIN LATERAL (SELECT id,status,amount_minor,reason,submitted_at FROM tezroq.payment_attempts x
+ coalesce(a.id::text,''),coalesce(a.status,''),coalesce(a.amount_minor,0),coalesce(a.reason,''),a.submitted_at,a.review_due_at,a.review_overdue_at,
+ CASE WHEN o.payment_method='transfer' AND o.payment_snapshot ? 'deadlines' THEN h.expires_at END,coalesce(h.expires_at<=clock_timestamp(),false)
+ FROM tezroq.orders o LEFT JOIN LATERAL (SELECT id,status,amount_minor,reason,submitted_at,review_due_at,review_overdue_at FROM tezroq.payment_attempts x
  WHERE (x.organization_id,x.store_id,x.order_id)=(o.organization_id,o.store_id,o.id) AND x.status<>'cancelled' ORDER BY x.created_at DESC LIMIT 1) a ON true
+ LEFT JOIN tezroq.reservations h ON (h.organization_id,h.store_id,h.id)=(o.organization_id,o.store_id,o.reservation_id) AND h.status='active'
  WHERE o.organization_id=$1 AND o.store_id=$2 AND o.id=ANY($3::uuid[])`, org, shop, orders)
 	if err != nil {
 		return nil, err
@@ -109,7 +116,7 @@ func loadAll(ctx context.Context, tx pgx.Tx, org, shop string, orders []string) 
 		var id string
 		var f facts
 		var snapshot []byte
-		if err = rows.Scan(&id, &f.Order, &f.Method, &f.Currency, &f.Total, &f.Advance, &snapshot, &f.Received, &f.Refunded, &f.Returned, &f.AttemptID, &f.AttemptStatus, &f.AttemptMinor, &f.AttemptReason, &f.Submitted); err != nil {
+		if err = rows.Scan(&id, &f.Order, &f.Method, &f.Currency, &f.Total, &f.Advance, &snapshot, &f.Received, &f.Refunded, &f.Returned, &f.AttemptID, &f.AttemptStatus, &f.AttemptMinor, &f.AttemptReason, &f.Submitted, &f.ReviewDue, &f.ReviewOverdue, &f.PaymentDeadline, &f.DeadlineElapsed); err != nil {
 			return nil, err
 		}
 		if snapshot != nil {
@@ -123,23 +130,25 @@ func loadAll(ctx context.Context, tx pgx.Tx, org, shop string, orders []string) 
 }
 
 func (f facts) attempt() Attempt {
-	return Attempt{f.AttemptID, f.AttemptStatus, f.AttemptMinor, f.Currency, f.AttemptReason, f.Submitted}
+	return Attempt{ID: f.AttemptID, Status: f.AttemptStatus, Minor: f.AttemptMinor, Currency: f.Currency, Reason: f.AttemptReason, Submitted: f.Submitted, ReviewDue: f.ReviewDue, ReviewOverdue: f.ReviewOverdue}
 }
 
 // Summary is the payment state of an order. It has no account number.
 type Summary struct {
-	Method    *string `json:"method"`
-	Status    string  `json:"status"`
-	Due       int64   `json:"due_minor,string"`
-	Paid      int64   `json:"paid_minor,string"`
-	Refunded  int64   `json:"refunded_minor,string"`
-	Payable   int64   `json:"payable_minor,string"`
-	Returned  int64   `json:"return_approved_minor,string"`
-	RefundDue int64   `json:"refund_due_minor,string"`
+	Method          *string    `json:"method"`
+	Status          string     `json:"status"`
+	Due             int64      `json:"due_minor,string"`
+	Paid            int64      `json:"paid_minor,string"`
+	Refunded        int64      `json:"refunded_minor,string"`
+	Payable         int64      `json:"payable_minor,string"`
+	Returned        int64      `json:"return_approved_minor,string"`
+	RefundDue       int64      `json:"refund_due_minor,string"`
+	PaymentDeadline *time.Time `json:"payment_deadline,omitempty"`
+	PaymentExpired  bool       `json:"payment_expired,omitempty"`
 }
 
 func (f facts) summary() Summary {
-	s := Summary{Status: f.status(), Due: f.due(), Paid: f.Received - f.Refunded, Refunded: f.Refunded, Payable: f.payable(), Returned: f.Returned, RefundDue: max(0, f.Received-f.Refunded-f.payable())}
+	s := Summary{Status: f.status(), Due: f.due(), Paid: f.Received - f.Refunded, Refunded: f.Refunded, Payable: f.payable(), Returned: f.Returned, RefundDue: max(0, f.Received-f.Refunded-f.payable()), PaymentDeadline: f.PaymentDeadline, PaymentExpired: f.transferExpired()}
 	if f.Method != "" {
 		s.Method = &f.Method
 	}
@@ -184,7 +193,7 @@ func BuyerOrder(ctx context.Context, tx pgx.Tx, org, shop, order string) (BuyerS
 	}
 	if f.Terms != nil {
 		out.Instruction = f.Terms.Instruction
-		if out.Details = f.Terms.Details; out.Details != nil && out.Due == 0 {
+		if out.Details = f.Terms.Details; out.Details != nil && (out.Due == 0 || out.PaymentExpired) {
 			out.Details = out.Details.masked()
 		}
 	}
@@ -198,8 +207,10 @@ type Attempt struct {
 	Minor    int64  `json:"amount_minor,string"`
 	Currency string `json:"currency"`
 	// Reason is why the store refused the receipt.
-	Reason    string     `json:"reason"`
-	Submitted *time.Time `json:"submitted_at"`
+	Reason        string     `json:"reason"`
+	Submitted     *time.Time `json:"submitted_at"`
+	ReviewDue     *time.Time `json:"review_due_at,omitempty"`
+	ReviewOverdue *time.Time `json:"review_overdue_at,omitempty"`
 }
 
 // StartAttempt opens an attempt for the amount that the server calculates. An
@@ -218,11 +229,20 @@ func StartAttempt(ctx context.Context, tx pgx.Tx, org, shop, actor, order, key s
 		return a, false, err
 	}
 	var prior string
-	err = tx.QueryRow(ctx, `SELECT id::text,status,amount_minor,currency,order_id::text FROM tezroq.payment_attempts
- WHERE organization_id=$1 AND store_id=$2 AND actor_id=$3 AND request_key=$4`, org, shop, actor, key).Scan(&a.ID, &a.Status, &a.Minor, &a.Currency, &prior)
+	err = tx.QueryRow(ctx, `SELECT id::text,status,amount_minor,currency,order_id::text,submitted_at,review_due_at,review_overdue_at FROM tezroq.payment_attempts
+ WHERE organization_id=$1 AND store_id=$2 AND actor_id=$3 AND request_key=$4`, org, shop, actor, key).Scan(&a.ID, &a.Status, &a.Minor, &a.Currency, &prior, &a.Submitted, &a.ReviewDue, &a.ReviewOverdue)
 	if err == nil {
 		if prior != id {
 			return Attempt{}, false, ErrConflict
+		}
+		if a.Status == "open" {
+			f, e := load(ctx, tx, org, shop, id)
+			if e != nil {
+				return Attempt{}, false, e
+			}
+			if f.transferExpired() {
+				return Attempt{}, false, ErrAttempt
+			}
 		}
 		return a, false, nil
 	}
@@ -236,6 +256,8 @@ func StartAttempt(ctx context.Context, tx pgx.Tx, org, shop, actor, order, key s
 	switch {
 	case f.closed():
 		return a, false, ErrClosed
+	case f.transferExpired():
+		return a, false, ErrAttempt
 	case f.Method != Transfer && f.Method != Click:
 		return a, false, ErrMethod
 	case f.AttemptStatus == PendingReview:

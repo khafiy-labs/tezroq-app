@@ -401,6 +401,8 @@ components:
         currency: {type: string, example: UZS}
         reason: {type: string, description: Why the store refused the receipt. Empty otherwise}
         submitted_at: {type: [string, 'null'], format: date-time, description: When the buyer sent the receipt}
+        review_due_at: {type: [string, 'null'], format: date-time, description: Immutable review deadline on first valid proof}
+        review_overdue_at: {type: [string, 'null'], format: date-time, description: Durable review escalation timestamp}
     PaymentSummary:
       type: object
       description: The first five fields of OrderPayment
@@ -414,6 +416,8 @@ components:
         payable_minor: {type: string, description: Original total less approved returns; zero on cancellation}
         return_approved_minor: {type: string}
         refund_due_minor: {type: string, description: Actual net receipts above payable amount}
+        payment_deadline: {type: [string, 'null'], format: date-time}
+        payment_expired: {type: boolean, description: Unpaid ordinary transfer deadline elapsed; do not send another payment}
     OrderPayment:
       type: object
       description: Independent of the order status. The terms are those of the checkout, also after the store changes its settings
@@ -430,6 +434,8 @@ components:
         payable_minor: {type: string, description: Original total less approved returns; zero on cancellation}
         return_approved_minor: {type: string}
         refund_due_minor: {type: string, description: Actual net receipts above payable amount}
+        payment_deadline: {type: [string, 'null'], format: date-time}
+        payment_expired: {type: boolean, description: Unpaid ordinary transfer deadline elapsed; do not send another payment}
         instruction: {type: string}
         details: {$ref: '#/components/schemas/PaymentDetails'}
         attempt:

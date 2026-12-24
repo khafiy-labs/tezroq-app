@@ -379,6 +379,8 @@ export type PaymentAttempt = {
 	/** Why the store refused the receipt. */
 	reason?: string;
 	submitted_at?: string | null;
+	review_due_at?: string | null;
+	review_overdue_at?: string | null;
 };
 /** `payment` of an own order. */
 export type OrderPayment = {
@@ -394,9 +396,11 @@ export type OrderPayment = {
 	due_minor: string;
 	paid_minor: string;
 	refunded_minor: string;
- payable_minor?:string;
- return_approved_minor?:string;
- refund_due_minor?:string;
+	payable_minor?: string;
+	return_approved_minor?: string;
+	refund_due_minor?: string;
+	payment_deadline?: string | null;
+	payment_expired?: boolean;
 	instruction: string;
 	details: PaymentDetails | null;
 	attempt: PaymentAttempt | null;

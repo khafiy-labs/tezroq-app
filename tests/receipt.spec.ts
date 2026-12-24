@@ -374,3 +374,43 @@ test("an order keeps the pickup point of its confirmation", async ({
 	await expect(page.getByText("Eski manzil 1")).toBeVisible();
 	await expect(page.getByText("Chilonzor 9, 12-uy")).toHaveCount(0);
 });
+
+test("ordinary transfer displays the deadline and blocks an expired proof", async ({
+	page,
+}) => {
+	const state = await payShop(page);
+	await page.clock.setFixedTime(new Date("2026-12-24T10:00:00Z"));
+	state.paymentDeadline = "2026-12-24T10:15:00Z";
+	await openPayment(page);
+	await expect(page.getByText("To‘lov uchun qolgan vaqt")).toBeVisible();
+	await expect(page.getByText("15:00", { exact: true })).toBeVisible();
+	state.paymentExpired = true;
+	await page.reload();
+	await expect(
+		page.getByRole("heading", { name: "To‘lov muddati tugadi" }),
+	).toBeVisible();
+	await expect(page.getByText(/Pulni qayta o‘tkazmang/)).toBeVisible();
+	await expect(page.locator("input[type=file]")).toHaveCount(0);
+	expect(state.starts).toHaveLength(0);
+});
+test("proof review deadline never asks for a second payment", async ({
+	page,
+}) => {
+	const state = await payShop(page);
+	await openPayment(page);
+	await choose(page);
+	await send(page).click();
+	await expect(
+		page.getByRole("heading", { name: "To‘lov tekshirilmoqda" }),
+	).toBeVisible();
+	state.attempt = {
+		...state.attempt,
+		review_due_at: "2026-12-25T10:15:00Z",
+		review_overdue_at: "2026-12-25T10:16:00Z",
+	};
+	await page.reload();
+	await expect(page.getByText(/Tekshiruv muddati/)).toBeVisible();
+	await expect(page.getByText(/Tekshiruv kechikmoqda/)).toBeVisible();
+	await expect(send(page)).toHaveCount(0);
+	expect(state.receipts).toHaveLength(1);
+});

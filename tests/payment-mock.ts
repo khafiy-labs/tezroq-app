@@ -59,6 +59,8 @@ export async function payShop(
 		total: "26500000",
 		due: "13250000",
 		paid: "0",
+		paymentDeadline: undefined as string | undefined,
+		paymentExpired: false,
 		attempt: null as null | Record<string, unknown>,
 		receipt: undefined as Buffer | undefined,
 	};
@@ -68,6 +70,8 @@ export async function payShop(
 		due_minor: state.due,
 		paid_minor: state.paid,
 		refunded_minor: "0",
+		payment_deadline: state.paymentDeadline,
+		payment_expired: state.paymentExpired,
 	});
 	await page.route("**/*", async (route) => {
 		const request = route.request();
