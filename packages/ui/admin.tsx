@@ -119,7 +119,7 @@ export function PageTabs({
 					to={"/" + key}
 					className="flex min-h-(--size-tap) shrink-0 items-center border-b-2 border-transparent px-3 type-small font-semibold text-muted no-underline hover:text-ink aria-[current=page]:border-link aria-[current=page]:text-link"
 				>
-					{key === "settings" ? (ru ? "Магазины" : "Do‘konlar") : name(key)}
+					{key === "settings" ? (ru ? "Магазин" : "Do‘kon") : name(key)}
 				</Link>
 			))}
 		</nav>

@@ -2,6 +2,7 @@ package database
 
 import (
 	"crypto/sha256"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -26,31 +27,54 @@ func checkOrganization(t *testing.T, p *pgxpool.Pool, url string) {
 	}
 	const origin = "https://example.org"
 	handler := organization.Create(p, origin)
-	post := func(value string, want int) {
-		req := httptest.NewRequest("POST", "/api/v1/organizations", strings.NewReader(`{"name":"Atlas"}`))
+	send := func(value, key, name string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/api/v1/organizations", strings.NewReader(`{"name":"`+name+`"}`))
 		req.Header.Set("Origin", origin)
+		req.Header.Set("Idempotency-Key", key)
 		req.AddCookie(&http.Cookie{Name: "__Host-session", Value: value})
 		w := httptest.NewRecorder()
 		handler(w, req)
-		if w.Code != want {
-			t.Fatalf("got %d want %d", w.Code, want)
+		return w
+	}
+	post := func(value string, want int) {
+		t.Helper()
+		if w := send(value, "", "Atlas"); w.Code != want {
+			t.Fatalf("got %d want %d: %s", w.Code, want, w.Body)
 		}
+	}
+	session := func(value, email string) {
+		t.Helper()
+		sum := sha256.Sum256([]byte(value))
+		exec("INSERT INTO tezroq.sessions(digest,provider,external_id) VALUES ($1,'email',$2)", sum[:], email)
+	}
+	tables := []string{"organizations", "stores", "branches", "warehouses", "memberships", "store_creations"}
+	total := func() (n string) {
+		t.Helper()
+		query := "SELECT concat_ws(','"
+		for _, table := range tables {
+			query += ",(SELECT count(*) FROM tezroq." + table + ")"
+		}
+		if err := admin.QueryRow(ctx, query+")").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
 	}
 	h := sha256.Sum256([]byte("fixture"))
 	exec("INSERT INTO tezroq.sessions(digest,provider,external_id) VALUES ($1,'email','seller@example.org')", h[:])
 	post("invalid", 401)
 	exec("ALTER TABLE tezroq.memberships ADD CONSTRAINT reject_owner CHECK (false)")
 	post("fixture", 500)
-	for _, table := range []string{"users", "organizations", "stores", "branches", "warehouses", "memberships"} {
+	for _, table := range append([]string{"users"}, tables...) {
 		var empty bool
 		if err := admin.QueryRow(ctx, "SELECT NOT EXISTS(SELECT FROM tezroq."+table+")").Scan(&empty); err != nil || !empty {
 			t.Fatalf("rollback %s: %v", table, err)
 		}
 	}
 	exec("ALTER TABLE tezroq.memberships DROP CONSTRAINT reject_owner")
-	post("fixture", 201)
 	exec("UPDATE tezroq.sessions SET organizations=5 WHERE digest=$1", h[:])
 	post("fixture", 429)
+	exec("UPDATE tezroq.sessions SET organizations=0 WHERE digest=$1", h[:])
+	post("fixture", 201)
 	var count int
 	err = admin.QueryRow(ctx, `SELECT count(*) FROM tezroq.organizations o
  JOIN tezroq.stores s ON s.organization_id=o.id
@@ -64,5 +88,93 @@ func checkOrganization(t *testing.T, p *pgxpool.Pool, url string) {
 	}
 	if err := p.QueryRow(ctx, "SELECT count(*) FROM tezroq.stores").Scan(&count); err != nil || count != 0 {
 		t.Fatal("unscoped store access")
+	}
+
+	limited := func(value, key, name string) {
+		t.Helper()
+		before := total()
+		if w := send(value, key, name); w.Code != 409 || !strings.Contains(w.Body.String(), `"STORE_LIMIT"`) {
+			t.Fatalf("got %d: %s", w.Code, w.Body)
+		}
+		if after := total(); after != before {
+			t.Fatalf("rows changed from %s to %s", before, after)
+		}
+	}
+	// The limit belongs to the account, so another session does not help.
+	session("second", "seller@example.org")
+	limited("fixture", "", "Atlas")
+	limited("second", "", "Boshqa")
+	limited("second", "late-key", "Atlas")
+
+	// Parallel requests from two sessions create one store.
+	for _, key := range []string{"", "retry"} {
+		email := "race" + key + "@example.org"
+		session(email+"1", email)
+		session(email+"2", email)
+		answers := make(chan *httptest.ResponseRecorder, 8)
+		for i := range cap(answers) {
+			go func() { answers <- send(email+string(rune('1'+i%2)), key, "Poyga") }()
+		}
+		codes, bodies := map[int]int{}, map[string]bool{}
+		for range cap(answers) {
+			w := <-answers
+			codes[w.Code]++
+			if w.Code == 201 {
+				bodies[w.Body.String()] = true
+			}
+		}
+		want := map[int]int{201: 1, 409: 7}
+		if key != "" {
+			// All of them are retries of one request.
+			want = map[int]int{201: 8}
+		}
+		if !maps.Equal(codes, want) || len(bodies) != 1 {
+			t.Fatalf("key %q: answers %v, stores %d", key, codes, len(bodies))
+		}
+	}
+	// A late retry gets the same store. Another key or name is a new request.
+	before := total()
+	if w := send("raceretry@example.org1", "retry", " Poyga "); w.Code != 201 || total() != before {
+		t.Fatalf("retry %d: %s", w.Code, w.Body)
+	}
+	limited("raceretry@example.org1", "retry", "Boshqa")
+	limited("raceretry@example.org1", "other", "Poyga")
+	if w := send("raceretry@example.org1", strings.Repeat("k", 129), "Poyga"); w.Code != 400 {
+		t.Fatalf("long key %d", w.Code)
+	}
+
+	// join adds a member to the first store without the API.
+	join := func(email, role string, blocked bool) {
+		t.Helper()
+		session(email, email)
+		exec(`WITH u AS (INSERT INTO tezroq.users(email) VALUES ($1) RETURNING id)
+ INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role,blocked_at)
+ SELECT s.organization_id,s.id,u.id,$2,CASE WHEN $3 THEN now() END FROM tezroq.stores s,u WHERE s.name='Atlas'`, email, role, blocked)
+	}
+	leave := func(email string) {
+		t.Helper()
+		exec("DELETE FROM tezroq.memberships WHERE user_id=(SELECT id FROM tezroq.users WHERE email=$1)", email)
+	}
+	// An employee keeps the role in the store and gets no own store.
+	join("worker@example.org", "seller", false)
+	limited("worker@example.org", "", "Ikkinchi")
+	leave("worker@example.org")
+	post("worker@example.org", 201)
+	// An owner from before the limit has no claim.
+	join("legacy@example.org", "owner", false)
+	limited("legacy@example.org", "", "Ikkinchi")
+	join("blocked-owner@example.org", "owner", true)
+	limited("blocked-owner@example.org", "", "Ikkinchi")
+
+	// The creator gives the store away. The claim still holds, and a retry does not open the store.
+	exec(`INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role)
+ SELECT s.organization_id,s.id,u.id,'owner' FROM tezroq.stores s,tezroq.users u
+ WHERE s.name='Poyga' AND u.email='legacy@example.org'`)
+	leave("raceretry@example.org")
+	limited("raceretry@example.org1", "retry", "Poyga")
+
+	// The API role sees no claim of another account.
+	if err := p.QueryRow(ctx, "SELECT count(*) FROM tezroq.store_creations").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("unscoped claims %d: %v", count, err)
 	}
 }

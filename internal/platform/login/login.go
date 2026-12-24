@@ -289,7 +289,8 @@ func FindUser(ctx context.Context, tx pgx.Tx, s Seller) (string, error) {
 // EnsureUser creates the user of a verified email on first use.
 func EnsureUser(ctx context.Context, tx pgx.Tx, s Seller) (string, error) {
 	if s.UserID == "" {
-		if _, err := tx.Exec(ctx, "INSERT INTO tezroq.users(email) VALUES ($1) ON CONFLICT (email) DO NOTHING", s.Email); err != nil {
+		// Two unique indexes cover the email, so a parallel insert can meet either one.
+		if _, err := tx.Exec(ctx, "INSERT INTO tezroq.users(email) VALUES ($1) ON CONFLICT DO NOTHING", s.Email); err != nil {
 			return "", err
 		}
 	}

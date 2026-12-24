@@ -342,20 +342,60 @@ for (const width of [1440, 768, 360])
 		expect(errors).toEqual([]);
 	});
 
-test("a new seller creates a store", async ({ page }) => {
-	let body: unknown;
-	await serve(page, (path, route) => {
-		if (path === "stores") return body ? owned : { json: { stores: [] } };
-		if (path === "organizations") {
-			body = route.request().postDataJSON();
-			return { status: 201, json: { organization_id: "org", store_id: "a" } };
-		}
+for (const width of [360, 1440])
+	test(`a new seller creates the only store at ${width}`, async ({ page }) => {
+		await page.setViewportSize({ width, height: 800 });
+		const sent: { body: unknown; key?: string }[] = [];
+		await serve(page, (path, route) => {
+			if (path === "stores")
+				return sent.length > 1 ? owned : { json: { stores: [] } };
+			if (path === "organizations") {
+				sent.push({
+					body: route.request().postDataJSON(),
+					key: route.request().headers()["idempotency-key"],
+				});
+				// The first answer is lost.
+				return sent.length === 1
+					? { status: 502 }
+					: { status: 201, json: { organization_id: "org", store_id: "a" } };
+			}
+		});
+		await page.goto(`${origin}/admin`);
+		await page.getByLabel("Nomi").fill(" Atlas ");
+		const create = page.getByRole("button", { name: "Do‘kon yaratish" });
+		await create.click();
+		await expect(page.getByRole("alert")).toContainText("yaratilmadi");
+		await create.click();
+		const header = page.getByRole("banner");
+		await expect(header).toContainText("Atlas");
+		expect(sent[0].body).toEqual({ name: "Atlas" });
+		expect(sent[0].key).toBeTruthy();
+		expect(sent[1]).toEqual(sent[0]);
+		// One store gives nothing to switch and nothing to add.
+		await expect(create).toHaveCount(0);
+		await expect(header.locator("#active-store")).toHaveCount(0);
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth),
+		).toBe(width);
+	});
+
+test("a second store is refused", async ({ page }) => {
+	let stores: unknown[] = [];
+	await serve(page, (path) => {
+		if (path === "stores") return { json: { stores } };
+		if (path === "organizations")
+			return { status: 409, json: { error: { code: "STORE_LIMIT" } } };
 	});
 	await page.goto(`${origin}/admin`);
-	await page.getByLabel("Nomi").fill(" Atlas ");
-	await page.getByRole("button", { name: "Do‘kon yaratish" }).click();
+	await page.getByLabel("Nomi").fill("Ikkinchi");
+	const create = page.getByRole("button", { name: "Do‘kon yaratish" });
+	await create.click();
+	await expect(page.getByRole("alert")).toContainText("faqat bitta do‘kon");
+	// Another tab has opened the store.
+	stores = [atlas];
+	await create.click();
 	await expect(page.getByRole("banner")).toContainText("Atlas");
-	expect(body).toEqual({ name: "Atlas" });
+	await expect(create).toHaveCount(0);
 });
 
 test("an invited member signs in and accepts", async ({ page }) => {
@@ -519,7 +559,7 @@ test("the settings have the staff, the payments, the design and the bot as tabs"
 	await page.getByRole("link", { name: "Sozlamalar" }).last().click();
 	const tabs = page.getByRole("navigation", { name: "Sozlamalar" });
 	await expect(tabs.getByRole("link")).toHaveText([
-		"Do‘konlar",
+		"Do‘kon",
 		"Xodimlar",
 		"To‘lov usullari",
 		"Do‘kon dizayni",
