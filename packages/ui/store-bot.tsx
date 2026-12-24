@@ -4,17 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { controlClass, FormField, StatusBadge } from "./components";
+import { initials } from "./format";
 import { ImagePicker, useOneImage } from "./image-picker";
 import { useLoading } from "./loader";
 import { Card } from "./product-form";
 import { ApiError, request, type Store } from "./session";
-import {
-	canEditStore,
-	changed,
-	initials,
-	LinkActions,
-	SaveBar,
-} from "./settings";
+import { canEditStore, changed, LinkActions, SaveBar } from "./settings";
 import { EmptyState, LockedNotice, Notice } from "./states";
 import { Failure } from "./stores";
 
@@ -45,8 +40,18 @@ export type Bot = Values & {
 	retry_at: string | null;
 	/** Items that Telegram does not have yet. */
 	pending: string[];
+	/** Fields with a value from the store data. The others are custom. */
+	default_fields?: string[];
+	/** What the store data gives now. An older API does not send it. */
+	defaults?: Values & { photo: "logo" | "initials" | ""; photo_url: string };
 };
 type Answer = { bot?: Bot | null };
+type Change = Partial<Values> & { default_photo?: true; apply?: string[] };
+type Comparison = {
+	current: Omit<Values, "photo_media" | "welcome_uz" | "welcome_ru">;
+	/** Items that Telegram has with another value. */
+	differs: string[];
+};
 
 const botPath = (store: Store) =>
 	`stores/${encodeURIComponent(store.store_id)}/bot`;
@@ -140,6 +145,12 @@ const reasons: Record<string, [string, string]> = {
 	],
 };
 const refusals: Record<string, [string, string]> = {
+	BOT_TOKEN_REVOKED: reasons.BOT_TOKEN_REVOKED,
+	BOT_RATE_LIMITED: reasons.BOT_RATE_LIMITED,
+	BOT_UNAVAILABLE: [
+		"Telegram javob bermadi. Birozdan keyin qayta urining.",
+		"Telegram не ответил. Повторите чуть позже.",
+	],
 	BOT_NOT_FOUND: [
 		"Bot bu do‘kondan uzilgan",
 		"Бот больше не подключён к магазину",
@@ -150,6 +161,10 @@ const refusals: Record<string, [string, string]> = {
 		"Боты временно отключены. Попробуйте позже",
 	],
 };
+
+/** A request without new values sends saved items to Telegram again. */
+const sendsAgain = (body: Change) =>
+	Object.keys(body).every((key) => key === "apply");
 
 /** The server counts characters, and `length` counts an emoji as two. */
 const size = (text: string) => [...text].length;
@@ -228,18 +243,20 @@ function Fields({
 	const [draft, setDraft] = useState<Partial<Record<Text, string>>>({});
 	const image = useOneImage(store.store_id);
 	const { queue, picture, uploading } = image;
+	const [plain, setPlain] = useState(false);
 	const [reloading, setReloading] = useState(false);
 	const notice = useRef<HTMLDivElement>(null);
-	const changes = changed<Values>(bot, {
+	const changes: Change = changed<Values>(bot, {
 		...Object.fromEntries(
 			Object.entries(draft).map(([key, value]) => [key, value.trim()]),
 		),
 		...(picture?.media && { photo_media: picture.media }),
 	});
+	if (plain) changes.default_photo = true;
 	const dirty = Object.keys(changes).length > 0 || uploading;
 	/** Without changes the server sends only the pending items again. */
 	const save = useMutation({
-		mutationFn: (body: Partial<Values>) =>
+		mutationFn: (body: Change) =>
 			request<Answer>(botPath(store), {
 				method: "PATCH",
 				headers: { "Content-Type": "application/json" },
@@ -247,12 +264,17 @@ function Fields({
 			}),
 		onSuccess: (result, body) => {
 			client.setQueryData(botKey(store), result);
-			if (!Object.keys(body).length) return;
+			compare.reset();
+			if (sendsAgain(body)) return;
 			setDraft({});
+			setPlain(false);
 			queue.clear();
 		},
 	});
-	const resent = !!save.variables && !Object.keys(save.variables).length;
+	const compare = useMutation({
+		mutationFn: () => request<Comparison>(`${botPath(store)}/telegram`),
+	});
+	const resent = !!save.variables && sendsAgain(save.variables);
 	const refusal = save.error instanceof ApiError ? save.error : undefined;
 	const stale = refusal?.code === "STALE_BOT";
 	const failure = (refusal?.code && refusals[refusal.code]?.[i]) || save.error;
@@ -276,13 +298,15 @@ function Fields({
 			fields.every((field) => !problem(field, limit)),
 		) && !problem("menu_text", maxMenu);
 
-	/** The same texts as in the webhook of the server. */
 	const greetings: Partial<Record<Text, string>> = {
-		welcome_uz: `Assalomu alaykum! ${store.name} do‘koniga xush kelibsiz.`,
+		welcome_uz: bot.defaults?.welcome_uz,
 		welcome_ru:
-			(draft.welcome_uz ?? bot.welcome_uz).trim() ||
-			`Здравствуйте! Добро пожаловать в магазин «${store.name}».`,
+			(draft.welcome_uz ?? bot.welcome_uz).trim() || bot.defaults?.welcome_ru,
 	};
+	/** An empty greeting is the default one, so the store data always fills it. */
+	const standard = (field: Text) =>
+		bot.defaults &&
+		(field.startsWith("welcome") ? "" : bot.defaults[field as Text]);
 	function control(
 		field: Text,
 		label: string,
@@ -291,6 +315,10 @@ function Fields({
 		hint?: string,
 	) {
 		const value = draft[field] ?? bot[field];
+		const base = standard(field);
+		const custom = base !== undefined && value.trim() !== base;
+		const old =
+			custom && !(field in draft) && bot.default_fields?.includes(field);
 		const props = {
 			name: field,
 			value,
@@ -300,13 +328,27 @@ function Fields({
 				save.reset();
 			},
 		};
-		return (
+		const input = (
 			<FormField
-				key={field}
 				label={label}
 				required={required.includes(field)}
 				error={problem(field, limit)}
-				hint={[hint, `${size(value.trim())}/${limit}`]
+				hint={[
+					hint,
+					`${size(value.trim())}/${limit}`,
+					base !== undefined &&
+						(old
+							? ru
+								? "Данные магазина изменились"
+								: "Do‘kon ma’lumoti o‘zgargan"
+							: custom
+								? ru
+									? "Изменено"
+									: "O‘zgartirilgan"
+								: ru
+									? "Стандартное"
+									: "Standart"),
+				]
 					.filter(Boolean)
 					.join(" · ")}
 			>
@@ -323,6 +365,25 @@ function Fields({
 					)
 				}
 			</FormField>
+		);
+		return (
+			<div key={field} className="grid min-w-0 justify-items-stretch gap-1">
+				{input}
+				{custom && (
+					<Button
+						variant="ghost"
+						size="sm"
+						className="justify-self-start"
+						aria-description={label}
+						onClick={() => {
+							setDraft({ ...draft, [field]: base });
+							save.reset();
+						}}
+					>
+						{ru ? "Вернуть стандартное" : "Standartga qaytarish"}
+					</Button>
+				)}
+			</div>
 		);
 	}
 	const both = (pair: Pair) => (
@@ -352,7 +413,9 @@ function Fields({
 			)}
 		</div>
 	);
-	const photo = picture?.preview ?? bot.photo_url;
+	const photo =
+		picture?.preview ?? (plain ? bot.defaults?.photo_url : bot.photo_url);
+	const live = compare.data;
 	return (
 		<form
 			noValidate
@@ -467,7 +530,7 @@ function Fields({
 									tone={
 										bot.sync_error === "BOT_TOKEN_REVOKED"
 											? "danger"
-											: troubled
+											: troubled || live?.differs.length
 												? "warning"
 												: bot.synced_at
 													? "success"
@@ -482,13 +545,17 @@ function Fields({
 											? ru
 												? "Синхронизация не завершена"
 												: "Sinxronlash tugamagan"
-											: bot.synced_at
+											: live?.differs.length
 												? ru
-													? "Работает, данные совпадают"
-													: "Ishlayapti, ma’lumotlar mos"
-												: ru
-													? "Ещё не синхронизирован"
-													: "Hali sinxronlanmagan"}
+													? "В Telegram другие данные"
+													: "Telegramda boshqa ma’lumot"
+												: bot.synced_at
+													? ru
+														? "Работает, данные совпадают"
+														: "Ishlayapti, ma’lumotlar mos"
+													: ru
+														? "Ещё не синхронизирован"
+														: "Hali sinxronlanmagan"}
 								</StatusBadge>
 							</span>
 							{bot.synced_at && (
@@ -521,7 +588,7 @@ function Fields({
 									className="size-full object-cover"
 								/>
 							) : (
-								initials(bot.name_uz)
+								initials(draft.name_uz ?? bot.name_uz)
 							)}
 						</span>
 						<div className="grid min-w-0 flex-[1_1_16rem] gap-2">
@@ -529,7 +596,7 @@ function Fields({
 								<ImagePicker
 									image={image}
 									// A bot photo can be replaced, but not removed.
-									shown={false}
+									shown={plain}
 									label={ru ? "Файл фото бота" : "Bot rasmi fayli"}
 									hint={
 										ru
@@ -537,9 +604,34 @@ function Fields({
 											: "Kvadrat PNG, JPG yoki WebP."
 									}
 									ru={ru}
-									onSelect={save.reset}
-									onRemove={save.reset}
+									onSelect={() => {
+										setPlain(false);
+										save.reset();
+									}}
+									onRemove={() => {
+										setPlain(false);
+										save.reset();
+									}}
 								/>
+							)}
+							{bot.defaults?.photo && !plain && !picture && (
+								<Button
+									variant="ghost"
+									size="sm"
+									className="justify-self-start"
+									onClick={() => {
+										setPlain(true);
+										save.reset();
+									}}
+								>
+									{bot.defaults.photo === "logo"
+										? ru
+											? "Поставить логотип магазина"
+											: "Do‘kon logotipini qo‘yish"
+										: ru
+											? "Поставить фото с инициалами"
+											: "Bosh harfli rasm qo‘yish"}
+								</Button>
 							)}
 							<p className="m-0 type-small text-muted">
 								{ru
@@ -553,6 +645,109 @@ function Fields({
 										: "Bu rasm mos emas. Boshqasini yuklang."}
 								</p>
 							)}
+						</div>
+					</div>
+				</Card>
+				<Card
+					title={ru ? "Что сейчас в Telegram" : "Telegramda hozir nima bor"}
+					hint={
+						ru
+							? "Имя и тексты можно изменить и в BotFather. Сравните их с сохранёнными здесь."
+							: "Nom va matnlarni BotFather’da ham o‘zgartirish mumkin. Ularni shu yerda saqlangani bilan solishtiring."
+					}
+				>
+					<div className="grid gap-3">
+						<Button
+							variant="secondary"
+							className="justify-self-start"
+							disabled={compare.isPending}
+							onClick={() => compare.mutate()}
+						>
+							{compare.isPending
+								? ru
+									? "Проверяем…"
+									: "Tekshirilmoqda…"
+								: ru
+									? "Сравнить с Telegram"
+									: "Telegram bilan solishtirish"}
+						</Button>
+						{compare.error && (
+							<p role="alert" className="m-0 type-small text-danger">
+								{(compare.error instanceof ApiError &&
+									refusals[compare.error.code ?? ""]?.[i]) ||
+									(ru ? "Не удалось сравнить" : "Solishtirib bo‘lmadi")}
+							</p>
+						)}
+						{live && !live.differs.length && (
+							<output className="type-small text-success">
+								{ru ? "Всё совпадает" : "Hammasi mos"}
+							</output>
+						)}
+						{live && live.differs.length > 0 && (
+							<>
+								<ul className="m-0 grid list-none gap-3 p-0">
+									{live.differs.map((item) => (
+										<li key={item} className="grid min-w-0 gap-1">
+											<strong className="type-small text-ink">
+												{items[item]?.[i] ?? item}
+											</strong>
+											{(item === "menu" || item in live.current) && (
+												<span className="type-small wrap-anywhere whitespace-pre-line text-muted">
+													{ru ? "В Telegram: " : "Telegramda: "}
+													{live.current[
+														(item === "menu"
+															? "menu_text"
+															: item) as keyof Comparison["current"]
+													] || "—"}
+													{"\n"}
+													{ru ? "Здесь: " : "Bu yerda: "}
+													{bot[
+														item === "menu" ? "menu_text" : (item as Text)
+													] || "—"}
+												</span>
+											)}
+										</li>
+									))}
+								</ul>
+								<p className="m-0 type-small text-muted">
+									{ru
+										? "Telegram получит сохранённые здесь данные. Значения из Telegram заменятся."
+										: "Telegram shu yerda saqlangan ma’lumotlarni oladi. Telegramdagi qiymatlar almashadi."}
+								</p>
+								<Button
+									className="justify-self-start"
+									onClick={() => save.mutate({ apply: live.differs })}
+								>
+									{ru ? "Применить в Telegram" : "Telegram’da qo‘llash"}
+								</Button>
+								{resent && save.error && !troubled && (
+									<p role="alert" className="m-0 type-small text-danger">
+										{typeof failure === "string"
+											? failure
+											: ru
+												? "Не отправлено"
+												: "Yuborilmadi"}
+									</p>
+								)}
+							</>
+						)}
+						<div className="grid gap-1 border-t border-divider pt-3 type-small text-muted">
+							<strong className="text-ink">
+								{ru
+									? "Настраивается вручную в BotFather"
+									: "BotFather’da qo‘lda sozlash kerak"}
+							</strong>
+							<span>Username</span>
+							<span className="wrap-anywhere">
+								Main Mini App:{" "}
+								{bot.has_main_app
+									? ru
+										? "включён"
+										: "yoqilgan"
+									: ru
+										? `не включён. Адрес: ${bot.app_url}`
+										: `yoqilmagan. Manzil: ${bot.app_url}`}
+							</span>
 						</div>
 					</div>
 				</Card>
@@ -584,6 +779,7 @@ function Fields({
 					error={stale || resent ? undefined : failure}
 					onReset={() => {
 						setDraft({});
+						setPlain(false);
 						queue.clear();
 						save.reset();
 					}}

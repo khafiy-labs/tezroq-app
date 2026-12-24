@@ -71,6 +71,30 @@ export type Bot = {
 	/** Items that Telegram does not have yet. */
 	pending: string[];
 };
+type BotTexts = Record<
+	| "name_uz"
+	| "name_ru"
+	| "short_uz"
+	| "short_ru"
+	| "description_uz"
+	| "description_ru"
+	| "menu_text",
+	string
+>;
+/** A bot that is not connected yet, and what the store data gives it. */
+export type BotPreview = {
+	username: string;
+	/** This store already has the bot, so only the token changes. */
+	connected: boolean;
+	/** The bot worked before. The API then needs a confirmation. */
+	in_use: boolean;
+	has_webhook: boolean;
+	current: BotTexts & { has_photo: boolean };
+	defaults: BotTexts & {
+		photo: "logo" | "initials" | "";
+		photo_url: string;
+	};
+};
 export type BotAnswer = {
 	bot: Bot | null;
 	/** Only after a disconnect. False when Telegram did not confirm the cleanup. */

@@ -28,14 +28,44 @@ After a key change, a platform admin must enter every token again.
 
 1. Create the bot in @BotFather and copy the token.
 2. Open the store in the [platform panel](platform.md).
-3. Paste the token in the **Telegram bot** card and save it.
-4. Copy the Mini App address from the card.
-5. In @BotFather, set this address as the Main Mini App of the bot.
-6. Open the bot on a phone and press the menu button.
+3. Paste the token in the **Telegram bot** card and press **Botni tekshirish**. This step changes nothing.
+4. Compare the current data of the bot with the data of the store.
+5. Select what the bot takes from the store and press **Ulash**.
+6. Copy the Mini App address from the card.
+7. In @BotFather, set this address as the Main Mini App of the bot.
+8. Open the bot on a phone and press the menu button.
+
+A bot that has a webhook, a menu button, a description or a photo is in use. Its data stays unless the admin selects it.
+For such a bot, the admin must also accept the new webhook and menu button. Otherwise the API returns 409 `BOT_IN_USE`.
+A new token of the same bot changes no text and no photo.
 
 The connection replaces the webhook of the bot. Another service that uses the same bot stops.
 One bot belongs to one store. The API refuses a bot of another store with 409 `BOT_TAKEN`.
-Step 5 is necessary only for product links with `startapp`. The menu button works without it.
+Step 7 is necessary only for product links with `startapp`. The menu button works without it.
+
+## Store data as defaults
+
+| Field | Default |
+| --- | --- |
+| Name | The name of the store, at most 64 characters |
+| Short description, description | The description of the store, at most 120 and 512 characters. Without one, a standard text with the name |
+| Photo | The uploaded logo. Without one, an avatar with the initials |
+| `/start` text | A standard text. It names the chat only with `BUYER_CHAT=on` |
+| Menu button | **Do‘konni ochish** |
+
+- A long text ends at a full sentence.
+- The store has one description. Without a Russian text, a Russian buyer sees the common one.
+- A logo that is an outside address gives no default photo, because the API does not load outside addresses.
+- `default_fields` lists the fields that hold a default. All other fields are custom.
+- The API never changes a saved field by itself. After a change of the store data, the page shows that the default is new.
+- **Standartga qaytarish** fills one field with the current default. The seller then saves it.
+- The title of the Mini App is the name of the store. The name of the bot does not change it.
+
+Bots from before migration 072 have only custom fields.
+
+**Telegram bilan solishtirish** reads the names, the descriptions, the webhook and the menu button from Telegram.
+**Telegram’da qo‘llash** sends only the items that differ. Telegram gives no way to compare the photo.
+The username and the Main Mini App change only in @BotFather.
 
 ## Delivery to Telegram
 
@@ -199,7 +229,11 @@ If a token leaks, revoke it in @BotFather. Then enter the new token in the platf
 3. Update the API.
 4. Publish `apps/storefront`, `apps/admin` and `apps/platform`.
 
-To roll back, do these steps in this order:
+For the defaults, apply migration 072, update the API and then publish `apps/platform` and `apps/admin`.
+The previous `apps/platform` cannot connect a bot that is in use. The previous API runs on the new schema.
+To roll back only the defaults, publish the previous interfaces and then the previous API. Keep the column.
+
+To roll back the store bots, do these steps in this order:
 
 1. Disconnect the store bots in the platform panel. Their webhooks and menu buttons then stop.
 2. Publish the previous interfaces.

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -31,6 +32,7 @@ func Register(r chi.Router, stores store.Handler, bots *Service) {
 	r.Get("/api/v1/shop-bots/{bot_id}", api.NewLimiter(64).Wrap("bot", "BOTS_BUSY", h.lookup))
 	r.Get("/api/v1/stores/{store_id}/bot", h.get)
 	r.Patch("/api/v1/stores/{store_id}/bot", h.edit)
+	r.Get("/api/v1/stores/{store_id}/bot/telegram", api.NewLimiter(8).Wrap("bot-compare", "BOTS_BUSY", h.compare))
 }
 
 var idPattern = regexp.MustCompile(`^[1-9][0-9]{0,15}$`)
@@ -87,14 +89,36 @@ func (h handler) seller(r *http.Request, write bool, action access.Action, fn fu
 func (h handler) get(w http.ResponseWriter, r *http.Request) {
 	var b *Bot
 	err := h.seller(r, false, access.StoreRead, func(tx pgx.Tx, _ string, s *login.Seller) (err error) {
-		b, err = Load(r.Context(), tx, s.OrganizationID, s.StoreID)
-		return err
+		if b, err = Load(r.Context(), tx, s.OrganizationID, s.StoreID); err != nil {
+			return err
+		}
+		return h.Describe(r.Context(), tx, b)
 	})
 	if err != nil {
 		store.Fail(w, err)
 		return
 	}
 	api.JSON(w, http.StatusOK, h.View(r.Context(), b))
+}
+
+// compare changes nothing. The seller decides what to send again.
+func (h handler) compare(w http.ResponseWriter, r *http.Request) {
+	var b *Bot
+	err := h.seller(r, false, access.StoreSettingsUpdate, func(tx pgx.Tx, _ string, s *login.Seller) (err error) {
+		if b, err = Load(r.Context(), tx, s.OrganizationID, s.StoreID); err == nil && b == nil {
+			err = ErrNotFound
+		}
+		return err
+	})
+	var out map[string]any
+	if err == nil {
+		out, err = h.Compare(r.Context(), b)
+	}
+	if err != nil {
+		store.Fail(w, err)
+		return
+	}
+	api.JSON(w, http.StatusOK, out)
 }
 
 // change holds the fields of an edit. Nil keeps the current value.
@@ -110,6 +134,10 @@ type change struct {
 	WelcomeRu     *string `json:"welcome_ru"`
 	Menu          *string `json:"menu_text"`
 	Photo         *string `json:"photo_media"`
+	// DefaultPhoto takes the logo of the store, or an avatar with its initials.
+	DefaultPhoto bool `json:"default_photo"`
+	// Apply names saved items that Telegram must get again.
+	Apply []string `json:"apply"`
 }
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
@@ -132,12 +160,12 @@ func (c change) apply(t *Texts) ([]string, error) {
 		min, max   int
 		lines      bool
 	}{
-		{"name_uz", "name_uz", c.NameUz, &t.NameUz, 1, 64, false},
-		{"name_ru", "name_ru", c.NameRu, &t.NameRu, 0, 64, false},
-		{"short_uz", "short_uz", c.ShortUz, &t.ShortUz, 0, 120, true},
-		{"short_ru", "short_ru", c.ShortRu, &t.ShortRu, 0, 120, true},
-		{"description_uz", "description_uz", c.DescriptionUz, &t.DescriptionUz, 0, 512, true},
-		{"description_ru", "description_ru", c.DescriptionRu, &t.DescriptionRu, 0, 512, true},
+		{"name_uz", "name_uz", c.NameUz, &t.NameUz, 1, limitName, false},
+		{"name_ru", "name_ru", c.NameRu, &t.NameRu, 0, limitName, false},
+		{"short_uz", "short_uz", c.ShortUz, &t.ShortUz, 0, limitShort, true},
+		{"short_ru", "short_ru", c.ShortRu, &t.ShortRu, 0, limitShort, true},
+		{"description_uz", "description_uz", c.DescriptionUz, &t.DescriptionUz, 0, limitDescription, true},
+		{"description_ru", "description_ru", c.DescriptionRu, &t.DescriptionRu, 0, limitDescription, true},
 		{"welcome_uz", "", c.WelcomeUz, &t.WelcomeUz, 0, 1000, true},
 		{"welcome_ru", "", c.WelcomeRu, &t.WelcomeRu, 0, 1000, true},
 		{"menu_text", itemMenu, c.Menu, &t.Menu, 1, 32, false},
@@ -182,7 +210,7 @@ func (h handler) edit(w http.ResponseWriter, r *http.Request) {
 		if !h.Enabled() {
 			return ErrDisabled
 		}
-		return save(r.Context(), tx, user, org, shop, input)
+		return h.save(r.Context(), tx, user, org, shop, input)
 	})
 	var b *Bot
 	if err == nil {
@@ -195,7 +223,7 @@ func (h handler) edit(w http.ResponseWriter, r *http.Request) {
 	api.JSON(w, http.StatusOK, h.View(r.Context(), b))
 }
 
-func save(ctx context.Context, tx pgx.Tx, user, org, shop string, input change) error {
+func (s *Service) save(ctx context.Context, tx pgx.Tx, user, org, shop string, input change) error {
 	b, err := lock(ctx, tx, org, shop)
 	if err != nil {
 		return err
@@ -211,11 +239,36 @@ func save(ctx context.Context, tx pgx.Tx, user, org, shop string, input change) 
 	if *input.Expected != b.Version {
 		return &api.Error{Status: 409, Code: "STALE_BOT", Field: "expected_version"}
 	}
+	for _, item := range input.Apply {
+		if !resendable(b, item) {
+			return invalid("apply")
+		}
+		items = append(items, item)
+	}
+	d, err := s.readDefaults(ctx, tx, org, shop)
+	if err != nil {
+		return err
+	}
+	if input.DefaultPhoto {
+		if input.Photo != nil || d.PhotoKind == "" {
+			return invalid("default_photo")
+		}
+		b.Photo = d.Photo
+	}
 	t := b.Texts
-	if t == old {
+	fields := classify(b, old, d)
+	if input.DefaultPhoto {
+		items = append(items, itemPhoto)
+		fields = union(fields, fieldPhoto)
+	}
+	// The avatar shows the initials of the bot name.
+	if t.Photo == "" && initials(t.NameUz) != initials(old.NameUz) && slices.Contains(fields, fieldPhoto) {
+		items = append(items, itemPhoto)
+	}
+	if t == old && len(items) == 0 {
 		return nil
 	}
-	if t.Photo != old.Photo {
+	if t.Photo != old.Photo && !input.DefaultPhoto {
 		err := store.AttachMedia(ctx, tx, org, shop, user, []string{t.Photo})
 		if errors.Is(err, store.ErrMediaUnavailable) {
 			return invalid("photo_media")
@@ -224,9 +277,9 @@ func save(ctx context.Context, tx pgx.Tx, user, org, shop string, input change) 
 			return err
 		}
 	}
-	_, err = tx.Exec(ctx, `UPDATE tezroq.store_bots SET version=version+1,pending=$3,name_uz=$4,name_ru=$5,short_uz=$6,short_ru=$7,
- description_uz=$8,description_ru=$9,welcome_uz=$10,welcome_ru=$11,menu_text=$12,photo_media=nullif($13,'')::uuid
+	_, err = tx.Exec(ctx, `UPDATE tezroq.store_bots SET version=version+CASE WHEN $15 THEN 1 ELSE 0 END,pending=$3,name_uz=$4,name_ru=$5,short_uz=$6,short_ru=$7,
+ description_uz=$8,description_ru=$9,welcome_uz=$10,welcome_ru=$11,menu_text=$12,photo_media=nullif($13,'')::uuid,default_fields=$14
  WHERE organization_id=$1 AND store_id=$2`, org, shop, union(b.Pending, items...),
-		t.NameUz, t.NameRu, t.ShortUz, t.ShortRu, t.DescriptionUz, t.DescriptionRu, t.WelcomeUz, t.WelcomeRu, t.Menu, t.Photo)
+		t.NameUz, t.NameRu, t.ShortUz, t.ShortRu, t.DescriptionUz, t.DescriptionRu, t.WelcomeUz, t.WelcomeRu, t.Menu, t.Photo, fields, t != old || input.DefaultPhoto)
 	return err
 }

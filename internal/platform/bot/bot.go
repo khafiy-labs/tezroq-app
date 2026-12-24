@@ -43,6 +43,8 @@ type Service struct {
 	// Shared is the ID of the shared bot. No store can take it.
 	Shared int64
 	Media  store.Objects
+	// Chat tells buyers that they can write to the store through its bot.
+	Chat bool
 	// Transport replaces the network in tests.
 	Transport http.RoundTripper
 }
@@ -50,7 +52,9 @@ type Service struct {
 var (
 	ErrDisabled = &api.Error{Status: 503, Code: "BOTS_DISABLED"}
 	ErrNotFound = &api.Error{Status: 404, Code: "BOT_NOT_FOUND"}
-	errToken    = &api.Error{Status: 422, Code: "BOT_TOKEN_INVALID", Field: "token"}
+	// errInUse asks for a confirmation before the bot loses its old settings.
+	errInUse = &api.Error{Status: 409, Code: "BOT_IN_USE"}
+	errToken = &api.Error{Status: 422, Code: "BOT_TOKEN_INVALID", Field: "token"}
 )
 
 // Taken refuses a bot that another store or the platform uses.
@@ -62,7 +66,7 @@ func (e Taken) WriteError(w http.ResponseWriter) {
 	api.JSON(w, 409, map[string]any{"error": map[string]string{"code": e.Error()}, "store": e.Store})
 }
 
-const defaultMenu = "Do‘kon"
+const defaultMenu = "Do‘konni ochish"
 
 // Texts are the public texts that a seller can edit.
 type Texts struct {
@@ -91,6 +95,9 @@ type Bot struct {
 	SyncError string     `json:"sync_error"`
 	RetryAt   *time.Time `json:"retry_at"`
 	Pending   []string   `json:"pending"`
+	// DefaultFields hold a value from the store data. The others are custom.
+	DefaultFields []string  `json:"default_fields"`
+	Defaults      *Defaults `json:"defaults,omitempty"`
 
 	number    int64
 	org, shop string
@@ -136,15 +143,17 @@ func (s *Service) AppURL(id int64) string {
 	return s.Origin + path + "?bot=" + strconv.FormatInt(id, 10)
 }
 
+func (s *Service) hookURL(id string) string { return s.Origin + "/api/v1/webhooks/telegram/" + id }
+
 const columns = `organization_id::text,store_id::text,bot_id,username,token_cipher,has_main_app,version,
  name_uz,name_ru,short_uz,short_ru,description_uz,description_ru,welcome_uz,welcome_ru,menu_text,
- coalesce(photo_media::text,''),pending,synced_at,sync_error,retry_at`
+ coalesce(photo_media::text,''),pending,synced_at,sync_error,retry_at,default_fields`
 
 func scan(row pgx.Row) (*Bot, error) {
 	var b Bot
 	err := row.Scan(&b.org, &b.shop, &b.number, &b.Username, &b.sealed, &b.HasMainApp, &b.Version,
 		&b.NameUz, &b.NameRu, &b.ShortUz, &b.ShortRu, &b.DescriptionUz, &b.DescriptionRu, &b.WelcomeUz, &b.WelcomeRu, &b.Menu,
-		&b.Photo, &b.Pending, &b.SyncedAt, &b.SyncError, &b.RetryAt)
+		&b.Photo, &b.Pending, &b.SyncedAt, &b.SyncError, &b.RetryAt, &b.DefaultFields)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -216,6 +225,12 @@ func (s *Service) View(ctx context.Context, b *Bot) map[string]any {
 	if b.Photo != "" && s.Media != nil {
 		b.PhotoURL, _ = s.Media.URL(ctx, b.org+"/"+b.shop+"/"+b.Photo+".png")
 	}
+	if b.DefaultFields == nil {
+		b.DefaultFields = []string{}
+	}
+	if b.Defaults != nil {
+		b.Defaults.sign(ctx, s.Media, b.org, b.shop)
+	}
 	return map[string]any{"bot": b}
 }
 
@@ -223,7 +238,7 @@ func (s *Service) View(ctx context.Context, b *Bot) map[string]any {
 type Found struct {
 	token string
 	info  integrations.BotInfo
-	texts Texts
+	live  Live
 }
 
 var tokenPattern = regexp.MustCompile(`^[1-9][0-9]{0,15}:[A-Za-z0-9_-]{30,64}$`)
@@ -249,25 +264,9 @@ func (s *Service) Inspect(ctx context.Context, token string) (Found, error) {
 	if info.ID == s.Shared {
 		return Found{}, Taken{}
 	}
-	f := Found{token: token, info: info, texts: Texts{Menu: defaultMenu}}
-	for _, x := range []struct {
-		kind   integrations.BotText
-		uz, ru *string
-	}{
-		{integrations.BotName, &f.texts.NameUz, &f.texts.NameRu},
-		{integrations.BotShort, &f.texts.ShortUz, &f.texts.ShortRu},
-		{integrations.BotDescription, &f.texts.DescriptionUz, &f.texts.DescriptionRu},
-	} {
-		if *x.uz, err = c.Text(ctx, x.kind, ""); err != nil {
-			return Found{}, refusal(err)
-		}
-		if *x.ru, err = c.Text(ctx, x.kind, "ru"); err != nil {
-			return Found{}, refusal(err)
-		}
-		// Without a Russian text Telegram returns the common one.
-		if *x.ru == *x.uz {
-			*x.ru = ""
-		}
+	f := Found{token: token, info: info}
+	if f.live, err = readLive(ctx, c, info.ID); err != nil {
+		return Found{}, refusal(err)
 	}
 	return f, nil
 }
@@ -285,20 +284,37 @@ func refusal(err error) error {
 	return &api.Error{Status: 503, Code: "BOT_UNAVAILABLE"}
 }
 
+// Choice says what a new bot takes from the store data.
+type Choice struct {
+	Texts bool `json:"texts"`
+	Photo bool `json:"photo"`
+	// Confirm accepts that a bot in use loses its webhook, its menu button and
+	// the chosen parts.
+	Confirm bool `json:"confirm"`
+}
+
+// holder refuses a bot of another store. It reports whether this store has it.
+func holder(ctx context.Context, tx pgx.Tx, id int64, shop string) (bool, error) {
+	var owner, name *string
+	if err := tx.QueryRow(ctx, "SELECT shop::text,name FROM tezroq.platform_bot_store($1)", id).Scan(&owner, &name); err != nil {
+		return false, err
+	}
+	if owner != nil && *owner != shop {
+		return false, Taken{*name}
+	}
+	return owner != nil, nil
+}
+
 // Connect saves the bot of the store and returns the bot that it replaced, if
-// any. The caller must be an authenticated platform admin with the tenant
+// any. A new token of the same bot changes no texts, so it ignores choice. The caller must be an authenticated platform admin with the tenant
 // context of the store. Call Push and Release after the commit.
-func (s *Service) Connect(ctx context.Context, tx pgx.Tx, org, shop string, f Found) (*Bot, error) {
+func (s *Service) Connect(ctx context.Context, tx pgx.Tx, org, shop string, f Found, choice Choice) (*Bot, error) {
 	sealed, err := seal(s.Key, org, shop, f.info.ID, f.token)
 	if err != nil {
 		return nil, err
 	}
-	var holder, name *string
-	if err := tx.QueryRow(ctx, "SELECT shop::text,name FROM tezroq.platform_bot_store($1)", f.info.ID).Scan(&holder, &name); err != nil {
+	if _, err := holder(ctx, tx, f.info.ID, shop); err != nil {
 		return nil, err
-	}
-	if holder != nil && *holder != shop {
-		return nil, Taken{*name}
 	}
 	old, err := lock(ctx, tx, org, shop)
 	if err != nil {
@@ -311,17 +327,38 @@ func (s *Service) Connect(ctx context.Context, tx pgx.Tx, org, shop string, f Fo
 			org, shop, sealed, f.info.Username, f.info.HasMainApp, pending)
 		return nil, err
 	}
+	if f.live.used() && !choice.Confirm {
+		return nil, errInUse
+	}
 	if old != nil {
 		if err := remove(ctx, tx, org, shop); err != nil {
 			return nil, err
 		}
 	}
-	t := f.texts
+	t, pending, fields := f.live.Texts, []string{itemWebhook, itemMenu}, []string{fieldMenu}
+	t.Menu, t.Photo = defaultMenu, ""
+	if choice.Texts || choice.Photo {
+		d, err := s.readDefaults(ctx, tx, org, shop)
+		if err != nil {
+			return nil, err
+		}
+		if choice.Texts {
+			t, fields = d.Texts, slices.Clone(defaultFields)
+			t.WelcomeUz, t.WelcomeRu, t.Photo = "", "", ""
+			// Telegram does not say if Russian has its own text, so send all of them.
+			for _, x := range textItems {
+				pending = append(pending, x.name)
+			}
+		}
+		if choice.Photo && d.PhotoKind != "" {
+			t.Photo, pending, fields = d.Photo, append(pending, itemPhoto), append(fields, fieldPhoto)
+		}
+	}
 	_, err = tx.Exec(ctx, `INSERT INTO tezroq.store_bots(organization_id,store_id,bot_id,username,token_cipher,has_main_app,
- name_uz,name_ru,short_uz,short_ru,description_uz,description_ru,menu_text,pending)
- VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+ name_uz,name_ru,short_uz,short_ru,description_uz,description_ru,menu_text,photo_media,pending,default_fields)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,nullif($14,'')::uuid,$15,$16)`,
 		org, shop, f.info.ID, f.info.Username, sealed, f.info.HasMainApp,
-		t.NameUz, t.NameRu, t.ShortUz, t.ShortRu, t.DescriptionUz, t.DescriptionRu, t.Menu, []string{itemWebhook, itemMenu})
+		t.NameUz, t.NameRu, t.ShortUz, t.ShortRu, t.DescriptionUz, t.DescriptionRu, t.Menu, t.Photo, pending, fields)
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.Code == "23505" {
 		return nil, &api.Error{Status: 409, Code: "CONFLICT"}
@@ -404,9 +441,12 @@ func (s *Service) Push(ctx context.Context, org, shop string) (*Bot, error) {
 	var out *Bot
 	err := s.scoped(ctx, org, shop, func(tx pgx.Tx) error {
 		now, err := lock(ctx, tx, org, shop)
-		if err != nil || now == nil || now.number != b.number {
-			out = now
+		if err != nil {
 			return err
+		}
+		if now == nil || now.number != b.number {
+			out = now
+			return s.Describe(ctx, tx, out)
 		}
 		pending := slices.DeleteFunc(slices.Clone(now.Pending), func(item string) bool { return slices.Contains(sent, item) })
 		if now.Version != b.Version {
@@ -416,7 +456,10 @@ func (s *Service) Push(ctx context.Context, org, shop string) (*Bot, error) {
 		out, err = scan(tx.QueryRow(ctx, `UPDATE tezroq.store_bots SET pending=$3,sync_error=$4,retry_at=now()+$5::int*interval '1 second',
  username=$6,has_main_app=$7,synced_at=CASE WHEN $8 THEN now() ELSE synced_at END
  WHERE organization_id=$1 AND store_id=$2 RETURNING `+columns, org, shop, pending, code, retry, b.Username, b.HasMainApp, code != codeUnavailable && code != codeRevoked))
-		return err
+		if err != nil {
+			return err
+		}
+		return s.Describe(ctx, tx, out)
 	})
 	return out, err
 }
@@ -489,11 +532,15 @@ func (s *Service) deliverItem(ctx context.Context, c integrations.Bot, b *Bot, i
 	switch item {
 	case itemWebhook:
 		// Updates from before the first contact belong to the previous service.
-		return c.SetWebhook(ctx, s.Origin+"/api/v1/webhooks/telegram/"+b.ID, webhookSecret(s.Key, b.org, b.shop, b.number), b.SyncedAt == nil)
+		return c.SetWebhook(ctx, s.hookURL(b.ID), webhookSecret(s.Key, b.org, b.shop, b.number), b.SyncedAt == nil)
 	case itemMenu:
 		return c.SetMenu(ctx, b.Menu, s.AppURL(b.number))
 	case itemPhoto:
-		data, err := s.photo(ctx, b)
+		load := func() ([]byte, error) { return s.photo(ctx, b) }
+		if b.Photo == "" {
+			load = func() ([]byte, error) { return avatar(b.NameUz) }
+		}
+		data, err := load()
 		if err != nil {
 			return err
 		}

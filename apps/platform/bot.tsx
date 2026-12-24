@@ -6,12 +6,14 @@ import {
 	FormField,
 	StatusBadge,
 } from "@tezroq/ui/components";
+import { initials } from "@tezroq/ui/format";
 import { ApiError, request } from "@tezroq/ui/session";
 import { Notice, Skeleton } from "@tezroq/ui/states";
 import { type ReactNode, useRef, useState } from "react";
 import {
 	type Bot,
 	type BotAnswer,
+	type BotPreview,
 	dateTime,
 	failure,
 	send,
@@ -46,6 +48,11 @@ function botFailure(error: Error, t: Text) {
 			return t(
 				"Telegram so‘rovlarni vaqtincha chekladi. Bir necha daqiqadan keyin qayta urining",
 				"Telegram временно ограничил запросы. Повторите через несколько минут",
+			);
+		case "BOT_IN_USE":
+			return t(
+				"Bot sozlamalari shu orada o‘zgardi. Tokenni qayta kiriting va yana tekshiring",
+				"Настройки бота за это время изменились. Введите токен снова и проверьте ещё раз",
 			);
 		case "BOT_NOT_FOUND":
 			return t("Bot allaqachon uzilgan", "Бот уже отключён");
@@ -227,6 +234,7 @@ function TokenForm({
 	onCancel,
 }: {
 	id: string;
+	/** The button that connects the bot after the preview. */
 	submit: string;
 	onDone?: () => void;
 	onCancel?: () => void;
@@ -235,24 +243,78 @@ function TokenForm({
 	const [token, setToken] = useState("");
 	// The mutation cache keeps the variables of a mutation, so the token must not be one.
 	const secret = useRef("");
-	const connect = useBotChange(id, () => {
-		const body = { token: secret.current };
+	const forget = () => {
 		secret.current = "";
-		return send(`stores/${id}/bot`, "PUT", body);
+	};
+	const [choice, setChoice] = useState({
+		texts: false,
+		photo: false,
+		confirm: false,
 	});
+	const connect = useBotChange(id, () =>
+		send(`stores/${id}/bot`, "PUT", { token: secret.current, ...choice }),
+	);
+	const check = useMutation({
+		networkMode: "always",
+		mutationFn: () =>
+			request<BotPreview>(
+				`platform/stores/${encodeURIComponent(id)}/bot/preview`,
+				{
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ token: secret.current }),
+				},
+			),
+		onSuccess: (found) => {
+			if (found.connected) {
+				save();
+				return;
+			}
+			setChoice({
+				texts: !found.in_use,
+				photo: !found.in_use && !!found.defaults.photo,
+				confirm: false,
+			});
+		},
+		onError: forget,
+	});
+	const save = () =>
+		connect.mutate(undefined, {
+			onSuccess: onDone,
+			onError: () => check.reset(),
+			onSettled: forget,
+		});
+	const busy = check.isPending || connect.isPending;
+	const failed = check.error ?? connect.error;
 	const wrongToken =
-		connect.error instanceof ApiError &&
-		["BOT_TOKEN_INVALID", "BOT_TAKEN"].includes(connect.error.code ?? "");
+		failed instanceof ApiError &&
+		["BOT_TOKEN_INVALID", "BOT_TAKEN"].includes(failed.code ?? "");
+	if (check.data && !check.data.connected)
+		return (
+			<Review
+				found={check.data}
+				choice={choice}
+				onChoice={setChoice}
+				submit={submit}
+				busy={busy}
+				onConfirm={save}
+				onCancel={() => {
+					forget();
+					check.reset();
+				}}
+			/>
+		);
 	return (
 		<form
 			noValidate
 			className="grid gap-3"
 			onSubmit={(e) => {
 				e.preventDefault();
-				if (!token.trim() || connect.isPending) return;
+				if (!token.trim() || busy) return;
 				secret.current = token.trim();
 				setToken("");
-				connect.mutate(undefined, { onSuccess: onDone });
+				connect.reset();
+				check.mutate();
 			}}
 		>
 			<FormField
@@ -274,26 +336,182 @@ function TokenForm({
 					/>
 				)}
 			</FormField>
-			{connect.error && (
+			{failed && (
 				<p role="alert" className="m-0 type-small text-danger">
-					{botFailure(connect.error, t)}
+					{botFailure(failed, t)}
 				</p>
 			)}
 			<div className="flex flex-wrap gap-2">
-				<Button type="submit" disabled={!token.trim() || connect.isPending}>
-					{connect.isPending ? t("Ulanmoqda…", "Подключение…") : submit}
+				<Button type="submit" disabled={!token.trim() || busy}>
+					{busy
+						? t("Tekshirilmoqda…", "Проверка…")
+						: t("Botni tekshirish", "Проверить бота")}
 				</Button>
 				{onCancel && (
-					<Button
-						variant="secondary"
-						disabled={connect.isPending}
-						onClick={onCancel}
-					>
+					<Button variant="secondary" disabled={busy} onClick={onCancel}>
 						{t("Bekor qilish", "Отмена")}
 					</Button>
 				)}
 			</div>
 		</form>
+	);
+}
+
+type Choice = { texts: boolean; photo: boolean; confirm: boolean };
+
+/** Shows what Telegram has now and what the store data gives, before anything changes. */
+function Review({
+	found,
+	choice,
+	onChoice,
+	submit,
+	busy,
+	onConfirm,
+	onCancel,
+}: {
+	found: BotPreview;
+	choice: Choice;
+	onChoice: (choice: Choice) => void;
+	submit: string;
+	busy: boolean;
+	onConfirm: () => void;
+	onCancel: () => void;
+}) {
+	const { t } = useText();
+	const { current, defaults } = found;
+	const rows = [
+		[t("Nomi", "Имя"), "name_uz"],
+		[t("Nomi (ruscha)", "Имя (русское)"), "name_ru"],
+		[t("Qisqa tavsif", "Краткое описание"), "short_uz"],
+		[t("Qisqa tavsif (ruscha)", "Краткое описание (русское)"), "short_ru"],
+		[t("Tavsif", "Описание"), "description_uz"],
+		[t("Tavsif (ruscha)", "Описание (русское)"), "description_ru"],
+	] as const;
+	const option = (key: keyof Choice, text: string) => (
+		<label className="flex items-start gap-3">
+			<input
+				type="checkbox"
+				className="mt-0.5 size-5 shrink-0 accent-accent"
+				checked={choice[key]}
+				disabled={busy}
+				onChange={(e) => onChoice({ ...choice, [key]: e.target.checked })}
+			/>
+			<span>{text}</span>
+		</label>
+	);
+	return (
+		<div className="grid gap-4">
+			<strong className="type-body-strong">@{found.username}</strong>
+			{found.in_use && (
+				<Notice
+					tone="warning"
+					title={t("Bu bot oldin ishlatilgan", "Этот бот уже использовался")}
+				>
+					<span>
+						{found.has_webhook
+							? t(
+									"Bot hozir boshqa xizmatga ulangan. Ulash u yerdagi webhook’ni almashtiradi va u xizmat xabar olmay qoladi.",
+									"Бот сейчас подключён к другому сервису. Подключение заменит его webhook, и тот сервис перестанет получать сообщения.",
+								)
+							: t(
+									"Botda eski sozlamalar bor. Belgilanmagan matn va rasm o‘zgarmaydi.",
+									"У бота есть старые настройки. Тексты и фото без отметки не изменятся.",
+								)}
+					</span>
+				</Notice>
+			)}
+			<dl className="m-0 grid gap-3">
+				{rows
+					.filter(([, key]) => current[key] || defaults[key])
+					.map(([label, key]) => (
+						<div key={key} className="grid min-w-0 gap-0.5">
+							<dt className="type-small text-muted">{label}</dt>
+							<dd className="m-0 type-small wrap-anywhere">
+								{t("Hozir: ", "Сейчас: ")}
+								{current[key] || "—"}
+							</dd>
+							<dd className="m-0 wrap-anywhere">
+								{t("Do‘kondan: ", "Из магазина: ")}
+								{defaults[key] || "—"}
+							</dd>
+						</div>
+					))}
+				<div className="grid min-w-0 gap-1">
+					<dt className="type-small text-muted">{t("Rasm", "Фото")}</dt>
+					<dd className="m-0 type-small">
+						{current.has_photo
+							? t("Hozir: rasm bor", "Сейчас: фото есть")
+							: t("Hozir: rasm yo‘q", "Сейчас: фото нет")}
+					</dd>
+					<dd className="m-0 flex items-center gap-3">
+						{t("Do‘kondan: ", "Из магазина: ")}
+						{defaults.photo ? (
+							<span
+								aria-hidden="true"
+								className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-full bg-accent-soft font-semibold text-link"
+							>
+								{defaults.photo_url ? (
+									<img
+										src={defaults.photo_url}
+										alt=""
+										referrerPolicy="no-referrer"
+										className="size-full object-cover"
+									/>
+								) : (
+									initials(defaults.name_uz)
+								)}
+							</span>
+						) : (
+							"—"
+						)}
+						{defaults.photo === "logo" && t("logotip", "логотип")}
+						{defaults.photo === "initials" && t("bosh harflar", "инициалы")}
+					</dd>
+				</div>
+				<div className="grid min-w-0 gap-0.5">
+					<dt className="type-small text-muted">
+						{t("Menyu tugmasi", "Кнопка меню")}
+					</dt>
+					<dd className="m-0">{defaults.menu_text}</dd>
+				</div>
+			</dl>
+			<div className="grid gap-3">
+				{option(
+					"texts",
+					t(
+						"Nom va tavsiflarni do‘kon ma’lumotidan qo‘yish",
+						"Взять имя и описания из данных магазина",
+					),
+				)}
+				{defaults.photo &&
+					option(
+						"photo",
+						t(
+							"Rasmni do‘kon ma’lumotidan qo‘yish",
+							"Взять фото из данных магазина",
+						),
+					)}
+				{found.in_use &&
+					option(
+						"confirm",
+						t(
+							"Webhook, menyu tugmasi va belgilangan ma’lumotlar almashishiga roziman",
+							"Согласен, что webhook, кнопка меню и отмеченные данные заменятся",
+						),
+					)}
+			</div>
+			<div className="flex flex-wrap gap-2">
+				<Button
+					disabled={busy || (found.in_use && !choice.confirm)}
+					onClick={onConfirm}
+				>
+					{busy ? t("Ulanmoqda…", "Подключение…") : submit}
+				</Button>
+				<Button variant="secondary" disabled={busy} onClick={onCancel}>
+					{t("Orqaga", "Назад")}
+				</Button>
+			</div>
+		</div>
 	);
 }
 

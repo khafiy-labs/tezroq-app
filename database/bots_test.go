@@ -28,6 +28,9 @@ type fakeTelegram struct {
 	mu      sync.Mutex
 	secrets map[string]string
 	fail    map[string]int
+	// profile holds the answer of a getter by method and language.
+	profile map[string]string
+	calls   []string
 }
 
 func (f *fakeTelegram) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -37,6 +40,14 @@ func (f *fakeTelegram) RoundTrip(r *http.Request) (*http.Response, error) {
 	id, _, _ := strings.Cut(token, ":")
 	raw, _ := io.ReadAll(r.Body)
 	status, body := 200, `{"ok":true,"result":{}}`
+	f.calls = append(f.calls, method)
+	var in struct {
+		Language string `json:"language_code"`
+	}
+	_ = json.Unmarshal(raw, &in)
+	if answer := f.profile[method+in.Language]; answer != "" {
+		body = `{"ok":true,"result":` + answer + `}`
+	}
 	switch {
 	case f.fail[method] != 0:
 		status, body = f.fail[method], `{"ok":false}`
@@ -257,9 +268,114 @@ func checkBots(t *testing.T, p *pgxpool.Pool, url string) {
 		t.Fatalf("a removed bot answered: %d", w.Code)
 	}
 
+	checkBotDefaults(t, call, exec, telegram, router, platformA, edit)
+
 	var audited, leaked bool
 	if err := admin.QueryRow(ctx, `SELECT EXISTS(SELECT FROM tezroq.audit_log WHERE resource='store_bots' AND action='INSERT' AND store_id=$1),
  EXISTS(SELECT FROM tezroq.audit_log WHERE diff ? 'token_cipher')`, platShop).Scan(&audited, &leaked); err != nil || !audited || leaked {
 		t.Fatalf("audit %v, leaked %v: %v", audited, leaked, err)
 	}
+}
+
+func checkBotDefaults(t *testing.T, call func(cookie, method, path, body string, want int, contains ...string) string, exec func(string, ...any), telegram *fakeTelegram, router http.Handler, platform, edit string) {
+	const token = `{"token":"9104:ddddddddddddddddddddddddddddddddddd"`
+	const root, seller, staff = "bots-root", "bots-seller", "bots-staff"
+	delete(telegram.fail, "deleteWebhook")
+	count := func(method string) (n int) {
+		telegram.mu.Lock()
+		defer telegram.mu.Unlock()
+		for _, m := range telegram.calls {
+			if m == method {
+				n++
+			}
+		}
+		return n
+	}
+	name := "Chorsu savdo"
+	exec("UPDATE tezroq.stores SET name=$2 WHERE id=$1", platShop, name)
+
+	// A preview writes nothing, and only a platform admin gets it.
+	writes := count("setWebhook")
+	call(seller, "POST", platform+"/preview", token+`}`, 404)
+	call(root, "POST", "platform/stores/00000000-0000-4000-8000-0000000000ff/bot/preview", token+`}`, 404)
+	call(root, "POST", platform+"/preview", `{"token":"9102:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}`, 409, "BOT_TAKEN")
+	call(root, "POST", platform+"/preview", token+`}`, 200, `"in_use":false`, `"connected":false`, `"username":"bot_9104"`,
+		`"name_uz":"`+name+`"`, name+` — onlayn do‘kon.`, `"photo":"initials"`)
+	call(root, "GET", platform, "", 200, `"bot":null`)
+	if count("setWebhook") != writes {
+		t.Fatal("a preview changed the bot")
+	}
+
+	// A bot in use keeps its settings without a confirmation.
+	telegram.profile = map[string]string{"getWebhookInfo": `{"url":"https://old.example.org/hook"}`, "getMyName": `{"name":"Eski bot"}`,
+		"getMyDescription": `{"description":"Eski tavsif"}`, "getUserProfilePhotos": `{"total_count":1}`}
+	call(root, "POST", platform+"/preview", token+`}`, 200, `"in_use":true`, `"has_webhook":true`, `"has_photo":true`, "Eski tavsif")
+	call(root, "PUT", platform, token+`,"texts":true,"photo":true}`, 409, "BOT_IN_USE")
+	if count("setWebhook") != writes {
+		t.Fatal("a refused connection changed the bot")
+	}
+	call(root, "PUT", platform, token+`,"confirm":true}`, 200, `"name_uz":"Eski bot"`, `"description_uz":"Eski tavsif"`, `"default_fields":["menu_text"]`, `"pending":[]`)
+	if count("setMyProfilePhoto") != 0 {
+		t.Fatal("the old photo is lost")
+	}
+	call(root, "DELETE", platform, "", 200, `"cleaned":true`)
+
+	// The store data fills a new bot. One failed item stays and goes again alone.
+	telegram.profile = nil
+	telegram.fail["setMyProfilePhoto"] = 429
+	call(root, "PUT", platform, token+`,"texts":true,"photo":true}`, 200, `"name_uz":"`+name+`"`, `"pending":["photo"]`, "BOT_RATE_LIMITED",
+		`"default_fields":["name_uz","name_ru","short_uz","short_ru","description_uz","description_ru","menu_text","photo"]`, `"welcome_uz":""`)
+	delete(telegram.fail, "setMyProfilePhoto")
+	names := count("setMyName")
+	call(seller, "PATCH", edit, `{"expected_version":1}`, 200, `"pending":[]`, `"version":1`)
+	if count("setMyName") != names || count("setMyProfilePhoto") != 2 {
+		t.Fatal("a retry sent more than the failed item")
+	}
+
+	// A custom value survives a change of the store, and only a reset removes it.
+	call(seller, "PATCH", edit, `{"expected_version":1,"short_uz":"Meniki"}`, 200, `"version":2`,
+		`"default_fields":["name_uz","name_ru","short_ru","description_uz","description_ru","menu_text","photo"]`)
+	exec("UPDATE tezroq.stores SET name='Yangi nom' WHERE id=$1", platShop)
+	call(staff, "GET", edit, "", 200, `"name_uz":"`+name+`"`, `"short_uz":"Meniki"`, `"name_uz":"Yangi nom"`)
+	call(seller, "PATCH", edit, `{"expected_version":2,"name_uz":"Yangi nom","short_uz":"Yangi nom — onlayn do‘kon. Mahsulotlarni ko‘ring va buyurtma bering."}`, 200,
+		`"version":3`, `"menu_text","photo","name_uz","short_uz"]`)
+	if count("setMyProfilePhoto") != 3 {
+		t.Fatal("the avatar kept the old initials")
+	}
+	call(seller, "PATCH", edit, `{"expected_version":2,"default_photo":true}`, 409, "STALE_BOT")
+	call(seller, "PATCH", edit, `{"expected_version":3,"default_photo":true}`, 200, `"version":4`, `"pending":[]`)
+
+	// The comparison shows a change from BotFather. Only the named items go again.
+	telegram.profile = map[string]string{"getMyName": `{"name":"BotFather nomi"}`}
+	call(staff, "GET", edit+"/telegram", "", 403)
+	call(seller, "GET", "stores/"+platOther+"/bot/telegram", "", 404)
+	call(seller, "GET", edit+"/telegram", "", 200, `"BotFather nomi"`, `"differs":["webhook","menu","name_uz"`)
+	call(seller, "PATCH", edit, `{"expected_version":4,"apply":["photo_media"]}`, 422, "INVALID_BOT", "apply")
+	names = count("setMyName")
+	call(seller, "PATCH", edit, `{"expected_version":4,"apply":["name_uz"]}`, 200, `"version":4`, `"pending":[]`)
+	if count("setMyName") != names+1 {
+		t.Fatal("the name did not go again")
+	}
+
+	// Two edits of one version: one wins and the other sees the conflict.
+	codes := make(chan int, 2)
+	for _, text := range []string{"Bir", "Ikki"} {
+		go func() {
+			req := httptest.NewRequest("PATCH", "/api/v1/"+edit, strings.NewReader(`{"expected_version":4,"short_uz":"`+text+`"}`))
+			req.Header.Set("Origin", platOrigin)
+			req.Header.Set("Content-Type", "application/json")
+			req.AddCookie(&http.Cookie{Name: "__Host-session", Value: seller})
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			codes <- w.Code
+		}()
+	}
+	if a, b := <-codes, <-codes; a+b != 200+409 {
+		t.Fatalf("parallel edits: %d %d", a, b)
+	}
+	telegram.fail["getMyName"] = 401
+	call(seller, "GET", edit+"/telegram", "", 409, "BOT_TOKEN_REVOKED")
+	delete(telegram.fail, "getMyName")
+	call(root, "DELETE", platform, "", 200)
+	call(seller, "GET", edit+"/telegram", "", 404, "BOT_NOT_FOUND")
 }

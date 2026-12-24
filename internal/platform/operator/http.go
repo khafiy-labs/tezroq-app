@@ -53,6 +53,7 @@ func Register(r chi.Router, stores store.Handler, admin string, bots *bot.Servic
 		r.Delete("/access", h.close)
 		r.Get("/stores/{id}/bot", h.bot)
 		r.Put("/stores/{id}/bot", h.connect)
+		r.Post("/stores/{id}/bot/preview", h.preview)
 		r.Post("/stores/{id}/bot/sync", h.sync)
 		r.Delete("/stores/{id}/bot", h.disconnect)
 	})

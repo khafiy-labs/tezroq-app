@@ -14,10 +14,10 @@ func TestGreeting(t *testing.T) {
 		{bot.Texts{WelcomeUz: "Salom", WelcomeRu: "Привет"}, "ru", "Привет", "Открыть магазин"},
 		{bot.Texts{WelcomeUz: "Salom"}, "ru-RU", "Salom", "Открыть магазин"},
 		{bot.Texts{WelcomeUz: "Salom", WelcomeRu: "Привет"}, "en", "Salom", "Do‘konni ochish"},
-		{bot.Texts{}, "", "Assalomu alaykum! Atlas do‘koniga xush kelibsiz.", "Do‘konni ochish"},
-		{bot.Texts{}, "ru", "Здравствуйте! Добро пожаловать в магазин «Atlas».", "Открыть магазин"},
+		{bot.Texts{}, "", bot.Greeting("Atlas", false, true), "Do‘konni ochish"},
+		{bot.Texts{}, "ru", bot.Greeting("Atlas", true, true), "Открыть магазин"},
 	} {
-		if text, button := greeting(tc.texts, "Atlas", tc.language); text != tc.text || button != tc.button {
+		if text, button := greeting(tc.texts, "Atlas", tc.language, true); text != tc.text || button != tc.button {
 			t.Errorf("%+v: %q %q", tc, text, button)
 		}
 	}

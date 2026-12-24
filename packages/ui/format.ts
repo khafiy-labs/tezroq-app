@@ -73,3 +73,13 @@ export function formatSize(bytes: number, locale: Locale = "uz") {
 	const tenths = Math.ceil((bytes * 10) / megabyte);
 	return `${formatQuantity(`${Math.floor(tenths / 10)}.${tenths % 10}`)}${NBSP}${names[1]}`;
 }
+
+/** The first letters of at most two words, for a store without a logo. */
+export const initials = (name: string) =>
+	name
+		.trim()
+		.split(/\s+/)
+		.filter(Boolean)
+		.slice(0, 2)
+		.map((word) => [...word][0].toUpperCase())
+		.join("") || "?";

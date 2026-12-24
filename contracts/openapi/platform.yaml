@@ -151,6 +151,41 @@ components:
         sync_error: {type: string, enum: ['', BOT_TOKEN_REVOKED, BOT_RATE_LIMITED, BOT_REJECTED, BOT_UNAVAILABLE]}
         retry_at: {type: [string, 'null'], format: date-time}
         pending: {type: array, items: {type: string}, description: Items that Telegram does not have yet}
+        default_fields: {type: array, items: {type: string, enum: [name_uz, name_ru, short_uz, short_ru, description_uz, description_ru, menu_text, photo]}, description: Fields with a value from the store data. The others are custom}
+        defaults: {$ref: '#/components/schemas/Defaults'}
+    Defaults:
+      type: object
+      description: What the store data gives now. It never replaces a saved value by itself
+      required: [name_uz, menu_text, welcome_uz, welcome_ru, photo, photo_url]
+      properties:
+        name_uz: {type: string, description: 'Name of the store, cut to 64 characters'}
+        name_ru: {type: string}
+        short_uz: {type: string, description: 'Description of the store, cut at a full sentence'}
+        short_ru: {type: string}
+        description_uz: {type: string}
+        description_ru: {type: string}
+        welcome_uz: {type: string, description: Answer to /start while the own text is empty}
+        welcome_ru: {type: string}
+        menu_text: {type: string, example: Do‘konni ochish}
+        photo: {type: string, enum: [logo, initials, ''], description: Empty when the logo is an outside address}
+        photo_media: {type: string}
+        photo_url: {type: string, description: Valid for five minutes}
+    Live:
+      type: object
+      description: What Telegram has now
+      required: [name_uz, menu_text, has_photo]
+      properties:
+        name_uz: {type: string}
+        name_ru: {type: string, description: Empty when it equals the common text}
+        short_uz: {type: string}
+        short_ru: {type: string}
+        description_uz: {type: string}
+        description_ru: {type: string}
+        welcome_uz: {type: string, description: Always empty. Telegram does not have it}
+        welcome_ru: {type: string}
+        menu_text: {type: string}
+        photo_media: {type: string, description: Always empty}
+        has_photo: {type: boolean, description: Also true when Telegram does not say it}
   responses:
     Bot:
       description: Bot of the store. Null without a bot
@@ -305,11 +340,14 @@ paths:
     put:
       operationId: connectStoreBot
       summary: Connect a bot or replace the current one
-      description: It replaces the webhook of the bot. If Telegram refuses a part, the response is 200 with pending and sync_error.
+      description: >
+        It replaces the webhook and the menu button of the bot. A bot that worked before needs confirm.
+        Without texts or photo, the bot keeps its own. A new token of the same bot ignores these three fields.
+        If Telegram refuses a part, the response is 200 with pending and sync_error.
       parameters: [{$ref: '#/components/parameters/Origin'}]
       requestBody:
         required: true
-        content: {application/json: {schema: {type: object, additionalProperties: false, required: [token], properties: {token: {type: string, writeOnly: true}}}}}
+        content: {application/json: {schema: {type: object, additionalProperties: false, required: [token], properties: {token: {type: string, writeOnly: true}, texts: {type: boolean, default: false, description: Take the names and descriptions from the store data}, photo: {type: boolean, default: false, description: Take the photo from the store data}, confirm: {type: boolean, default: false, description: Replace the settings of a bot that worked before}}}}}
       responses:
         '200': {$ref: '#/components/responses/Bot'}
         '400': {description: INVALID_JSON}
@@ -317,7 +355,7 @@ paths:
         '403': {$ref: '#/components/responses/Origin'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
-          description: BOT_TAKEN
+          description: BOT_TAKEN, or BOT_IN_USE without confirm
           content:
             application/json:
               schema:
@@ -345,6 +383,37 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Origin'}
         '404': {$ref: '#/components/responses/NotFound'}
+  /stores/{id}/bot/preview:
+    post:
+      operationId: previewStoreBot
+      summary: Show what a connection replaces and what the store data gives. It changes nothing
+      parameters: [{$ref: '#/components/parameters/ID'}, {$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, additionalProperties: false, required: [token], properties: {token: {type: string, writeOnly: true}}}}}
+      responses:
+        '200':
+          description: The bot of the token
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [username, connected, in_use, has_webhook, current, defaults]
+                properties:
+                  username: {type: string, example: atlas_bot}
+                  connected: {type: boolean, description: This store already has the bot}
+                  in_use: {type: boolean, description: 'The bot has a webhook, a menu button, a description or a photo'}
+                  has_webhook: {type: boolean}
+                  current: {$ref: '#/components/schemas/Live'}
+                  defaults: {$ref: '#/components/schemas/Defaults'}
+        '400': {description: INVALID_JSON}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Origin'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {description: BOT_TAKEN}
+        '422': {description: BOT_TOKEN_INVALID}
+        '429': {description: BOT_RATE_LIMITED}
+        '503': {description: BOTS_DISABLED or BOT_UNAVAILABLE}
   /stores/{id}/bot/sync:
     post:
       operationId: syncStoreBot
