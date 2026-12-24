@@ -284,6 +284,25 @@ async function drag(page: Page, x: number, y: number) {
 	await page.waitForTimeout(200);
 	await page.mouse.up();
 }
+/** The same with a finger. */
+async function swipe(page: Page, x: number, y: number) {
+	const box = await sheet(page).locator("canvas").boundingBox();
+	if (!box) throw new Error("no map");
+	const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+	const cdp = await page.context().newCDPSession(page);
+	const touch = (type: "touchStart" | "touchMove", part: number) =>
+		cdp.send("Input.dispatchTouchEvent", {
+			type,
+			touchPoints: [{ x: from.x + x * part, y: from.y + y * part }],
+		});
+	await touch("touchStart", 0);
+	for (const part of [0.2, 0.4, 0.6, 0.8, 1]) await touch("touchMove", part);
+	await page.waitForTimeout(200);
+	await cdp.send("Input.dispatchTouchEvent", {
+		type: "touchEnd",
+		touchPoints: [],
+	});
+}
 async function zoomIn(page: Page, times: number) {
 	for (let i = 0; i < times; i++) {
 		await button(page, "Kattalashtirish").click();
@@ -463,7 +482,7 @@ test("a refusal is explained once and the pin works by hand", async ({
 	await button(page, "Sozlamalarni ochish").click();
 	expect(await gps(page)).toContain("settings");
 	// The country is only a camera: a far map cannot be confirmed.
-	await drag(page, 0, 40);
+	await swipe(page, 0, 40);
 	await expect(confirm(page)).toBeDisabled();
 	await expect(sheet(page)).toContainText("kattalashtirib");
 	await zoomIn(page, 11);
