@@ -7,6 +7,10 @@ export type TrendDay = {
 	sales_minor?: string;
 	receipts_minor?: string;
 	orders?: string;
+	inquiries?: string;
+	order_value_minor?: string;
+	payment_count?: string;
+	net_receipts_minor?: string;
 };
 type Metric = "sales_minor" | "receipts_minor" | "orders";
 const names: Record<Metric, [string, string]> = {

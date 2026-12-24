@@ -386,6 +386,10 @@ paths:
                         sales_minor: {type: string, description: 'Recognized handovers, in minor units'}
                         receipts_minor: {type: string, description: 'Gross receipts, in minor units'}
                         orders: {type: string, description: Count of newly created orders}
+                        inquiries: {type: string, description: Count of distinct inquiries, not quote revisions}
+                        order_value_minor: {type: string, description: Frozen value of newly created orders}
+                        payment_count: {type: string, description: Count of actual confirmed receipts}
+                        net_receipts_minor: {type: string, description: Actual receipts less executed refunds including reversals}
                   trend_before:
                     type: array
                     description: The 30 days before trend, with the same order, fields and permissions.
@@ -398,6 +402,22 @@ paths:
                         sales_minor: {type: string, description: 'Recognized handovers, in minor units'}
                         receipts_minor: {type: string, description: 'Gross receipts, in minor units'}
                         orders: {type: string, description: Count of newly created orders}
+                        inquiries: {type: string, description: Count of distinct inquiries, not quote revisions}
+                        order_value_minor: {type: string, description: Frozen value of newly created orders}
+                        payment_count: {type: string, description: Count of actual confirmed receipts}
+                        net_receipts_minor: {type: string, description: Actual receipts less executed refunds including reversals}
+                  work:
+                    type: array
+                    description: Role-scoped open work, ten rows per kind with total count. Independent from new-sales availability and menu visibility.
+                    items:
+                      type: object
+                      required: [kind, id, order_id, due, count]
+                      properties:
+                        kind: {type: string, enum: [receipt, retry, confirm, hold_overdue, prepare, production_review, pickup, pickup_overdue, delivery, finish, uncertain, refund, return_stock, cash_settle, inquiry, chat, courier]}
+                        id: {type: string}
+                        order_id: {type: string, description: Authorized order reference, empty for a conversation or courier-only task}
+                        due: {type: string, format: date-time, description: Deadline when known, otherwise the task time}
+                        count: {type: integer, description: Full count of this kind within the authorized scope}
                   actions:
                     type: object
                     description: Permissions of the member with their scope. The API rechecks on use.

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -600,6 +601,112 @@ func checkSalesPolicy(t *testing.T, dsn string) {
 	if !returned {
 		t.Fatal("failed delivery recorded income or customer handover")
 	}
+
+	// A26: independent counters: +10 inquiries, +3 orders, +2 payments.
+	// The existing store has historical orders; compare same-day deltas.
+	dash := func(c caller) map[string]any {
+		var v map[string]any
+		must(json.Unmarshal([]byte(expect(c, "GET", seat+"/dashboard", "", "", 200)), &v))
+		return v
+	}
+	today := func() map[string]any { return dash(owner)["trend"].([]any)[0].(map[string]any) }
+	base := today()
+	for i := 0; i < 9; i++ {
+		exec(`INSERT INTO tezroq.quotes(organization_id,store_id,warehouse_id,contact,request,actor_id) VALUES($1,$2,$3,'fixture','request',$4)`, org, shop, warehouse, users["owner"])
+	}
+	var conv, inquiry string
+	must(admin.QueryRow(ctx, `INSERT INTO tezroq.chat_conversations(organization_id,store_id,telegram_id,telegram_name,last_seq,unread) VALUES($1,$2,'7401','fixture',1,1) RETURNING id::text`, org, shop).Scan(&conv))
+	must(admin.QueryRow(ctx, `INSERT INTO tezroq.chat_messages(organization_id,store_id,conversation_id,seq,direction,bot_id,telegram_id,body,status,inquiry_key,inquiry_hash,inquiry_cart) VALUES($1,$2,$3,1,'in',1,'7401','fixture inquiry','received','dashboard-inquiry',decode(repeat('ab',32),'hex'),'[]') RETURNING id::text`, org, shop, conv).Scan(&inquiry))
+	exec(`INSERT INTO tezroq.quotes(organization_id,store_id,warehouse_id,contact,request,actor_id,inquiry_id,buyer_telegram) VALUES($1,$2,$3,'fixture','same inquiry',$4,$5,'7401')`, org, shop, warehouse, users["owner"], inquiry)
+	ids := []string{}
+	for i := 0; i < 3; i++ {
+		ids = append(ids, place(fmt.Sprintf("work-counter-%d", i), options(shop, "cash", "delivery")+delivery))
+	}
+	for i := 0; i < 2; i++ {
+		expect(owner, "POST", seat+"/orders/"+ids[i]+"/payments", fmt.Sprintf("work-pay-%d", i), fmt.Sprintf(`{"amount_minor":"45000000","currency":"UZS","method":"cash","reference":"work-cash-%d","confirmed":true}`, i), 201)
+	}
+	after := today()
+	diff := func(key string, want int64) {
+		old, e := strconv.ParseInt(base[key].(string), 10, 64)
+		must(e)
+		now, e := strconv.ParseInt(after[key].(string), 10, 64)
+		must(e)
+		if now-old != want {
+			t.Fatalf("dashboard %s increased %d want %d", key, now-old, want)
+		}
+	}
+	diff("inquiries", 10)
+	diff("orders", 3)
+	diff("order_value_minor", 135000000)
+	diff("payment_count", 2)
+	diff("net_receipts_minor", 90000000)
+	var report map[string]any
+	must(json.Unmarshal([]byte(expect(owner, "GET", seat+"/reports/sales?day="+after["day"].(string), "", "", 200)), &report))
+	for _, k := range []string{"inquiries", "orders", "payment_count", "order_value_minor"} {
+		if fmt.Sprint(report[k]) != after[k] {
+			t.Fatalf("report %s=%v differs from dashboard %v", k, report[k], after[k])
+		}
+	}
+	gross, e := strconv.ParseInt(report["receipts_minor"].(string), 10, 64)
+	must(e)
+	refunded, e := strconv.ParseInt(report["refunds_minor"].(string), 10, 64)
+	must(e)
+	if strconv.FormatInt(gross-refunded, 10) != after["net_receipts_minor"] {
+		t.Fatal("net receipt report differs")
+	}
+	work := dash(owner)["work"].([]any)
+	found := map[string]bool{}
+	for _, raw := range work {
+		row := raw.(map[string]any)
+		if row["kind"] == "confirm" {
+			found[row["order_id"].(string)] = true
+		}
+	}
+	if !found[ids[0]] || !found[ids[1]] || !found[ids[2]] {
+		t.Fatal("COD orders ready for confirmation missing from work queue")
+	}
+	// A synthetic second branch keeps all money and inventory facts unchanged.
+	// The dashboard must not expose this order to the first-branch seller.
+	const secondBranch = "d0000000-0000-4000-8000-0000000e4009"
+	exec(`INSERT INTO tezroq.branches(organization_id,store_id,id,name) VALUES($1,$2,$3,'Second branch fixture')`, org, shop, secondBranch)
+	exec(`UPDATE tezroq.orders SET branch_id=$2 WHERE id=$1`, ids[2], secondBranch)
+	exec(`UPDATE tezroq.reservations SET expires_at=clock_timestamp()-interval '1 minute' WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, ids[1])
+	// D21/B11: no new sales and no active transfer method must not hide
+	// open duties. Existing payment method and order snapshots are untouched.
+	exec(`UPDATE tezroq.payment_methods SET enabled=false WHERE store_id=$1 AND method='transfer'`, shop)
+	exec(`INSERT INTO tezroq.sales_states(organization_id,store_id,version,state,actor_id) SELECT $1,$2,COALESCE(max(version),0)+1,'paused',$3 FROM tezroq.sales_states WHERE organization_id=$1 AND store_id=$2`, org, shop, users["owner"])
+	pausedWork := dash(owner)["work"].([]any)
+	var held, payable bool
+	for _, raw := range pausedWork {
+		row := raw.(map[string]any)
+		held = held || row["kind"] == "hold_overdue" && row["order_id"] == ids[1]
+		payable = payable || row["kind"] == "confirm" && row["order_id"] == ids[0]
+	}
+	if !held || !payable {
+		t.Fatalf("paused store lost open duties: overdue %v, confirmation %v", held, payable)
+	}
+	exec(`INSERT INTO tezroq.member_scopes(organization_id,store_id,user_id,branch_id) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`, org, shop, users["seller"], branch)
+	restricted := dash(seller)
+	if restricted["orders"] != false || restricted["finance"] != false || len(restricted["trend"].([]any)) != 0 {
+		t.Fatal("restricted role gained store totals")
+	}
+	seen := false
+	for _, raw := range restricted["work"].([]any) {
+		row := raw.(map[string]any)
+		if row["order_id"] == ids[0] {
+			seen = true
+		}
+		if row["order_id"] == ids[2] {
+			t.Fatal("restricted seller saw another branch")
+		}
+		if row["kind"] == "cash_settle" || row["kind"] == "refund" || row["kind"] == "receipt" {
+			t.Fatal("seller got finance work")
+		}
+	}
+	if !seen {
+		t.Fatal("own-branch seller missing order task")
+	}
+	expect(stranger, "GET", seat+"/dashboard", "", "", 404)
 
 }
 
