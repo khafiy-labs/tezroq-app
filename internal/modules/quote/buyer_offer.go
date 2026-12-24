@@ -62,6 +62,7 @@ type OfferLine struct {
 	Track        bool     `json:"tracks_stock"`
 }
 type Agreement struct {
+	RequestedDate   string           `json:"requested_date,omitempty"`
 	Lines           []OfferLine      `json:"lines"`
 	Fulfillment     string           `json:"fulfillment"`
 	Address         string           `json:"address"`
@@ -262,9 +263,9 @@ func (s Service) SendOffer(ctx context.Context, tx pgx.Tx, inquiry string, d Off
 	if err = s.offers(ctx, tx); err != nil {
 		return out, err
 	}
-	var telegram, text string
+	var telegram, text, requestedDate string
 	var linked *string
-	err = tx.QueryRow(ctx, `SELECT telegram_id,body,order_id::text FROM tezroq.chat_messages WHERE organization_id=$1 AND store_id=$2 AND id::text=$3 AND inquiry_key IS NOT NULL`, s.Organization, s.Store, inquiry).Scan(&telegram, &text, &linked)
+	err = tx.QueryRow(ctx, `SELECT telegram_id,body,order_id::text,coalesce(inquiry_requested_date::text,'') FROM tezroq.chat_messages WHERE organization_id=$1 AND store_id=$2 AND id::text=$3 AND inquiry_key IS NOT NULL`, s.Organization, s.Store, inquiry).Scan(&telegram, &text, &linked, &requestedDate)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, ErrNotFound
 	}
@@ -298,6 +299,7 @@ func (s Service) SendOffer(ctx context.Context, tx pgx.Tx, inquiry string, d Off
 	if err != nil {
 		return out, err
 	}
+	a.RequestedDate = requestedDate
 	raw, err := json.Marshal(a)
 	if err != nil {
 		return out, err
@@ -390,6 +392,7 @@ func AcceptBuyer(ctx context.Context, tx pgx.Tx, shop store.Shop, session login.
 	if err != nil {
 		return "", ErrStale
 	}
+	current.RequestedDate = a.RequestedDate
 	oldRaw, _ := json.Marshal(a)
 	newRaw, _ := json.Marshal(current)
 	if !bytes.Equal(oldRaw, newRaw) && !reflect.DeepEqual(a, current) {

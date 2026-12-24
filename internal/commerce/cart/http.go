@@ -21,6 +21,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/location"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
+	"github.com/khafiy-labs/tezroq-app/internal/modules/quote"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
@@ -55,6 +56,10 @@ func failure(r *http.Request, status int, err error) error {
 		return problem(r, 409, "PAYMENT_METHOD_UNAVAILABLE")
 	case errors.Is(err, errFulfillmentOption):
 		return problem(r, 409, "FULFILLMENT_UNAVAILABLE")
+	case errors.Is(err, quote.ErrReadyDate):
+		return problem(r, 409, "AGREED_DATE_PASSED")
+	case errors.Is(err, quote.ErrProductionNotReady):
+		return problem(r, 409, "PRODUCTION_NOT_READY")
 	case errors.Is(err, errOfferChanged):
 		return problem(r, 409, "SALES_TERMS_CHANGED")
 	case errors.Is(err, ErrConfig), errors.Is(err, ErrConflict), errors.Is(err, inventory.ErrConflict), errors.Is(err, inventory.ErrCapacity), errors.Is(err, inventory.ErrStock), errors.Is(err, pricing.ErrPriceChanged):

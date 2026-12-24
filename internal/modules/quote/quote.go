@@ -299,16 +299,22 @@ func (s Service) Get(ctx context.Context, tx pgx.Tx, id string) (Quote, error) {
 // Scheduled orders without a quote also enter production on confirmation.
 func Convert(ctx context.Context, tx pgx.Tx, org, shop, order string) error {
 	_, err := tx.Exec(ctx, `WITH q AS (
- UPDATE tezroq.quotes SET status='converted' WHERE organization_id=$1 AND store_id=$2 AND order_id=$3 AND status='accepted'
- RETURNING organization_id,store_id,order_id)
+ UPDATE tezroq.quotes q SET status='converted' FROM tezroq.orders o
+ WHERE (o.organization_id,o.store_id,o.id)=(q.organization_id,q.store_id,q.order_id)
+ AND q.organization_id=$1 AND q.store_id=$2 AND q.order_id=$3 AND q.status='accepted' AND o.status='confirmed'
+ RETURNING q.organization_id,q.store_id,q.order_id), tasks AS (
  INSERT INTO tezroq.production_tasks(organization_id,store_id,order_id) SELECT * FROM q
  UNION ALL
  SELECT o.organization_id,o.store_id,o.id FROM tezroq.orders o
  JOIN tezroq.reservations r ON (r.organization_id,r.store_id,r.id)=(o.organization_id,o.store_id,o.reservation_id)
  WHERE o.organization_id=$1 AND o.store_id=$2 AND o.id=$3 AND o.status='confirmed'
  AND r.slot_id IS NOT NULL AND r.status='confirmed'
- AND NOT EXISTS (SELECT FROM tezroq.quotes WHERE order_id=o.id)
- ON CONFLICT DO NOTHING`, org, shop, order)
+ AND NOT EXISTS (SELECT FROM tezroq.quotes q WHERE (q.organization_id,q.store_id,q.order_id)=(o.organization_id,o.store_id,o.id))
+ ON CONFLICT DO NOTHING RETURNING organization_id,store_id,id,order_id,version,status,updated_at)
+ INSERT INTO tezroq.production_task_history(organization_id,store_id,task_id,version,status,actor_id,reason,created_at)
+ SELECT t.organization_id,t.store_id,t.id,t.version,t.status,
+ (SELECT h.actor_id FROM tezroq.order_history h WHERE (h.organization_id,h.store_id,h.order_id)=(t.organization_id,t.store_id,t.order_id) AND h.status='confirmed' ORDER BY h.version DESC LIMIT 1),
+ 'order_confirmed',t.updated_at FROM tasks t`, org, shop, order)
 	return err
 }
 
@@ -322,14 +328,21 @@ func (s Service) Production(ctx context.Context, tx pgx.Tx, task string, expecte
 	if err := store.Scope(ctx, tx, s.Actor, s.Organization, s.Store); err != nil {
 		return err
 	}
-	var from, branch string
+	var order, orderStatus, from, branch string
 	var version int
-	err := tx.QueryRow(ctx, `SELECT t.status,t.version,o.branch_id::text FROM tezroq.production_tasks t
- JOIN tezroq.orders o ON (o.organization_id,o.store_id,o.id)=(t.organization_id,t.store_id,t.order_id)
- WHERE t.organization_id=$1 AND t.store_id=$2 AND t.id=$3 FOR UPDATE OF t`, s.Organization, s.Store, task).Scan(&from, &version, &branch)
+	err := tx.QueryRow(ctx, `SELECT order_id::text FROM tezroq.production_tasks WHERE organization_id=$1 AND store_id=$2 AND id=$3`, s.Organization, s.Store, task).Scan(&order)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
+	if err != nil {
+		return err
+	}
+	// Order first, then task: cancellation, refund and task motion use one lock order.
+	err = tx.QueryRow(ctx, `SELECT status,branch_id::text FROM tezroq.orders WHERE organization_id=$1 AND store_id=$2 AND id=$3 FOR UPDATE`, s.Organization, s.Store, order).Scan(&orderStatus, &branch)
+	if err != nil {
+		return err
+	}
+	err = tx.QueryRow(ctx, `SELECT status,version FROM tezroq.production_tasks WHERE organization_id=$1 AND store_id=$2 AND id=$3 FOR UPDATE`, s.Organization, s.Store, task).Scan(&from, &version)
 	if err != nil {
 		return err
 	}
@@ -339,6 +352,23 @@ func (s Service) Production(ctx context.Context, tx pgx.Tx, task string, expecte
 	}
 	if !m.Can(access.OrderUpdate, access.Target{BranchID: branch}) {
 		return ErrDenied
+	}
+	if orderStatus != "confirmed" && orderStatus != "processing" {
+		return ErrStale
+	}
+	reason = strings.TrimSpace(reason)
+	if len(reason) > 500 {
+		return ErrInvalid
+	}
+	if expected+1 == version && from == to {
+		var replay bool
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM tezroq.production_task_history WHERE organization_id=$1 AND store_id=$2 AND task_id=$3 AND version=$4 AND actor_id=$5 AND status=$6 AND coalesce(reason,'')=$7)`, s.Organization, s.Store, task, version, s.Actor, to, reason).Scan(&replay)
+		if err != nil {
+			return err
+		}
+		if replay {
+			return nil
+		}
 	}
 	allowed := false
 	for _, next := range strings.Split(steps[from], "|") {
@@ -350,8 +380,11 @@ func (s Service) Production(ctx context.Context, tx pgx.Tx, task string, expecte
 	if version != expected {
 		return ErrStale
 	}
-	_, err = tx.Exec(ctx, `UPDATE tezroq.production_tasks SET status=$4,version=version+1,reason=nullif($5,''),updated_at=clock_timestamp()
- WHERE organization_id=$1 AND store_id=$2 AND id=$3`, s.Organization, s.Store, task, to, reason)
+	_, err = tx.Exec(ctx, `WITH changed AS (
+ UPDATE tezroq.production_tasks SET status=$4,version=version+1,reason=nullif($5,''),updated_at=clock_timestamp()
+ WHERE organization_id=$1 AND store_id=$2 AND id=$3 RETURNING organization_id,store_id,id,version,status,reason,updated_at)
+ INSERT INTO tezroq.production_task_history(organization_id,store_id,task_id,version,status,actor_id,reason,created_at)
+ SELECT organization_id,store_id,id,version,status,$6,reason,updated_at FROM changed`, s.Organization, s.Store, task, to, reason, s.Actor)
 	return err
 }
 

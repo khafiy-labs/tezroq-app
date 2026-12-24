@@ -231,11 +231,29 @@ export function BuyerQuoteInbox({
 								· {a.address}
 							</p>
 							<p className="m-0">
-								{say("Tayyor bo‘lish vaqti", "Готовность")}: {date(a.ready_at)}
+								{say(
+									"Kelishilgan tayyor bo‘lish vaqti",
+									"Согласованный срок готовности",
+								)}
+								: {date(a.ready_at)}
 								{a.slot_id
 									? ` · ${say("kalendar joyi", "мест в календаре")}: ${a.slot_units ?? 1}`
 									: ""}
 							</p>
+							{a.requested_date && (
+								<p className="m-0 text-muted">
+									{say("Siz so‘ragan sana", "Ваша желаемая дата")}:{" "}
+									{a.requested_date.split("-").reverse().join(".")}
+								</p>
+							)}
+							{!a.slot_id && (
+								<p className="m-0 text-muted">
+									{say(
+										"Muddat sotuvchi bilan kelishilgan, kalendar orqali avtomatik band qilinmagan.",
+										"Срок согласован с продавцом, автоматической брони в календаре нет.",
+									)}
+								</p>
+							)}
 							<p className="m-0">
 								{say("To‘lov", "Оплата")}: {quoteMethod(a.method, ru)}
 								{a.phone ? ` · ${a.phone}` : ""}

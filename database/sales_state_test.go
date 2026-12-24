@@ -512,6 +512,50 @@ func checkSalesState(t *testing.T, dsn string) {
 	if paidCount != 1 {
 		t.Fatal("B07 repeated proof created duplicate receipt")
 	}
+	// B06: tracked goods plus a calendar appointment are reserved in one
+	// transaction. Two distinct buyers cannot both take the last appointment.
+	var mixedSlot string
+	var mixedTime time.Time
+	must(admin.QueryRow(ctx, `INSERT INTO tezroq.calendar_slots(organization_id,store_id,starts_at,capacity) VALUES($1,$2,date_trunc('minute',now()+interval '5 days'),1) RETURNING id::text,starts_at`, org, shop).Scan(&mixedSlot, &mixedTime))
+	mixedOffer := func(c caller, key string) string {
+		iq := call(c, "POST", qpath, key, ask, 200)["id"].(string)
+		body := fmt.Sprintf(`{"expected_version":0,"lines":[{"variant_id":%q,"quantity":1,"unit_minor":"40000000","discount_minor":"0"}],"fulfillment":"pickup","address":"Navoiy 1","delivery_minor":"0","ready_at":%q,"slot_id":%q,"slot_units":1,"payment_method":"cash","timing":"receipt","advance_percent":0}`, variant, mixedTime.UTC().Format(time.RFC3339Nano), mixedSlot)
+		return call(owner, "POST", seat+"/quote-inquiries/"+iq+"/offer", "", body, 200)["offer"].(map[string]any)["id"].(string)
+	}
+	ma, mb := mixedOffer(buyer, "mixed-a"), mixedOffer(otherBuyer, "mixed-b")
+	type mixedResult struct {
+		buyer    caller
+		id       string
+		response *httptest.ResponseRecorder
+	}
+	mixedResults := make(chan mixedResult, 2)
+	for _, x := range []struct {
+		c  caller
+		id string
+	}{{buyer, ma}, {otherBuyer, mb}} {
+		go func() {
+			mixedResults <- mixedResult{x.c, x.id, send(x.c, "POST", "shop/holat/me/quotes/"+x.id+"/accept", "", "application/json", `{"version":1}`)}
+		}()
+	}
+	var mixedOrder string
+	for range 2 {
+		got := <-mixedResults
+		if got.response.Code == 200 && mixedOrder == "" {
+			mixedOrder = check(got.response, 200)["order_id"].(string)
+			call(got.buyer, "POST", "shop/holat/me/quotes/"+got.id+"/accept", "", `{"version":1}`, 200, mixedOrder)
+		} else {
+			check(got.response, 409, "CAPACITY_UNAVAILABLE")
+			call(got.buyer, "POST", "shop/holat/me/quotes/"+got.id+"/reject", "", `{"version":1}`, 200)
+		}
+	}
+	var mixedOK bool
+	must(admin.QueryRow(ctx, `SELECT (SELECT count(*)=1 FROM tezroq.reservations WHERE slot_id=$2 AND status='active')
+ AND (SELECT count(*)=1 FROM tezroq.reservation_items i JOIN tezroq.orders o ON o.reservation_id=i.reservation_id WHERE o.id=$1)
+ AND NOT EXISTS(SELECT FROM tezroq.production_tasks WHERE order_id=$1)`, mixedOrder, mixedSlot).Scan(&mixedOK))
+	if !mixedOK {
+		t.Fatal("mixed slot/stock not atomic")
+	}
+	call(owner, "POST", seat+"/orders/"+mixedOrder+"/transitions", "cancel-mixed", `{"status":"cancelled","reason":"test","expected_version":1}`, 200)
 	methods("transfer", transfer+2, false)
 
 	// A07 date/capacity: two distinct buyers can see the last appointment in
@@ -591,7 +635,11 @@ func checkSalesState(t *testing.T, dsn string) {
 	must(err)
 	defer wp.Close()
 	draftIndividual := func(key, timing, advance string) string {
-		iq := call(buyer, "POST", qpath, key, `{"text":"Individual avans","lines":[]}`, 200)["id"].(string)
+		requested := slotTime.Add(24 * time.Hour).Format("2006-01-02")
+		iq := call(buyer, "POST", qpath, key, fmt.Sprintf(`{"text":"Individual avans","lines":[],"requested_date":%q}`, requested), 200)["id"].(string)
+		call(buyer, "POST", qpath, key, fmt.Sprintf(`{"text":"Individual avans","lines":[],"requested_date":%q}`, requested), 200, iq)
+		call(buyer, "POST", qpath, key, fmt.Sprintf(`{"text":"Individual avans","lines":[],"requested_date":%q}`, slotTime.Add(48*time.Hour).Format("2006-01-02")), 409, "IDEMPOTENCY_KEY_REUSED")
+		call(owner, "GET", seat+"/quote-inquiries/"+iq+"/offer", "", "", 200)
 		draft := fmt.Sprintf(`{"expected_version":0,"lines":[{"name":"Tort","quantity":1,"unit_minor":"30000000","discount_minor":"0"}],"fulfillment":"delivery","address":"Navoiy 2","phone":"+998901112233","delivery_minor":"2000000","ready_at":%q,"slot_id":%q,"slot_units":1,"payment_method":"transfer","timing":%q,%s}`, slotTime.UTC().Format(time.RFC3339Nano), slotID, timing, advance)
 		return call(owner, "POST", seat+"/quote-inquiries/"+iq+"/offer", "", draft, 200)["offer"].(map[string]any)["id"].(string)
 	}
@@ -658,6 +706,8 @@ func checkSalesState(t *testing.T, dsn string) {
 	// D16 uses the full 320 000 base, with 96 000 required in two receipts.
 	under := acceptIndividual(draftIndividual("partial-individual", "advance", `"advance_percent":30,"advance_basis":"total"`))
 	call(buyer, "GET", history+under, "", "", 200, `"due_minor":"9600000"`, `"remaining_minor":"32000000"`)
+	call(buyer, "GET", history+under, "", "", 200, `"requested_date":`, `"ready_at":`, `"scheduled":true`, `"custom_lines":`)
+	call(owner, "GET", seat+"/orders/"+under, "", "", 200, `"requested_date":`, `"ready_at":`, `"scheduled":true`, `"custom_lines":`)
 	call(owner, "POST", seat+"/orders/"+under+"/transitions", "early-individual", `{"expected_version":1,"status":"confirmed","reason":"early"}`, 409)
 	actualProof := func(key, amount string, pixel uint8) {
 		at := call(buyer, "POST", history+under+"/payment-attempts", key, `{}`, 201)["attempt_id"].(string)
@@ -684,11 +734,48 @@ func checkSalesState(t *testing.T, dsn string) {
 	call(buyer, "GET", history+under, "", "", 200, `"due_minor":"0"`, `"paid_minor":"9600000"`, `"remaining_minor":"22400000"`)
 	var v int
 	must(admin.QueryRow(ctx, `SELECT max(version) FROM tezroq.order_history WHERE order_id=$1`, under).Scan(&v))
+	// A nominally rebookable hold still cannot confirm into a past slot.
+	exec(`UPDATE tezroq.calendar_slots SET starts_at=now()-interval '1 hour' WHERE id=$1`, slotID)
+	call(owner, "POST", seat+"/orders/"+under+"/transitions", "past-slot", fmt.Sprintf(`{"expected_version":%d,"status":"confirmed","reason":"test past slot"}`, v), 409)
+	must(admin.QueryRow(ctx, `SELECT o.status='pending' AND NOT EXISTS(SELECT FROM tezroq.production_tasks WHERE order_id=o.id) FROM tezroq.orders o WHERE o.id=$1`, under).Scan(&preserved))
+	if !preserved {
+		t.Fatal("past slot opened production")
+	}
+	exec(`UPDATE tezroq.calendar_slots SET starts_at=$2 WHERE id=$1`, slotID, slotTime.Add(time.Hour))
+	call(owner, "POST", seat+"/orders/"+under+"/transitions", "changed-slot", fmt.Sprintf(`{"expected_version":%d,"status":"confirmed","reason":"changed agreed slot"}`, v), 409, "AGREED_DATE_PASSED")
+	exec(`UPDATE tezroq.calendar_slots SET starts_at=$2 WHERE id=$1`, slotID, slotTime)
 	move(under, "confirmed", v)
 	must(admin.QueryRow(ctx, `SELECT o.status='confirmed' AND r.status='confirmed' AND (SELECT count(*)=1 FROM tezroq.production_tasks WHERE order_id=o.id) FROM tezroq.orders o JOIN tezroq.reservations r ON r.id=o.reservation_id WHERE o.id=$1`, under).Scan(&preserved))
 	if !preserved {
 		t.Fatal("D16 full advance did not open precisely one production task")
 	}
+	var task string
+	must(admin.QueryRow(ctx, `SELECT id::text FROM tezroq.production_tasks WHERE order_id=$1`, under).Scan(&task))
+	call(owner, "GET", seat+"/orders/"+under, "", "", 200, `"production":`, `"status":"queued"`, `"order_confirmed"`)
+	move(under, "processing", v+1)
+	call(owner, "POST", seat+"/orders/"+under+"/transitions", "premature-ready", fmt.Sprintf(`{"expected_version":%d,"status":"ready","reason":"test early"}`, v+2), 409, "PRODUCTION_NOT_READY")
+	taskPath := seat + "/production-tasks/" + task + "/transitions"
+	makeMove := func(version int, status, reason string, code int) {
+		call(owner, "POST", taskPath, "", fmt.Sprintf(`{"expected_version":%d,"status":%q,"reason":%q}`, version, status, reason), code)
+	}
+	makeMove(1, "active", "", 200)
+	makeMove(1, "active", "", 200) // same action after a lost response
+	makeMove(2, "review", "", 200)
+	makeMove(3, "active", "", 422)
+	makeMove(3, "active", "O‘lcham qayta tekshirildi", 200)
+	makeMove(4, "review", "", 200)
+	makeMove(5, "ready", "", 200)
+	var historyOK bool
+	must(admin.QueryRow(ctx, `SELECT count(*)=6 AND count(*) FILTER(WHERE reason='O‘lcham qayta tekshirildi')=1 FROM tezroq.production_task_history WHERE task_id=$1`, task).Scan(&historyOK))
+	if !historyOK {
+		t.Fatal("production history was duplicated or lost")
+	}
+	call(owner, "GET", seat+"/orders/"+under, "", "", 200, `"production":`, "O‘lcham qayta tekshirildi")
+	buyerView := call(buyer, "GET", history+under, "", "", 200)
+	if _, visible := buyerView["production"]; visible {
+		t.Fatal("internal production reason exposed to buyer")
+	}
+	move(under, "ready", v+2)
 	methods("transfer", transfer+4, false)
 
 	// Back on direct orders the older API sees an open store again. When it

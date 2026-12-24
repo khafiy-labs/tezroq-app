@@ -1146,6 +1146,7 @@ for (const width of [360, 390])
 					address: "Navoiy 1",
 					delivery_minor: "0",
 					ready_at: new Date(Date.now() + 96 * 3600 * 1000).toISOString(),
+					requested_date: "2027-01-06",
 					method: "transfer",
 					timing: "full",
 					advance_percent: 100,
@@ -1168,6 +1169,12 @@ for (const width of [360, 390])
 				page.getByRole("region", { name: "Takliflarim" }).getByText(/Navoiy 1/),
 			).toBeVisible();
 			await expect(page.getByText("v1", { exact: true })).toBeVisible();
+			await expect(
+				page.getByText("Siz so‘ragan sana: 06.01.2027"),
+			).toBeVisible();
+			await expect(
+				page.getByText(/kalendar orqali avtomatik band qilinmagan/),
+			).toBeVisible();
 			await page
 				.getByRole("button", { name: "Qabul qilish va buyurtma berish" })
 				.click();
@@ -1188,5 +1195,172 @@ for (const width of [360, 390])
 				.click();
 			await expect(page).toHaveURL(`${origin}/status`);
 			expect(state.quoteAccepts).toEqual([1, 2]);
+		},
+	);
+
+test("buyer request dates are wishes and survive lost-response retries on mobile", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 360, height: 800 });
+	const state = await shop(page, { delivery: false });
+	state.salesPath = "quote";
+	state.consultation = true;
+	state.inquiryLost = true;
+	await page.goto(`${origin}/?tgWebAppStartParam=atlas_${id}`);
+	await page.getByText("XL").click();
+	await page.getByText("Savatchaga qo‘shish").click();
+	await page.getByText("Savatchani ochish").click();
+	const requestDate = new Date(Date.now() + 5 * 86400000)
+		.toISOString()
+		.slice(0, 10);
+	await page.getByLabel("Xohlagan sana (ixtiyoriy)").fill(requestDate);
+	await page.getByLabel("Savolingiz").fill("Shu sanaga tayyor bo‘ladimi?");
+	await expect(
+		page.getByText("Do‘kon muddatni taklifda alohida tasdiqlaydi."),
+	).toBeVisible();
+	await page.getByRole("button", { name: "So‘rov yuborish" }).click();
+	await expect(page.getByRole("alert")).toBeVisible();
+	await page.getByRole("button", { name: "So‘rov yuborish" }).click();
+	await expect(page.getByRole("status")).toContainText("So‘rov yuborildi");
+	expect(state.inquiries[0]).toEqual(state.inquiries[1]);
+	expect(state.inquiries[0].body.requested_date).toBe(requestDate);
+	expect(state.orders).toHaveLength(0);
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+		360,
+	);
+});
+
+for (const width of [390, 1440])
+	test(
+		"seller production review and rework are explicit " + width,
+		async ({ page }) => {
+			await page.setViewportSize({ width, height: 900 });
+			const history = [
+				{
+					version: 1,
+					status: "queued",
+					reason: "order_confirmed",
+					at: new Date().toISOString(),
+				},
+			];
+			const task = { id: "work-task", version: 1, status: "queued", history };
+			const order = { status: "processing", version: 3 };
+			const moves: any[] = [];
+			await page.route("**/*", (route) => {
+				const request = route.request(),
+					{ pathname } = new URL(request.url());
+				if (!pathname.startsWith("/api/"))
+					return route.fulfill({
+						path:
+							"apps/admin/dist" +
+							(pathname.startsWith("/assets/") ? pathname : "/index.html"),
+					});
+				if (
+					pathname.includes("/production-tasks/") &&
+					pathname.endsWith("/transitions")
+				) {
+					const d = request.postDataJSON();
+					moves.push(d);
+					task.version++;
+					task.status = d.status;
+					history.push({
+						version: task.version,
+						status: d.status,
+						reason: d.reason,
+						at: new Date().toISOString(),
+					});
+					return route.fulfill({ json: { id: task.id } });
+				}
+				if (pathname.endsWith("/transitions")) {
+					order.status = request.postDataJSON().status;
+					order.version++;
+					return route.fulfill({ json: { order_id: orderID } });
+				}
+				if (pathname === "/api/v1/stores")
+					return route.fulfill({
+						json: {
+							stores: [
+								{
+									store_id: "shop",
+									name: "Test",
+									active: true,
+									permissions: ["order.read", "order.update"],
+								},
+							],
+						},
+					});
+				const row = {
+					order_id: orderID,
+					currency: "UZS",
+					total_minor: "32000000",
+					paid_minor: "9600000",
+					...order,
+				};
+				if (pathname.endsWith("/orders"))
+					return route.fulfill({ json: { orders: [row] } });
+				if (pathname.endsWith("/orders/" + orderID))
+					return route.fulfill({
+						json: {
+							...row,
+							lines: [],
+							work: {
+								requested_date: "2027-01-02",
+								ready_at: "2027-01-03T09:00:00Z",
+								scheduled: false,
+								custom_lines: [
+									{
+										name: "Individual tort",
+										quantity: "1",
+										unit: "dona",
+										total_minor: "30000000",
+									},
+								],
+							},
+							production: task,
+						},
+					});
+				return route.fulfill({ json: { items: [] } });
+			});
+			await page.goto("https://admin.test/orders");
+			await page.getByText("#55555555").click();
+			const dialog = page.getByRole("dialog");
+			await expect(dialog).toContainText("Individual tort");
+			await expect(dialog).toContainText("Mijoz so‘ragan sana");
+			await expect(dialog).toContainText("Kelishilgan muddat");
+			await expect(
+				dialog.getByRole("button", { name: "Tayyor", exact: true }),
+			).toBeDisabled();
+			await dialog.getByRole("button", { name: "Ishni boshlash" }).click();
+			await dialog
+				.getByRole("button", { name: "Tekshiruvga yuborish" })
+				.click();
+			await dialog
+				.getByRole("button", { name: "Qayta ishlash", exact: true })
+				.click();
+			await expect(
+				dialog.getByRole("button", { name: "Qayta ishlashga yuborish" }),
+			).toBeDisabled();
+			await dialog
+				.getByLabel("Qayta ishlash sababi")
+				.fill("O‘lchamni tekshiring");
+			await dialog
+				.getByRole("button", { name: "Qayta ishlashga yuborish" })
+				.click();
+			await dialog
+				.getByRole("button", { name: "Tekshiruvga yuborish" })
+				.click();
+			await dialog.getByRole("button", { name: "Tekshiruvdan o‘tdi" }).click();
+			await expect(
+				dialog.getByRole("button", { name: "Tayyor", exact: true }),
+			).toBeEnabled();
+			await dialog.getByText("Tayyorlash tarixi", { exact: true }).click();
+			await expect(dialog).toContainText("O‘lchamni tekshiring");
+			expect(moves[2]).toMatchObject({
+				status: "active",
+				reason: "O‘lchamni tekshiring",
+			});
+			expect(
+				await page.evaluate(() => document.documentElement.scrollWidth),
+			).toBe(width);
 		},
 	);

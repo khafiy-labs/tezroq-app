@@ -65,7 +65,7 @@ var tableOwners = map[string]string{
 	"commerce/policy":    "sales_policies store_panels",
 	// The organization package adds the row together with the store.
 	"commerce/setup":       "store_setups",
-	"modules/quote":        "quotes quote_versions production_tasks",
+	"modules/quote":        "quotes quote_versions production_tasks production_task_history",
 	"integrations/webhook": "telegram_updates",
 }
 

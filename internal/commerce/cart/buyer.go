@@ -25,6 +25,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/policy"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
+	"github.com/khafiy-labs/tezroq-app/internal/modules/quote"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
@@ -608,12 +609,17 @@ func (s Service) buyerOrder(ctx context.Context, t pgx.Tx, telegram, id string) 
 		return nil, err
 	}
 	pickup, err := pickupView(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
+	if err != nil {
+		return nil, err
+	}
+	work, err := quote.TermsForOrder(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
 	return struct {
 		dbsql.GetBuyerOrderRow
 		Location any                 `json:"location"`
 		Payment  any                 `json:"payment"`
 		Pickup   *dbsql.GetPickupRow `json:"pickup"`
-	}{order, location.Show(point, order.Delivery), paid, pickup}, err
+		Work     *quote.WorkTerms    `json:"work,omitempty"`
+	}{order, location.Show(point, order.Delivery), paid, pickup, work}, err
 }
 
 // buyerAttempt starts the payment of an own order.

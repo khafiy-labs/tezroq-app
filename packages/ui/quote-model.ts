@@ -21,6 +21,7 @@ export type PriceOffer = {
 		phone?: string;
 		delivery_minor: string;
 		ready_at: string;
+		requested_date?: string;
 		slot_id?: string;
 		slot_units?: number;
 		payment_method?: string;
@@ -45,3 +46,27 @@ export const quoteMethod = (method: string, ru: boolean) =>
 				? "Перевод на карту или счёт"
 				: "Bank yoki kartaga o‘tkazma"
 			: "CLICK";
+
+export type OrderWork = {
+	requested_date?: string;
+	ready_at?: string;
+	scheduled: boolean;
+	custom_lines?: {
+		name: string;
+		quantity: string;
+		unit: string;
+		total_minor: string;
+	}[];
+};
+export type ProductionTask = {
+	id: string;
+	version: number;
+	status: "queued" | "active" | "review" | "ready";
+	history: {
+		version: number;
+		status: string;
+		reason?: string;
+		at: string;
+		legacy_snapshot?: boolean;
+	}[];
+};

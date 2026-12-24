@@ -104,6 +104,7 @@ export function ChatInquiry({
 }) {
 	const [expanded, setExpanded] = useState(primary);
 	const [text, setText] = useState("");
+	const [requestedDate, setRequestedDate] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<BuyerError>();
 	const [sent, setSent] = useState(false);
@@ -116,6 +117,7 @@ export function ChatInquiry({
 		setError(undefined);
 		const body = JSON.stringify({
 			text: text.trim(),
+			...(quote && requestedDate ? { requested_date: requestedDate } : {}),
 			lines: lines.map((l) => ({
 				variant_id: l.variant,
 				quantity: String(l.qty),
@@ -131,6 +133,7 @@ export function ChatInquiry({
 			onSent(result.id);
 			setSent(true);
 			setText("");
+			setRequestedDate("");
 			pending.current = null;
 		} catch (e) {
 			setError(asError(e));
@@ -193,6 +196,27 @@ export function ChatInquiry({
 							}
 						/>
 					</label>
+					{quote && (
+						<label className="grid gap-1 text-sm">
+							{ru
+								? "Желаемая дата (необязательно)"
+								: "Xohlagan sana (ixtiyoriy)"}
+							<input
+								type="date"
+								value={requestedDate}
+								min={new Date(Date.now() + 5 * 3600000)
+									.toISOString()
+									.slice(0, 10)}
+								onChange={(e) => setRequestedDate(e.target.value)}
+								className="min-w-0 w-full rounded-md border border-divider bg-panel p-3"
+							/>
+							<span className="text-xs text-muted">
+								{ru
+									? "Магазин подтвердит срок отдельно."
+									: "Do‘kon muddatni taklifda alohida tasdiqlaydi."}
+							</span>
+						</label>
+					)}
 					{error && (
 						<p role="alert" className="m-0 text-danger">
 							{problemText(error, ru)}

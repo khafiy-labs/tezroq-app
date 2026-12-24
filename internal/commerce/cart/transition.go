@@ -151,6 +151,14 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 	if !f.permits(from, e.Status, total) {
 		return 409, nil
 	}
+	if e.Status == "ready" {
+		if err = quote.RequireProductionReady(ctx, t, org, shop, e.OrderID); err != nil {
+			if errors.Is(err, quote.ErrProductionNotReady) {
+				return 409, err
+			}
+			return 0, err
+		}
+	}
 	if e.Assignee != "" {
 		a, err := access.Load(ctx, t, org, shop, e.Assignee)
 		if errors.Is(err, access.ErrNotMember) {
@@ -179,6 +187,14 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 		if e.Status == "confirmed" && f.Paid > 0 {
 			res, err = inventory.RefreshOrder(ctx, t, org, shop, res, actor)
 			if err != nil {
+				return 409, err
+			}
+		}
+		if e.Status == "confirmed" {
+			if err = inventory.CheckOrderCapacity(ctx, t, org, shop, res); err != nil {
+				return 409, err
+			}
+			if err = quote.VerifyOrderDate(ctx, t, org, shop, e.OrderID); err != nil {
 				return 409, err
 			}
 		}

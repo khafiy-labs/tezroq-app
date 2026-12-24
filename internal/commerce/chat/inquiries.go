@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -29,8 +30,9 @@ type inquiryItem struct {
 	Options []string `json:"options"`
 }
 type inquiryInput struct {
-	Text  string        `json:"text"`
-	Lines []InquiryLine `json:"lines"`
+	Text          string        `json:"text"`
+	Lines         []InquiryLine `json:"lines"`
+	RequestedDate string        `json:"requested_date,omitempty"`
 }
 
 func canonicalLines(lines []InquiryLine) ([]InquiryLine, error) {
@@ -72,6 +74,13 @@ func (h handler) inquiry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Text = clean(in.Text)
+	if in.RequestedDate != "" {
+		parsed, e := time.Parse("2006-01-02", in.RequestedDate)
+		if e != nil || parsed.Format("2006-01-02") != in.RequestedDate {
+			store.Fail(w, invalid("requested_date"))
+			return
+		}
+	}
 	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 	lines, err := canonicalLines(in.Lines)
 	if err != nil || key == "" || len(key) > 128 || units(in.Text) > 2000 || (in.Text == "" && len(lines) == 0) {
@@ -110,6 +119,9 @@ func (h handler) inquiry(w http.ResponseWriter, r *http.Request) {
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		if in.RequestedDate != "" && in.RequestedDate < time.Now().In(time.FixedZone("Tashkent", 5*60*60)).Format("2006-01-02") {
+			return invalid("requested_date")
+		}
 		if !sales.Inquiries() {
 			return &api.Error{Status: 409, Code: "STORE_CLOSED"}
 		}
@@ -133,7 +145,7 @@ func (h handler) inquiry(w http.ResponseWriter, r *http.Request) {
 		if text == "" {
 			text = "Mahsulotlar haqida so‘rov"
 		}
-		if err = tx.QueryRow(ctx, `INSERT INTO tezroq.chat_messages(organization_id,store_id,conversation_id,seq,direction,bot_id,telegram_id,body,status,inquiry_key,inquiry_hash,inquiry_cart) VALUES($1,$2,$3,$4,'in',$5,$6,$7,'received',$8,$9,$10) RETURNING id::text`, org, st, conversation, seq, id, telegram, text, key, digest[:], snapshot).Scan(&msg); err != nil {
+		if err = tx.QueryRow(ctx, `INSERT INTO tezroq.chat_messages(organization_id,store_id,conversation_id,seq,direction,bot_id,telegram_id,body,status,inquiry_key,inquiry_hash,inquiry_cart,inquiry_requested_date) VALUES($1,$2,$3,$4,'in',$5,$6,$7,'received',$8,$9,$10,nullif($11,'')::date) RETURNING id::text`, org, st, conversation, seq, id, telegram, text, key, digest[:], snapshot, in.RequestedDate).Scan(&msg); err != nil {
 			return err
 		}
 		if _, err = tx.Exec(ctx, `UPDATE tezroq.chat_conversations SET status='open',bot_id=$4,last_seq=$5,telegram_name=coalesce(nullif($6,''),telegram_name),unread=unread+1,last_message_at=clock_timestamp(),updated_at=clock_timestamp() WHERE organization_id=$1 AND store_id=$2 AND id=$3`, org, st, conversation, id, seq, cut(strings.Join(strings.Fields(clean(name)), " "), 130)); err != nil {

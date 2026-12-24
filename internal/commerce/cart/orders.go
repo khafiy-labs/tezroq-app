@@ -14,6 +14,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
+	"github.com/khafiy-labs/tezroq-app/internal/modules/quote"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 )
 
@@ -135,6 +136,20 @@ func (s Service) orderDetails(ctx context.Context, t pgx.Tx, m access.Member, id
 		return err
 	}
 	item["pickup"] = pickup
+	work, err := quote.TermsForOrder(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
+	if err != nil {
+		return err
+	}
+	if work != nil {
+		item["work"] = work
+	}
+	production, err := quote.ProductionForOrder(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
+	if err != nil {
+		return err
+	}
+	if production != nil {
+		item["production"] = production
+	}
 	returns, err := dbsql.New(t).ListOrderReturns(ctx, dbsql.ListOrderReturnsParams{OrganizationID: s.Scope.OrganizationID, StoreID: s.Scope.StoreID, OrderID: id})
 	if err != nil {
 		return err

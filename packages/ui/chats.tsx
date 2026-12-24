@@ -978,6 +978,12 @@ function Bubble({
 			{message.inquiry_cart && (
 				<div className="grid gap-1 rounded-md bg-panel-sunken p-2 type-small">
 					<strong>{say(ru, "Mahsulot so‘rovi", "Запрос по товарам")}</strong>
+					{message.requested_date && (
+						<span>
+							{say(ru, "So‘ralgan sana", "Желаемая дата")}:{" "}
+							{message.requested_date.split("-").reverse().join(".")}
+						</span>
+					)}
 					{message.inquiry_cart.map((l) => (
 						<span key={l.variant_id}>
 							{l.name}
