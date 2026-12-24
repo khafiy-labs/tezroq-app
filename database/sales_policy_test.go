@@ -296,7 +296,8 @@ func checkSalesPolicy(t *testing.T, dsn string) {
 	move("processing", 2, 200)
 	move("ready", 3, 200)
 	expect(owner, "POST", seat+"/orders/"+id+"/payments", "cash-paid", `{"amount_minor":"45000000","currency":"UZS","method":"cash","reference":"kassa","confirmed":true}`, 201)
-	move("completed", 4, 200)
+	move("handed_over", 4, 200)
+	move("completed", 5, 200)
 	expect(buyer, "GET", "shop/shart/me/orders/"+id, "", "", 200, `"status":"completed"`, `"method":"cash"`, `"status":"paid"`)
 
 	// A04: the terms do not fit the methods. The active version keeps working.

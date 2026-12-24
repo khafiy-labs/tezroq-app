@@ -61,9 +61,17 @@ WITH bounds AS (
  SELECT currency, business_day::timestamp AT TIME ZONE time_zone AS lo,
  (business_day+1)::timestamp AT TIME ZONE time_zone AS hi
  FROM tezroq.stores WHERE organization_id=org AND id=shop
+), reported_handovers AS (
+ -- Reconcile the ledger against the raw independent business facts. A
+ -- corrupted legacy transition (missing previous_status) must still warn.
+ SELECT organization_id,store_id,order_id,handed_at AS created_at FROM tezroq.pickup_fulfillments
+ WHERE handed_at IS NOT NULL
+ UNION ALL
+ SELECT h.organization_id,h.store_id,h.order_id,h.created_at FROM tezroq.order_history h
+ WHERE h.status='completed' AND NOT EXISTS(SELECT FROM tezroq.pickup_fulfillments p WHERE (p.organization_id,p.store_id,p.order_id)=(h.organization_id,h.store_id,h.order_id))
 ), sales AS (
  SELECT o.id,o.total,c.customer_id, i.cost,i.incomplete
- FROM tezroq.orders o JOIN tezroq.order_handovers h
+ FROM tezroq.orders o JOIN reported_handovers h
  ON (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id)
  LEFT JOIN tezroq.customer_orders c ON (c.organization_id,c.store_id,c.order_id)=(o.organization_id,o.store_id,o.id)
  CROSS JOIN LATERAL (

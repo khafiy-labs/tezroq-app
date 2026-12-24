@@ -357,7 +357,8 @@ func checkSalesState(t *testing.T, dsn string) {
 		move(cashOrder, status, i+1)
 	}
 	call(owner, "POST", seat+"/orders/"+cashOrder+"/payments", "cash-paid", `{"amount_minor":"45000000","currency":"UZS","method":"cash","reference":"kassa","confirmed":true}`, 201)
-	move(cashOrder, "completed", 4)
+	move(cashOrder, "handed_over", 4)
+	move(cashOrder, "completed", 5)
 	var paid string
 	must(admin.QueryRow(ctx, `SELECT id::text FROM tezroq.payments WHERE store_id=$1 AND order_id=$2`, shop, transferOrder).Scan(&paid))
 	refund := `{"amount_minor":"45000000","currency":"UZS","reason":"test"}`
