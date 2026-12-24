@@ -162,13 +162,13 @@ func checkSalesPolicy(t *testing.T, dsn string) {
 		}
 	}
 	owner, seller, finance, stranger := caller{cookie: "policy-owner"}, caller{cookie: "policy-seller"}, caller{cookie: "policy-finance"}, caller{cookie: "policy-stranger"}
-	login, err := json.Marshal(map[string]string{"initData": signedInitData(token, "7301")})
+	login, err := json.Marshal(map[string]string{"initData": signedInitData(token, "7401")})
 	must(err)
 	entry := call(caller{}, "POST", "auth/telegram", "", string(login))
 	if entry.Code != 204 || len(entry.Result().Cookies()) != 1 {
 		t.Fatalf("Mini App login %d", entry.Code)
 	}
-	buyer := caller{entry.Result().Cookies()[0].Value, "7301"}
+	buyer := caller{entry.Result().Cookies()[0].Value, "7401"}
 
 	order := func(extra, revision string) string {
 		return `{"lines":[{"variant_id":"` + variant + `","quantity":"1"}],"name":"Ali","phone":"901112233"` + extra + `,"pricing_revision":"` + revision + `"}`
