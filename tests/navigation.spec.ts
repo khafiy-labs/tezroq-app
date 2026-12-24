@@ -77,7 +77,7 @@ for (const width of [360, 390, 768, 1440]) {
 		const nav = page.getByRole("navigation");
 		await expect(nav).toHaveCSS("position", width < 768 ? "fixed" : "sticky");
 		const links = nav.getByRole("link");
-		await expect(links).toHaveCount(width < 768 ? 5 : 10);
+		await expect(links).toHaveCount(width < 768 ? 5 : 11);
 		if (width >= 768) {
 			for (const name of ["Menyu", "Yaratish"])
 				await expect(nav.getByRole("link", { name })).toBeHidden();
@@ -125,7 +125,7 @@ for (const width of [360, 390, 768, 1440]) {
 		await expect(globe).toHaveCount(1);
 		if (width < 640) await expect(globe).toBeHidden();
 		else await expect(globe).toBeVisible();
-		await expect(nav.locator("a svg.lucide")).toHaveCount(12);
+		await expect(nav.locator("a svg.lucide")).toHaveCount(13);
 		const press = (key: string) => page.keyboard.press(key);
 		await press("Tab");
 		await expect(page.getByText("Asosiy mazmunga o‘tish")).toBeFocused();

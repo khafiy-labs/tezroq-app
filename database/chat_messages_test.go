@@ -19,11 +19,13 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/chat"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations/webhook"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/operator"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
 
 func (b *receiptBucket) Get(_ context.Context, key string, _ int64) ([]byte, error) {
@@ -207,6 +209,7 @@ func checkChatMessages(t *testing.T, p *pgxpool.Pool, url string) {
 	router := chi.NewRouter()
 	operator.Register(router, stores, "/admin/", bots)
 	chat.Register(router, stores, chats)
+	cart.Register(router, stores, chats.OrderStatus)
 	router.Post("/api/v1/webhooks/telegram/{bot_ref}", webhook.Telegram(p, "9400", "shared-secret", bots, chats))
 	send := func(cookie, method, path, key, typ, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, "/api/v1/"+path, strings.NewReader(body))
@@ -578,6 +581,69 @@ func checkChatMessages(t *testing.T, p *pgxpool.Pool, url string) {
 	drain()
 	if m = latest(); m.Status != "failed" || m.Error != "BOT_DISCONNECTED" {
 		t.Fatalf("without its bot %+v", m)
+	}
+
+	// The inbox finds a buyer by name and by order. It names the newest order.
+	for _, q := range []string{"BUYER msg", "ali", "%23" + orderA[28:], orderA} {
+		call("msg-staff", "GET", rootA+"?q="+strings.ReplaceAll(q, " ", "%20"), "", "", 200, opened.ID, `"order_id":"`+orderA+`"`)
+	}
+	for _, q := range []string{"yo-q", "%25", "%23" + orderB[28:]} {
+		call("msg-staff", "GET", rootA+"?q="+q, "", "", 200, `"items":[]`)
+	}
+	call("msg-staff", "GET", rootA+"?q="+strings.Repeat("a", 101), "", "", 422, "INVALID_MESSAGE")
+
+	// The buyer hears about a status once, and a chat never changes an order.
+	inbox := func() (out struct {
+		Items []struct {
+			At   string                `json:"last_message_at"`
+			Last struct{ Text string } `json:"last_message"`
+		}
+	}) {
+		t.Helper()
+		read(call("msg-owner", "GET", rootA, "", "", 200), &out)
+		return out
+	}
+	notices := func() int {
+		return count("SELECT count(*) FROM tezroq.chat_messages WHERE store_id=$1 AND client_key LIKE 'order-status:%'", shopA)
+	}
+	notify := func(status string) {
+		t.Helper()
+		must(pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error {
+			if err := tenant.Scope(ctx, tx, orgA, shopA); err != nil {
+				return err
+			}
+			return chats.OrderStatus(ctx, tx, orgA, shopA, owner, orderA, status)
+		}))
+	}
+	if n := count("SELECT count(*) FROM tezroq.orders WHERE store_id=$1 AND status='pending'", shopA); n != 1 {
+		t.Fatal("the chat changed the order")
+	}
+	call("msg-owner", "POST", one+"/messages", "order-status:x", `{"text":"x"}`, 422, "Idempotency-Key")
+	before := inbox()
+	notify("processing")
+	notify("completed")
+	exec("UPDATE tezroq.buyer_chats SET blocked_at=now() WHERE telegram_id=$1", buyer)
+	notify("ready")
+	exec("UPDATE tezroq.buyer_chats SET blocked_at=NULL WHERE telegram_id=$1", buyer)
+	chats.On = false
+	notify("ready")
+	chats.On = true
+	if notices() != 0 {
+		t.Fatal("a needless notice")
+	}
+	calls = len(telegram.calls())
+	for range 2 {
+		call("msg-owner", "POST", "stores/"+shopA+"/orders/"+orderA+"/transitions", "cancel-1", `{"expected_version":1,"status":"cancelled","reason":"ichki sabab"}`, 200)
+	}
+	notify("cancelled")
+	drain()
+	if sent = telegram.calls(); notices() != 1 || len(sent) != calls+1 || !strings.Contains(sent[calls].text, "#"+orderA[28:]+" bekor qilindi") ||
+		!strings.Contains(sent[calls].text, "отменён") || strings.Contains(sent[calls].text, "ichki") {
+		t.Fatalf("%d notices, sent %+v", notices(), sent[calls:])
+	}
+	call("msg-owner", "GET", one+"/messages?limit=1", "", "", 200, `"automatic":true`, `"status":"sent"`)
+	if after := inbox(); after.Items[0] != before.Items[0] {
+		t.Fatalf("a notice moved the chat: %+v", after)
 	}
 
 	// Pages do not overlap, and a client gets what it missed.

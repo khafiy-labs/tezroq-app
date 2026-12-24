@@ -17,13 +17,15 @@ import { messages } from "@tezroq/i18n";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Account } from "./account";
-import { extra, Menu, settingsPages } from "./admin";
+import { canOpen, extra, Menu, settingsPages } from "./admin";
 import { Categories } from "./categories";
+import { Chats } from "./chats";
 import { NavIcon, SidebarIcon } from "./icons";
 import { AcceptInvitation } from "./invitations";
 import { Landing } from "./landing";
 import { useAnyLoading, useLoading, useScreenLoader } from "./loader";
 import { Navigation } from "./navigation";
+import { ChatAccess } from "./order-chat";
 import { PaymentMethodsPage } from "./payment-methods";
 import { ProductForm } from "./product-form";
 import { ProductPage } from "./product-page";
@@ -248,6 +250,9 @@ export function mount(
 		const [compact, setCompact] = useState(false);
 		// The form has its own heading and, on a phone, its own bottom panel.
 		const form = page === "product-new" || page === "product";
+		// An open chat takes the whole phone, with its composer at the bottom.
+		const chat =
+			page === "messages" ? new URLSearchParams(searchStr).get("chat") : null;
 		// The header names the page after the store, so the page starts with its content.
 		const named = showStore && !!page;
 		const language = (id: string) => (
@@ -320,7 +325,7 @@ export function mount(
 					compact && "md:[--rail:5rem]",
 					// The support bar is a part of the header, so all offsets include it.
 					support && "[--bar:6.375rem]",
-					!form && "max-md:pb-[calc(7rem+var(--tg-safe-bottom,0px))]",
+					!form && !chat && "max-md:pb-[calc(7rem+var(--tg-safe-bottom,0px))]",
 				)}
 			>
 				<a
@@ -450,7 +455,7 @@ export function mount(
 					)}
 				</header>
 				<div className="contents">
-					<div className={form ? "contents max-md:hidden" : "contents"}>
+					<div className={form || chat ? "contents max-md:hidden" : "contents"}>
 						<Navigation
 							compact={compact}
 							t={t}
@@ -516,121 +521,149 @@ export function mount(
 								</span>
 							</output>
 						)}
-						<div className={cn(loading && "opacity-0")}>
-							{!signedOut && (page === "home" || page === "create") && (
-								<StorePanel
-									lang={lang}
-									t={t}
-									create={page === "create"}
-									switching={switching || !!pick}
-								/>
-							)}
-							{!signedOut && page === "menu" && (
-								<>
-									<Menu ru={lang === "ru"} t={t} permissions={permissions} />
-									{showStore && !telegram && (
-										<div className="mb-4 md:hidden">
-											{language("menu-language")}
-										</div>
-									)}
-									{known && (
-										<Account
-											ru={lang === "ru"}
-											platform={stores.data?.platform_path}
-											trigger={<Button variant="secondary" size="block" />}
-										>
-											<NavIcon name="account" />
-											{lang === "ru" ? "Аккаунт" : "Hisob"}
-										</Account>
-									)}
-								</>
-							)}
-							{leave ? null : page === "invite" ? (
-								<AcceptInvitation ru={lang === "ru"} />
-							) : page === "settings" && known?.length ? (
-								waiting ? null : (
-									<StorePage
-										key={store?.store_id}
-										store={store}
-										stores={known}
-										change={change}
-										ru={lang === "ru"}
+						<ChatAccess
+							value={
+								!!permissions?.includes("chat.write") &&
+								canOpen("messages", permissions)
+							}
+						>
+							<div className={cn(loading && "opacity-0")}>
+								{!signedOut && (page === "home" || page === "create") && (
+									<StorePanel
+										lang={lang}
+										t={t}
+										create={page === "create"}
+										switching={switching || !!pick}
 									/>
-								)
-							) : page === "design" && store ? (
-								waiting ? null : (
-									<Design key={store.store_id} store={store} lang={lang} />
-								)
-							) : page === "payments" && store ? (
-								waiting ? null : (
-									<PaymentMethodsPage
-										key={store.store_id}
-										store={store}
-										ru={lang === "ru"}
-									/>
-								)
-							) : page === "bot" && store ? (
-								waiting ? null : (
-									<StoreBotPage
-										key={store.store_id}
-										store={store}
-										ru={lang === "ru"}
-									/>
-								)
-							) : page && settingsPages.includes(page) && page !== "staff" ? (
-								<NoStore
-									ru={lang === "ru"}
-									failed={stores.isError}
-									ready={!waiting}
-									retry={() => void stores.refetch()}
-								/>
-							) : page === "products" || page === "categories" || form ? (
-								store ? (
-									product ? (
-										<ProductPage
-											key={store.store_id + product}
+								)}
+								{!signedOut && page === "menu" && (
+									<>
+										<Menu ru={lang === "ru"} t={t} permissions={permissions} />
+										{showStore && !telegram && (
+											<div className="mb-4 md:hidden">
+												{language("menu-language")}
+											</div>
+										)}
+										{known && (
+											<Account
+												ru={lang === "ru"}
+												platform={stores.data?.platform_path}
+												trigger={<Button variant="secondary" size="block" />}
+											>
+												<NavIcon name="account" />
+												{lang === "ru" ? "Аккаунт" : "Hisob"}
+											</Account>
+										)}
+									</>
+								)}
+								{leave ? null : page === "invite" ? (
+									<AcceptInvitation ru={lang === "ru"} />
+								) : page === "settings" && known?.length ? (
+									waiting ? null : (
+										<StorePage
+											key={store?.store_id}
 											store={store}
-											ru={lang === "ru"}
-											id={product}
-										/>
-									) : form ? (
-										<ProductForm
-											key={store.store_id}
-											store={store}
+											stores={known}
+											change={change}
 											ru={lang === "ru"}
 										/>
-									) : page === "categories" ? (
-										<Categories
-											key={store.store_id}
-											store={store}
-											ru={lang === "ru"}
-										/>
-									) : (
-										<Products
+									)
+								) : page === "design" && store ? (
+									waiting ? null : (
+										<Design key={store.store_id} store={store} lang={lang} />
+									)
+								) : page === "payments" && store ? (
+									waiting ? null : (
+										<PaymentMethodsPage
 											key={store.store_id}
 											store={store}
 											ru={lang === "ru"}
 										/>
 									)
-								) : (
+								) : page === "bot" && store ? (
+									waiting ? null : (
+										<StoreBotPage
+											key={store.store_id}
+											store={store}
+											ru={lang === "ru"}
+										/>
+									)
+								) : page && settingsPages.includes(page) && page !== "staff" ? (
 									<NoStore
 										ru={lang === "ru"}
 										failed={stores.isError}
 										ready={!waiting}
 										retry={() => void stores.refetch()}
 									/>
-								)
-							) : page && !["home", "create", "menu"].includes(page) ? (
-								<Workspace
-									key={page + (store?.store_id ?? "")}
-									page={page}
-									t={t}
-									ru={lang === "ru"}
-									store={store}
-									waiting={waiting}
-								/>
-							) : null}
-						</div>
+								) : page === "messages" ? (
+									store ? (
+										waiting ? null : (
+											<Chats
+												key={store.store_id}
+												store={store}
+												ru={lang === "ru"}
+												chat={chat ?? ""}
+												order={
+													new URLSearchParams(searchStr).get("order") ?? ""
+												}
+											/>
+										)
+									) : (
+										<NoStore
+											ru={lang === "ru"}
+											failed={stores.isError}
+											ready={!waiting}
+											retry={() => void stores.refetch()}
+										/>
+									)
+								) : page === "products" || page === "categories" || form ? (
+									store ? (
+										product ? (
+											<ProductPage
+												key={store.store_id + product}
+												store={store}
+												ru={lang === "ru"}
+												id={product}
+											/>
+										) : form ? (
+											<ProductForm
+												key={store.store_id}
+												store={store}
+												ru={lang === "ru"}
+											/>
+										) : page === "categories" ? (
+											<Categories
+												key={store.store_id}
+												store={store}
+												ru={lang === "ru"}
+											/>
+										) : (
+											<Products
+												key={store.store_id}
+												store={store}
+												ru={lang === "ru"}
+											/>
+										)
+									) : (
+										<NoStore
+											ru={lang === "ru"}
+											failed={stores.isError}
+											ready={!waiting}
+											retry={() => void stores.refetch()}
+										/>
+									)
+								) : page && !["home", "create", "menu"].includes(page) ? (
+									<Workspace
+										key={page + (store?.store_id ?? "")}
+										page={page}
+										t={t}
+										ru={lang === "ru"}
+										store={store}
+										waiting={waiting}
+									/>
+								) : null}
+							</div>
+						</ChatAccess>
 					</main>
 				</div>
 				{telegram && (

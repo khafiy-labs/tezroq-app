@@ -59,7 +59,10 @@ func failure(r *http.Request, status int, err error) error {
 	return problem(r, status, "")
 }
 
-func Register(router chi.Router, h store.Handler) {
+// StatusHook runs in the transaction that gave the order a new status.
+type StatusHook func(ctx context.Context, tx pgx.Tx, org, shop, user, order, status string) error
+
+func Register(router chi.Router, h store.Handler, changed ...StatusHook) {
 	registerBuyer(router, h)
 	slots := api.NewLimiter(64)
 	for _, route := range append(customerRoutes, "POST carts", "GET carts/{id}", "PUT carts/{id}/items/{line_id}", "POST checkout/preview", "POST checkout", "POST orders", "GET orders", "GET orders/{id}", "POST orders/{id}/transitions", "PATCH orders/{id}/address") {
@@ -118,6 +121,11 @@ func Register(router chi.Router, h store.Handler) {
 						return nil, failure(r, 0, err)
 					}
 					status, err := svc.TransitionOrder(ctx, tx, user, key, Transition{id, b.Status, b.Reason, b.Note, b.Assignee, b.Expected}, facts)
+					for _, hook := range changed {
+						if err == nil && status == 200 && b.Status != "" {
+							err = hook(ctx, tx, s.OrganizationID, s.StoreID, user, id, b.Status)
+						}
+					}
 					return result{"order_id": id}, failure(r, status, err)
 				}
 				if !m.Allows(access.OrderCreate) {

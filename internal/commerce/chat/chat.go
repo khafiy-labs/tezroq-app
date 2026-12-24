@@ -251,23 +251,40 @@ func decide(list []linked) Route {
 		p.Order = strings.Join(list[0].orders, "")
 		return Route{Place: &p}
 	}
-	var out Route
+	return Route{Choices: choices(list)}
+}
+
+func choices(list []linked) (out []Place) {
 	for _, l := range list {
 		p := l.Place
 		for _, p.Order = range l.orders {
-			out.Choices = append(out.Choices, p)
+			out = append(out, p)
 		}
 		p.Order = ""
-		out.Choices = append(out.Choices, p)
+		out = append(out, p)
 	}
 	return out
 }
 
 // Find returns the destination of a message from the sender.
 func Find(ctx context.Context, tx pgx.Tx, c Sender) (Route, error) {
+	list, err := places(ctx, tx, c, false)
+	return decide(list), err
+}
+
+// Choices returns every place that the sender can write to, also when one is
+// already selected.
+func Choices(ctx context.Context, tx pgx.Tx, c Sender) ([]Place, error) {
+	list, err := places(ctx, tx, c, true)
+	return choices(list), err
+}
+
+// places lists the stores of the sender with their open orders. Without all
+// it stops at a store that the sender selected recently.
+func places(ctx context.Context, tx pgx.Tx, c Sender, all bool) ([]linked, error) {
 	// A message proves that the sender did not block the bot.
 	if err := Seen(ctx, tx, c, false); err != nil {
-		return Route{}, err
+		return nil, err
 	}
 	// A bot can move to another store, so the old rows of a store bot do not count.
 	rows, err := tx.Query(ctx, `SELECT organization_id::text,store_id::text,coalesce(order_id::text,''),
@@ -275,27 +292,27 @@ func Find(ctx context.Context, tx pgx.Tx, c Sender) (Route, error) {
  FROM tezroq.buyer_chats WHERE bot_id=$1 AND telegram_id=$2 AND ($3='' OR store_id::text=$3)
  ORDER BY selected_at DESC NULLS LAST,linked_at DESC LIMIT $5`, c.Bot, c.account(), c.Shop, selectionHours, maxStores)
 	if err != nil {
-		return Route{}, err
+		return nil, err
 	}
 	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (l linked, err error) {
 		return l, row.Scan(&l.org, &l.Shop, &l.Order, &l.fresh)
 	})
 	if err != nil {
-		return Route{}, err
+		return nil, err
 	}
 	for i := range list {
 		l := &list[i]
 		if err := name(ctx, tx, &l.Place); err != nil {
-			return Route{}, err
+			return nil, err
 		}
-		if l.fresh {
+		if l.fresh && !all {
 			break
 		}
 		if l.orders, err = open(ctx, tx, l.org, l.Shop, c.account()); err != nil {
-			return Route{}, err
+			return nil, err
 		}
 	}
-	return decide(list), nil
+	return list, nil
 }
 
 func open(ctx context.Context, tx pgx.Tx, org, shop, telegram string) ([]string, error) {
