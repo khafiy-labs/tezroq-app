@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+	"io"
 	"net/url"
 	"sync"
 	"time"
@@ -74,6 +75,20 @@ func (b *Bucket) urlAt(ctx context.Context, key string, now time.Time) (string, 
 	}
 	b.urls[key] = signedURL{u.String(), now}
 	return u.String(), nil
+}
+
+// Get reads one object that has at most limit bytes.
+func (b *Bucket) Get(ctx context.Context, key string, limit int64) ([]byte, error) {
+	object, err := b.client.GetObject(ctx, b.name, key, minio.GetObjectOptions{})
+	if err != nil {
+		return nil, err
+	}
+	defer object.Close()
+	data, err := io.ReadAll(io.LimitReader(object, limit+1))
+	if err == nil && int64(len(data)) > limit {
+		err = errors.New("object is too large")
+	}
+	return data, err
 }
 func (b *Bucket) Delete(ctx context.Context, key string) error {
 	return b.client.RemoveObject(ctx, b.name, key, minio.RemoveObjectOptions{})

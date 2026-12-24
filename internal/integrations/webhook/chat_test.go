@@ -10,11 +10,15 @@ func TestFlood(t *testing.T) {
 	var f flood
 	now := time.Unix(1000, 0)
 	for i := range maxUpdates + 1 {
-		if f.admit(1, 5, now) != (i < maxUpdates) {
+		if ok, first := f.admit(1, 5, now); ok != (i < maxUpdates) || first == ok {
 			t.Fatal(i)
 		}
 	}
-	if !f.admit(2, 5, now) || !f.admit(1, 6, now) || !f.admit(1, 5, now.Add(time.Minute)) {
+	if ok, first := f.admit(1, 5, now); ok || first {
+		t.Fatal("the sender must learn about the limit only once")
+	}
+	admit := func(bot, sender int64, at time.Time) bool { ok, _ := f.admit(bot, sender, at); return ok }
+	if !admit(2, 5, now) || !admit(1, 6, now) || !admit(1, 5, now.Add(time.Minute)) {
 		t.Fatal("the limit of one account stopped another update")
 	}
 }

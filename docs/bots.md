@@ -51,7 +51,8 @@ The API saves a change first and then sends it to Telegram. The column `pending`
 ## Buyer chats
 
 `BUYER_CHAT=on` lets a buyer connect to the seller through a bot. Without the variable, the bots only answer `/start`.
-The messages of the buyers are not stored yet (KHA-127), and the bot says so. Keep the variable off in production until then.
+The API then also stores the messages of the buyers and sends the answers of the store. The admin panel has no chat page yet (KHA-128).
+Keep the variable off in production until then, because nobody would see the messages.
 
 1. The buyer opens an order in the Mini App and presses **Botni ochish** or **Sotuvchiga yozish**.
 2. The API creates a link for this Telegram account, bot, store and order. It works once and for ten minutes.
@@ -71,15 +72,63 @@ A message goes to the store and the order that the buyer selected in the last 12
 Without a selection, the bot uses the destination only if there is just one. Otherwise it asks the buyer with buttons.
 The buttons show the 15 newest stores and the 5 newest open orders of each. The Mini App opens any other order.
 
+An answer to a message of a store always goes to that store, also in the shared bot.
+
+### Messages
+
+Each store has one conversation for each Telegram account. A message can name an order. Without one, it is a general question.
+
+| Role | Rights |
+| --- | --- |
+| Owner, admin | `chat.read`, `chat.write`, `chat.delete` |
+| Seller | `chat.read`, `chat.write` |
+
+The API stores text, photos and captions. For other messages, the bot says that the seller did not get them.
+The text is plain. The API sends it to Telegram without a parse mode, and a client must show it as text.
+
+An answer goes to the bot of the newest message from the buyer. An answer with a quote goes only to the bot of that message.
+The table `tezroq.chat_messages` is the queue. The API saves the message first, and a loop in the API sends it. The worker does not.
+
+| Status | Meaning |
+| --- | --- |
+| `pending` | The message is in the queue. |
+| `retry` | Telegram did not take it. The API sends it again at `next_attempt_at`. |
+| `sent` | The Telegram API accepted it. This does not mean that the buyer got or read it. |
+| `failed` | The API does not send it again. The seller can. |
+| `uncertain` | Telegram gave no answer. The buyer may have the message. |
+
+- After 429, the bot waits as long as Telegram asks. Other failures wait from 5 seconds to 10 minutes. After 8 tries, the status is `failed`.
+- The API never sends an `uncertain` message again by itself, because Telegram cannot say whether it has the message.
+  The seller must accept a possible duplicate (`confirm_duplicate`).
+- A process that stops during a send also leaves an `uncertain` message, after 90 seconds.
+- The messages of one conversation go out in their order. A `failed` or `uncertain` message does not stop the next one.
+
+### Photos
+
+Photos need `MEDIA_*`. Without storage, the bot asks for text only.
+The API downloads a photo of a buyer with `getFile`, checks the content and stores it in the private bucket under `chat/`.
+Each file has at most 10 MB. The address of Telegram contains the token, so it never leaves the API.
+A seller gets a new address for two minutes with each request. Chat photos are separate from product photos and payment receipts.
+
+### Retention
+
+The API deletes messages and photos after 365 days. `CHAT_RETENTION_DAYS` changes this from 30 to 3650 days.
+An owner or admin can delete a conversation at any time. Telegram keeps its own copy.
+The audit log keeps who sent, repeated or deleted, but never the text.
+
+### Turn the chats on and off
+
 To turn the chats on, do these steps:
 
-1. Apply migration 062 and set `BUYER_CHAT=on` in the environment of the API.
+1. Apply migrations 063 and 065 and set `BUYER_CHAT=on` in the environment of the API.
 2. Press **Qayta tekshirish** for each store bot in the platform panel. The webhook then also gets buttons and blocks.
 3. For the shared bot, set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_ID` and `TELEGRAM_WEBHOOK_SECRET`.
    Its webhook must allow `message`, `callback_query` and `my_chat_member`.
 
 To roll back, remove `BUYER_CHAT` and restart the API. Then the previous API can also run on the new schema.
-Down of 062 deletes the links and the chats. The buyers must then open the bot again.
+The queue then stops, but retention continues. The previous API does not know the messages.
+Down of 065 refuses to run while messages or photos exist. Do not delete them for a rollback.
+Down of 063 deletes the links and the chats. The buyers must then open the bot again.
 
 ## Security
 
