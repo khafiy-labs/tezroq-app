@@ -315,6 +315,11 @@ func checkPaymentMethods(t *testing.T, dsn string) {
 	expect(owner, "POST", sellerOrder+"/transitions", "review", confirm, 409)
 	exec(`UPDATE tezroq.payment_attempts SET status='rejected' WHERE order_id=$1 AND status='pending_review'`, id)
 	expect(first, "GET", history+"/"+id, "", "", 200, `"status":"rejected"`)
+	expect(first, "POST", attempts, "retry-unverified", "{}", 409)
+	// This low-level fixture manufactured a rejected attempt without a
+	// receipt review; it must not enable a real retry. Reset only this
+	// synthetic row before testing the remaining payment amount.
+	exec(`UPDATE tezroq.payment_attempts SET status='cancelled' WHERE order_id=$1 AND status='rejected'`, id)
 	expect(first, "POST", attempts, "retry", "{}", 201)
 	rest := receipt("pay-rest", "25000000")
 	hidden("paid order", expect(first, "GET", history+"/"+id, "", "", 200, `"status":"paid"`, `"due_minor":"0"`, "•••• 3333"), card)

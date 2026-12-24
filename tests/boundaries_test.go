@@ -61,7 +61,7 @@ var tableOwners = map[string]string{
 	"commerce/customer":  "customers customer_channels customer_orders addresses recipients consents buyers contact_requests",
 	"commerce/cart":      "carts orders order_items order_history pickup_fulfillments order_returns",
 	"commerce/chat":      "buyer_chats chat_links chat_conversations chat_messages chat_photos",
-	"commerce/payment":   "payments refund_holds disbursements payment_methods payment_attempts receipt_reviews provider_transactions",
+	"commerce/payment":   "payments refund_holds disbursements payment_methods payment_attempts receipt_reviews provider_transactions transfer_retry_grants",
 	"commerce/policy":    "sales_policies store_panels",
 	// The organization package adds the row together with the store.
 	"commerce/setup":       "store_setups",

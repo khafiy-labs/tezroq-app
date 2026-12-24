@@ -26,16 +26,19 @@ var ErrNothingDue = errors.New("nothing is due")
 
 // facts is everything that decides the payment status of one order.
 type facts struct {
-	Order, Method, Currency                   string
-	Total, Advance                            int64
-	Received, Refunded, Returned              int64
-	Terms                                     *terms
-	AttemptID, AttemptStatus                  string
-	AttemptMinor                              int64
-	AttemptReason                             string
-	Submitted                                 *time.Time
-	PaymentDeadline, ReviewDue, ReviewOverdue *time.Time
-	DeadlineElapsed                           bool
+	Order, Method, Currency                           string
+	Total, Advance                                    int64
+	Received, Refunded, Returned                      int64
+	Terms                                             *terms
+	AttemptID, AttemptStatus                          string
+	AttemptMinor                                      int64
+	AttemptReason                                     string
+	Submitted                                         *time.Time
+	PaymentDeadline, ReviewDue, ReviewOverdue         *time.Time
+	DeadlineElapsed                                   bool
+	RetryUntil                                        *time.Time
+	RetryElapsed                                      bool
+	SnapshotDeadlines, LatestRejection, RetryVerified bool
 }
 
 func (f facts) payable() int64 {
@@ -46,6 +49,9 @@ func (f facts) payable() int64 {
 }
 func (f facts) transferExpired() bool {
 	return f.Method == Transfer && f.Order == "pending" && f.PaymentDeadline != nil && f.DeadlineElapsed && f.AttemptStatus != PendingReview && f.Received == 0
+}
+func (f facts) retryBlocked() bool {
+	return f.Method == Transfer && !f.closed() && f.SnapshotDeadlines && f.LatestRejection && (f.AttemptStatus == Rejected || f.AttemptStatus == "open") && (f.RetryUntil == nil || f.RetryElapsed)
 }
 func (f facts) closed() bool { return f.Order == "completed" || f.Order == "cancelled" }
 
@@ -102,9 +108,12 @@ func loadAll(ctx context.Context, tx pgx.Tx, org, shop string, orders []string) 
  WHERE (p.organization_id,p.store_id,p.order_id)=(o.organization_id,o.store_id,o.id)),0)::bigint,
  coalesce((SELECT sum(r.amount_minor) FROM tezroq.order_returns r WHERE (r.organization_id,r.store_id,r.order_id)=(o.organization_id,o.store_id,o.id)),0)::bigint,
  coalesce(a.id::text,''),coalesce(a.status,''),coalesce(a.amount_minor,0),coalesce(a.reason,''),a.submitted_at,a.review_due_at,a.review_overdue_at,
- CASE WHEN o.payment_method='transfer' AND o.payment_snapshot ? 'deadlines' THEN h.expires_at END,coalesce(h.expires_at<=clock_timestamp(),false)
+ CASE WHEN o.payment_method='transfer' AND o.payment_snapshot ? 'deadlines' THEN h.expires_at END,coalesce(h.expires_at<=clock_timestamp(),false),g.deadline,coalesce(g.deadline<=clock_timestamp(),false),coalesce(o.payment_snapshot ? 'deadlines',false),coalesce(terminal.status='rejected',false),(coalesce(rv.no_money_confirmed,false) OR g.deadline IS NOT NULL)
  FROM tezroq.orders o LEFT JOIN LATERAL (SELECT id,status,amount_minor,reason,submitted_at,review_due_at,review_overdue_at FROM tezroq.payment_attempts x
  WHERE (x.organization_id,x.store_id,x.order_id)=(o.organization_id,o.store_id,o.id) AND x.status<>'cancelled' ORDER BY x.created_at DESC LIMIT 1) a ON true
+ LEFT JOIN LATERAL (SELECT id,status FROM tezroq.payment_attempts x WHERE (x.organization_id,x.store_id,x.order_id)=(o.organization_id,o.store_id,o.id) AND x.status IN ('accepted','rejected') ORDER BY x.created_at DESC,x.id DESC LIMIT 1) terminal ON true
+ LEFT JOIN tezroq.receipt_reviews rv ON (rv.organization_id,rv.store_id,rv.attempt_id)=(o.organization_id,o.store_id,terminal.id)
+ LEFT JOIN LATERAL (SELECT deadline FROM tezroq.transfer_retry_grants g WHERE (g.organization_id,g.store_id,g.attempt_id)=(o.organization_id,o.store_id,terminal.id) AND terminal.status='rejected' ORDER BY g.granted_at DESC,g.id DESC LIMIT 1) g ON true
  LEFT JOIN tezroq.reservations h ON (h.organization_id,h.store_id,h.id)=(o.organization_id,o.store_id,o.reservation_id) AND h.status='active'
  WHERE o.organization_id=$1 AND o.store_id=$2 AND o.id=ANY($3::uuid[])`, org, shop, orders)
 	if err != nil {
@@ -116,7 +125,7 @@ func loadAll(ctx context.Context, tx pgx.Tx, org, shop string, orders []string) 
 		var id string
 		var f facts
 		var snapshot []byte
-		if err = rows.Scan(&id, &f.Order, &f.Method, &f.Currency, &f.Total, &f.Advance, &snapshot, &f.Received, &f.Refunded, &f.Returned, &f.AttemptID, &f.AttemptStatus, &f.AttemptMinor, &f.AttemptReason, &f.Submitted, &f.ReviewDue, &f.ReviewOverdue, &f.PaymentDeadline, &f.DeadlineElapsed); err != nil {
+		if err = rows.Scan(&id, &f.Order, &f.Method, &f.Currency, &f.Total, &f.Advance, &snapshot, &f.Received, &f.Refunded, &f.Returned, &f.AttemptID, &f.AttemptStatus, &f.AttemptMinor, &f.AttemptReason, &f.Submitted, &f.ReviewDue, &f.ReviewOverdue, &f.PaymentDeadline, &f.DeadlineElapsed, &f.RetryUntil, &f.RetryElapsed, &f.SnapshotDeadlines, &f.LatestRejection, &f.RetryVerified); err != nil {
 			return nil, err
 		}
 		if snapshot != nil {
@@ -145,10 +154,13 @@ type Summary struct {
 	RefundDue       int64      `json:"refund_due_minor,string"`
 	PaymentDeadline *time.Time `json:"payment_deadline,omitempty"`
 	PaymentExpired  bool       `json:"payment_expired,omitempty"`
+	RetryBlocked    bool       `json:"retry_blocked,omitempty"`
+	RetryUntil      *time.Time `json:"retry_until,omitempty"`
+	RetryVerified   bool       `json:"retry_verified,omitempty"`
 }
 
 func (f facts) summary() Summary {
-	s := Summary{Status: f.status(), Due: f.due(), Paid: f.Received - f.Refunded, Refunded: f.Refunded, Payable: f.payable(), Returned: f.Returned, RefundDue: max(0, f.Received-f.Refunded-f.payable()), PaymentDeadline: f.PaymentDeadline, PaymentExpired: f.transferExpired()}
+	s := Summary{Status: f.status(), Due: f.due(), Paid: f.Received - f.Refunded, Refunded: f.Refunded, Payable: f.payable(), Returned: f.Returned, RefundDue: max(0, f.Received-f.Refunded-f.payable()), PaymentDeadline: f.PaymentDeadline, PaymentExpired: f.transferExpired(), RetryBlocked: f.retryBlocked(), RetryUntil: f.RetryUntil, RetryVerified: f.RetryVerified}
 	if f.Method != "" {
 		s.Method = &f.Method
 	}
@@ -193,7 +205,7 @@ func BuyerOrder(ctx context.Context, tx pgx.Tx, org, shop, order string) (BuyerS
 	}
 	if f.Terms != nil {
 		out.Instruction = f.Terms.Instruction
-		if out.Details = f.Terms.Details; out.Details != nil && (out.Due == 0 || out.PaymentExpired) {
+		if out.Details = f.Terms.Details; out.Details != nil && (out.Due == 0 || out.PaymentExpired || out.RetryBlocked) {
 			out.Details = out.Details.masked()
 		}
 	}
@@ -240,7 +252,7 @@ func StartAttempt(ctx context.Context, tx pgx.Tx, org, shop, actor, order, key s
 			if e != nil {
 				return Attempt{}, false, e
 			}
-			if f.transferExpired() {
+			if f.transferExpired() || f.retryBlocked() {
 				return Attempt{}, false, ErrAttempt
 			}
 		}
@@ -256,7 +268,7 @@ func StartAttempt(ctx context.Context, tx pgx.Tx, org, shop, actor, order, key s
 	switch {
 	case f.closed():
 		return a, false, ErrClosed
-	case f.transferExpired():
+	case f.transferExpired() || f.retryBlocked():
 		return a, false, ErrAttempt
 	case f.Method != Transfer && f.Method != Click:
 		return a, false, ErrMethod

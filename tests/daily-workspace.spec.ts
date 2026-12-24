@@ -762,3 +762,55 @@ test("return approval, physical receipt and confirmed money are separate on mobi
 	expect(requests[2].body).toMatchObject({ amount_minor: "7000000" });
 	expect(requests[3].key).toBe(requests[2].key);
 });
+
+test("manual transfer retry needs explicit verified no money and reason", async ({
+	page,
+}) => {
+	await open(page, "/orders", 390);
+	let payload: Record<string, unknown> | undefined;
+	let key = "";
+	await page.route("**/orders/" + id(1), (route) =>
+		route.fulfill({
+			json: {
+				...(answers["/orders/" + id(1)](new URLSearchParams()) as Record<
+					string,
+					unknown
+				>),
+				status: "pending",
+				version: 3,
+				can_confirm_no_money: true,
+				payment: {
+					status: "rejected",
+					method: "transfer",
+					payment_deadline: "2026-12-24T08:00:00Z",
+					retry_blocked: !payload,
+					retry_verified: !!payload,
+					retry_until: payload?.deadline,
+				},
+			},
+		}),
+	);
+	await page.route("**/orders/" + id(1) + "/deadline", (route) => {
+		payload = route.request().postDataJSON();
+		key = route.request().headers()["idempotency-key"];
+		return route.fulfill({ json: { order_id: id(1) } });
+	});
+	await page.getByRole("button", { name: "#00000001", exact: true }).click();
+	const drawer = page.getByRole("dialog");
+	await drawer.getByRole("button", { name: "Yana imkon berish" }).click();
+	await drawer.getByLabel("Sabab", { exact: true }).fill("Bank tekshirildi");
+	await expect(
+		drawer.getByRole("button", { name: "Saqlash", exact: true }),
+	).toBeDisabled();
+	await drawer.getByLabel("Chek bo‘yicha pul tushmaganini tekshirdim.").check();
+	await drawer.getByRole("button", { name: "Saqlash", exact: true }).click();
+	await expect(
+		drawer.getByRole("button", { name: "Yana imkon berish" }),
+	).toBeVisible();
+	expect(payload).toMatchObject({
+		expected_version: 3,
+		no_money_confirmed: true,
+		reason: "Bank tekshirildi",
+	});
+	expect(key).toBeTruthy();
+});

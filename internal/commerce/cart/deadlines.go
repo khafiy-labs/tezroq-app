@@ -13,15 +13,17 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
 
 type DeadlineEdit struct {
-	OrderID         string    `json:"order_id"`
-	ExpectedVersion int64     `json:"expected_version"`
-	Deadline        time.Time `json:"deadline"`
-	Reason          string    `json:"reason"`
+	OrderID          string    `json:"order_id"`
+	ExpectedVersion  int64     `json:"expected_version"`
+	Deadline         time.Time `json:"deadline"`
+	Reason           string    `json:"reason"`
+	NoMoneyConfirmed bool      `json:"no_money_confirmed,omitempty"`
 }
 
 // ExtendDeadline follows the same lock order as settlement. The initial
@@ -66,18 +68,35 @@ func (s Service) ExtendDeadline(ctx context.Context, t pgx.Tx, actor, key string
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return 0, err
 	}
-	if order.Status != "pending" || order.PaymentMethod != "cash" {
+	if (order.PaymentMethod == "cash" && order.Status != "pending") || (order.PaymentMethod != "cash" && order.PaymentMethod != "transfer") || order.Status == "completed" || order.Status == "cancelled" {
 		return 409, nil
 	}
-	old, err := inventory.CurrentHoldForUpdate(ctx, t, org, shop, order.ReservationID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return 409, nil
-	}
-	if err != nil {
-		return 0, err
+	old := time.Now()
+	if order.Status == "pending" {
+		old, err = inventory.CurrentHoldForUpdate(ctx, t, org, shop, order.ReservationID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 409, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+	} else {
+		summary, err := payment.OrderSummary(ctx, t, org, shop, e.OrderID)
+		if err != nil {
+			return 0, err
+		}
+		if summary.Status != payment.Rejected {
+			return 409, nil
+		}
+		if summary.RetryUntil != nil && summary.RetryUntil.After(old) {
+			old = *summary.RetryUntil
+		}
 	}
 	if !e.Deadline.After(old) || !e.Deadline.After(time.Now()) || e.Deadline.After(time.Now().Add(365*24*time.Hour)) {
 		return 422, nil
+	}
+	if e.NoMoneyConfirmed && (order.PaymentMethod != "transfer" || !m.Can(access.FinanceRecord, access.Target{BranchID: order.BranchID})) {
+		return 403, nil
 	}
 	note := fmt.Sprintf("%s → %s", old.UTC().Format(time.RFC3339Nano), e.Deadline.UTC().Format(time.RFC3339Nano))
 	added, err := q.AddTransition(ctx, dbsql.AddTransitionParams{ActorID: actor, Reason: "hold_deadline_extended: " + reason, Note: note, TransitionKey: key, TransitionHash: hash[:], OrganizationID: org, StoreID: shop, OrderID: e.OrderID, Version: e.ExpectedVersion, Status: order.Status})
@@ -86,6 +105,20 @@ func (s Service) ExtendDeadline(ctx context.Context, t pgx.Tx, actor, key string
 	}
 	if added != 1 {
 		return 409, nil
+	}
+	if order.PaymentMethod == "transfer" {
+		if err = payment.AllowManualRetry(ctx, t, org, shop, e.OrderID, actor, reason, old, e.Deadline, e.NoMoneyConfirmed); err != nil {
+			if errors.Is(err, payment.ErrDenied) {
+				return 403, ErrForbidden
+			}
+			if errors.Is(err, payment.ErrConflict) {
+				return 409, ErrConflict
+			}
+			return 0, err
+		}
+	}
+	if order.Status != "pending" {
+		return 200, nil
 	}
 	n, err := inventory.ExtendHold(ctx, t, org, shop, order.ReservationID, e.Deadline)
 	if err != nil {

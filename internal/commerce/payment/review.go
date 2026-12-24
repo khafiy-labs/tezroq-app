@@ -34,17 +34,20 @@ type reviewRow struct {
 }
 
 type reviewInput struct {
-	Decision  string `json:"decision"`
-	Reference string `json:"reference"`
-	Reason    string `json:"reason"`
+	Decision         string `json:"decision"`
+	Reference        string `json:"reference"`
+	Reason           string `json:"reason"`
+	NoMoneyConfirmed bool   `json:"no_money_confirmed"`
 }
 type reviewResult struct {
-	Attempt     string `json:"attempt_id"`
-	Status      string `json:"status"`
-	Payment     string `json:"payment_id,omitempty"`
-	Reference   string `json:"-"`
-	Reason      string `json:"-"`
-	StockReview bool   `json:"stock_review"`
+	Attempt          string     `json:"attempt_id"`
+	Status           string     `json:"status"`
+	Payment          string     `json:"payment_id,omitempty"`
+	Reference        string     `json:"-"`
+	Reason           string     `json:"-"`
+	StockReview      bool       `json:"stock_review"`
+	NoMoneyConfirmed bool       `json:"no_money_confirmed,omitempty"`
+	RetryUntil       *time.Time `json:"retry_until,omitempty"`
 }
 
 var errDuplicateReceipt = &api.Error{Status: 409, Code: "RECEIPT_DUPLICATE"}
@@ -169,7 +172,7 @@ func (rec Recorder) review(ctx context.Context, tx pgx.Tx, attempt string, input
 	input.Reference = strings.ToUpper(strings.TrimSpace(input.Reference))
 	input.Reason = strings.TrimSpace(input.Reason)
 	if input.Decision == "accepted" {
-		if !validRef(input.Reference) || input.Reason != "" {
+		if !validRef(input.Reference) || input.Reason != "" || input.NoMoneyConfirmed {
 			return result, ErrInvalid
 		}
 	} else if input.Decision == "rejected" {
@@ -184,10 +187,13 @@ func (rec Recorder) review(ctx context.Context, tx pgx.Tx, attempt string, input
 		return result, err
 	}
 	result.Attempt = attempt
-	err = tx.QueryRow(ctx, `SELECT decision,coalesce(payment_id::text,''),coalesce(reference,''),coalesce(reason,'') FROM tezroq.receipt_reviews WHERE organization_id=$1 AND store_id=$2 AND attempt_id::text=$3`, rec.Organization, rec.Store, attempt).Scan(&result.Status, &result.Payment, &result.Reference, &result.Reason)
+	err = tx.QueryRow(ctx, `SELECT decision,coalesce(payment_id::text,''),coalesce(reference,''),coalesce(reason,''),no_money_confirmed FROM tezroq.receipt_reviews WHERE organization_id=$1 AND store_id=$2 AND attempt_id::text=$3`, rec.Organization, rec.Store, attempt).Scan(&result.Status, &result.Payment, &result.Reference, &result.Reason, &result.NoMoneyConfirmed)
 	if err == nil {
-		if result.Status != input.Decision || result.Reference != input.Reference || result.Reason != input.Reason {
+		if result.Status != input.Decision || result.Reference != input.Reference || result.Reason != input.Reason || result.NoMoneyConfirmed != input.NoMoneyConfirmed {
 			return result, errReviewChanged
+		}
+		if err = rec.retryResult(ctx, tx, t.order, &result); err != nil {
+			return result, err
 		}
 		return result, rec.reviewStock(ctx, tx, t.order, &result)
 	}
@@ -212,8 +218,8 @@ func (rec Recorder) review(ctx context.Context, tx pgx.Tx, attempt string, input
 			return result, err
 		}
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO tezroq.receipt_reviews(organization_id,store_id,attempt_id,reviewer_id,decision,receipt_hash,payment_id,reference,reason)
- VALUES($1,$2,$3,$4,$5,$6,nullif($7,'')::uuid,nullif($8,''),nullif($9,''))`, rec.Organization, rec.Store, attempt, rec.Actor, input.Decision, t.hash, result.Payment, input.Reference, input.Reason)
+	_, err = tx.Exec(ctx, `INSERT INTO tezroq.receipt_reviews(organization_id,store_id,attempt_id,reviewer_id,decision,receipt_hash,payment_id,reference,reason,no_money_confirmed)
+ VALUES($1,$2,$3,$4,$5,$6,nullif($7,'')::uuid,nullif($8,''),nullif($9,''),$10)`, rec.Organization, rec.Store, attempt, rec.Actor, input.Decision, t.hash, result.Payment, input.Reference, input.Reason, input.NoMoneyConfirmed)
 	if err != nil {
 		return result, err
 	}
@@ -230,6 +236,15 @@ func (rec Recorder) review(ctx context.Context, tx pgx.Tx, attempt string, input
 		return result, err
 	}
 	result.Status = input.Decision
+	result.NoMoneyConfirmed = input.NoMoneyConfirmed
+	if input.Decision == Rejected && input.NoMoneyConfirmed {
+		if err = rec.automaticRetry(ctx, tx, t.order, attempt); err != nil {
+			return result, err
+		}
+	}
+	if err = rec.retryResult(ctx, tx, t.order, &result); err != nil {
+		return result, err
+	}
 	return result, rec.reviewStock(ctx, tx, t.order, &result)
 }
 func (rec Recorder) reviewStock(ctx context.Context, tx pgx.Tx, order string, result *reviewResult) error {

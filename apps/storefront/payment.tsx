@@ -323,14 +323,18 @@ export function TransferPayment({
 	const rest = total - paid;
 	const chip = paymentChip(payment, status, ru);
 	const [now, setNow] = useState(Date.now);
+	const deadline = payment.retry_until ?? payment.payment_deadline;
 	useEffect(() => {
-		if (!payment.payment_deadline || payment.status === "pending_review")
-			return;
+		if (!deadline || payment.status === "pending_review") return;
 		const timer = window.setInterval(() => setNow(Date.now()), 1000);
 		return () => window.clearInterval(timer);
-	}, [payment.payment_deadline, payment.status]);
+	}, [deadline, payment.status]);
 	const expired =
 		!!payment.payment_expired ||
+		(!!payment.retry_until &&
+			payment.status !== "pending_review" &&
+			payment.status !== "paid" &&
+			new Date(payment.retry_until).getTime() <= now) ||
 		(!!payment.payment_deadline &&
 			status === "pending" &&
 			payment.status !== "pending_review" &&
@@ -338,13 +342,7 @@ export function TransferPayment({
 			new Date(payment.payment_deadline).getTime() <= now);
 	const seconds = Math.max(
 		0,
-		Math.ceil(
-			((payment.payment_deadline
-				? new Date(payment.payment_deadline).getTime()
-				: now) -
-				now) /
-				1000,
-		),
+		Math.ceil(((deadline ? new Date(deadline).getTime() : now) - now) / 1000),
 	);
 	const countdown =
 		Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
@@ -352,7 +350,8 @@ export function TransferPayment({
 		due > 0n &&
 		!!payment.details?.account &&
 		payment.status !== "pending_review" &&
-		!expired;
+		!expired &&
+		!payment.retry_blocked;
 	useEffect(
 		() => () => {
 			if (picked) URL.revokeObjectURL(picked.url);
@@ -390,7 +389,7 @@ export function TransferPayment({
 	}
 	async function submit() {
 		// A second tap can come before the button is disabled.
-		if (!picked || sending.current || expired) return;
+		if (!picked || sending.current || expired || payment.retry_blocked) return;
 		sending.current = true;
 		setBusy(true);
 		setWrong("");
@@ -486,6 +485,21 @@ export function TransferPayment({
 							: "Pulni qayta o‘tkazmang. Agar to‘lagan bo‘lsangiz, do‘konga murojaat qiling."}
 					</p>
 				)}
+				{payment.status === "rejected" && payment.retry_blocked && !expired && (
+					<div className="grid gap-1 rounded-[14px] bg-warning-soft px-3.5 py-3 text-warning">
+						{payment.attempt?.reason && (
+							<span>
+								{ru ? "Причина: " : "Sabab: "}
+								{payment.attempt.reason}
+							</span>
+						)}
+						<span>
+							{ru
+								? "Магазин должен проверить поступление денег и разрешить повторную отправку. Не переводите повторно."
+								: "Do‘kon tushumni tekshirib, qayta yuborishga ruxsat berishi kerak. Pulni qayta o‘tkazmang."}
+						</span>
+					</div>
+				)}
 				{payment.status === "pending_review" ? (
 					<div className="flex gap-3 rounded-[14px] bg-warning-soft px-3.5 py-3 text-[15px]/5.5 text-warning">
 						<Hourglass aria-hidden="true" size={20} className="shrink-0" />
@@ -549,10 +563,16 @@ export function TransferPayment({
 				<h2 className={heading}>
 					{ru ? "Переведите и отправьте чек" : "Pulni o‘tkazib, chek yuboring"}
 				</h2>
-				{payment.payment_deadline && paid === 0n && (
+				{deadline && (paid === 0n || !!payment.retry_until) && (
 					<div className="flex justify-between gap-2 type-small text-muted">
 						<span>
-							{ru ? "Осталось до окончания оплаты" : "To‘lov uchun qolgan vaqt"}
+							{ru
+								? payment.retry_until
+									? "Осталось для повторной отправки"
+									: "Осталось до окончания оплаты"
+								: payment.retry_until
+									? "Chekni qayta yuborish uchun"
+									: "To‘lov uchun qolgan vaqt"}
 						</span>
 						<strong className="tabular-nums">{countdown}</strong>
 					</div>

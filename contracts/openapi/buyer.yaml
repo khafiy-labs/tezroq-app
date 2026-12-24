@@ -418,6 +418,9 @@ components:
         refund_due_minor: {type: string, description: Actual net receipts above payable amount}
         payment_deadline: {type: [string, 'null'], format: date-time}
         payment_expired: {type: boolean, description: Unpaid ordinary transfer deadline elapsed; do not send another payment}
+        retry_blocked: {type: boolean, description: Prior rejection is unresolved, retry exhausted or time elapsed}
+        retry_until: {type: [string, 'null'], format: date-time}
+        retry_verified: {type: boolean, description: No incoming funds verified for the rejection}
     OrderPayment:
       type: object
       description: Independent of the order status. The terms are those of the checkout, also after the store changes its settings
@@ -436,6 +439,9 @@ components:
         refund_due_minor: {type: string, description: Actual net receipts above payable amount}
         payment_deadline: {type: [string, 'null'], format: date-time}
         payment_expired: {type: boolean, description: Unpaid ordinary transfer deadline elapsed; do not send another payment}
+        retry_blocked: {type: boolean, description: Prior rejection is unresolved, retry exhausted or time elapsed}
+        retry_until: {type: [string, 'null'], format: date-time}
+        retry_verified: {type: boolean, description: No incoming funds verified for the rejection}
         instruction: {type: string}
         details: {$ref: '#/components/schemas/PaymentDetails'}
         attempt:

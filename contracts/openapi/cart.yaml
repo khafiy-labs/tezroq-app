@@ -161,7 +161,7 @@ paths:
       - {name: store_id, in: path, required: true, schema: {type: string}}
       - {name: id, in: path, required: true, schema: {type: string}}
     patch:
-      summary: Extend pending cash hold with order.update permission and audited reason
+      summary: Extend cash hold or explicitly grant another rejected transfer retry with order.update and audited reason
       parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}]
       requestBody:
         required: true
@@ -174,8 +174,9 @@ paths:
                 expected_version: {type: integer, minimum: 1}
                 deadline: {type: string, format: date-time}
                 reason: {type: string, minLength: 1, maxLength: 500}
+                no_money_confirmed: {type: boolean, description: Transfer only; finance.record required when confirming no incoming funds}
       responses:
-        '200': {description: 'Current reservation extended; original hold snapshot unchanged'}
+        '200': {description: 'Audited current deadline extended; original hold snapshot unchanged'}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/orders/{id}/pickup-time:
     parameters:

@@ -405,6 +405,7 @@ func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id strin
 		return nil, err
 	}
 	item["paid_minor"] = strconv.FormatInt(paid, 10)
+	item["can_confirm_no_money"] = m.Can(access.FinanceRecord, access.Target{BranchID: o.BranchID})
 	item["can_refund_returns"] = m.Can(access.OrderRefund, access.Target{BranchID: o.BranchID})
 	item["address"] = o.Address
 	return item, s.orderDetails(ctx, t, m, id, item)
