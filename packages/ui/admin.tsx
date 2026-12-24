@@ -222,8 +222,258 @@ type Item = {
 	Created?: string | null;
 	Customer?: string;
 };
+type WorkItem = {
+	kind: string;
+	id: string;
+	order_id: string;
+	due: string;
+	count: number;
+};
+const workKinds: Record<string, [string, string, string, string, string]> = {
+	hold_overdue: [
+		"Bron muddati o‘tgan",
+		"Срок резерва истёк",
+		"Buyurtmalar",
+		"Заказы",
+		"/orders",
+	],
+	pickup_overdue: [
+		"Olib ketish kechikdi",
+		"Просрочена выдача",
+		"Buyurtmalar",
+		"Заказы",
+		"/orders",
+	],
+	production_review: [
+		"Tayyor mahsulotni tekshirish",
+		"Проверить готовность",
+		"Buyurtmalar",
+		"Заказы",
+		"/orders",
+	],
+	receipt: [
+		"Chekni tekshirish",
+		"Проверить чек",
+		"Tranzaksiyalar",
+		"Транзакции",
+		"/transactions",
+	],
+	retry: [
+		"Qayta to‘lov muddati",
+		"Срок повторной оплаты",
+		"Buyurtmalar",
+		"Заказы",
+		"/orders",
+	],
+	uncertain: [
+		"To‘lov yoki zaxirani tekshirish",
+		"Проверить оплату или резерв",
+		"Buyurtmalar",
+		"Заказы",
+		"/orders",
+	],
+	refund: [
+		"Pulni qaytarish",
+		"Вернуть деньги",
+		"Buyurtmalar",
+		"Заказы",
+		"/orders",
+	],
+	return_stock: [
+		"Tovarni qabul qilish",
+		"Принять возврат",
+		"Buyurtmalar",
+		"Заказы",
+		"/orders",
+	],
+	cash_settle: [
+		"Kuryerdan naqd qabul qilish",
+		"Принять наличные у курьера",
+		"Buyurtmalar",
+		"Заказы",
+		"/orders",
+	],
+	confirm: [
+		"Tasdiqlash",
+		"Подтвердить",
+		"Buyurtmalar",
+		"Заказы",
+		"/orders?status=pending",
+	],
+	prepare: ["Tayyorlash", "Подготовить", "Buyurtmalar", "Заказы", "/orders"],
+	pickup: [
+		"Olib ketishga tayyor",
+		"Готов к выдаче",
+		"Buyurtmalar",
+		"Заказы",
+		"/orders?status=ready",
+	],
+	delivery: [
+		"Yetkazish",
+		"Доставка",
+		"Yetkazish vazifalari",
+		"Доставка",
+		"/delivery",
+	],
+	finish: [
+		"Hisob-kitobni yakunlash",
+		"Завершить расчёт",
+		"Buyurtmalar",
+		"Заказы",
+		"/orders?status=ready",
+	],
+	inquiry: [
+		"Yangi so‘rov",
+		"Новый запрос",
+		"Xabarlar",
+		"Сообщения",
+		"/messages",
+	],
+	chat: [
+		"O‘qilmagan xabarlar",
+		"Непрочитанные сообщения",
+		"Xabarlar",
+		"Сообщения",
+		"/messages",
+	],
+	courier: [
+		"Mening yetkazishlarim",
+		"Мои доставки",
+		"Yetkazish vazifalari",
+		"Доставки",
+		"/delivery",
+	],
+};
+function WorkQueue({
+	work,
+	ru,
+	store,
+	actions,
+}: {
+	work: WorkItem[];
+	ru: boolean;
+	store: Store;
+	actions: Record<string, string>;
+}) {
+	const [selected, setSelected] = useState("");
+	const i = ru ? 1 : 0;
+	const kinds = Object.keys(workKinds).filter((k) =>
+		work.some((row) => row.kind === k),
+	);
+	const current = kinds.includes(selected) ? selected : kinds[0];
+	const rows = work.filter((row) => row.kind === current);
+	return (
+		<section className="grid min-w-0 gap-3 rounded-md border border-divider bg-panel p-4 shadow-card">
+			<h2 className="m-0 type-heading">
+				{ru ? "Задачи на сегодня" : "Bugungi ishlar"}
+			</h2>
+			{kinds.length === 0 ? (
+				<p className="m-0 type-small text-muted">
+					{ru ? "Нет открытых задач." : "Ochiq vazifalar yo‘q."}
+				</p>
+			) : (
+				<>
+					<fieldset className="m-0 grid min-w-0 grid-cols-2 gap-2 border-0 p-0 sm:flex sm:flex-wrap">
+						<legend className="sr-only">
+							{ru ? "Тип задач" : "Vazifa turi"}
+						</legend>
+						{kinds.map((k) => (
+							<button
+								key={k}
+								type="button"
+								aria-pressed={k === current}
+								onClick={() => setSelected(k)}
+								className={cn(
+									"flex min-h-10 min-w-0 max-w-full items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-start type-small sm:px-2.5",
+									k === current
+										? "border-link bg-accent-soft text-link"
+										: "border-divider text-ink",
+								)}
+							>
+								<span className="min-w-0 break-words">{workKinds[k][i]}</span>
+								<strong className="shrink-0 tabular-nums">
+									{work.find((r) => r.kind === k)?.count ?? 0}
+								</strong>
+							</button>
+						))}
+					</fieldset>
+					<ul className="m-0 grid list-none gap-1 p-0" aria-live="polite">
+						{rows.map((row) => (
+							<li
+								key={row.kind + row.id}
+								className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-sm bg-panel-sunken px-3 py-2"
+							>
+								<div className="grid min-w-0 gap-0.5">
+									<strong className="type-body-strong">
+										{workKinds[row.kind][i]}
+									</strong>
+									<span className="type-small text-muted">
+										{row.kind === "hold_overdue" ||
+										row.kind === "pickup_overdue"
+											? ru
+												? "Срок: "
+												: "Muddat: "
+											: ""}
+										{dateTime(row.due)}
+									</span>
+								</div>
+								{row.kind === "receipt" ? (
+									<Link
+										to="/transactions"
+										search={{ receipt_order: row.order_id }}
+										className="text-link type-small font-semibold"
+									>
+										{ru ? "Проверить" : "Tekshirish"} #{row.order_id.slice(-8)}
+									</Link>
+								) : row.order_id && actions["order.read"] ? (
+									<OrderLink
+										id={row.order_id}
+										path={
+											"stores/" + encodeURIComponent(store.store_id) + "/orders"
+										}
+										ru={ru}
+										editable={!!actions["order.update"]}
+										payable={!!actions["finance.record"]}
+									/>
+								) : (
+									<Link
+										to={workKinds[row.kind][4]}
+										search={
+											row.kind === "chat" || row.kind === "inquiry"
+												? { chat: row.id }
+												: undefined
+										}
+										className="text-link type-small font-semibold"
+									>
+										{ru ? "Открыть" : "Ochish"}
+									</Link>
+								)}
+							</li>
+						))}
+					</ul>
+					{current && rows[0]?.count > rows.length && (
+						<p className="m-0 type-small text-muted">
+							{ru
+								? `Показано ${rows.length} из ${rows[0].count}`
+								: `${rows[0].count} tadan ${rows.length} tasi ko‘rsatilmoqda`}
+						</p>
+					)}
+					{current && (
+						<Link
+							className="justify-self-end text-link type-small"
+							to={workKinds[current][4]}
+						>
+							{ru ? workKinds[current][3] : workKinds[current][2]} →
+						</Link>
+					)}
+				</>
+			)}
+		</section>
+	);
+}
 export type Snapshot = {
 	items: Item[];
+	work?: WorkItem[];
 	orders: boolean;
 	finance: boolean;
 	stock: boolean;
@@ -360,6 +610,14 @@ export function Overview({
 	const list = rows(filter);
 	return (
 		<section className="grid gap-4">
+			{data.work && (
+				<WorkQueue
+					work={data.work}
+					ru={ru}
+					store={store}
+					actions={data.actions}
+				/>
+			)}
 			{trend.length > 1 && keys.length > 0 && (
 				<div>
 					<Segments
@@ -396,7 +654,52 @@ export function Overview({
 					))}
 				</div>
 			)}
-			{data.orders && data.finance && reviews.length > 0 && (
+			{trend[0] &&
+				(trend[0].inquiries !== undefined ||
+					trend[0].net_receipts_minor !== undefined) && (
+					<section className="grid grid-cols-2 gap-3 rounded-md border border-divider bg-panel p-4 sm:grid-cols-4">
+						{(
+							[
+								["inquiries", ru ? "Запросы" : "So‘rovlar", false, data.orders],
+								[
+									"order_value_minor",
+									ru ? "Стоимость заказов" : "Buyurtma qiymati",
+									true,
+									data.orders,
+								],
+								[
+									"payment_count",
+									ru ? "Подтверждённые платежи" : "Tasdiqlangan to‘lovlar",
+									false,
+									data.finance,
+								],
+								[
+									"net_receipts_minor",
+									ru ? "Чистые поступления" : "Sof tushum",
+									true,
+									data.finance,
+								],
+							] as const
+						)
+							.filter(([key, , , show]) => show && trend[0][key] !== undefined)
+							.map(([key, label, money]) => {
+								const value = sum(
+									trend.slice(0, days).map((d) => d[key] ?? "0"),
+								);
+								return (
+									<div key={key} className="grid min-w-0 gap-1">
+										<span className="type-small text-muted">{label}</span>
+										<strong className="type-heading break-words tabular-nums">
+											{money
+												? moneyText(String(value)) + " " + currency
+												: String(value)}
+										</strong>
+									</div>
+								);
+							})}
+					</section>
+				)}
+			{!data.work && data.orders && data.finance && reviews.length > 0 && (
 				<Shortlist
 					title={metrics.review[i]}
 					count={reviews.length}
@@ -432,7 +735,7 @@ export function Overview({
 			)}
 			{(data.orders || data.stock) && (
 				<div className="grid items-start gap-4 lg:auto-cols-fr lg:grid-flow-col">
-					{data.orders && (
+					{!data.work && data.orders && (
 						<Shortlist
 							title={metrics.tasks[i]}
 							count={tasks.length}

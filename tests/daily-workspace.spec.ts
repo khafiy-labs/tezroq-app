@@ -921,3 +921,138 @@ test("late receipt reconciliation appears as an actionable dashboard task", asyn
 	await task.getByRole("button", { name: "#00000001", exact: true }).click();
 	await expect(page.getByRole("dialog")).toBeVisible();
 });
+
+for (const width of [360, 390, 1440])
+	test(
+		"dashboard separates counts and next actionable work " + width,
+		async ({ page }, info) => {
+			await open(page, "/", width, ["finance.record"]);
+			await page.route("**/payment-receipts", (route) =>
+				route.fulfill({
+					json: {
+						pending: 2,
+						items: [2, 1].map((n) => ({
+							attempt_id: id(90 + n),
+							order_id: id(n),
+							customer: "Sinov " + n,
+							amount_minor: "100000",
+							currency: "UZS",
+							submitted_at: at(24),
+							total_minor: "100000",
+							advance_minor: "0",
+							due_minor: "100000",
+							order_status: "pending",
+						})),
+					},
+				}),
+			);
+			await page.route("**/dashboard*", (route) => {
+				const d = answers["/dashboard"](new URLSearchParams()) as Record<
+					string,
+					unknown
+				>;
+				return route.fulfill({
+					json: {
+						...d,
+						actions: {
+							...(d.actions as object),
+							"order.read": "store",
+							"finance.record": "store",
+						},
+						work: [
+							{
+								kind: "hold_overdue",
+								id: id(4),
+								order_id: id(4),
+								due: at(23),
+								count: 1,
+							},
+							{
+								kind: "receipt",
+								id: id(1),
+								order_id: id(1),
+								due: at(24),
+								count: 1,
+							},
+							{
+								kind: "prepare",
+								id: id(2),
+								order_id: id(2),
+								due: at(24),
+								count: 2,
+							},
+							{
+								kind: "cash_settle",
+								id: id(3),
+								order_id: id(3),
+								due: at(24),
+								count: 1,
+							},
+						],
+						trend: trend.slice(0, 30).map((v, i) => ({
+							...v,
+							inquiries: i ? "0" : "10",
+							orders: i ? "0" : "3",
+							order_value_minor: i ? "0" : "135000000",
+							payment_count: i ? "0" : "2",
+							net_receipts_minor: i ? "0" : "90000000",
+						})),
+					},
+				});
+			});
+			await page.reload();
+			const main = page.getByRole("main");
+			await expect(
+				main.getByRole("heading", { name: "Bugungi ishlar", exact: true }),
+			).toBeVisible();
+			await expect(main.getByText("So‘rovlar", { exact: true })).toBeVisible();
+			await expect(
+				main.getByText("Buyurtma qiymati", { exact: true }),
+			).toBeVisible();
+			await expect(main.getByText("Sof tushum", { exact: true })).toBeVisible();
+			await expect(main.getByText(/900\s000 so‘m/)).toBeVisible();
+			await main.getByRole("button", { name: /Bron muddati o‘tgan/ }).click();
+			await expect(main.getByText(/Muddat:/)).toBeVisible();
+			await main.getByRole("button", { name: /Tayyorlash 2/ }).click();
+			await main
+				.getByRole("button", { name: "#00000002", exact: true })
+				.first()
+				.click();
+			await expect(page.getByRole("dialog")).toBeVisible();
+			await page.getByRole("button", { name: "Yopish" }).click();
+			await main
+				.getByRole("button", { name: /Kuryerdan naqd qabul qilish/ })
+				.click();
+			await expect(
+				main.getByRole("button", { name: "#00000003", exact: true }),
+			).toBeVisible();
+			expect(
+				await page.evaluate(() => document.documentElement.scrollWidth),
+			).toBe(width);
+			await main.screenshot({ path: info.outputPath("work-queue.png") });
+			if (width < 768)
+				await page.getByRole("button", { name: "Menyu", exact: true }).click();
+			await page.getByRole("button", { name: "Русский" }).click();
+			if (width < 768)
+				await page
+					.getByRole("navigation")
+					.getByRole("link", { name: "Главная", exact: true })
+					.click();
+			await expect(
+				main.getByRole("heading", { name: "Задачи на сегодня" }),
+			).toBeVisible();
+			await main.getByRole("button", { name: /Срок резерва истёк/ }).click();
+			await expect(main.getByText(/Срок:/)).toBeVisible();
+			expect(
+				await page.evaluate(() => document.documentElement.scrollWidth),
+			).toBe(width);
+			await main.getByRole("button", { name: /Проверить чек/ }).click();
+			await main.getByRole("link", { name: /Проверить #00000001/ }).click();
+			await expect(
+				page.getByRole("heading", { name: /Чеки на проверке/ }),
+			).toBeVisible();
+			await expect(page.getByRole("article").first()).toContainText(
+				"#00000001",
+			);
+		},
+	);

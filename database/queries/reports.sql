@@ -10,14 +10,21 @@ calendar AS (
  WHERE @orders::bool OR @finance::bool
 ), history_money AS (
  SELECT day,sum(amount_minor) FILTER (WHERE kind='handover') AS sales,
- sum(amount_minor) FILTER (WHERE kind='receipt') AS receipts
- FROM journal CROSS JOIN dates WHERE kind IN ('handover','receipt') AND day BETWEEN today-59 AND today GROUP BY day
+ sum(amount_minor) FILTER (WHERE kind='receipt') AS receipts,
+ count(*) FILTER(WHERE kind='receipt') AS payment_count,
+ sum(CASE WHEN kind='refund' THEN -amount_minor ELSE amount_minor END) FILTER(WHERE kind IN ('receipt','refund','reversal') AND order_id IS NOT NULL) AS net_receipts
+ FROM journal CROSS JOIN dates WHERE kind IN ('handover','receipt','refund','reversal') AND day BETWEEN today-59 AND today GROUP BY day
 ), history_orders AS (
- SELECT (created_at AT TIME ZONE @time_zone::text)::date AS day,count(*) AS orders
- FROM tezroq.order_history CROSS JOIN dates
- WHERE organization_id= @organization_id::uuid AND store_id= @store_id::uuid AND @orders::bool AND version=1
- AND created_at >= ((today-59)::timestamp AT TIME ZONE @time_zone::text)
- AND created_at < ((today+1)::timestamp AT TIME ZONE @time_zone::text) GROUP BY 1
+ SELECT (h.created_at AT TIME ZONE @time_zone::text)::date AS day,count(*) AS orders,sum(o.total) AS order_value
+ FROM tezroq.order_history h JOIN tezroq.orders o ON (o.organization_id,o.store_id,o.id)=(h.organization_id,h.store_id,h.order_id) CROSS JOIN dates
+ WHERE h.organization_id= @organization_id::uuid AND h.store_id= @store_id::uuid AND @orders::bool AND h.version=1 AND o.currency= @currency::text
+ AND h.created_at >= ((today-59)::timestamp AT TIME ZONE @time_zone::text)
+ AND h.created_at < ((today+1)::timestamp AT TIME ZONE @time_zone::text) GROUP BY 1
+), history_inquiries AS (
+ SELECT (made AT TIME ZONE @time_zone::text)::date AS day,count(*) AS inquiries FROM (
+ SELECT q.created_at AS made FROM tezroq.quotes q WHERE q.organization_id= @organization_id::uuid AND q.store_id= @store_id::uuid AND @orders::bool AND (q.inquiry_id IS NULL OR NOT EXISTS(SELECT FROM tezroq.chat_messages m WHERE (m.organization_id,m.store_id,m.id)=(q.organization_id,q.store_id,q.inquiry_id) AND m.inquiry_key IS NOT NULL))
+ UNION ALL SELECT created_at FROM tezroq.chat_messages WHERE organization_id= @organization_id::uuid AND store_id= @store_id::uuid AND inquiry_key IS NOT NULL AND @orders::bool
+ ) actual CROSS JOIN dates WHERE made>=((today-59)::timestamp AT TIME ZONE @time_zone::text) AND made<((today+1)::timestamp AT TIME ZONE @time_zone::text) GROUP BY 1
 ), items AS (
  SELECT o.id,o.status,greatest(0,o.total-coalesce((SELECT sum(r.amount_minor) FROM tezroq.order_returns r WHERE (r.organization_id,r.store_id,r.order_id)=(o.organization_id,o.store_id,o.id)),0)) AS total FROM tezroq.orders o WHERE organization_id= @organization_id::uuid AND store_id= @store_id::uuid AND @orders::bool AND currency= @currency::text AND status NOT IN ('completed','cancelled')
 ), balances AS (
@@ -26,8 +33,9 @@ calendar AS (
 ), facts AS (
 SELECT kind,source_id::text AS id,sum(amount_minor)::text AS value,today-day AS day,order_id,NULL::uuid AS warehouse_id,NULL::uuid AS variant_id FROM journal CROSS JOIN dates
  WHERE kind IN ('handover','receipt') AND day BETWEEN today-1 AND today GROUP BY kind,source_id,order_id,today,day
-UNION ALL SELECT 'new',order_id::text,'1',today-(created_at AT TIME ZONE @time_zone::text)::date,order_id,NULL,NULL FROM tezroq.order_history CROSS JOIN dates
- WHERE organization_id= @organization_id::uuid AND store_id= @store_id::uuid AND @orders::bool AND version=1 AND (created_at AT TIME ZONE @time_zone::text)::date BETWEEN today-1 AND today
+UNION ALL SELECT 'new',h.order_id::text,'1',today-(h.created_at AT TIME ZONE @time_zone::text)::date,h.order_id,NULL,NULL FROM tezroq.order_history h
+ JOIN tezroq.orders o ON (o.organization_id,o.store_id,o.id)=(h.organization_id,h.store_id,h.order_id) CROSS JOIN dates
+ WHERE h.organization_id= @organization_id::uuid AND h.store_id= @store_id::uuid AND @orders::bool AND h.version=1 AND o.currency= @currency::text AND (h.created_at AT TIME ZONE @time_zone::text)::date BETWEEN today-1 AND today
 UNION ALL SELECT 'tasks',id::text,status,0,id,NULL,NULL FROM items WHERE status IN ('pending','ready')
 UNION ALL SELECT 'review',o.id::text,o.status,0,o.id,NULL,NULL
  FROM tezroq.orders o LEFT JOIN balances b ON b.order_id=o.id
@@ -40,9 +48,13 @@ UNION ALL SELECT 'trend',c.day::text,jsonb_strip_nulls(jsonb_build_object(
  'day',c.day::text,
  'sales_minor',CASE WHEN @finance::bool THEN coalesce(m.sales,0)::text END,
  'receipts_minor',CASE WHEN @finance::bool THEN coalesce(m.receipts,0)::text END,
- 'orders',CASE WHEN @orders::bool THEN coalesce(o.orders,0)::text END
+ 'orders',CASE WHEN @orders::bool THEN coalesce(o.orders,0)::text END,
+ 'order_value_minor',CASE WHEN @orders::bool THEN coalesce(o.order_value,0)::text END,
+ 'inquiries',CASE WHEN @orders::bool THEN coalesce(i.inquiries,0)::text END,
+ 'payment_count',CASE WHEN @finance::bool THEN coalesce(m.payment_count,0)::text END,
+ 'net_receipts_minor',CASE WHEN @finance::bool THEN coalesce(m.net_receipts,0)::text END
  ))::text,c.age,NULL,NULL,NULL FROM calendar c
- LEFT JOIN history_money m USING(day) LEFT JOIN history_orders o USING(day)
+ LEFT JOIN history_money m USING(day) LEFT JOIN history_orders o USING(day) LEFT JOIN history_inquiries i USING(day)
 )
 SELECT f.kind::text AS kind,f.id::text AS id,f.value::text AS value,f.day::int AS day,coalesce(f.order_id::text,'')::text AS order_id,coalesce(p.id::text,'')::text AS product_id,
  concat_ws(E' \u00b7 ',p.name,(SELECT string_agg(o,', ' ORDER BY n) FROM unnest(v.combination) WITH ORDINALITY c(o,n) WHERE n%2=0))::text AS name,

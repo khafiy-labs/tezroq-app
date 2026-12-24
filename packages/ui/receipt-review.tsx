@@ -33,6 +33,8 @@ export function ReceiptQueue({ store, ru }: { store: string; ru: boolean }) {
 	const client = useQueryClient();
 	const path = "stores/" + encodeURIComponent(store) + "/payment-receipts";
 	const [notice, setNotice] = useState("");
+	const selected =
+		new URLSearchParams(location.search).get("receipt_order") ?? "";
 	const list = useQuery({
 		queryKey: ["receipt-queue", store],
 		queryFn: ({ signal }) =>
@@ -110,15 +112,22 @@ export function ReceiptQueue({ store, ru }: { store: string; ru: boolean }) {
 				</p>
 			) : (
 				<div className="grid gap-2">
-					{list.data.items.map((row) => (
-						<ReceiptRow
-							key={row.attempt_id}
-							row={row}
-							path={path}
-							ru={ru}
-							done={done}
-						/>
-					))}
+					{[...list.data.items]
+						.sort(
+							(a, b) =>
+								Number(b.order_id === selected) -
+								Number(a.order_id === selected),
+						)
+						.map((row) => (
+							<ReceiptRow
+								key={row.attempt_id}
+								row={row}
+								selected={row.order_id === selected}
+								path={path}
+								ru={ru}
+								done={done}
+							/>
+						))}
 				</div>
 			)}
 			{list.data && list.data.pending > 50 && (
@@ -136,11 +145,13 @@ export function ReceiptQueue({ store, ru }: { store: string; ru: boolean }) {
 
 function ReceiptRow({
 	row,
+	selected,
 	path,
 	ru,
 	done,
 }: {
 	row: Row;
+	selected: boolean;
 	path: string;
 	ru: boolean;
 	done: (result: Result) => Promise<void>;
@@ -227,7 +238,12 @@ function ReceiptRow({
 		}
 	}
 	return (
-		<article className="grid gap-3 rounded-md border border-divider p-3">
+		<article
+			className={
+				"grid gap-3 rounded-md border p-3 " +
+				(selected ? "border-link bg-accent-soft" : "border-divider")
+			}
+		>
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div className="min-w-0">
 					<strong className="block">
