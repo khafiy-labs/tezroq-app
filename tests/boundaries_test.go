@@ -51,7 +51,7 @@ func TestIndustryRule(t *testing.T) {
 // call the owner's Go functions. Subpackages belong to their module.
 var tableOwners = map[string]string{
 	"platform/login":        "users identities sessions login_links",
-	"platform/organization": "organizations stores branches warehouses memberships",
+	"platform/organization": "organizations stores branches warehouses memberships store_creations",
 	// The store package manages what the organization package provisions.
 	"platform/store":       "stores memberships member_scopes invitations settings_versions quota_usage media sales_exports",
 	"platform/bot":         "store_bots",
@@ -61,7 +61,7 @@ var tableOwners = map[string]string{
 	"commerce/customer":    "customers customer_channels customer_orders addresses consents buyers",
 	"commerce/cart":        "carts orders order_items order_history",
 	"commerce/chat":        "buyer_chats chat_links chat_conversations chat_messages chat_photos",
-	"commerce/payment":     "payments refund_holds disbursements payment_methods payment_attempts receipt_reviews",
+	"commerce/payment":     "payments refund_holds disbursements payment_methods payment_attempts receipt_reviews provider_transactions",
 	"modules/quote":        "quotes quote_versions production_tasks",
 	"integrations/webhook": "telegram_updates",
 }

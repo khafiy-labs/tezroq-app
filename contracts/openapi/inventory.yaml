@@ -13,6 +13,7 @@ paths:
         - {name: product_id, in: query, schema: {type: string, format: uuid}, description: Only the variants of this product}
         - {name: all, in: query, schema: {type: boolean, default: false}, description: 'Lists each variant by product name, also without stock, with the product fields. An archived product stays while it has stock.'}
         - {name: q, in: query, schema: {type: string}, description: 'With all=true, a part of the product name or of the SKU, or the full barcode'}
+        - {name: stock, in: query, schema: {type: string, enum: [low, out]}, description: 'With all=true, low has one available unit or less and out has no available unit'}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
         - {name: cursor, in: query, schema: {type: string}}
       responses:
@@ -39,13 +40,15 @@ paths:
                         unit: {type: string, description: Only with all=true}
                         sku: {type: string, description: Only with all=true}
                         combination: {type: array, items: {type: string}, description: 'Option names and values in pairs, only with all=true'}
+                        image_url: {type: string, description: 'First picture of the product or an empty text, only with all=true'}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/inventory/reservations:
     parameters:
       - {name: store_id, in: path, required: true, schema: {type: string, format: uuid}}
     get:
-      description: inventory.read. Reservation lines
+      description: inventory.read. Reservation lines, newest first
       parameters:
+        - {name: status, in: query, schema: {type: string, enum: [active, confirmed, released, consumed]}}
         - {name: warehouse_id, in: query, required: true, schema: {type: string, format: uuid}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
         - {name: cursor, in: query, schema: {type: string}}
@@ -69,6 +72,15 @@ paths:
                         quantity: {type: string}
                         status: {type: string}
                         expires_at: {type: string}
+                        created_at: {type: string}
+                        product_id: {type: string}
+                        product_name: {type: string}
+                        unit: {type: string}
+                        sku: {type: string}
+                        combination: {type: array, items: {type: string}, description: Option names and values in pairs}
+                        image_url: {type: string, description: First picture of the product or an empty text}
+                        order_id: {type: [string, 'null'], description: The order that holds the stock}
+                        order_status: {type: [string, 'null']}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/inventory/stock-reviews:
     parameters:

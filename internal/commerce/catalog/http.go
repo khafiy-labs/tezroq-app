@@ -99,7 +99,7 @@ func sellerRequest(w http.ResponseWriter, r *http.Request, tx pgx.Tx, user strin
 	}
 	a := Writer{tx, s.OrganizationID, s.StoreID, user}
 	if method == "GET" {
-		return a.read(r, kind, false, m.Allows(access.ProductCostRead))
+		return a.read(r, kind, false, m.Allows(access.ProductCostRead), m.Permissions[access.InventoryRead] == access.ScopeStore)
 	}
 	var b input
 	if method != "DELETE" {
@@ -176,8 +176,13 @@ func Register(router chi.Router, h store.Handler) {
 				}
 				h.SellerStatus(w, r, method != "GET", status, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
 					out, err := sellerRequest(w, r, tx, user, s, kind)
-					if err == nil && kind == "categories" && method == "GET" {
-						Writer{tx, s.OrganizationID, s.StoreID, user}.signCategories(r.Context(), h.Media, out)
+					if err == nil && method == "GET" {
+						a := Writer{tx, s.OrganizationID, s.StoreID, user}
+						if page, ok := out.(Page); ok {
+							a.signImages(r.Context(), h.Media, page)
+						} else if kind == "categories" {
+							a.signCategories(r.Context(), h.Media, out)
+						}
 					}
 					return out, failure(r, out, err)
 				})
@@ -228,7 +233,7 @@ func Register(router chi.Router, h store.Handler) {
 		})
 	}
 	products := public(capacity, func(r *http.Request, a Writer) (any, error) {
-		out, err := a.read(r, "products", true, false)
+		out, err := a.read(r, "products", true, false, false)
 		if err != nil {
 			return nil, err
 		}
@@ -286,7 +291,7 @@ func (a Writer) price(ctx context.Context, b input, confirm bool) (any, error) {
 // Only registered resource names can select SQL identifiers.
 var tables = map[string]string{"products": "products", "categories": "categories", "variants": "variants", "attributes": "attributes", "images": "product_media"}
 
-func (a Writer) read(r *http.Request, kind string, public, cost bool) (any, error) {
+func (a Writer) read(r *http.Request, kind string, public, cost, stocked bool) (any, error) {
 	ctx := r.Context()
 	id := chi.URLParam(r, "id")
 	q := r.URL.Query()
@@ -304,7 +309,7 @@ func (a Writer) read(r *http.Request, kind string, public, cost bool) (any, erro
 			}
 			q.Set("status", "published")
 		}
-		return search(ctx, a.tx, a.org, a.shop, Search{Query: q.Get("q"), Limit: limit, Category: q.Get("category_id"), Status: q.Get("status"), Cursor: q.Get("cursor"), OldestFirst: q.Get("order") == "asc"}, !public, cost)
+		return search(ctx, a.tx, a.org, a.shop, Search{Query: q.Get("q"), Limit: limit, Category: q.Get("category_id"), Status: q.Get("status"), Cursor: q.Get("cursor"), OldestFirst: q.Get("order") == "asc", Stock: q.Get("stock"), Stocked: stocked}, !public, cost)
 	}
 	fields := map[string]string{"products": "name,category_id,unit,status,description,characteristics", "categories": "name,parent_id,media_id", "attributes": "name", "variants": "product_id,sku,barcode,combination,price_minor::text,extras", "images": "product_id,media_id"}[kind]
 	where := "true"

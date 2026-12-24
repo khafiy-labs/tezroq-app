@@ -522,8 +522,7 @@ function cutTexts(page: Page) {
 /** The control can be under a dialog or, on a phone, on the menu page. */
 async function russian(page: Page) {
 	await page.locator("#app-language").evaluate((node) => {
-		(node as HTMLSelectElement).value = "ru";
-		node.dispatchEvent(new Event("change", { bubbles: true }));
+		(node as HTMLButtonElement).click();
 	});
 	await expect(page.locator("html")).toHaveAttribute("lang", "ru");
 }

@@ -110,6 +110,7 @@ func checkRegression(t *testing.T, url, shop string, run func(*testing.T, string
 	t.Run("buyer", func(t *testing.T) { checkBuyer(t, u.String()) })
 	t.Run("payment methods", func(t *testing.T) { checkPaymentMethods(t, u.String()) })
 	t.Run("receipts", func(t *testing.T) { checkReceipts(t, u.String()) })
+	t.Run("click", func(t *testing.T) { checkClick(t, u.String()) })
 	t.Run("scenario", func(t *testing.T) {
 		db, err := pgx.Connect(ctx, u.String())
 		if err != nil {

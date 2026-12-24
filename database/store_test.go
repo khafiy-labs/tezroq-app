@@ -261,7 +261,7 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 				t.Fatalf("%s: %v", category, got)
 			}
 		}
-		if got := api("GET", "products?category_id="+top, "", 200)["items"].([]any); len(got) != 0 {
+		if got := api("GET", "products?category_id="+top, "", 200)["items"].([]any); len(got) != 1 {
 			t.Fatal(got)
 		}
 		call("GET", "/api/v1/shop/unknown-shop/categories", "", "", "", 404)
@@ -423,6 +423,26 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 	if dashboard["finance"] != true || dashboard["orders"] != true || dashboard["stock"] != true || dashboard["items"] == nil {
 		t.Fatal("missing owner dashboard")
 	}
+	trend, ok := dashboard["trend"].([]any)
+	if !ok || len(trend) != 30 {
+		t.Fatal("expected thirty calendar days")
+	}
+	var date string
+	if err := admin.QueryRow(ctx, "SELECT (now() AT TIME ZONE 'Asia/Tashkent')::date::text").Scan(&date); err != nil {
+		t.Fatal(err)
+	}
+	for i, raw := range trend {
+		row := raw.(map[string]any)
+		if row["sales_minor"] != "0" || row["receipts_minor"] != "0" || row["orders"] != "0" {
+			t.Fatal("unexpected activity in empty store", row)
+		}
+		if i == 0 && row["day"] != date {
+			t.Fatal("wrong store business date", row)
+		}
+		if i > 0 && row["day"].(string) >= trend[i-1].(map[string]any)["day"].(string) {
+			t.Fatal("calendar order is not descending")
+		}
+	}
 	// A low stock row names the product, and the warehouse only when there are several.
 	const lowID = "50000000-0000-4000-8000-00000000000"
 	exec(`INSERT INTO tezroq.categories(organization_id,store_id,id,name) VALUES ($1,$2,$3,'Low')`, orgOne, alpha, lowID+"1")
@@ -459,6 +479,17 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 		t.Fatal("empty daily report")
 	}
 	call("GET", reportPath+"2026-02-29", cookieA, noOrigin, "", 400)
+	rangePath := "/api/v1/stores/" + alpha + "/reports/sales/range?from="
+	if got := call("GET", rangePath+"2026-02-27&to=2026-03-01", cookieA, noOrigin, "", 200); len(got["days"].([]any)) != 3 || got["sales_minor"] != "0" || got["currency"] != "UZS" || got["journal_warning"] != false {
+		t.Fatal(got)
+	}
+	for _, wrong := range []string{"2026-03-02&to=2026-03-01", "2026-01-01&to=2026-04-03", "2026-01-01"} {
+		call("GET", rangePath+wrong, cookieA, noOrigin, "", 400)
+	}
+	call("GET", "/api/v1/stores/"+gamma+"/reports/sales/range?from=2026-03-01&to=2026-03-01", cookieA, noOrigin, "", 404)
+	if before := dashboard["trend_before"].([]any); len(before) != 30 || before[0].(map[string]any)["day"].(string) >= trend[29].(map[string]any)["day"].(string) || before[29].(map[string]any)["sales_minor"] != "0" {
+		t.Fatal(before)
+	}
 	call("GET", "/api/v1/stores/"+gamma+"/reports/sales?day=2026-03-01", cookieA, noOrigin, "", 404)
 	call("GET", "/api/v1/stores/"+gamma+"/dashboard", cookieA, noOrigin, "", 404)
 	call("POST", "/api/v1/stores/"+gamma+"/exports", cookieA, origin, "{}", 404)

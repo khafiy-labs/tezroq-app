@@ -18,6 +18,15 @@ The admin panel refreshes the cookie at most one time in 30 minutes, after a suc
 A Web Lock and a timestamp in `localStorage` coordinate the refresh between tabs.
 When the API answers 401, the admin panel opens the login page. After the login, it returns to the previous page.
 
+## One store for each account
+
+An account can open one store. `POST /api/v1/organizations` answers 409 `STORE_LIMIT` for a second one.
+The table `tezroq.store_creations` keeps one row for each account, so a new session or a parallel request does not help.
+The row stays when the owner leaves the store. An active member of any store also cannot open a store.
+A retry with the same `Idempotency-Key` and name returns the first store.
+An account that had more stores before this limit keeps them and can switch between them in the header.
+An invitation still adds a member to a store with the role of the invitation.
+
 ## Buyer session
 
 The Mini App posts the raw `WebApp.initData` string in the `initData` field to

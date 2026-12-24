@@ -278,15 +278,17 @@ func (h handler) check(w http.ResponseWriter, r *http.Request) {
 
 // probe returns an empty code only when Telegram accepted the call.
 func (h handler) probe(ctx context.Context, t *target) (string, error) {
-	token, err := h.botToken(ctx, t.org, t.shop, t.bot)
-	if err != nil {
-		return "", err
-	}
 	id, err := strconv.ParseInt(t.telegram, 10, 64)
 	if err != nil {
 		return "", err
 	}
-	err = h.client(token).Typing(ctx, id)
+	var callErr error
+	if err := h.withBotToken(ctx, t.org, t.shop, t.bot, func(token string) {
+		callErr = h.client(token).Typing(ctx, id)
+	}); err != nil {
+		return "", err
+	}
+	err = callErr
 	code := failure(err)
 	if code != "" && code != "BOT_BLOCKED" {
 		return code, nil
@@ -300,22 +302,31 @@ func (h handler) probe(ctx context.Context, t *target) (string, error) {
 	})
 }
 
-// botToken opens the token of a bot that serves the store now.
-func (s *Service) botToken(ctx context.Context, org, shop string, id int64) (string, error) {
+// withBotToken holds the dedicated bot assignment stable for a bounded call.
+// The transaction is deliberately not retryable: an external send cannot be replayed.
+func (s *Service) withBotToken(ctx context.Context, org, shop string, id int64, call func(string)) error {
 	if id == s.shared() && id != 0 {
-		return s.Token, nil
+		call(s.Token)
+		return nil
 	}
-	var b *bot.Bot
-	if err := s.scoped(ctx, org, shop, func(tx pgx.Tx) (err error) {
-		b, err = bot.Load(ctx, tx, org, shop)
-		return err
-	}); err != nil {
-		return "", err
-	}
-	if b == nil || b.Number() != id {
-		return "", bot.ErrNotFound
-	}
-	return s.Bots.Token(b)
+	return pgx.BeginFunc(ctx, s.Bots.DB, func(tx pgx.Tx) error {
+		if err := tenant.Scope(ctx, tx, org, shop); err != nil {
+			return err
+		}
+		b, err := bot.LockForUse(ctx, tx, org, shop)
+		if err != nil {
+			return err
+		}
+		if b == nil || b.Number() != id {
+			return bot.ErrNotFound
+		}
+		token, err := s.Bots.Token(b)
+		if err != nil {
+			return err
+		}
+		call(token)
+		return nil
+	})
 }
 
 func (s *Service) scoped(ctx context.Context, org, shop string, fn func(pgx.Tx) error) error {

@@ -179,8 +179,10 @@ paths:
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/journal:
     get:
-      description: finance.read. Entries in stable source, kind and debit order.
+      description: finance.read. Entries in stable source, kind and debit order, oldest first by default.
       parameters:
+        - {name: order, in: query, schema: {type: string, enum: [asc, desc], default: asc}}
+        - {name: kind, in: query, schema: {type: string}, description: 'One or more of receipt, handover, refund, expense and reversal, with commas between them'}
         - {$ref: '#/components/parameters/Store'}
         - {$ref: '#/components/parameters/Cursor'}
         - {$ref: '#/components/parameters/Limit'}
@@ -196,6 +198,19 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Callback'}}}}
       responses:
         '200': {$ref: '#/components/responses/Result'}
+        default: {$ref: '#/components/responses/Error'}
+  /webhooks/payments/click/{merchant_ref}:
+    post:
+      description: >
+        CLICK Shop API, Prepare (action 0) and Complete (action 1). Off by default: the route exists only with a sandbox
+        configuration outside production. sign_string is the MD5 of the Shop API and the authentication. Every verified or
+        refused request gets 200 with an error code of CLICK. 503 means that nothing was recorded and the request can be repeated.
+      security: []
+      parameters:
+        - {name: merchant_ref, in: path, required: true, description: CLICK merchant ID of the store, schema: {type: string, pattern: '^[0-9]{1,20}$'}}
+      requestBody: {required: true, content: {application/x-www-form-urlencoded: {schema: {$ref: '#/components/schemas/ClickRequest'}}}}
+      responses:
+        '200': {description: Answer to CLICK, content: {application/json: {schema: {$ref: '#/components/schemas/ClickAnswer'}}}}
         default: {$ref: '#/components/responses/Error'}
 components:
   securitySchemes:
@@ -283,6 +298,31 @@ components:
           properties:
             merchant_id: {type: string, pattern: '^[0-9]{1,20}$'}
             service_id: {type: string, pattern: '^[0-9]{1,20}$'}
+    ClickRequest:
+      type: object
+      required: [click_trans_id, service_id, merchant_trans_id, amount, action, error, sign_time, sign_string]
+      properties:
+        click_trans_id: {type: string}
+        service_id: {type: string}
+        click_paydoc_id: {type: string}
+        merchant_trans_id: {type: string, format: uuid, description: ID of the payment attempt}
+        merchant_prepare_id: {type: string, description: Only in Complete}
+        amount: {type: string, description: Soums with up to two decimals, example: '450000.00'}
+        action: {type: string, enum: ['0', '1']}
+        error: {type: string, description: Not 0 when CLICK gave up on the payment}
+        error_note: {type: string}
+        sign_time: {type: string, example: '2026-12-24 10:00:00'}
+        sign_string: {type: string}
+    ClickAnswer:
+      type: object
+      required: [click_trans_id, merchant_trans_id, error, error_note]
+      properties:
+        click_trans_id: {type: integer, format: int64}
+        merchant_trans_id: {type: string}
+        merchant_prepare_id: {type: integer, format: int64}
+        merchant_confirm_id: {type: integer, format: int64}
+        error: {type: integer, enum: [0, -1, -2, -3, -4, -5, -6, -8, -9]}
+        error_note: {type: string}
     ReceiptReviewRow:
       type: object
       required: [attempt_id, order_id, customer, amount_minor, currency, submitted_at, total_minor, advance_minor, due_minor, order_status]

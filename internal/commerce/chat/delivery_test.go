@@ -85,7 +85,13 @@ func TestLoops(t *testing.T) {
 	if n := len((&Service{}).Loops()); n != 0 {
 		t.Errorf("%d loops without chats and storage", n)
 	}
-	if n := len((&Service{On: true}).Loops()); n != senders+1 {
+	if n := len((&Service{On: true}).Loops()); n != senders {
 		t.Errorf("%d loops without storage", n)
+	}
+	if n := len((&Service{On: true, Keep: 365}).Loops()); n != senders+1 {
+		t.Errorf("%d loops with explicit retention", n)
+	}
+	if more, err := (&Service{Keep: 365}).Clean(t.Context()); more || err != nil {
+		t.Errorf("disabled chat cleanup: %v %v", more, err)
 	}
 }

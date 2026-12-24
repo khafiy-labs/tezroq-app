@@ -61,7 +61,7 @@ func TestShutdownStream(t *testing.T) {
 }
 
 func TestProductionConfig(t *testing.T) {
-	for _, key := range strings.Fields("LOGIN_ORIGIN ADMIN_PATH PLATFORM_PATH STOREFRONT_PATH TRUSTED_PROXIES GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET TELEGRAM_CLIENT_ID TELEGRAM_CLIENT_SECRET TELEGRAM_BOT_ID TELEGRAM_WEBHOOK_SECRET PAYMENT_SANDBOX MEDIA_ENDPOINT MEDIA_BUCKET MEDIA_ACCESS_KEY MEDIA_SECRET_KEY") {
+	for _, key := range strings.Fields("LOGIN_ORIGIN ADMIN_PATH PLATFORM_PATH STOREFRONT_PATH TRUSTED_PROXIES GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET TELEGRAM_CLIENT_ID TELEGRAM_CLIENT_SECRET TELEGRAM_BOT_ID TELEGRAM_WEBHOOK_SECRET PAYMENT_SANDBOX CLICK_SANDBOX MEDIA_ENDPOINT MEDIA_BUCKET MEDIA_ACCESS_KEY MEDIA_SECRET_KEY") {
 		t.Setenv(key, "")
 	}
 	cfg := startup.Config{Env: "production"}
@@ -70,13 +70,30 @@ func TestProductionConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := health(nil)
-	payment.Register(r, store.Handler{}, a.sandbox)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("POST", "/api/v1/webhooks/payments/sandbox/shop", nil))
-	if w.Code != 404 {
-		t.Fatal(w.Code)
+	payment.Register(r, store.Handler{}, a.sandbox, a.payments...)
+	for _, path := range []string{"sandbox/shop", "click/12"} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest("POST", "/api/v1/webhooks/payments/"+path, nil))
+		if w.Code != 404 {
+			t.Fatal(path, w.Code)
+		}
 	}
-	for _, key := range []string{"PAYMENT_SANDBOX", "MEDIA_ENDPOINT", "LOGIN_ORIGIN", "ADMIN_PATH", "PLATFORM_PATH", "STOREFRONT_PATH", "TRUSTED_PROXIES", "GOOGLE_CLIENT_ID", "TELEGRAM_CLIENT_SECRET"} {
+	click := `{"organization_id":"o","store_id":"s","actor_id":"a","merchant_id":"12","service_id":"34","secret_key":"sandbox-key-not-real","pay_url":"https://pay.example.test/pay"}`
+	t.Setenv("CLICK_SANDBOX", click)
+	for _, env := range []string{"production", ""} {
+		if _, err := loadAPI(t.Context(), startup.Config{Env: env}); err == nil || strings.Contains(err.Error(), "sandbox-key") {
+			t.Fatal("CLICK sandbox in environment", env, err)
+		}
+	}
+	if a, err := loadAPI(t.Context(), startup.Config{Env: "local"}); err != nil || len(a.payments) != 1 {
+		t.Fatal("local CLICK sandbox", err)
+	}
+	t.Setenv("CLICK_SANDBOX", strings.Replace(click, "pay.example.test", "my.click.uz", 1))
+	if _, err := loadAPI(t.Context(), startup.Config{Env: "local"}); err == nil {
+		t.Fatal("the sandbox accepts the live payment page")
+	}
+	t.Setenv("CLICK_SANDBOX", "")
+	for _, key := range []string{"PAYMENT_SANDBOX", "CLICK_SANDBOX", "MEDIA_ENDPOINT", "LOGIN_ORIGIN", "ADMIN_PATH", "PLATFORM_PATH", "STOREFRONT_PATH", "TRUSTED_PROXIES", "GOOGLE_CLIENT_ID", "TELEGRAM_CLIENT_SECRET"} {
 		t.Setenv(key, "invalid")
 		if _, err := loadAPI(t.Context(), cfg); err == nil {
 			t.Fatal(key)

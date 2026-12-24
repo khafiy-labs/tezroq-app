@@ -49,7 +49,6 @@ const (
 	settleTime  = 10 * time.Second
 	senders     = 4
 	downloaders = 2
-	defaultKeep = 365
 )
 
 // backoff waits from 5 seconds to 10 minutes. Telegram can ask for more.
@@ -91,13 +90,16 @@ func result(err error, attempt int) outcome {
 }
 
 // Loops returns the background work of the chats. Each runs until ctx ends.
-// Retention continues after the chats are turned off. An API without chats and
-// storage has no such work and must not hold a database connection for it.
+// History expiry requires an enabled feature and explicit retention. Private
+// unlinked photos can expire independently of chat history.
 func (s *Service) Loops() []func(context.Context) {
 	if !s.Enabled() && !s.Photos() {
 		return nil
 	}
-	out := []func(context.Context){func(ctx context.Context) { repeat(ctx, "chat cleanup", time.Minute, s.Clean) }}
+	var out []func(context.Context)
+	if s.Photos() || s.Enabled() && s.Keep > 0 {
+		out = append(out, func(ctx context.Context) { repeat(ctx, "chat cleanup", time.Minute, s.Clean) })
+	}
 	if !s.Enabled() {
 		return out
 	}
@@ -190,22 +192,12 @@ func (s *Service) send(ctx context.Context, org, shop, id string) (outcome, erro
 	case blocked:
 		return outcome{status: statusFailed, code: "BOT_BLOCKED"}, nil
 	}
-	token, err := s.botToken(ctx, org, shop, number)
-	if errors.Is(err, bot.ErrNotFound) {
-		return outcome{status: statusFailed, code: codeDisconnected}, nil
-	}
-	if err != nil {
-		return outcome{status: statusFailed, code: codeRevoked}, nil
-	}
 	account, err := strconv.ParseInt(telegram, 10, 64)
 	if err != nil {
 		return outcome{status: statusFailed, code: "BOT_REJECTED"}, nil
 	}
-	var message int64
-	if photo == "" {
-		message, err = s.client(token).SendText(ctx, account, body, reply)
-	} else {
-		var data []byte
+	var data []byte
+	if photo != "" {
 		if s.Files != nil {
 			data, err = s.Files.Get(ctx, key(org, shop, photo), integrations.MaxFile)
 		}
@@ -215,8 +207,29 @@ func (s *Service) send(ctx context.Context, org, shop, id string) (outcome, erro
 			}
 			return outcome{status: statusFailed, code: codeStorage}, nil
 		}
-		message, err = s.client(token).SendPhoto(ctx, account, data, body, reply)
 	}
+	var message int64
+	var callErr error
+	called := false
+	err = s.withBotToken(ctx, org, shop, number, func(token string) {
+		called = true
+		if photo == "" {
+			message, callErr = s.client(token).SendText(ctx, account, body, reply)
+		} else {
+			message, callErr = s.client(token).SendPhoto(ctx, account, data, body, reply)
+		}
+	})
+	if err != nil {
+		if called {
+			// A database failure after the call cannot prove delivery failed.
+			return outcome{status: statusUncertain, code: codeUncertain}, nil
+		}
+		if errors.Is(err, bot.ErrNotFound) {
+			return outcome{status: statusFailed, code: codeDisconnected}, nil
+		}
+		return outcome{status: statusFailed, code: codeRevoked}, nil
+	}
+	err = callErr
 	out := result(err, attempt)
 	out.telegram = message
 	return out, nil
@@ -333,14 +346,18 @@ func (s *Service) fetch(ctx context.Context, org, shop, id string) (image store.
 		}
 		return store.Image{}, code, wait, nil
 	}
-	token, err := s.botToken(ctx, org, shop, number)
+	var data []byte
+	var callErr error
+	err = s.withBotToken(ctx, org, shop, number, func(token string) {
+		data, callErr = s.client(token).File(ctx, file)
+	})
 	if errors.Is(err, bot.ErrNotFound) {
 		return image, codeDisconnected, 0, nil
 	}
 	if err != nil {
 		return image, codeRevoked, 0, nil
 	}
-	data, err := s.client(token).File(ctx, file)
+	err = callErr
 	if err != nil {
 		var e *integrations.BotError
 		if errors.As(err, &e) && (e.Kind == integrations.BotLimited || e.Kind == integrations.BotUnavailable) {
@@ -361,15 +378,17 @@ func (s *Service) fetch(ctx context.Context, org, shop, id string) (image store.
 
 // Clean deletes expired messages and one photo that lost its message.
 func (s *Service) Clean(ctx context.Context) (bool, error) {
-	keep := s.Keep
-	if keep == 0 {
-		keep = defaultKeep
+	expire := s.Enabled() && s.Keep > 0
+	if !expire && !s.Photos() {
+		return false, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var expired int
-	if err := s.Bots.DB.QueryRow(ctx, "SELECT tezroq.expire_chats($1)", keep).Scan(&expired); err != nil {
-		return false, err
+	if expire {
+		if err := s.Bots.DB.QueryRow(ctx, "SELECT tezroq.expire_chats($1)", s.Keep).Scan(&expired); err != nil {
+			return false, err
+		}
 	}
 	if s.Files == nil {
 		return expired > 0, nil

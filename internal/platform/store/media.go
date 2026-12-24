@@ -28,6 +28,23 @@ type Objects interface {
 	Delete(context.Context, string) error
 }
 
+// SignedURL returns an address that the browser can load, or an empty text.
+func SignedURL(ctx context.Context, media Objects, org, shop, id, suffix string) string {
+	if media == nil || id == "" {
+		return ""
+	}
+	url, err := media.URL(ctx, org+"/"+shop+"/"+id+suffix)
+	if err != nil {
+		return ""
+	}
+	return url
+}
+
+// Preview returns the address of the small picture of an upload, or an empty text.
+func (h Handler) Preview(ctx context.Context, org, shop, id string) string {
+	return SignedURL(ctx, h.Media, org, shop, id, ".png")
+}
+
 const maxUpload = 10 << 20
 const maxTemporaryUploads = 100
 

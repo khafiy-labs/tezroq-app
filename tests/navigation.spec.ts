@@ -99,24 +99,32 @@ for (const width of [360, 390, 768, 1440]) {
 					return [
 						icon?.y,
 						icon?.height,
-						item.lastElementChild?.getBoundingClientRect().width,
+						(item.lastElementChild?.getBoundingClientRect().right ?? 0) <=
+							item.getBoundingClientRect().right,
+						(item.lastElementChild?.getBoundingClientRect().height ?? 0) > 8,
 					];
 				}),
 			);
-			for (const [top, height, labelWidth] of positions) {
+			for (const [top, height, fits, readable] of positions) {
 				expect(top).toBe(positions[0][0]);
 				expect(height).toBe(24);
-				expect(labelWidth).toBe(1);
+				expect(fits).toBe(true);
+				expect(readable).toBe(true);
 			}
 		}
 		await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
 			"href",
 			"/site.webmanifest",
 		);
-		const language = page.getByRole("combobox", { name: "Til" });
+		const language = page.getByRole("button", { name: "Русский" });
 		await expect(language).toBeVisible();
-		await expect(language).toHaveCSS("padding-right", "36px");
-		await expect(page.locator("header svg[aria-hidden=true]")).toHaveCount(4);
+		await expect(language).toHaveText("RU");
+		// The language button replaces the select and its separate chevron.
+		await expect(page.locator("header svg[aria-hidden=true]")).toHaveCount(3);
+		const globe = language.locator("svg[aria-hidden=true]");
+		await expect(globe).toHaveCount(1);
+		if (width < 640) await expect(globe).toBeHidden();
+		else await expect(globe).toBeVisible();
 		await expect(nav.locator("a svg.lucide")).toHaveCount(12);
 		const press = (key: string) => page.keyboard.press(key);
 		await press("Tab");
@@ -129,7 +137,11 @@ for (const width of [360, 390, 768, 1440]) {
 			).toBeFocused();
 			await press("Tab");
 		}
-		await press("ArrowDown");
+		await expect(language).toBeFocused();
+		await press("Space");
+		await expect(page.getByRole("button", { name: "O‘zbekcha" })).toHaveText(
+			"UZ",
+		);
 		await expect(page.locator("html")).toHaveAttribute("lang", "ru");
 		await press("Tab");
 		const light = await main.evaluate(

@@ -17,6 +17,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/chat"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations/webhook"
@@ -522,6 +523,27 @@ func checkChatMessages(t *testing.T, p *pgxpool.Pool, url string) {
 	call("msg-owner", "POST", one+"/messages/"+m.ID+"/retry", "", `{}`, 200, `"status":"pending"`)
 	drain()
 
+	// A dedicated-bot assignment must remain locked during the network call.
+	// A concurrent Disconnect or Connect takes this same row lock. Telegram is a mock.
+	telegram.set(func(method string) (*http.Response, error) {
+		if method != "sendMessage" {
+			t.Errorf("unexpected Telegram method %s", method)
+		}
+		var id int64
+		err := admin.QueryRow(ctx, "SELECT bot_id FROM tezroq.store_bots WHERE organization_id=$1 AND store_id=$2 FOR UPDATE NOWAIT", orgA, shopA).Scan(&id)
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "55P03" {
+			t.Errorf("assignment was not locked during send: %v", err)
+		}
+		return answerWith(200, `{"ok":true,"result":{"message_id":9000}}`), nil
+	})
+	compose("lock-proof", "assignment lock")
+	drain()
+	telegram.set(nil)
+	if m = latest(); m.Status != "sent" {
+		t.Fatalf("locked send: %+v", m)
+	}
+
 	// In the shared bot an answer to a message goes to the store that sent it,
 	// even when the buyer selected another store.
 	link(orgA, shopA, "9400")
@@ -633,6 +655,17 @@ func checkChatMessages(t *testing.T, p *pgxpool.Pool, url string) {
 		t.Fatal("the cleanup deleted a used photo")
 	}
 	exec("UPDATE tezroq.chat_messages SET created_at=now()-interval '366 days' WHERE store_id=$1 AND seq<=3", shopA)
+	clean()
+	if left := page("?limit=100").Items; len(left) != len(all) || bucket.count() != objects {
+		t.Fatal("unset retention deleted history")
+	}
+	chats.Keep = 365
+	chats.On = false
+	clean()
+	if n := count("SELECT count(*) FROM tezroq.chat_messages WHERE store_id=$1 AND seq<=3", shopA); n != 3 || bucket.count() != objects {
+		t.Fatal("disabled chats deleted history")
+	}
+	chats.On = true
 	clean()
 	if left := page("?limit=100").Items; len(left) != len(all)-3 || bucket.count() != objects-2 {
 		t.Fatalf("retention left %d messages and %d objects", len(left), bucket.count())

@@ -55,8 +55,8 @@ func documented(t *testing.T, raw []byte) []string {
 
 func TestContractMatchesRoutes(t *testing.T) {
 	router := monitored(nil)
-	// The sandbox webhook is mounted only with a secret.
-	routes(router, &login.Service{}, store.Handler{}, &bot.Service{}, &chat.Service{Bots: &bot.Service{}}, apiConfig{sandbox: payment.Sandbox{Fake: payment.Fake{Secret: make([]byte, 32)}}})
+	// The sandbox webhooks are mounted only with their configuration.
+	routes(router, &login.Service{}, store.Handler{}, &bot.Service{}, &chat.Service{Bots: &bot.Service{}}, apiConfig{sandbox: payment.Sandbox{Fake: payment.Fake{Secret: make([]byte, 32)}}, payments: []payment.Connection{payment.ClickConnection(payment.Recorder{}, payment.ClickAdapter{})}})
 	registered := map[string]bool{}
 	if err := chi.Walk(router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		registered[method+" "+route] = true

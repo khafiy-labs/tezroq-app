@@ -14,8 +14,8 @@ export const canEditStore = (permissions?: string[]) =>
 
 const headings: Record<string, [string, string, string, string]> = {
 	settings: [
-		"Do‘konlar",
-		"Магазины",
+		"Do‘kon",
+		"Магазин",
 		"Do‘kon nomi, logotipi va Telegram havolasi shu yerda.",
 		"Название, логотип и ссылка Telegram.",
 	],

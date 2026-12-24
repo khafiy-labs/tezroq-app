@@ -112,7 +112,7 @@ A seller gets a new address for two minutes with each request. Chat photos are s
 
 ### Retention
 
-The API deletes messages and photos after 365 days. `CHAT_RETENTION_DAYS` changes this from 30 to 3650 days.
+Chat history is retained by default. Only when chats are enabled and `CHAT_RETENTION_DAYS` is explicitly set (30–3650) does the API expire history. Unlinked, expired photos are cleaned independently.
 An owner or admin can delete a conversation at any time. Telegram keeps its own copy.
 The audit log keeps who sent, repeated or deleted, but never the text.
 
@@ -120,14 +120,14 @@ The audit log keeps who sent, repeated or deleted, but never the text.
 
 To turn the chats on, do these steps:
 
-1. Apply migrations 063 and 065 and set `BUYER_CHAT=on` in the environment of the API.
+1. Apply migrations 063 and 069 and set `BUYER_CHAT=on` in the environment of the API.
 2. Press **Qayta tekshirish** for each store bot in the platform panel. The webhook then also gets buttons and blocks.
 3. For the shared bot, set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_ID` and `TELEGRAM_WEBHOOK_SECRET`.
    Its webhook must allow `message`, `callback_query` and `my_chat_member`.
 
 To roll back, remove `BUYER_CHAT` and restart the API. Then the previous API can also run on the new schema.
-The queue then stops, but retention continues while the API has `MEDIA_*`. The previous API does not know the messages.
-Down of 065 refuses to run while messages or photos exist. Do not delete them for a rollback.
+The queue and automatic history expiry then stop. Only unlinked expired photos are cleaned while the API has `MEDIA_*`. The previous API does not know the messages.
+Down of 069 refuses to run while messages or photos exist. Do not delete them for a rollback.
 Down of 063 deletes the links and the chats. The buyers must then open the bot again.
 
 ## Security

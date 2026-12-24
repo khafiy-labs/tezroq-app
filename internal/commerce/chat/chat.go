@@ -41,7 +41,7 @@ type Service struct {
 	Token string
 	// Files stores the photos. Nil turns the photos off.
 	Files Files
-	// Keep is how many days the messages are kept. Zero means 365.
+	// Keep is the explicit retention in days. Zero disables history expiry.
 	Keep int
 
 	mu       sync.Mutex

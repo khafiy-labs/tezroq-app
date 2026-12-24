@@ -1,0 +1,530 @@
+import { Dialog } from "@base-ui/react/dialog";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { X } from "lucide-react";
+import { type ReactNode, useRef, useState } from "react";
+import { Button } from "./button";
+import { controlClass, StatusBadge, type Tone, toneOf } from "./components";
+import { dateTime, Thumb } from "./list";
+import { OrderChat } from "./order-chat";
+import { isPaid, OrderPayment } from "./order-payment";
+import { ApiError, request } from "./session";
+import { Skeleton } from "./states";
+import { stockQuantity } from "./stock-dialog";
+import { display, localized } from "./workspace";
+
+// The API completes an order only after the full payment.
+export const steps: Record<string, [string, string, string]> = {
+	pending: ["confirmed", "Tasdiqlash", "Подтвердить"],
+	confirmed: ["processing", "Tayyorlashni boshlash", "Начать подготовку"],
+	processing: ["ready", "Tayyor", "Готов"],
+	ready: ["completed", "Topshirildi", "Выдан"],
+};
+const paymentStates: Record<string, [string, string, Tone]> = {
+	unpaid: ["To‘lanmagan", "Не оплачен", "neutral"],
+	pending_review: ["Chek tekshiruvda", "Чек на проверке", "warning"],
+	partial: ["Qisman to‘langan", "Оплачен частично", "warning"],
+	paid: ["To‘langan", "Оплачен", "success"],
+	rejected: ["Chek rad etilgan", "Чек отклонён", "danger"],
+	refunded: ["Pul qaytarilgan", "Возвращён", "neutral"],
+};
+export function PaymentBadge({ status, ru }: { status?: string; ru: boolean }) {
+	const state = paymentStates[status ?? ""];
+	if (!state) return <>—</>;
+	return <StatusBadge tone={state[2]}>{state[ru ? 1 : 0]}</StatusBadge>;
+}
+const methods: Record<string, [string, string]> = {
+	cash: ["Naqd", "Наличные"],
+	transfer: ["Karta yoki hisobga o‘tkazma", "Перевод на карту или счёт"],
+	click: ["CLICK", "CLICK"],
+	bank: ["Bank", "Банк"],
+	fake: ["Sinov to‘lovi", "Тестовая оплата"],
+};
+type Line = {
+	sku: string;
+	name: string;
+	quantity: string;
+	unit: string;
+	total_minor?: string;
+	product_id?: string | null;
+	options?: string[];
+	image_url?: string;
+};
+type OrderDetail = {
+	lines: Line[];
+	currency: string;
+	total_minor: string;
+	delivery_minor?: string;
+	/** Receipts without refunds. */
+	paid_minor: string;
+	status: string;
+	version: number;
+	created_at?: string;
+	required_advance_minor?: string;
+	payment?: { status: string; method?: string | null };
+	history?: { status: string; at: string }[] | null;
+	receipts?: { method: string; amount_minor: string; at: string }[];
+	customer_name?: string | null;
+	contact?: string;
+	recipient_name?: string;
+	recipient_phone?: string;
+	comment?: string;
+	address?: string;
+};
+/** Moves an order to its next status or cancels it. */
+function OrderActions({
+	order,
+	path,
+	ru,
+	done,
+}: {
+	order: OrderDetail;
+	path: string;
+	ru: boolean;
+	done: () => Promise<unknown>;
+}) {
+	const [busy, setBusy] = useState(false);
+	const [cancelling, setCancelling] = useState(false);
+	const [reason, setReason] = useState("");
+	const [error, setError] = useState<number>();
+	// A retry after a lost answer repeats the key, so the change applies once.
+	const sent = useRef({ body: "", key: "" });
+	const step = steps[order.status];
+	async function move(status: string, why: string) {
+		const body = JSON.stringify({
+			expected_version: order.version,
+			status,
+			reason: why,
+		});
+		if (sent.current.body !== body)
+			sent.current = { body, key: crypto.randomUUID() };
+		setBusy(true);
+		setError(undefined);
+		try {
+			await request(path + "/transitions", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": sent.current.key,
+				},
+				body,
+			});
+			setCancelling(false);
+			await done();
+		} catch (e) {
+			setError(e instanceof ApiError ? e.status : 500);
+		} finally {
+			setBusy(false);
+		}
+	}
+	if (!step) return null;
+	const unpaid = order.status === "ready" && !isPaid(order);
+	const advance = order.required_advance_minor ?? "0";
+	const needsAdvance = BigInt(advance) > BigInt(order.paid_minor);
+	const needsTransfer =
+		order.status === "pending" &&
+		["transfer", "click"].includes(order.payment?.method ?? "") &&
+		BigInt(order.paid_minor) <
+			(BigInt(advance) > 0n ? BigInt(advance) : BigInt(order.total_minor));
+	return (
+		<div className="grid gap-3">
+			{order.status === "pending" && needsAdvance && (
+				<p className="m-0 type-small text-muted">
+					{ru ? "Нужна предоплата: " : "Kerakli avans: "}
+					{display(advance, "required_advance_minor", order.currency, ru)}
+				</p>
+			)}
+			{needsTransfer && (
+				<p className="m-0 type-small text-muted">
+					{ru ? "Сначала подтвердите оплату." : "Avval to‘lovni tasdiqlang."}
+				</p>
+			)}
+			{unpaid && (
+				<p className="m-0 type-small text-muted">
+					{ru
+						? "Заказ можно выдать после полной оплаты."
+						: "Buyurtma to‘liq to‘langandan keyin topshiriladi."}
+				</p>
+			)}
+			{error !== undefined && (
+				<p role="alert" className="m-0 text-danger">
+					{error === 409
+						? ru
+							? "Не выполнено. Заказ уже изменён, бронь истекла или не внесена предоплата."
+							: "Bajarilmadi. Buyurtma o‘zgargan, bron muddati tugagan yoki avans kiritilmagan."
+						: error === 403
+							? ru
+								? "Нет доступа"
+								: "Ruxsat yo‘q"
+							: ru
+								? "Не удалось сохранить. Повторите."
+								: "Saqlanmadi. Qayta urining."}
+				</p>
+			)}
+			{cancelling ? (
+				<form
+					className="grid gap-3"
+					onSubmit={(e) => {
+						e.preventDefault();
+						void move("cancelled", reason.trim());
+					}}
+				>
+					<label className="type-small font-semibold">
+						{ru ? "Причина отмены" : "Bekor qilish sababi"}
+						<input
+							required
+							pattern=".*\S.*"
+							maxLength={200}
+							className={controlClass}
+							value={reason}
+							onChange={(e) => setReason(e.target.value)}
+						/>
+					</label>
+					<div className="flex flex-wrap gap-2">
+						<Button type="submit" variant="danger" disabled={busy}>
+							{ru ? "Отменить заказ" : "Buyurtmani bekor qilish"}
+						</Button>
+						<Button
+							variant="secondary"
+							disabled={busy}
+							onClick={() => setCancelling(false)}
+						>
+							{ru ? "Назад" : "Orqaga"}
+						</Button>
+					</div>
+				</form>
+			) : (
+				<div className="flex flex-wrap gap-2">
+					<Button
+						disabled={busy || unpaid || needsTransfer}
+						onClick={() => void move(step[0], "Admin panel")}
+					>
+						{step[ru ? 2 : 1]}
+					</Button>
+					<Button
+						variant="secondary"
+						disabled={busy}
+						onClick={() => setCancelling(true)}
+					>
+						{ru ? "Отменить" : "Bekor qilish"}
+					</Button>
+				</div>
+			)}
+		</div>
+	);
+}
+function Part({ title, children }: { title: string; children: ReactNode }) {
+	return (
+		<section className="grid min-w-0 content-start gap-3">
+			<h3 className="m-0 type-body-strong text-ink">{title}</h3>
+			{children}
+		</section>
+	);
+}
+function Lines({ order, ru }: { order: OrderDetail; ru: boolean }) {
+	const money = (minor: string) =>
+		display(minor, "total_minor", order.currency, ru);
+	const delivery = BigInt(order.delivery_minor ?? "0");
+	return (
+		<Part title={ru ? "Товары" : "Mahsulotlar"}>
+			<ul className="m-0 list-none divide-y divide-divider rounded-md border border-divider p-0">
+				{order.lines?.map((line, i) => (
+					<li
+						key={[line.sku, i].join("-")}
+						className="flex items-center gap-3 p-3"
+					>
+						<Thumb url={line.image_url} className="size-14" />
+						<span className="grid min-w-0 flex-1 gap-0.5">
+							{line.product_id ? (
+								<Link
+									to={"/products/" + encodeURIComponent(line.product_id)}
+									className="font-semibold break-words text-link underline-offset-4 hover:underline"
+								>
+									{line.name}
+								</Link>
+							) : (
+								<span className="font-semibold break-words">{line.name}</span>
+							)}
+							<span className="type-small text-muted">
+								{[line.options?.join(" "), line.sku]
+									.filter(Boolean)
+									.join(" · ")}
+							</span>
+						</span>
+						<span className="grid shrink-0 justify-items-end gap-0.5 tabular-nums">
+							<strong>{stockQuantity(line.quantity, line.unit, ru)}</strong>
+							{line.total_minor && (
+								<span className="type-small text-muted">
+									{money(line.total_minor)}
+								</span>
+							)}
+						</span>
+					</li>
+				))}
+			</ul>
+			{delivery > 0n && (
+				<div className="flex justify-between gap-4 text-muted tabular-nums">
+					<span>{ru ? "Доставка" : "Yetkazish"}</span>
+					{money(String(delivery))}
+				</div>
+			)}
+			<strong className="type-heading tabular-nums">
+				{ru ? "Итого" : "Jami"} · {money(order.total_minor)}
+			</strong>
+		</Part>
+	);
+}
+function Payments({ order, ru }: { order: OrderDetail; ru: boolean }) {
+	const method = methods[order.payment?.method ?? ""];
+	if (!order.payment && !order.receipts?.length) return null;
+	return (
+		<>
+			{order.payment && (
+				<div className="flex flex-wrap items-center gap-2">
+					<PaymentBadge status={order.payment.status} ru={ru} />
+					{method && (
+						<span className="type-small text-muted">{method[ru ? 1 : 0]}</span>
+					)}
+				</div>
+			)}
+			{!!order.receipts?.length && (
+				<ul className="m-0 grid list-none gap-1.5 p-0 type-small">
+					{order.receipts.map((receipt) => (
+						<li
+							key={receipt.at + receipt.amount_minor}
+							className="flex flex-wrap justify-between gap-x-4"
+						>
+							<span className="text-muted">
+								{methods[receipt.method]?.[ru ? 1 : 0] ?? receipt.method} ·{" "}
+								{dateTime(receipt.at)}
+							</span>
+							<span className="tabular-nums">
+								+
+								{display(
+									receipt.amount_minor,
+									"amount_minor",
+									order.currency,
+									ru,
+								)}
+							</span>
+						</li>
+					))}
+				</ul>
+			)}
+		</>
+	);
+}
+function History({ order, ru }: { order: OrderDetail; ru: boolean }) {
+	if (!order.history?.length) return null;
+	return (
+		<Part title={ru ? "История статусов" : "Holatlar tarixi"}>
+			<ol className="m-0 list-none p-0">
+				{[...order.history].reverse().map((event) => (
+					<li
+						key={event.at + event.status}
+						className="relative pb-4 ps-6 before:absolute before:start-[5px] before:top-1.5 before:size-2.5 before:rounded-full before:border-2 before:border-border before:bg-panel after:absolute after:start-[9.5px] after:top-5 after:bottom-0 after:w-px after:bg-divider first:before:border-accent first:before:bg-accent last:pb-0 last:after:hidden"
+					>
+						<span className="block font-semibold">
+							{localized(event.status, ru)}
+						</span>
+						<time className="type-small text-muted" dateTime={event.at}>
+							{dateTime(event.at)}
+						</time>
+					</li>
+				))}
+			</ol>
+		</Part>
+	);
+}
+function Customer({ order, ru }: { order: OrderDetail; ru: boolean }) {
+	const facts = [
+		[ru ? "Клиент" : "Mijoz", order.customer_name],
+		[
+			ru ? "Контакт" : "Kontakt",
+			order.contact === order.customer_name ? "" : order.contact,
+		],
+		[
+			ru ? "Получатель" : "Qabul qiluvchi",
+			[order.recipient_name, order.recipient_phone].filter(Boolean).join(", "),
+		],
+		[ru ? "Адрес" : "Manzil", order.address],
+		[ru ? "Комментарий" : "Izoh", order.comment],
+	].filter(([, value]) => value);
+	if (!facts.length) return null;
+	return (
+		<Part title={ru ? "Клиент и доставка" : "Mijoz va yetkazish"}>
+			<dl className="m-0 grid gap-2">
+				{facts.map(([label, value]) => (
+					<div key={label}>
+						<dt className="type-small text-muted">{label}</dt>
+						<dd className="m-0 break-words">{value}</dd>
+					</div>
+				))}
+			</dl>
+		</Part>
+	);
+}
+type DrawerProps = {
+	id: string;
+	path: string;
+	ru: boolean;
+	/** The status that the list shows, if it shows one. */
+	status?: string;
+	editable: boolean;
+	/** The user can record payments. */
+	payable: boolean;
+};
+/** The order beside the page. The main action stays in view at the bottom. */
+export function OrderDrawer({
+	id,
+	path,
+	ru,
+	status,
+	editable,
+	payable,
+	open,
+	onOpenChange,
+	children,
+}: DrawerProps & {
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	/** The trigger, when the drawer has one of its own. */
+	children?: ReactNode;
+}) {
+	const moved = useRef(false);
+	const client = useQueryClient();
+	const address = path + "/" + encodeURIComponent(id);
+	const detail = useQuery({
+		queryKey: [path, id],
+		enabled: open,
+		retry: false,
+		gcTime: 0,
+		queryFn: ({ signal }) => request<OrderDetail>(address, { signal }),
+	});
+	const order = detail.isError ? undefined : detail.data;
+	const done = () => {
+		moved.current = true;
+		return detail.refetch();
+	};
+	return (
+		<Dialog.Root
+			open={open}
+			onOpenChange={(next) => {
+				onOpenChange(next);
+				// Show a changed status in the list. Refreshing it earlier would close this window.
+				if (
+					!next &&
+					(moved.current || (status && order && order.status !== status))
+				) {
+					moved.current = false;
+					for (const key of ["orders", "dashboard", "reservations"])
+						void client.invalidateQueries({ queryKey: [key] });
+				}
+			}}
+		>
+			{children}
+			<Dialog.Portal>
+				<Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim" />
+				<Dialog.Popup className="fixed inset-y-0 end-0 z-50 flex w-full max-w-2xl flex-col bg-panel text-ink shadow-pop [overflow-wrap:anywhere]">
+					<div className="flex items-center gap-3 border-b border-divider px-4 py-3 pt-[max(0.75rem,var(--tg-safe-top,0px))] sm:px-6">
+						<div className="grid min-w-0 flex-1 gap-0.5">
+							<div className="flex flex-wrap items-center gap-2">
+								<Dialog.Title className="m-0 type-title">
+									{ru ? "Заказ" : "Buyurtma"} #{id.slice(-8)}
+								</Dialog.Title>
+								{order?.status && (
+									<StatusBadge tone={toneOf(order.status)}>
+										{localized(order.status, ru)}
+									</StatusBadge>
+								)}
+							</div>
+							<Dialog.Description className="m-0 min-h-5 type-small text-muted">
+								{order?.created_at && dateTime(order.created_at)}
+							</Dialog.Description>
+						</div>
+						<Dialog.Close
+							render={
+								<Button
+									variant="secondary"
+									className="size-(--size-tap) shrink-0 p-0"
+								/>
+							}
+						>
+							<X aria-hidden="true" size={18} />
+							<span className="sr-only">{ru ? "Закрыть" : "Yopish"}</span>
+						</Dialog.Close>
+					</div>
+					<div className="grid min-h-0 flex-1 content-start gap-6 overflow-y-auto p-4 sm:p-6">
+						{detail.isError ? (
+							<div role="alert" className="grid justify-items-start gap-3">
+								{ru ? "Ошибка загрузки" : "Yuklashda xato"}
+								<Button
+									variant="secondary"
+									onClick={() => void detail.refetch()}
+								>
+									{ru ? "Повторить" : "Qayta urinish"}
+								</Button>
+							</div>
+						) : !order ? (
+							<output className="grid gap-4">
+								<span className="sr-only">
+									{ru ? "Загрузка…" : "Yuklanmoqda…"}
+								</span>
+								<Skeleton className="h-20" />
+								<Skeleton className="h-20" />
+								<Skeleton className="w-1/2" />
+							</output>
+						) : (
+							<>
+								<Lines order={order} ru={ru} />
+								<Part title={ru ? "Оплата" : "To‘lov"}>
+									<Payments order={order} ru={ru} />
+									<OrderPayment
+										order={order}
+										path={address}
+										ru={ru}
+										editable={payable}
+										done={done}
+									/>
+								</Part>
+								<div className="grid gap-6 sm:grid-cols-2">
+									<Customer order={order} ru={ru} />
+									<History order={order} ru={ru} />
+								</div>
+								{/* The API sends the contact only to a member who can read customers. */}
+								{order.contact !== undefined && (
+									<OrderChat path={address + "/chat"} ru={ru} />
+								)}
+							</>
+						)}
+					</div>
+					{editable && order && steps[order.status] && (
+						<div className="border-t border-divider bg-panel px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] sm:px-6">
+							<OrderActions
+								key={order.version}
+								order={order}
+								path={address}
+								ru={ru}
+								done={done}
+							/>
+						</div>
+					)}
+				</Dialog.Popup>
+			</Dialog.Portal>
+		</Dialog.Root>
+	);
+}
+/** The order number. It opens the order beside the page. */
+export function OrderLink(props: DrawerProps) {
+	const [open, setOpen] = useState(false);
+	return (
+		<OrderDrawer {...props} open={open} onOpenChange={setOpen}>
+			<Dialog.Trigger
+				className="cursor-pointer font-semibold text-link underline-offset-4 hover:underline"
+				title={props.id}
+			>
+				#{props.id.slice(-8)}
+			</Dialog.Trigger>
+		</OrderDrawer>
+	);
+}
