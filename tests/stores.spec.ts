@@ -291,6 +291,8 @@ test("seller storefront preview and versioned save", async ({ page }) => {
 				description: "",
 				layout: "list",
 				comment: true,
+				pickup_address: "",
+				pickup_hours: "",
 			},
 		},
 	});

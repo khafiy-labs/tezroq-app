@@ -288,7 +288,7 @@ func (s Service) basket(r *http.Request, t pgx.Tx, user, route string, b basket)
 		if err != nil {
 			return nil, ErrScope
 		}
-		current, err := loadOffer(ctx, t, s.Scope, settings.DeliveryRates, settings.Delivers)
+		current, err := loadOffer(ctx, t, s.Scope, settings)
 		if err != nil {
 			return nil, err
 		}

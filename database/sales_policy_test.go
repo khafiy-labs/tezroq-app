@@ -124,6 +124,7 @@ func checkSalesPolicy(t *testing.T, dsn string) {
 	service := login.Service{DB: pool, Origin: origin, Buyer: func(raw string, now time.Time) (login.Account, []byte) { return integrations.Telegram(token, raw, now) }}
 	service.Register(router)
 	stores := store.Handler{DB: pool, Origin: origin}
+	stores.Register(router)
 	cart.Register(router, stores)
 	payment.Register(router, stores, payment.Sandbox{})
 	policy.Register(router, stores)
@@ -161,13 +162,13 @@ func checkSalesPolicy(t *testing.T, dsn string) {
 		}
 	}
 	owner, seller, finance, stranger := caller{cookie: "policy-owner"}, caller{cookie: "policy-seller"}, caller{cookie: "policy-finance"}, caller{cookie: "policy-stranger"}
-	login, err := json.Marshal(map[string]string{"initData": signedInitData(token, "7301")})
+	login, err := json.Marshal(map[string]string{"initData": signedInitData(token, "7401")})
 	must(err)
 	entry := call(caller{}, "POST", "auth/telegram", "", string(login))
 	if entry.Code != 204 || len(entry.Result().Cookies()) != 1 {
 		t.Fatalf("Mini App login %d", entry.Code)
 	}
-	buyer := caller{entry.Result().Cookies()[0].Value, "7301"}
+	buyer := caller{entry.Result().Cookies()[0].Value, "7401"}
 
 	order := func(extra, revision string) string {
 		return `{"lines":[{"variant_id":"` + variant + `","quantity":"1"}],"name":"Ali","phone":"901112233"` + extra + `,"pricing_revision":"` + revision + `"}`
@@ -228,6 +229,12 @@ func checkSalesPolicy(t *testing.T, dsn string) {
 	exec(`UPDATE tezroq.stores SET delivery_rates='{"Flat":1500000}' WHERE id=$1`, shop)
 	expect(buyer, "POST", preview, "", order(cash+delivery, ""), 422, `"path":"delivery"`)
 
+	// B04: an old product with the price zero is not for sale either.
+	exec(`UPDATE tezroq.variants SET price_minor=0 WHERE id=$1`, variant)
+	expect(buyer, "POST", preview, "", order("", ""), 409, "PRODUCT_UNAVAILABLE")
+	refused("free", cash, revision, "PRODUCT_UNAVAILABLE")
+	exec(`UPDATE tezroq.variants SET price_minor=45000000 WHERE id=$1`, variant)
+
 	// Roles and tenants.
 	const pickup = `{"path":"direct","consultation":false,"pickup":true,"delivery":false,"payments":[{"method":"cash","timing":"receipt","percent":null,"amount_minor":null,"fulfillments":["pickup"]}]}`
 	expect(seller, "GET", read, "", "", 200)
@@ -258,12 +265,21 @@ func checkSalesPolicy(t *testing.T, dsn string) {
 
 	// Cash and pickup from the policy to the completed order.
 	expect(owner, "PUT", draft, "", terms(0, pickup), 409, "STALE_CONFIG")
-	expect(owner, "PUT", draft, "", terms(1, pickup), 200, `"version":2`, `"issues":[]`)
+	expect(owner, "PUT", draft, "", terms(1, pickup), 200, `"version":2`, `"issues":[{"code":"PICKUP_POINT_REQUIRED","path":"terms.pickup"}]`)
+	expect(owner, "POST", activate, "", version(2), 422, "PICKUP_POINT_REQUIRED")
+	point := func(version int, address string) string {
+		return fmt.Sprintf(`{"expected_version":%d,"schema_version":1,"layers":{"storefront":{"color":"#b83a14","open":true,"require_name":true,"require_phone":true,"pickup_address":"%s","pickup_hours":"10:00–19:00"}}}`, version, address)
+	}
+	expect(owner, "PATCH", seat+"/settings", "", point(0, `a\nb`), 422, "INVALID_CONFIG")
+	expect(owner, "PATCH", seat+"/settings", "", point(0, "Chilonzor 5"), 200, `"pickup_address":"Chilonzor 5"`, `"pickup_hours":"10:00–19:00"`)
+	expect(owner, "PATCH", seat+"/settings", "", point(1, ""), 422, "pickup_address")
+	expect(owner, "GET", read, "", "", 200, `"version":2`, `"issues":[]`)
 	old, _ := quote(cash)
 	expect(owner, "POST", activate, "", version(2), 200, `"draft":null`, `"version":2`)
 	expect(owner, "POST", activate, "", version(2), 200, `"draft":null`)
 	refused("old-policy", cash, old, "SALES_TERMS_CHANGED")
-	absent(expect(caller{}, "GET", "shop/shart", "", "", 200, `"type":"pickup"`), `"type":"delivery"`)
+	// A02: pickup alone asks for no address and offers no delivery.
+	absent(expect(caller{}, "GET", "shop/shart", "", "", 200, `"type":"pickup"`, `"required_fields":[]`, `"pickup_point":{"address":"Chilonzor 5","hours":"10:00–19:00"}`), `"type":"delivery"`)
 	refused("policy-delivery", options(shop, "cash", "delivery")+delivery, old, "FULFILLMENT_UNAVAILABLE")
 	id := place("cash", cash)
 	var method, snapshot string
@@ -293,6 +309,13 @@ func checkSalesPolicy(t *testing.T, dsn string) {
 	expect(owner, "POST", activate, "", version(3), 422, append(issues, "POLICY_NOT_READY")...)
 	expect(owner, "GET", read, "", "", 200, `"active":{"version":2`, `"draft":{"version":3`)
 	place("still-active", cash)
+
+	// A variant that is not active cannot be sold, and it keeps its orders.
+	old, _ = quote(cash)
+	exec(`UPDATE tezroq.variants SET active=false WHERE id=$1`, variant)
+	expect(buyer, "POST", preview, "", order(cash, ""), 409, "PRODUCT_UNAVAILABLE")
+	refused("inactive", cash, old, "PRODUCT_UNAVAILABLE")
+	exec(`UPDATE tezroq.variants SET active=true WHERE id=$1`, variant)
 
 	// An advance by transfer, and full payment for delivery.
 	exec(`INSERT INTO tezroq.payment_methods(organization_id,store_id,method,enabled,kind,holder,account,confirmed_at,confirmed_by)

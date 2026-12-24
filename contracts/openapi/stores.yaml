@@ -92,6 +92,8 @@ components:
             description: {type: string, maxLength: 160, description: One line about the store}
             layout: {type: string, enum: [grid, list], default: grid, description: Product list in the Mini App}
             comment: {type: boolean, default: false, description: Show an optional comment field in the order form}
+            pickup_address: {type: string, maxLength: 200, description: 'Where buyers take their orders. After a save with pickup_hours, both must keep a value'}
+            pickup_hours: {type: string, maxLength: 100, description: When buyers take their orders}
           required: [color]
         template: {$ref: '#/components/schemas/InputLayer'}
         store: {$ref: '#/components/schemas/InputLayer'}
@@ -306,6 +308,8 @@ paths:
                       description: {type: string}
                       layout: {type: string, enum: [grid, list]}
                       comment: {type: boolean}
+                      pickup_address: {type: string}
+                      pickup_hours: {type: string}
                   logo_url: {type: string, description: 'Address of the logo. For an upload it is valid for five minutes. Empty without a logo'}
                   prepayments:
                     type: object
@@ -320,7 +324,7 @@ paths:
         '403': {description: Forbidden}
         '404': {description: Store not active}
         '409': {description: STALE_CONFIG or no selection}
-        '422': {description: INVALID_CONFIG with field}
+        '422': {description: 'INVALID_CONFIG with field. STORE_NOT_READY refuses to open a store, and field is product or sales_policy'}
         '400': {description: Invalid JSON}
     patch:
       summary: Replace the layer snapshot or restore a revision with store settings update permission

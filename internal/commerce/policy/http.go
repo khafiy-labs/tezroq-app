@@ -81,20 +81,45 @@ func (e editor) stale() error {
 	return api.NewProblem(e.r, "policy", http.StatusConflict, "STALE_CONFIG")
 }
 
+// choices is what the terms can use now.
+type choices struct {
+	Delivery bool     `json:"delivery"`
+	Payments []choice `json:"payments"`
+}
+
+type choice struct {
+	Method    string `json:"method"`
+	OnReceipt bool   `json:"on_receipt"`
+	Prepaid   bool   `json:"prepaid"`
+	// Issue is why the method cannot take money yet.
+	Issue string `json:"issue"`
+}
+
 // check sets the current issues of each policy.
-func (e editor) check(ctx context.Context, policies ...*Policy) error {
+func (e editor) check(ctx context.Context, policies ...*Policy) (choices, error) {
+	var out choices
 	methods, err := payment.Methods(ctx, e.tx, e.org, e.shop)
 	if err != nil {
-		return err
+		return out, err
 	}
-	settings, err := dbsql.New(e.tx).GetCheckoutStore(ctx, dbsql.GetCheckoutStoreParams{OrganizationID: e.org, ID: e.shop})
+	for _, m := range methods {
+		out.Payments = append(out.Payments, choice{m.Name, m.OnReceipt, m.Prepaid, m.Issue})
+	}
+	q := dbsql.New(e.tx)
+	settings, err := q.GetCheckoutStore(ctx, dbsql.GetCheckoutStoreParams{OrganizationID: e.org, ID: e.shop})
 	if err != nil {
-		return err
+		return out, err
 	}
+	out.Delivery = settings.Delivers
+	unpriced, err := q.LacksPrice(ctx, dbsql.LacksPriceParams{OrganizationID: e.org, StoreID: e.shop})
+	if err != nil {
+		return out, err
+	}
+	has := facts{delivers: settings.Delivers, point: settings.PickupAddress != "" && settings.PickupHours != "", unpriced: unpriced}
 	for _, p := range policies {
-		p.Issues = p.Terms.issues(methods, settings.Delivers)
+		p.Issues = p.Terms.issues(methods, has)
 	}
-	return nil
+	return out, nil
 }
 
 // view is the active policy and the newer draft. Version is the latest one,
@@ -104,14 +129,16 @@ func (e editor) view(ctx context.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = e.check(ctx, &active, &latest); err != nil {
+	can, err := e.check(ctx, &active, &latest)
+	if err != nil {
 		return nil, err
 	}
 	out := struct {
 		Version int64   `json:"version"`
 		Active  *Policy `json:"active"`
 		Draft   *Policy `json:"draft"`
-	}{Version: latest.Version}
+		Choices choices `json:"choices"`
+	}{Version: latest.Version, Choices: can}
 	if active.Version > 0 {
 		out.Active = &active
 	}
@@ -140,7 +167,7 @@ func Start(ctx context.Context, tx pgx.Tx, org, shop, user string, t Terms) erro
 		return err
 	}
 	p := Policy{Terms: t}
-	if err = (editor{tx: tx, org: org, shop: shop}).check(ctx, &p); err != nil || len(p.Issues) > 0 {
+	if _, err = (editor{tx: tx, org: org, shop: shop}).check(ctx, &p); err != nil || len(p.Issues) > 0 {
 		return err
 	}
 	_, err = q.ActivateSalesPolicy(ctx, dbsql.ActivateSalesPolicyParams{OrganizationID: org, StoreID: shop, Version: 1})
@@ -184,7 +211,7 @@ func (e editor) activate(ctx context.Context, expected int64) (any, error) {
 	if latest.Activated != nil {
 		return e.view(ctx)
 	}
-	if err = e.check(ctx, &latest); err != nil {
+	if _, err = e.check(ctx, &latest); err != nil {
 		return nil, err
 	}
 	if len(latest.Issues) > 0 {

@@ -1,13 +1,15 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { Check, Package, Plus, Search } from "lucide-react";
 import { useState } from "react";
-import { Button } from "./button";
+import { canOpen, extra } from "./admin";
+import { Button, buttonVariants } from "./button";
 import { cn } from "./cn";
 import { controlClass, fieldLabel } from "./components";
 import { formatMoney, initials, type Money } from "./format";
 import { Switch } from "./inputs";
 import { Card } from "./product-form";
-import { type Language, request, type Store } from "./session";
+import { ApiError, type Language, request, type Store } from "./session";
 import { changed, SaveBar, type Storefront, useStorefront } from "./settings";
 import { storePreviewStyle, storeTheme } from "./store-theme";
 import { useDocumentScheme } from "./storefront";
@@ -69,6 +71,20 @@ const layouts = [
 	],
 ] as const;
 
+/** What a store needs before it takes orders: the text, the page and its name. */
+const needs: Record<string, [uz: string, ru: string, path: string]> = {
+	product: [
+		"Do‘konni ochish uchun kamida bitta mahsulotni e’lon qiling.",
+		"Чтобы открыть магазин, опубликуйте хотя бы один товар.",
+		"products",
+	],
+	sales_policy: [
+		"Do‘konni ochish uchun savdo shartlarini yoqing.",
+		"Чтобы открыть магазин, включите условия продажи.",
+		"terms",
+	],
+};
+
 export function Design({ store, lang }: { store: Store; lang: Language }) {
 	const front = useStorefront(store);
 	if (front.query.error)
@@ -108,6 +124,10 @@ function Fields({
 		save.reset();
 	}
 	const color = values.color.toLowerCase();
+	const need =
+		save.error instanceof ApiError && save.error.code === "STORE_NOT_READY"
+			? needs[save.error.field ?? ""]
+			: undefined;
 	return (
 		<form
 			className="grid items-start gap-4 lg:gap-6 xl:grid-cols-[minmax(0,1fr)_23.75rem]"
@@ -235,12 +255,24 @@ function Fields({
 					dirty={dirty}
 					valid
 					saved={save.isSuccess}
-					error={save.error}
+					error={need?.[ru ? 1 : 0] ?? save.error}
 					onReset={() => {
 						setDraft({});
 						save.reset();
 					}}
 				/>
+				{need && canOpen(need[2], store.permissions) && (
+					<Link
+						to={`/${need[2]}`}
+						className={cn(
+							buttonVariants({ variant: "secondary" }),
+							"min-h-(--size-tap) justify-self-start no-underline",
+						)}
+					>
+						{extra[need[2] as keyof typeof extra]?.[ru ? 1 : 0] ??
+							(ru ? "Товары" : "Mahsulotlar")}
+					</Link>
+				)}
 			</fieldset>
 			<Preview
 				products={products}

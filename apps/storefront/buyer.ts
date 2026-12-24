@@ -192,6 +192,8 @@ export type FulfillmentOption = Option & {
 	/** Goods total with free delivery. Zero disables it. */
 	free_from_minor: string;
 	zones: { zone: string; fee_minor: string }[];
+	/** Null for a delivery. The texts are empty until the store saves them. */
+	pickup_point?: { address: string; hours: string } | null;
 };
 export type Shop = {
 	open: boolean;

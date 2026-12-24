@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
@@ -231,11 +232,29 @@ func (w Writer) Transition(ctx context.Context, id, status string) error {
 	return nil
 }
 
+// ErrPrice means that a product without a price would be on direct sale.
+var ErrPrice = errors.New("price is required")
+
+// priced checks the price of a published product or variant after a change. Only
+// a store that sells by a quote can show a product without a price.
+func (w Writer) priced(ctx context.Context, product, variant *string) error {
+	q := dbsql.New(w.tx)
+	lacks, err := q.LacksPrice(ctx, dbsql.LacksPriceParams{OrganizationID: w.org, StoreID: w.shop, ProductID: product, VariantID: variant})
+	if err != nil || !lacks {
+		return err
+	}
+	path, err := q.GetSalesPath(ctx, dbsql.GetSalesPathParams{OrganizationID: w.org, StoreID: w.shop})
+	if err == nil && path != "quote" {
+		err = ErrPrice
+	}
+	return err
+}
+
 // Saleable checks a direct variant link under the current transaction's store scope.
 func Saleable(ctx context.Context, tx pgx.Tx, variant string) (bool, error) {
 	var ok bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM tezroq.variants v JOIN tezroq.products p
  ON (p.organization_id,p.store_id,p.id)=(v.organization_id,v.store_id,v.product_id)
- WHERE v.id=$1 AND p.status='published')`, variant).Scan(&ok)
+ WHERE v.id=$1 AND v.active AND p.status='published')`, variant).Scan(&ok)
 	return ok, err
 }

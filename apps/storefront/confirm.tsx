@@ -12,7 +12,7 @@ import {
 	placeOrder,
 	testOrder,
 } from "./buyer";
-import { delivers, deliveryFee, wayOf } from "./checkout";
+import { delivers, deliveryFee, pickupPoint, wayOf } from "./checkout";
 import type { Product } from "./main";
 import { MethodPicker } from "./payment";
 import { orderPin, pinFits } from "./point";
@@ -357,7 +357,9 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 				]
 			: [
 					ru ? "Способ получения" : "Olish usuli",
-					ru ? "Самовывоз" : "Olib ketish",
+					[ru ? "Самовывоз" : "Olib ketish", pickupPoint(store)]
+						.filter(Boolean)
+						.join("\n"),
 				],
 		[
 			ru ? "Точка на карте" : "Xaritadagi nuqta",

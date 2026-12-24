@@ -142,7 +142,7 @@ for (const width of [1440, 390])
 			await page.getByRole("switch", { name: `Oq ${size}` }).uncheck();
 		await page.getByRole("switch", { name: "Qora L", exact: true }).uncheck();
 		await expect(
-			page.getByText("Saqlaganda o‘chiriladi: Qora L"),
+			page.getByText("Saqlaganda sotuvdan olinadi: Qora L"),
 		).toBeVisible();
 		await save(page);
 		await expect(page.getByText("O‘zgarishlar saqlandi")).toBeVisible();
@@ -166,26 +166,38 @@ for (const width of [1440, 390])
 		expect(errors).toEqual([]);
 	});
 
-test("a variant that the server keeps gives a message", async ({ page }) => {
-	const { products } = await edit(page, {
+test("a variant with stock leaves the sale and comes back", async ({
+	page,
+}) => {
+	const { products, writes } = await edit(page, {
 		products: [shirt({ variants: black() })],
+		// The server keeps a variant with stock or an order.
 		before: ({ method }) =>
 			method === "DELETE" ? { status: 422, code: "INVALID_INPUT" } : undefined,
 	});
-	await nameField(page).fill("Yangi nom");
-	await page.getByRole("switch", { name: "Qora S" }).uncheck();
-	const typed = await entries(page);
-	await save(page);
-	await expect(alert(page)).toContainText(
-		"Qora S: Variantda qoldiq yoki buyurtma bor, uni olib tashlab bo‘lmaydi",
-	);
-	await expect(alert(page)).toBeFocused();
-	expect(await entries(page)).toEqual(typed);
-	await shot(page, "variant-ochirilmadi-390");
-	expect(products[0].variants).toHaveLength(4);
-	await page.getByRole("switch", { name: "Qora S" }).check();
+	const small = page.getByRole("switch", { name: "Qora S" });
+	const sale = () => products[0].variants.map(({ active }) => active ?? true);
+	await small.uncheck();
+	await expect(
+		page.getByText("Saqlaganda sotuvdan olinadi: Qora S"),
+	).toBeVisible();
 	await save(page);
 	await expect(page.getByText("O‘zgarishlar saqlandi")).toBeVisible();
+	await expect(alert(page)).toHaveCount(0);
+	expect(writes().map(({ method, path, raw }) => [method, path, raw])).toEqual([
+		["DELETE", "variants/S", ""],
+		["PATCH", "variants/S", '{"active":false}'],
+	]);
+	expect(sale()).toEqual([false, true, true, true]);
+	// The variant is off sale now, so the page announces no removal.
+	await expect(page.getByText(/Saqlaganda sotuvdan olinadi/)).toHaveCount(0);
+	await page.reload();
+	await expect(small).not.toBeChecked();
+	await small.check();
+	await save(page);
+	await expect(page.getByText("O‘zgarishlar saqlandi")).toBeVisible();
+	expect(sale()).toEqual([true, true, true, true]);
+	expect(products[0].variants).toHaveLength(4);
 });
 
 test("wrong fields are counted at the top and the first one gets the focus", async ({

@@ -74,6 +74,8 @@ with issues gets 422 `POLICY_NOT_READY`, and the active version keeps working.
 | `CONSULTATION_REQUIRED` | a quote needs the consultation |
 | `PAYMENT_REQUIRED` | a way to receive the order has no payment rule |
 | `DELIVERY_RATES_REQUIRED` | delivery is on, but the store has no rates |
+| `PICKUP_POINT_REQUIRED` | pickup is on, but the store has no address or hours |
+| `PRICE_REQUIRED` | a direct order, but a published product has no price |
 | `TIMING_NOT_SUPPORTED` | cash before the receipt, or a transfer after it |
 | `INVALID_ADVANCE` | the advance has no valid value, or another timing has one |
 | `DUPLICATE_RULE` | two rules for one method and one way |
@@ -87,8 +89,48 @@ advance comes from its rule. The percent applies to the total with the delivery.
 An active policy can become incomplete, for example when a method is turned off.
 The option then disappears from the checkout, and the policy shows the issue.
 
+The answer also has `choices`: the methods with their timings and issues, and
+whether the store has delivery rates. The page `/terms` of the seller panel uses
+them. The page saves a draft and activates it when the draft has no issues.
+
+The address and the hours of the pickup are in the settings of the store, in
+`pickup_address` and `pickup_hours`. A buyer who selects a pickup sees them in
+the checkout and in the order. After the first save they cannot be empty.
+
 Members with `store.read` read the policy. A change and an activation need
 `store.settings_update`. The routes are in `contracts/openapi/policy.yaml`.
+
+### Opening of a store
+
+The server refuses to open a closed store that is not ready. The answer is 422
+`STORE_NOT_READY`, and `field` names what the store lacks:
+
+| Field | The store needs |
+|---|---|
+| `product` | a published product |
+| `sales_policy` | an active sales policy |
+
+A store that is already open stays open.
+
+### Products without a price
+
+In a direct store, a product without a price or with the price zero stays a
+draft. The publication gets 409 `PRICE_REQUIRED`. A quote store can publish such
+a product, because the seller and the buyer agree the price later. An order
+cannot contain a product with the price zero. A seller who gives a product for
+free uses a discount.
+
+### Variants off sale
+
+A variant with stock or an order cannot be deleted. The panel then sends `active:
+false`. Buyers do not see the variant and cannot order it, but its stock and its
+orders stay. `active: true` returns it to the sale.
+
+### Rollback of migration 078
+
+Go back to the previous images and keep the migration. The previous API ignores
+`active`, so it shows the variants that are off sale again. Before the rollback,
+set the stock of these variants to zero. Down of 078 deletes the column.
 
 ## Attempts
 

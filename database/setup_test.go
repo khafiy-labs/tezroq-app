@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/catalog"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/policy"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/setup"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/organization"
@@ -52,6 +53,7 @@ func checkSetup(t *testing.T, p *pgxpool.Pool, url string) {
 	policy.Register(router, stores)
 	setup.Register(router, stores)
 	cart.Register(router, stores)
+	catalog.Register(router, stores)
 	router.Post("/api/v1/organizations", organization.Create(p, platOrigin))
 	send := func(device, method, path, body, key string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, "/api/v1/"+path, strings.NewReader(body))
@@ -172,6 +174,30 @@ func checkSetup(t *testing.T, p *pgxpool.Pool, url string) {
 	// The new store is closed for buyers, and its slug opens no second path.
 	slug := text(`SELECT slug FROM tezroq.stores WHERE id=$1`, shop)
 	call("baker", "GET", "shop/"+slug, "", 200, `"open":false`)
+
+	checkOpening(t, "baker", shop, slug, call, func(path, body string, want int, contains ...string) {
+		t.Helper()
+		match := parseVersion(t, call("baker", "GET", path, "", 200))
+		req := httptest.NewRequest("PATCH", "/api/v1/"+path, strings.NewReader(body))
+		req.Header.Set("Origin", platOrigin)
+		req.Header.Set("If-Match", match)
+		req.AddCookie(&http.Cookie{Name: "__Host-session", Value: "setup-baker"})
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("PATCH %s %s: got %d want %d: %s", path, body, w.Code, want, w.Body)
+		}
+		for _, part := range contains {
+			if !strings.Contains(w.Body.String(), part) {
+				t.Fatalf("PATCH %s: missing %s in %s", path, part, w.Body)
+			}
+		}
+	})
+
+	// The event test counts the pending events of the whole database.
+	if _, err := admin.Exec(ctx, `DELETE FROM tezroq.outbox WHERE store_id=$1`, shop); err != nil {
+		t.Fatal(err)
+	}
 
 	// A new industry keeps each selected answer.
 	seat, shop = create("florist", `{"name":"Gulzor","industry":"clothing"}`, 201)

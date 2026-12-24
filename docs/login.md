@@ -58,6 +58,9 @@ the store. The store is the draft, so each device of the owner continues from it
   `quote` is a price agreement, and this policy is active at once. An existing
   policy does not change.
 - A new store is closed. The owner opens it with the switch in the store design.
+  The server first checks that the [store is ready](payments.md#opening-of-a-store).
+- With `variants`, a new product starts with the variants on. The owner can turn
+  them off.
 - `GET /api/v1/stores` returns `setup` with `pending` or `done`. A store that is
   older than migration 077 has no `setup`, and its owner gets no questions.
 

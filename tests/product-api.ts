@@ -43,6 +43,7 @@ export type Product = {
 		price_minor: string | null;
 		combination: string[];
 		extras: object;
+		active?: boolean;
 	}[];
 };
 type Variant = Product["variants"][number];
@@ -104,6 +105,10 @@ export async function serve(
 		cost?: { amount_minor: string; currency: string } | null;
 		/** Mini App link in the store settings. */
 		link?: string;
+		/** How the store sells. A store without it sells directly. */
+		path?: "direct" | "quote";
+		/** The owner asked for variants in the first questions. */
+		variants?: boolean;
 		/** The Telegram bot of the store. A status refuses the request. */
 		bot?: { username: string; has_main_app: boolean } | number | null;
 		/** Runs after the change. "lost" drops the answer. */
@@ -173,6 +178,7 @@ export async function serve(
 							slug: "atlas-chilonzor",
 							active: true,
 							permissions,
+							...(options.variants !== undefined && { setup: "done" }),
 						},
 					],
 				},
@@ -224,6 +230,14 @@ export async function serve(
 						},
 					},
 				};
+			else if (path === "sales-policy")
+				json = {
+					version: 1,
+					active: { terms: { path: options.path ?? "direct" } },
+					draft: null,
+				};
+			else if (path === "setup")
+				json = { version: 1, answers: { variants: options.variants } };
 			else if (path === "bot") {
 				if (typeof options.bot === "number")
 					return fail(route, options.bot, "NOT_FOUND");
@@ -388,7 +402,13 @@ export async function serve(
 				if (body[key]) product[key] = body[key];
 			for (const key of ["description", "characteristics"] as const)
 				if (body[key] !== undefined) product[key] = body[key];
-			for (const key of ["sku", "barcode", "price_minor", "extras"] as const)
+			for (const key of [
+				"sku",
+				"barcode",
+				"price_minor",
+				"extras",
+				"active",
+			] as const)
 				if (found && body[key] !== undefined)
 					Object.assign(found, { [key]: body[key] });
 			json = { id };

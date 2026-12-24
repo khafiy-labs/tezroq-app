@@ -73,6 +73,8 @@ async function shop(
 		status: "pending",
 		open: true,
 		comment: false,
+		/** The saved order is a pickup. */
+		pickup: false,
 		// Answers for the next checkouts. An empty list accepts the order.
 		replies: [] as Reply[],
 		preview: undefined as Reply | undefined,
@@ -184,7 +186,7 @@ async function shop(
 		return route.fulfill({
 			json: {
 				...order,
-				delivery: true,
+				delivery: !state.pickup,
 				delivery_minor: "1500000",
 				advance_minor: "0",
 				address: "Chilonzor 9",
@@ -372,6 +374,27 @@ test("a closed store without delivery says so in the form", async ({
 	await expect(page.getByRole("button", { name: "Yetkazish" })).toHaveCount(0);
 	await expect(page.getByText("hozir yetkazib bermaydi")).toBeVisible();
 	await expect(page.getByRole("alert")).toContainText("hozir yopiq");
+});
+
+test("the buyer sees where and when to take the order", async ({ page }) => {
+	const state = await shop(page);
+	state.pickup = true;
+	const place = page.getByText(/Chilonzor 9, 12-uy\s+Har kuni 9:00–20:00/);
+	await review(page, false);
+	await expect(place).toBeVisible();
+	await page.getByRole("button", { name: "O‘zgartirish" }).click();
+	await expect(place).toBeVisible();
+	await page.getByRole("button", { name: "Yetkazish" }).click();
+	await expect(place).toHaveCount(0);
+	await page.getByRole("button", { name: "Olib ketish" }).click();
+	await page.getByText(/Davom etish/).click();
+	await send(page).click();
+	await expect(page).toHaveURL(`${origin}/status`);
+	expect(state.orders[0].body).toMatchObject({
+		fulfillment_option_id: pickup.option_id,
+	});
+	expect(state.orders[0].body).not.toHaveProperty("delivery");
+	await expect(place).toBeVisible();
 });
 
 test("a store that only delivers hides pickup", async ({ page }) => {

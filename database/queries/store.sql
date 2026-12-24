@@ -103,3 +103,17 @@ SELECT @organization_id::uuid,@store_id::uuid,period.start_date,1 FROM period CR
 WHERE (sqlc.narg(product_limit)::bigint IS NULL OR usage_counts.lifetime<sqlc.narg(product_limit)::bigint)
 AND (sqlc.narg(monthly_limit)::bigint IS NULL OR usage_counts.current_month<sqlc.narg(monthly_limit)::bigint)
 ON CONFLICT (organization_id,store_id,month_start) DO UPDATE SET products=u.products+1;
+
+-- What a closed store needs before it opens. A store without a setup is older
+-- than the setup and can sell by the default terms.
+-- name: GetOpening :one
+WITH policy AS (
+ SELECT p.terms->>'path' AS path FROM tezroq.sales_policies p
+ WHERE p.organization_id= @organization_id AND p.store_id= @store_id AND p.activated_at IS NOT NULL
+ ORDER BY p.version DESC LIMIT 1
+)
+SELECT (EXISTS (SELECT 1 FROM policy)
+ OR NOT EXISTS (SELECT 1 FROM tezroq.store_setups u WHERE u.organization_id= @organization_id AND u.store_id= @store_id))::bool AS has_terms,
+ EXISTS (SELECT 1 FROM tezroq.products p JOIN tezroq.variants v ON (v.organization_id,v.store_id,v.product_id)=(p.organization_id,p.store_id,p.id)
+ WHERE p.organization_id= @organization_id AND p.store_id= @store_id AND p.status='published' AND v.active
+ AND (v.price_minor>0 OR (SELECT policy.path FROM policy)='quote')) AS has_product;

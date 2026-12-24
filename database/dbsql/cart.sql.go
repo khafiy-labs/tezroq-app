@@ -116,8 +116,11 @@ func (q *Queries) FindOrderByKey(ctx context.Context, arg FindOrderByKeyParams) 
 
 const GetCheckoutStore = `-- name: GetCheckoutStore :one
 SELECT s.currency,s.delivery_rates,(s.delivery_rates<>'{}')::bool AS delivers,
- coalesce((SELECT max(v.version) FROM tezroq.settings_versions v WHERE v.organization_id=s.organization_id AND v.store_id=s.id),0)::bigint AS settings_version
-FROM tezroq.stores s WHERE s.organization_id= $1 AND s.id= $2
+ coalesce(v.version,0)::bigint AS settings_version,
+ coalesce(v.layers->'storefront'->>'pickup_address','')::text AS pickup_address,coalesce(v.layers->'storefront'->>'pickup_hours','')::text AS pickup_hours
+FROM tezroq.stores s LEFT JOIN LATERAL (
+ SELECT l.version,l.layers FROM tezroq.settings_versions l WHERE l.organization_id=s.organization_id AND l.store_id=s.id ORDER BY l.version DESC LIMIT 1
+) v ON true WHERE s.organization_id= $1 AND s.id= $2
 `
 
 type GetCheckoutStoreParams struct {
@@ -130,6 +133,8 @@ type GetCheckoutStoreRow struct {
 	DeliveryRates   json.RawMessage `json:"delivery_rates"`
 	Delivers        bool            `json:"delivers"`
 	SettingsVersion int64           `json:"settings_version"`
+	PickupAddress   string          `json:"pickup_address"`
+	PickupHours     string          `json:"pickup_hours"`
 }
 
 func (q *Queries) GetCheckoutStore(ctx context.Context, arg GetCheckoutStoreParams) (GetCheckoutStoreRow, error) {
@@ -140,6 +145,8 @@ func (q *Queries) GetCheckoutStore(ctx context.Context, arg GetCheckoutStorePara
 		&i.DeliveryRates,
 		&i.Delivers,
 		&i.SettingsVersion,
+		&i.PickupAddress,
+		&i.PickupHours,
 	)
 	return i, err
 }
@@ -169,7 +176,7 @@ func (q *Queries) LockCart(ctx context.Context, arg LockCartParams) (LockCartRow
 const LockPrices = `-- name: LockPrices :many
 SELECT v.id::text AS id,p.unit,v.price_minor::bigint AS price_minor,v.extras
 FROM tezroq.variants v JOIN tezroq.products p ON (p.organization_id,p.store_id,p.id)=(v.organization_id,v.store_id,v.product_id)
-WHERE v.organization_id= $1 AND v.store_id= $2 AND v.id=ANY($3::uuid[]) AND v.price_minor IS NOT NULL AND p.status='published'
+WHERE v.organization_id= $1 AND v.store_id= $2 AND v.id=ANY($3::uuid[]) AND v.price_minor>0 AND v.active AND p.status='published'
 ORDER BY v.id FOR SHARE OF v,p
 `
 

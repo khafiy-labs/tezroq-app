@@ -180,6 +180,38 @@ func (q *Queries) GetDefaultWarehouse(ctx context.Context, arg GetDefaultWarehou
 	return id, err
 }
 
+const GetOpening = `-- name: GetOpening :one
+WITH policy AS (
+ SELECT p.terms->>'path' AS path FROM tezroq.sales_policies p
+ WHERE p.organization_id= $1 AND p.store_id= $2 AND p.activated_at IS NOT NULL
+ ORDER BY p.version DESC LIMIT 1
+)
+SELECT (EXISTS (SELECT 1 FROM policy)
+ OR NOT EXISTS (SELECT 1 FROM tezroq.store_setups u WHERE u.organization_id= $1 AND u.store_id= $2))::bool AS has_terms,
+ EXISTS (SELECT 1 FROM tezroq.products p JOIN tezroq.variants v ON (v.organization_id,v.store_id,v.product_id)=(p.organization_id,p.store_id,p.id)
+ WHERE p.organization_id= $1 AND p.store_id= $2 AND p.status='published' AND v.active
+ AND (v.price_minor>0 OR (SELECT policy.path FROM policy)='quote')) AS has_product
+`
+
+type GetOpeningParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+}
+
+type GetOpeningRow struct {
+	HasTerms   bool `json:"has_terms"`
+	HasProduct bool `json:"has_product"`
+}
+
+// What a closed store needs before it opens. A store without a setup is older
+// than the setup and can sell by the default terms.
+func (q *Queries) GetOpening(ctx context.Context, arg GetOpeningParams) (GetOpeningRow, error) {
+	row := q.db.QueryRow(ctx, GetOpening, arg.OrganizationID, arg.StoreID)
+	var i GetOpeningRow
+	err := row.Scan(&i.HasTerms, &i.HasProduct)
+	return i, err
+}
+
 const GetSettingsVersion = `-- name: GetSettingsVersion :one
 SELECT layers FROM tezroq.settings_versions WHERE organization_id= $1 AND store_id= $2 AND version= $3
 `

@@ -129,7 +129,7 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		var terms []byte
 		if r.buyer || r.PaymentOption != "" || r.FulfillmentOption != "" {
 			// The offer is read again here, so an old screen cannot order by it.
-			current, err := loadOffer(ctx, t, s.Scope, settings.DeliveryRates, settings.Delivers)
+			current, err := loadOffer(ctx, t, s.Scope, settings)
 			if err != nil {
 				return err
 			}

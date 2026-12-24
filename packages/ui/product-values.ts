@@ -131,6 +131,7 @@ function variantValues(
 					sku: variant.sku,
 					barcode: variant.barcode ?? "",
 					...(own !== price && { price: own }),
+					...(variant.active === false && { off: true }),
 				}
 			: { off: true };
 	}
@@ -140,7 +141,17 @@ function variantValues(
 
 /** The form of a saved product. Undefined when the form cannot show its variants. */
 export function toValues(product: Detail): Values | undefined {
-	const variants = product.variants ?? [];
+	const all = product.variants ?? [];
+	const live = all.find(({ active }) => active !== false);
+	const attributes = (variant: SavedVariant) =>
+		Object.keys(savedOptions(variant)).sort().join("\n");
+	// A variant that is off can have the attributes of an earlier form.
+	const variants = live
+		? all.filter(
+				(variant) =>
+					variant.active !== false || attributes(variant) === attributes(live),
+			)
+		: all;
 	const first = variants.at(0);
 	const extras = new Map<string, Extra>();
 	for (const variant of variants)

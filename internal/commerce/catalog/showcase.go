@@ -68,7 +68,7 @@ func (a Writer) showcase(ctx context.Context, page Page) (Page, error) {
  coalesce(jsonb_agg(jsonb_build_object('id',v.id,'combination',v.combination,'price_minor',v.price_minor::text) ORDER BY v.id)
  FILTER (WHERE v.id IS NOT NULL),'[]'),p.description,p.characteristics
  FROM tezroq.products p JOIN tezroq.stores s ON (s.organization_id,s.id)=(p.organization_id,p.store_id)
- LEFT JOIN tezroq.variants v ON (v.organization_id,v.store_id,v.product_id)=(p.organization_id,p.store_id,p.id)
+ LEFT JOIN tezroq.variants v ON (v.organization_id,v.store_id,v.product_id)=(p.organization_id,p.store_id,p.id) AND v.active
  WHERE p.organization_id=$1 AND p.store_id=$2 AND p.id=ANY($3::text[]::uuid[])
  GROUP BY p.id,s.currency,p.description,p.characteristics`, a.org, a.shop, ids)
 	if err != nil {

@@ -302,7 +302,7 @@ components:
     session: {type: apiKey, in: cookie, name: __Host-session}
   responses:
     Error:
-      description: Authentication (401), permission (403), missing (404), conflict including PRICE_CHANGED with current quote and SKU_TAKEN with the SKU in fields (409), invalid input or product limit (422), busy storefront (429)
+      description: Authentication (401), permission (403), missing (404), conflict including PRICE_CHANGED with current quote, SKU_TAKEN with the SKU in fields and PRICE_REQUIRED for a published product without a price in a direct store (409), invalid input or product limit (422), busy storefront (429)
       content:
         application/json:
           schema:
@@ -430,6 +430,7 @@ components:
               combination: {type: array, description: Alternating attribute names and values, items: {type: string}}
               price_minor: {type: [string, 'null']}
               extras: {type: object}
+              active: {type: boolean, description: Buyers do not see an inactive variant. Its orders and its stock stay}
     Product:
       type: object
       description: Create a draft with category UUID, name, unit and SKU or variants. PATCH status separately.
@@ -474,6 +475,7 @@ components:
                   Minor: {type: integer, format: int64, minimum: 0}
                   OncePerLine: {type: boolean}
             price_minor: {type: string, pattern: '^[0-9]+$'}
+            active: {type: boolean, description: Only in PATCH. False takes the variant off sale and keeps its orders and its stock}
     Attribute:
       type: object
       properties:

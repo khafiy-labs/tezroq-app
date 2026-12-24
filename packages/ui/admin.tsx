@@ -25,7 +25,14 @@ export const groups = [
 	["Biznes", "Бизнес", ["integrations", "settings", "plan"]],
 ] as const;
 /** Pages with tabs of their own under "Sozlamalar". The menus show only the first one. */
-export const settingsPages = ["settings", "staff", "payments", "design", "bot"];
+export const settingsPages = [
+	"settings",
+	"staff",
+	"terms",
+	"payments",
+	"design",
+	"bot",
+];
 /** Pages with tabs of their own under "Mahsulotlar". */
 export const productPages = ["products", "categories"];
 export const extra = {
@@ -41,6 +48,7 @@ export const extra = {
 	reports: ["Hisobotlar", "Отчёты"],
 	design: ["Do‘kon dizayni", "Дизайн магазина"],
 	bot: ["Telegram bot", "Telegram-бот"],
+	terms: ["Savdo shartlari", "Условия продажи"],
 	payments: ["To‘lov usullari", "Способы оплаты"],
 	staff: ["Xodimlar", "Сотрудники"],
 	integrations: ["Integratsiyalar", "Интеграции"],
@@ -66,6 +74,7 @@ const needs: Record<string, string> = {
 	reports: "report.read",
 	design: "store.settings_update",
 	bot: "store.settings_update",
+	terms: "store.settings_update",
 	payments: "finance.settings",
 	staff: "staff.manage",
 	integrations: "store.settings_update",

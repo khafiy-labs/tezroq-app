@@ -48,6 +48,8 @@ func failure(r *http.Request, out any, err error) error {
 		status, code = 404, "NOT_FOUND"
 	case err == forbidden:
 		status, code = 403, "FORBIDDEN"
+	case errors.Is(err, ErrPrice):
+		status, code = 409, "PRICE_REQUIRED"
 	case errors.As(err, &taken):
 		status, code = 409, "SKU_TAKEN"
 	case err == conflict, db != nil && db.Code == "23505":
@@ -76,6 +78,7 @@ type input struct {
 	Parent                  *string `json:"parent_id"`
 	Media                   *string `json:"media_id"`
 	Price                   *string `json:"price_minor"`
+	Active                  *bool   `json:"active"`
 	Options                 map[string]string
 	Status, Prefix, Version string
 	Lines                   []pricing.Selection
@@ -311,7 +314,7 @@ func (a Writer) read(r *http.Request, kind string, public, cost, stocked bool) (
 		}
 		return search(ctx, a.tx, a.org, a.shop, Search{Query: q.Get("q"), Limit: limit, Category: q.Get("category_id"), Status: q.Get("status"), Cursor: q.Get("cursor"), OldestFirst: q.Get("order") == "asc", Stock: q.Get("stock"), Stocked: stocked}, !public, cost)
 	}
-	fields := map[string]string{"products": "name,category_id,unit,status,description,characteristics", "categories": "name,parent_id,media_id", "attributes": "name", "variants": "product_id,sku,barcode,combination,price_minor::text,extras", "images": "product_id,media_id"}[kind]
+	fields := map[string]string{"products": "name,category_id,unit,status,description,characteristics", "categories": "name,parent_id,media_id", "attributes": "name", "variants": "product_id,sku,barcode,combination,price_minor::text,extras,active", "images": "product_id,media_id"}[kind]
 	where := "true"
 	if public {
 		fields = "name,category_id,unit,description,characteristics"
@@ -320,13 +323,13 @@ func (a Writer) read(r *http.Request, kind string, public, cost, stocked bool) (
 		fields += ",CASE WHEN cost_minor IS NOT NULL THEN jsonb_build_object('amount_minor',cost_minor::text,'currency','UZS') END AS cost"
 	}
 	if kind == "products" {
-		private := ""
+		private, shown := "", " AND active"
 		if !public {
-			private = ",'sku',sku,'barcode',barcode,'version',xmin::text"
+			private, shown = ",'sku',sku,'barcode',barcode,'version',xmin::text,'active',active", ""
 			fields += `,(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'media_id',media_id,'version',xmin::text) ORDER BY id),'[]') FROM tezroq.product_media WHERE product_id=products.id) AS product_images`
 		}
 		fields += `,ARRAY(SELECT media_id FROM tezroq.product_media WHERE product_id=products.id ORDER BY id) AS images,
- (SELECT jsonb_agg(jsonb_build_object('id',id,'combination',combination,'price_minor',price_minor::text,'extras',extras` + private + `) ORDER BY id) FROM tezroq.variants WHERE product_id=products.id) AS variants`
+ (SELECT jsonb_agg(jsonb_build_object('id',id,'combination',combination,'price_minor',price_minor::text,'extras',extras` + private + `) ORDER BY id) FROM tezroq.variants WHERE product_id=products.id` + shown + `) AS variants`
 	}
 	sql := "SELECT to_jsonb(x) FROM (SELECT id,xmin::text AS version," + fields + " FROM tezroq." + tables[kind] + " WHERE " + where
 	if id != "" {
@@ -366,6 +369,9 @@ func (a Writer) create(ctx context.Context, kind string, b input) (any, error) {
 	case "variants":
 		if err = a.add(ctx, b.ProductID, Variant{SKU: b.SKU, Barcode: b.Product.Barcode, Options: b.Options}); err == nil {
 			err = a.tx.QueryRow(ctx, "UPDATE tezroq.variants SET price_minor=$2,extras=coalesce($3,'{}'::jsonb) WHERE sku=$1 RETURNING id", b.SKU, b.Price, b.Extras).Scan(&id)
+			if err == nil {
+				err = a.priced(ctx, nil, &id)
+			}
 		}
 	case "images":
 		err = a.tx.QueryRow(ctx, `INSERT INTO tezroq.product_media(organization_id,store_id,product_id,media_id)
@@ -427,7 +433,9 @@ func (a Writer) edit(ctx context.Context, kind, id, match, method string, b inpu
 			if b.Status != "published" && b.Status != "archived" {
 				return nil, invalid
 			}
-			err = a.Transition(ctx, id, b.Status)
+			if err = a.Transition(ctx, id, b.Status); err == nil {
+				err = a.priced(ctx, &id, nil)
+			}
 		} else {
 			_, err = a.tx.Exec(ctx, `UPDATE tezroq.products SET name=coalesce(nullif($2,''),name),category_id=coalesce(nullif($3,'')::uuid,category_id),unit=coalesce(nullif($4,''),unit),
  description=coalesce($5,description),characteristics=coalesce($6::jsonb,characteristics) WHERE id=$1`, id, b.Name, b.Category, b.Unit, b.Description, b.Characteristics)
@@ -450,8 +458,10 @@ func (a Writer) edit(ctx context.Context, kind, id, match, method string, b inpu
 			return nil, pgx.ErrNoRows
 		}
 	case "variants":
-		_, err = a.tx.Exec(ctx, "UPDATE tezroq.variants SET sku=coalesce(nullif($2,''),sku),barcode=CASE WHEN $3::text IS NULL THEN barcode ELSE nullif($3,'') END,price_minor=coalesce($4,price_minor),extras=coalesce($5,extras) WHERE id=$1", id, b.SKU, b.Barcode, b.Price, b.Extras)
-		err = skuTaken(err, b.SKU)
+		_, err = a.tx.Exec(ctx, "UPDATE tezroq.variants SET sku=coalesce(nullif($2,''),sku),barcode=CASE WHEN $3::text IS NULL THEN barcode ELSE nullif($3,'') END,price_minor=coalesce($4,price_minor),extras=coalesce($5,extras),active=coalesce($6,active) WHERE id=$1", id, b.SKU, b.Barcode, b.Price, b.Extras, b.Active)
+		if err = skuTaken(err, b.SKU); err == nil && (b.Price != nil || b.Active != nil) {
+			err = a.priced(ctx, nil, &id)
+		}
 	}
 	return result{"id": id}, err
 }

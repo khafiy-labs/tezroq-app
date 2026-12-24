@@ -4,8 +4,11 @@ WHERE organization_id= @organization_id AND store_id= @store_id AND actor_id= @a
 
 -- name: GetCheckoutStore :one
 SELECT s.currency,s.delivery_rates,(s.delivery_rates<>'{}')::bool AS delivers,
- coalesce((SELECT max(v.version) FROM tezroq.settings_versions v WHERE v.organization_id=s.organization_id AND v.store_id=s.id),0)::bigint AS settings_version
-FROM tezroq.stores s WHERE s.organization_id= @organization_id AND s.id= @id;
+ coalesce(v.version,0)::bigint AS settings_version,
+ coalesce(v.layers->'storefront'->>'pickup_address','')::text AS pickup_address,coalesce(v.layers->'storefront'->>'pickup_hours','')::text AS pickup_hours
+FROM tezroq.stores s LEFT JOIN LATERAL (
+ SELECT l.version,l.layers FROM tezroq.settings_versions l WHERE l.organization_id=s.organization_id AND l.store_id=s.id ORDER BY l.version DESC LIMIT 1
+) v ON true WHERE s.organization_id= @organization_id AND s.id= @id;
 
 -- name: LockCart :one
 SELECT lines,version FROM tezroq.carts WHERE organization_id= @organization_id AND store_id= @store_id AND id= @id FOR UPDATE;
@@ -21,7 +24,7 @@ UPDATE tezroq.carts SET lines= @lines,version=version+1 WHERE organization_id= @
 -- name: LockPrices :many
 SELECT v.id::text AS id,p.unit,v.price_minor::bigint AS price_minor,v.extras
 FROM tezroq.variants v JOIN tezroq.products p ON (p.organization_id,p.store_id,p.id)=(v.organization_id,v.store_id,v.product_id)
-WHERE v.organization_id= @organization_id AND v.store_id= @store_id AND v.id=ANY(@ids::uuid[]) AND v.price_minor IS NOT NULL AND p.status='published'
+WHERE v.organization_id= @organization_id AND v.store_id= @store_id AND v.id=ANY(@ids::uuid[]) AND v.price_minor>0 AND v.active AND p.status='published'
 ORDER BY v.id FOR SHARE OF v,p;
 
 -- name: AddOrderItems :execrows

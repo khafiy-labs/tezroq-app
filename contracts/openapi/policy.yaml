@@ -70,7 +70,7 @@ components:
         application/json:
           schema:
             type: object
-            required: [version, active, draft]
+            required: [version, active, draft, choices]
             properties:
               version: {type: integer, description: Latest version. Zero when nothing is saved}
               active:
@@ -79,6 +79,7 @@ components:
               draft:
                 description: The latest version when it is not active
                 oneOf: [{$ref: '#/components/schemas/Policy'}, {type: 'null'}]
+              choices: {$ref: '#/components/schemas/Choices'}
     Error:
       description: >
         INVALID_JSON (400), UNAUTHORIZED (401), FORBIDDEN, INVALID_ORIGIN or STORE_SUSPENDED (403), NOT_FOUND (404), STALE_CONFIG,
@@ -99,6 +100,22 @@ components:
                     type: array
                     items: {type: object, properties: {path: {type: string, example: 'terms.payments[0].method'}, code: {type: string, example: METHOD_OFF}}}
   schemas:
+    Choices:
+      type: object
+      description: What the terms can use now
+      required: [delivery, payments]
+      properties:
+        delivery: {type: boolean, description: True when the store has delivery rates}
+        payments:
+          type: array
+          items:
+            type: object
+            required: [method, on_receipt, prepaid, issue]
+            properties:
+              method: {type: string, enum: [cash, transfer, click]}
+              on_receipt: {type: boolean, description: The method can take money when the buyer gets the order}
+              prepaid: {type: boolean, description: The method can take money before the order goes on}
+              issue: {type: string, description: Why the method cannot take money yet. Empty means that it can, example: METHOD_OFF}
     Policy:
       type: object
       required: [version, terms, issues, created_at, activated_at]
@@ -117,7 +134,8 @@ components:
       properties:
         code:
           type: string
-          enum: [PATH_REQUIRED, CONSULTATION_REQUIRED, FULFILLMENT_REQUIRED, DELIVERY_RATES_REQUIRED, PAYMENT_REQUIRED, DUPLICATE_RULE, INVALID_ADVANCE, TIMING_NOT_SUPPORTED, METHOD_OFF, INCOMPLETE_DETAILS, DETAILS_NOT_CONFIRMED, PROVIDER_UNAVAILABLE]
+          description: More reasons can come later, so a client shows a general text for an unknown code
+          x-extensible-enum: [PATH_REQUIRED, CONSULTATION_REQUIRED, FULFILLMENT_REQUIRED, DELIVERY_RATES_REQUIRED, PICKUP_POINT_REQUIRED, PRICE_REQUIRED, PAYMENT_REQUIRED, DUPLICATE_RULE, INVALID_ADVANCE, TIMING_NOT_SUPPORTED, METHOD_OFF, INCOMPLETE_DETAILS, DETAILS_NOT_CONFIRMED, PROVIDER_UNAVAILABLE]
         path: {type: string, example: terms.pickup}
     Terms:
       type: object

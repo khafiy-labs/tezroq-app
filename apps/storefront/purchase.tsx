@@ -11,7 +11,7 @@ import { Action, Message, ProductImage } from "@tezroq/ui/storefront";
 import { webApp } from "@tezroq/ui/telegram";
 import { useEffect, useState } from "react";
 import { BuyerError, canOrder, type Shop } from "./buyer";
-import { Checkout } from "./checkout";
+import { Checkout, pickupPoint } from "./checkout";
 import { Confirm } from "./confirm";
 import { OrderHistory, OrderStatus } from "./order";
 import type { AddressPin } from "./point";
@@ -577,7 +577,13 @@ export function Flow(props: Props) {
 		return (
 			<div className={column}>
 				{online ? (
-					<OrderStatus slug={slug} ru={ru} go={go} shopName={props.shopName} />
+					<OrderStatus
+						slug={slug}
+						ru={ru}
+						go={go}
+						shopName={props.shopName}
+						point={pickupPoint(props.store)}
+					/>
 				) : draft ? (
 					<DraftStatus {...props} draft={draft} />
 				) : (

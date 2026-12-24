@@ -27,7 +27,7 @@ import { useAnyLoading, useLoading, useScreenLoader } from "./loader";
 import { Navigation } from "./navigation";
 import { ChatAccess } from "./order-chat";
 import { PaymentMethodsPage } from "./payment-methods";
-import { ProductForm } from "./product-form";
+import { NewProduct } from "./product-form";
 import { ProductPage } from "./product-page";
 import { NoStore, Products } from "./products";
 import {
@@ -44,6 +44,7 @@ import { SettingsHead } from "./settings";
 import { ShopShell } from "./shop-shell";
 import { SignInPage } from "./sign-in";
 import { StoreBotPage } from "./store-bot";
+import { SalesTermsPage } from "./sales-terms";
 import { Design } from "./store-design";
 import { StorePage } from "./store-form";
 import { Failure, OwnStore, StorePanel, StoreSwitch } from "./stores";
@@ -581,6 +582,14 @@ export function mount(
 											ru={lang === "ru"}
 										/>
 									)
+								) : page === "terms" && store ? (
+									waiting ? null : (
+										<SalesTermsPage
+											key={store.store_id}
+											store={store}
+											ru={lang === "ru"}
+										/>
+									)
 								) : page === "bot" && store ? (
 									waiting ? null : (
 										<StoreBotPage
@@ -627,7 +636,7 @@ export function mount(
 												id={product}
 											/>
 										) : form ? (
-											<ProductForm
+											<NewProduct
 												key={store.store_id}
 												store={store}
 												ru={lang === "ru"}
