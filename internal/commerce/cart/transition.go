@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/modules/quote"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
@@ -59,16 +60,16 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 	if err != nil {
 		return 0, err
 	}
-	var branch, from, res, method string
-	var total, advance int64
-	err = t.QueryRow(ctx, `SELECT branch_id,status,reservation_id,total,required_advance,coalesce(payment_method,'') FROM tezroq.orders WHERE organization_id=$1 AND store_id=$2 AND id=$3 AND branch_id IS NOT NULL FOR UPDATE`, org, shop, e.OrderID).Scan(&branch, &from, &res, &total, &advance, &method)
+	q := dbsql.New(t)
+	order, err := q.LockOrder(ctx, dbsql.LockOrderParams{OrganizationID: org, StoreID: shop, ID: e.OrderID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 404, nil
 	}
 	if err != nil {
 		return 0, err
 	}
-	target := access.Target{BranchID: branch}
+	from, res, total, advance := order.Status, order.ReservationID, order.Total, order.RequiredAdvance
+	target := access.Target{BranchID: order.BranchID}
 	if !m.Can(access.OrderUpdate, target) {
 		return 403, nil
 	}
@@ -77,8 +78,7 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 		return 0, err
 	}
 	hash := sha256.Sum256(body)
-	var prior []byte
-	err = t.QueryRow(ctx, `SELECT transition_hash FROM tezroq.order_history WHERE organization_id=$1 AND store_id=$2 AND actor_id=$3 AND transition_key=$4`, org, shop, actor, key).Scan(&prior)
+	prior, err := q.GetTransitionHash(ctx, dbsql.GetTransitionHashParams{OrganizationID: org, StoreID: shop, ActorID: actor, TransitionKey: key})
 	if err == nil {
 		if bytes.Equal(prior, hash[:]) {
 			return 200, nil
@@ -90,12 +90,12 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 	}
 	// Transfers with no separate advance require the full sum before
 	// preparation. A submitted but unreviewed image is not a payment.
-	if e.Status == "confirmed" && (method == "transfer" || method == "click") {
+	if e.Status == "confirmed" && (order.PaymentMethod == "transfer" || order.PaymentMethod == "click") {
 		if advance == 0 {
 			advance = total
 		}
 		f.RequiredAdvance = advance
-		f.Paid, err = paidTotal(ctx, t, e.OrderID)
+		f.Paid, err = q.GetPaidTotal(ctx, e.OrderID)
 		if err != nil {
 			return 0, err
 		}
@@ -115,15 +115,13 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 			return 422, nil
 		}
 	}
-	tag, err := t.Exec(ctx, `INSERT INTO tezroq.order_history
- (organization_id,store_id,order_id,version,actor_id,previous_status,status,reason,address,location,internal_note,assignee,refund_required,transition_key,transition_hash)
- SELECT organization_id,store_id,order_id,version+1,$5,status,coalesce(nullif($6,''),status),$7,address,location,nullif($8,''),coalesce(nullif($9,'')::uuid,assignee),$10,$11,$12
- FROM tezroq.order_history WHERE organization_id=$1 AND store_id=$2 AND order_id=$3 AND version=$4 AND status=$13
- ON CONFLICT DO NOTHING`, org, shop, e.OrderID, e.ExpectedVersion, actor, e.Status, e.Reason, e.Note, e.Assignee, e.Status == "cancelled" && f.Paid > 0, key, hash[:], from)
+	added, err := q.AddTransition(ctx, dbsql.AddTransitionParams{ActorID: actor, NextStatus: e.Status, Reason: e.Reason, Note: e.Note, Assignee: e.Assignee,
+		RefundRequired: e.Status == "cancelled" && f.Paid > 0, TransitionKey: key, TransitionHash: hash[:],
+		OrganizationID: org, StoreID: shop, OrderID: e.OrderID, Version: e.ExpectedVersion, Status: from})
 	if err != nil {
 		return 0, err
 	}
-	if tag.RowsAffected() != 1 {
+	if added != 1 {
 		return 409, nil
 	}
 	switch e.Status {
@@ -143,7 +141,7 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 			return 0, err
 		}
 	}
-	_, err = t.Exec(ctx, `UPDATE tezroq.orders SET status=$4,reservation_id=$5,stock_review_at=CASE WHEN $4 IN ('confirmed','cancelled') THEN NULL ELSE stock_review_at END WHERE organization_id=$1 AND store_id=$2 AND id=$3`, org, shop, e.OrderID, e.Status, res)
+	err = q.SetOrderStatus(ctx, dbsql.SetOrderStatusParams{Status: e.Status, ReservationID: res, OrganizationID: org, StoreID: shop, ID: e.OrderID})
 	if err == nil && e.Status == "confirmed" {
 		err = quote.Convert(ctx, t, org, shop, e.OrderID)
 	}

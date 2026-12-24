@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"io"
 	"net/http"
@@ -119,26 +120,21 @@ func claim(ctx context.Context, tx pgx.Tx, user string, request []byte, ids *res
 	if err := tenant.User(ctx, tx, user); err != nil {
 		return false, err
 	}
-	err := tx.QueryRow(ctx, `INSERT INTO tezroq.store_creations(user_id,organization_id,store_id,request_digest)
- VALUES ($1,gen_random_uuid(),gen_random_uuid(),$2) ON CONFLICT (user_id) DO NOTHING
- RETURNING organization_id::text,store_id::text`, user, request).Scan(&ids.Organization, &ids.Store)
+	q := dbsql.New(tx)
+	claimed, err := q.ClaimStoreCreation(ctx, dbsql.ClaimStoreCreationParams{UserID: user, RequestDigest: request})
 	if errors.Is(err, pgx.ErrNoRows) {
-		// A retry works only while the account can still open the store.
-		err = tx.QueryRow(ctx, `SELECT c.organization_id::text,c.store_id::text FROM tezroq.store_creations c
- JOIN tezroq.memberships m USING (organization_id,store_id,user_id)
- WHERE c.user_id=$1 AND c.request_digest=$2 AND m.blocked_at IS NULL`, user, request).Scan(&ids.Organization, &ids.Store)
+		prior, err := q.FindStoreCreation(ctx, dbsql.FindStoreCreationParams{UserID: user, RequestDigest: request})
 		if errors.Is(err, pgx.ErrNoRows) {
 			err = errLimit
 		}
+		*ids = result{prior.OrganizationID, prior.StoreID}
 		return false, err
 	}
 	if err != nil {
 		return false, err
 	}
-	// An employee works in the store of the employer. A blocked owner still owns the store.
-	var member bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM tezroq.memberships
- WHERE user_id=$1 AND (blocked_at IS NULL OR role='owner'))`, user).Scan(&member)
+	*ids = result{claimed.OrganizationID, claimed.StoreID}
+	member, err := q.UserHasStore(ctx, user)
 	if err == nil && member {
 		err = errLimit
 	}
@@ -146,8 +142,8 @@ func claim(ctx context.Context, tx pgx.Tx, user string, request []byte, ids *res
 }
 
 func provision(ctx context.Context, tx pgx.Tx, user, name string, ids result) error {
-	var branch string
-	err := tx.QueryRow(ctx, "SELECT gen_random_uuid()::text").Scan(&branch)
+	q := dbsql.New(tx)
+	branch, err := q.NewID(ctx)
 	if err != nil {
 		return err
 	}
@@ -157,13 +153,18 @@ func provision(ctx context.Context, tx pgx.Tx, user, name string, ids result) er
 	if err = tenant.Audit(ctx, tx, user, middleware.GetReqID(ctx)); err != nil {
 		return err
 	}
-	batch := new(pgx.Batch)
-	batch.Queue("INSERT INTO tezroq.organizations(id,name) VALUES ($1,$2)", ids.Organization, name)
-	batch.Queue("INSERT INTO tezroq.stores(organization_id,id,name) VALUES ($1,$2,$3)", ids.Organization, ids.Store, name)
-	batch.Queue("INSERT INTO tezroq.branches(organization_id,store_id,id,name) VALUES ($1,$2,$3,'Asosiy filial')", ids.Organization, ids.Store, branch)
-	batch.Queue(`INSERT INTO tezroq.warehouses(organization_id,store_id,branch_id,name,is_default)
- VALUES ($1,$2,$3,'Asosiy ombor',true)`, ids.Organization, ids.Store, branch)
-	batch.Queue(`INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role)
- VALUES ($1,$2,$3,'owner')`, ids.Organization, ids.Store, user)
-	return tx.SendBatch(ctx, batch).Close()
+	org, store := ids.Organization, ids.Store
+	if err = q.CreateOrganization(ctx, dbsql.CreateOrganizationParams{ID: org, Name: name}); err != nil {
+		return err
+	}
+	if err = q.CreateStore(ctx, dbsql.CreateStoreParams{OrganizationID: org, ID: store, Name: name}); err != nil {
+		return err
+	}
+	if err = q.CreateDefaultBranch(ctx, dbsql.CreateDefaultBranchParams{OrganizationID: org, StoreID: store, ID: branch}); err != nil {
+		return err
+	}
+	if err = q.CreateDefaultWarehouse(ctx, dbsql.CreateDefaultWarehouseParams{OrganizationID: org, StoreID: store, BranchID: branch}); err != nil {
+		return err
+	}
+	return q.CreateMembership(ctx, dbsql.CreateMembershipParams{OrganizationID: org, StoreID: store, UserID: user, Role: "owner"})
 }

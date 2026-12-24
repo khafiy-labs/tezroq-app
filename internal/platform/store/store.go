@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"io"
 	"net/http"
@@ -38,10 +39,7 @@ func Scope(ctx context.Context, tx pgx.Tx, userID, organizationID, storeID strin
 	if err := tenant.User(ctx, tx, userID); err != nil {
 		return err
 	}
-	var member bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM tezroq.memberships
- WHERE organization_id = $1::uuid AND store_id = $2::uuid AND user_id = $3::uuid
- AND blocked_at IS NULL)`, organizationID, storeID, userID).Scan(&member)
+	member, err := dbsql.New(tx).IsStoreMember(ctx, dbsql.IsStoreMemberParams{OrganizationID: organizationID, StoreID: storeID, UserID: userID})
 	if err == nil && !member {
 		member, err = access.Supports(ctx, tx, organizationID, storeID, userID)
 	}
@@ -57,9 +55,7 @@ func Scope(ctx context.Context, tx pgx.Tx, userID, organizationID, storeID strin
 // Frozen reports whether a suspension refuses changes in the store. It does not
 // refuse a platform admin with open access.
 func Frozen(ctx context.Context, tx pgx.Tx, organizationID, storeID string) (bool, error) {
-	var frozen bool
-	err := tx.QueryRow(ctx, "SELECT tezroq.store_frozen($1::uuid,$2::uuid)", organizationID, storeID).Scan(&frozen)
-	return frozen, err
+	return dbsql.New(tx).IsStoreFrozen(ctx, dbsql.IsStoreFrozenParams{OrganizationID: organizationID, StoreID: storeID})
 }
 
 // Settings is the active store as returned by the API.
@@ -212,42 +208,28 @@ func (h Handler) list(w http.ResponseWriter, r *http.Request) {
 		if err := tenant.User(ctx, tx, userID); err != nil {
 			return nil, err
 		}
-		rows, err := tx.Query(ctx, `SELECT s.organization_id::text, s.id::text, s.name, s.slug, m.role,
- array(SELECT permission FROM tezroq.role_permissions p WHERE p.role = m.role ORDER BY permission), coalesce(s.suspended_reason,'')
- FROM tezroq.memberships m
- JOIN tezroq.stores s ON s.organization_id = m.organization_id AND s.id = m.store_id
- WHERE m.user_id = $1::uuid AND m.blocked_at IS NULL ORDER BY s.name, s.id LIMIT 200`, userID)
+		q := dbsql.New(tx)
+		rows, err := q.ListUserStores(ctx, userID)
 		if err != nil {
 			return nil, err
 		}
-		for rows.Next() {
-			var x Summary
-			if err := rows.Scan(&x.OrganizationID, &x.StoreID, &x.Name, &x.Slug, &x.Role, &x.Permissions, &x.SuspendedReason); err != nil {
-				return nil, err
-			}
-			x.Active = x.OrganizationID == s.OrganizationID && x.StoreID == s.StoreID
-			stores = append(stores, x)
-		}
-		if err := rows.Err(); err != nil {
-			return nil, err
+		for _, x := range rows {
+			stores = append(stores, Summary{OrganizationID: x.OrganizationID, StoreID: x.StoreID, Name: x.Name, Slug: x.Slug, Role: x.Role,
+				Active: x.OrganizationID == s.OrganizationID && x.StoreID == s.StoreID, Permissions: x.Permissions, SuspendedReason: x.SuspendedReason})
 		}
 		out := map[string]any{"stores": stores}
-		var platform bool
-		if err := tx.QueryRow(ctx, "SELECT tezroq.platform_actor()").Scan(&platform); err != nil || !platform {
+		if platform, err := q.IsPlatformActor(ctx); err != nil || !platform {
 			return out, err
 		}
 		out["platform_path"] = h.Platform
-		x := Summary{Role: "owner"}
-		err = tx.QueryRow(ctx, `SELECT organization_id::text, store_id::text, name, slug, until, coalesce(suspended_reason,''),
- array(SELECT permission FROM tezroq.role_permissions WHERE role = 'owner' ORDER BY permission) FROM tezroq.support_store()`).
-			Scan(&x.OrganizationID, &x.StoreID, &x.Name, &x.Slug, &x.SupportUntil, &x.SuspendedReason, &x.Permissions)
+		x, err := q.GetSupportStore(ctx)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return out, nil
 		}
-		x.Active = x.OrganizationID == s.OrganizationID && x.StoreID == s.StoreID
 		// A membership has priority over the temporary access.
 		if !slices.ContainsFunc(stores, func(own Summary) bool { return own.StoreID == x.StoreID }) {
-			out["stores"] = append(stores, x)
+			out["stores"] = append(stores, Summary{OrganizationID: x.OrganizationID, StoreID: x.StoreID, Name: x.Name, Slug: x.Slug, Role: "owner",
+				Active: x.OrganizationID == s.OrganizationID && x.StoreID == s.StoreID, Permissions: x.Permissions, SuspendedReason: x.SuspendedReason, SupportUntil: &x.Until})
 		}
 		return out, err
 	})
@@ -331,13 +313,11 @@ func active(ctx context.Context, tx pgx.Tx, userID string, s *login.Seller, acti
 
 // read loads the scoped store. The WHERE clause repeats what RLS enforces.
 func read(ctx context.Context, tx pgx.Tx, organizationID, storeID string) (Settings, error) {
-	var x Settings
-	err := tx.QueryRow(ctx, `SELECT organization_id::text, id::text, name, slug, time_zone, locale, currency
- FROM tezroq.stores WHERE organization_id = $1::uuid AND id = $2::uuid`, organizationID, storeID).Scan(&x.OrganizationID, &x.StoreID, &x.Name, &x.Slug, &x.TimeZone, &x.Locale, &x.Currency)
+	x, err := dbsql.New(tx).GetStore(ctx, dbsql.GetStoreParams{OrganizationID: organizationID, ID: storeID})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return x, errNoStore
+		return Settings{}, errNoStore
 	}
-	return x, err
+	return Settings(x), err
 }
 
 func (h Handler) get(w http.ResponseWriter, r *http.Request) {
@@ -391,11 +371,8 @@ func (h Handler) update(w http.ResponseWriter, r *http.Request) {
 		if input.Expected != nil && *input.Expected != s.StoreID {
 			return nil, errNoStore
 		}
-		_, err := tx.Exec(ctx, `UPDATE tezroq.stores SET slug = coalesce($1, slug),
- time_zone = coalesce($2, time_zone), locale = coalesce($3, locale), currency = coalesce($4, currency),
- name = coalesce($5, name)
- WHERE organization_id = $6::uuid AND id = $7::uuid`,
-			input.Slug, input.TimeZone, input.Locale, input.Currency, input.Name, s.OrganizationID, s.StoreID)
+		err := dbsql.New(tx).UpdateStore(ctx, dbsql.UpdateStoreParams{Slug: input.Slug, TimeZone: input.TimeZone, Locale: input.Locale,
+			Currency: input.Currency, Name: input.Name, OrganizationID: s.OrganizationID, ID: s.StoreID})
 		var pg *pgconn.PgError
 		if errors.As(err, &pg) {
 			switch {
@@ -432,15 +409,10 @@ func (h Handler) branches(w http.ResponseWriter, r *http.Request) {
 		if m.Permissions[access.BranchRead] == access.ScopeBranch {
 			scoped = m.BranchList()
 		}
-		rows, err := tx.Query(ctx, `SELECT id::text, name FROM tezroq.branches
- WHERE organization_id = $1::uuid AND store_id = $2::uuid AND ($3::uuid[] IS NULL OR id = ANY($3::uuid[]))
- ORDER BY name, id LIMIT 200`, s.OrganizationID, s.StoreID, scoped)
-		if err != nil {
-			return nil, err
-		}
-		list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Branch])
-		if list == nil {
-			list = []Branch{}
+		rows, err := dbsql.New(tx).ListBranches(ctx, dbsql.ListBranchesParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID, Branches: scoped})
+		list := make([]Branch, len(rows))
+		for i, x := range rows {
+			list[i] = Branch(x)
 		}
 		return map[string]any{"branches": list}, err
 	})
@@ -459,13 +431,11 @@ func (h Handler) branch(w http.ResponseWriter, r *http.Request) {
 		if !uuidPattern.MatchString(id) || !m.Can(access.BranchRead, access.Target{BranchID: id}) {
 			return nil, errBranchNotFound
 		}
-		var b Branch
-		err = tx.QueryRow(ctx, `SELECT id::text, name FROM tezroq.branches
- WHERE organization_id = $1::uuid AND store_id = $2::uuid AND id = $3::uuid`, s.OrganizationID, s.StoreID, id).Scan(&b.ID, &b.Name)
+		b, err := dbsql.New(tx).GetBranch(ctx, dbsql.GetBranchParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID, ID: id})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, errBranchNotFound
 		}
-		return b, err
+		return Branch(b), err
 	})
 }
 
@@ -488,68 +458,14 @@ func (h Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 		orders := m.Permissions[access.OrderRead] == access.ScopeStore
 		finance := m.Permissions[access.FinanceRead] == access.ScopeStore
 		stock := m.Permissions[access.InventoryRead] == access.ScopeStore
-		rows, err := tx.Query(ctx, `
-WITH journal AS (
- SELECT *, (created_at AT TIME ZONE $3::text)::date AS day
- FROM tezroq.journal_entries WHERE organization_id=$1 AND store_id=$2 AND currency=$4 AND $6
-), dates AS (SELECT (now() AT TIME ZONE $3::text)::date AS today),
-calendar AS (
- SELECT today-n AS day,n AS age FROM dates CROSS JOIN generate_series(0,59) AS g(n)
- WHERE $5 OR $6
-), history_money AS (
- SELECT day,sum(amount_minor) FILTER (WHERE kind='handover') AS sales,
- sum(amount_minor) FILTER (WHERE kind='receipt') AS receipts
- FROM journal CROSS JOIN dates WHERE kind IN ('handover','receipt') AND day BETWEEN today-59 AND today GROUP BY day
-), history_orders AS (
- SELECT (created_at AT TIME ZONE $3::text)::date AS day,count(*) AS orders
- FROM tezroq.order_history CROSS JOIN dates
- WHERE organization_id=$1 AND store_id=$2 AND $5 AND version=1
- AND created_at >= ((today-59)::timestamp AT TIME ZONE $3::text)
- AND created_at < ((today+1)::timestamp AT TIME ZONE $3::text) GROUP BY 1
-), items AS (
- SELECT id,status,total FROM tezroq.orders WHERE organization_id=$1 AND store_id=$2 AND $5 AND currency=$4 AND status NOT IN ('completed','cancelled')
-), balances AS (
- SELECT order_id,sum(CASE WHEN kind='refund' THEN -amount_minor ELSE amount_minor END) paid
- FROM journal WHERE kind IN ('receipt','refund','reversal') GROUP BY order_id
-), facts(kind,id,value,day,order_id,warehouse_id,variant_id) AS (
-SELECT kind,source_id::text,sum(amount_minor)::text,today-day,order_id,NULL::uuid,NULL::uuid FROM journal CROSS JOIN dates
- WHERE kind IN ('handover','receipt') AND day BETWEEN today-1 AND today GROUP BY kind,source_id,order_id,today,day
-UNION ALL SELECT 'new',order_id::text,'1',today-(created_at AT TIME ZONE $3::text)::date,order_id,NULL,NULL FROM tezroq.order_history CROSS JOIN dates
- WHERE organization_id=$1 AND store_id=$2 AND $5 AND version=1 AND (created_at AT TIME ZONE $3::text)::date BETWEEN today-1 AND today
-UNION ALL SELECT 'tasks',id::text,status,0,id,NULL,NULL FROM items WHERE status IN ('pending','ready')
-UNION ALL SELECT 'due',id::text,(total-coalesce(paid,0))::text,0,id,NULL,NULL FROM items LEFT JOIN balances ON order_id=id WHERE $6 AND total>coalesce(paid,0)
-UNION ALL SELECT 'low',warehouse_id::text||' / '||variant_id::text,(on_hand-reserved)::text,0,NULL,warehouse_id,variant_id FROM tezroq.stock_balances
- WHERE organization_id=$1 AND store_id=$2 AND $7 AND on_hand-reserved<=1
-UNION ALL SELECT 'trend',c.day::text,jsonb_strip_nulls(jsonb_build_object(
- 'day',c.day::text,
- 'sales_minor',CASE WHEN $6 THEN coalesce(m.sales,0)::text END,
- 'receipts_minor',CASE WHEN $6 THEN coalesce(m.receipts,0)::text END,
- 'orders',CASE WHEN $5 THEN coalesce(o.orders,0)::text END
- ))::text,c.age,NULL,NULL,NULL FROM calendar c
- LEFT JOIN history_money m USING(day) LEFT JOIN history_orders o USING(day)
-)
-SELECT f.kind,f.id,f.value,f.day,coalesce(f.order_id::text,''),coalesce(p.id::text,''),
- concat_ws(' · ',p.name,(SELECT string_agg(o,', ' ORDER BY n) FROM unnest(v.combination) WITH ORDINALITY c(o,n) WHERE n%2=0)),
- coalesce(p.unit,''),
- CASE WHEN (SELECT count(*) FROM tezroq.warehouses WHERE organization_id=$1 AND store_id=$2)>1 THEN coalesce(b.name||' › '||w.name,'') ELSE '' END,
- CASE WHEN f.kind='tasks' THEN o.total::text ELSE '' END,made.created_at,
- CASE WHEN f.kind='tasks' AND $8 THEN coalesce(nullif(c.display_name,''),nullif(o.recipient_name,''),o.contact,'') ELSE '' END
-FROM facts f
-LEFT JOIN tezroq.orders o ON f.kind='tasks' AND (o.organization_id,o.store_id,o.id)=($1,$2,f.order_id)
-LEFT JOIN tezroq.order_history made ON (made.organization_id,made.store_id,made.order_id,made.version)=(o.organization_id,o.store_id,o.id,1)
-LEFT JOIN tezroq.customer_orders l ON (l.organization_id,l.store_id,l.order_id)=(o.organization_id,o.store_id,o.id)
-LEFT JOIN tezroq.customers c ON (c.organization_id,c.id)=(l.organization_id,l.customer_id)
-LEFT JOIN tezroq.variants v ON (v.organization_id,v.store_id,v.id)=($1,$2,f.variant_id)
-LEFT JOIN tezroq.products p ON (p.organization_id,p.store_id,p.id)=(v.organization_id,v.store_id,v.product_id)
-LEFT JOIN tezroq.warehouses w ON (w.organization_id,w.store_id,w.id)=($1,$2,f.warehouse_id)
-LEFT JOIN tezroq.branches b ON (b.organization_id,b.store_id,b.id)=(w.organization_id,w.store_id,w.branch_id)
-ORDER BY f.kind,f.day,p.name,made.created_at,f.id`, s.OrganizationID, s.StoreID, settings.TimeZone, settings.Currency, orders, finance, stock, buyers)
+		rows, err := dbsql.New(tx).GetDashboard(ctx, dbsql.GetDashboardParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID, TimeZone: settings.TimeZone, Currency: settings.Currency,
+			Orders: orders, Finance: finance, Stock: stock, Buyers: buyers})
 		if err != nil {
 			return nil, err
 		}
 		type item struct {
 			Kind, ID, Value string
-			Day             int
+			Day             int32
 			// The order or the product behind the row. Empty when the row has none.
 			OrderID, ProductID, Name, Unit string
 			// Warehouse is set only when the store has several.
@@ -559,20 +475,16 @@ ORDER BY f.kind,f.day,p.name,made.created_at,f.id`, s.OrganizationID, s.StoreID,
 			Created  *time.Time
 			Customer string
 		}
-		items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[item])
-		if err != nil {
-			return nil, err
-		}
 		// The daily aggregates and contributing rows come from one statement,
 		// so the graph matches today's and yesterday's KPI cards even under writes.
 		// The client compares a period with the one before it, so it also gets the
 		// 30 days before the trend.
 		trend, before := make([]json.RawMessage, 0, 30), make([]json.RawMessage, 0, 30)
-		visibleItems := make([]item, 0, len(items))
-		for _, row := range items {
+		visibleItems := make([]item, 0, len(rows))
+		for _, row := range rows {
 			switch {
 			case row.Kind != "trend":
-				visibleItems = append(visibleItems, row)
+				visibleItems = append(visibleItems, item(row))
 			case row.Day < 30:
 				trend = append(trend, json.RawMessage(row.Value))
 			default:
@@ -604,9 +516,7 @@ func (h Handler) salesReport(w http.ResponseWriter, r *http.Request) {
 		if err != nil || day.Year() == 0 || (cursor != "" && !reportCursor.MatchString(cursor)) {
 			return nil, &api.Error{Status: 400, Code: "INVALID_REPORT_FILTER"}
 		}
-		var result json.RawMessage
-		err = tx.QueryRow(ctx, "SELECT tezroq.daily_report($1,$2,$3,$4)", s.OrganizationID, s.StoreID, day, cursor).Scan(&result)
-		return result, err
+		return dbsql.New(tx).GetDailyReport(ctx, dbsql.GetDailyReportParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID, Day: day, Cursor: cursor})
 	})
 }
 
@@ -635,30 +545,7 @@ func (h Handler) rangeReport(w http.ResponseWriter, r *http.Request) {
 		if err != nil || last != nil || from.Year() == 0 || to.Before(from) || to.Sub(from) >= reportDays*24*time.Hour {
 			return nil, &api.Error{Status: 400, Code: "INVALID_REPORT_FILTER"}
 		}
-		var result json.RawMessage
-		err = tx.QueryRow(ctx, `WITH days AS MATERIALIZED (
- SELECT d::date AS day,tezroq.daily_report($1,$2,d::date)-'customers'-'next_cursor' AS r
- FROM generate_series($3::date,$4::date,interval '1 day') d
-), buyers AS (
- SELECT l.customer_id::text AS id,max(c.display_name) AS name,count(*) AS orders,sum(o.total) AS sales
- FROM tezroq.orders o
- JOIN tezroq.stores s ON (s.organization_id,s.id)=(o.organization_id,o.store_id) AND s.currency=o.currency
- JOIN tezroq.order_history h ON (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id) AND h.status='completed'
- JOIN tezroq.customer_orders l ON (l.organization_id,l.store_id,l.order_id)=(o.organization_id,o.store_id,o.id)
- JOIN tezroq.customers c ON (c.organization_id,c.id)=(l.organization_id,l.customer_id)
- WHERE o.organization_id=$1 AND o.store_id=$2 AND h.created_at>=$3::date::timestamp AT TIME ZONE s.time_zone
- AND h.created_at<($4::date+1)::timestamp AT TIME ZONE s.time_zone
- GROUP BY l.customer_id ORDER BY sales DESC,l.customer_id LIMIT 10
-)
-SELECT jsonb_build_object('from',$3::date,'to',$4::date,'currency',max(r->>'currency'),
- 'sales_minor',sum((r->>'sales_minor')::numeric)::text,'receipts_minor',sum((r->>'receipts_minor')::numeric)::text,
- 'refunds_minor',sum((r->>'refunds_minor')::numeric)::text,'expenses_minor',sum((r->>'expenses_minor')::numeric)::text,
- 'cost_minor',sum((r->>'cost_minor')::numeric)::text,'cost_incomplete',bool_or((r->>'cost_incomplete')::boolean),
- 'journal_warning',bool_or((r->>'journal_warning')::boolean),
- 'days',jsonb_agg(r-'currency'-'cost_incomplete'-'journal_warning' ORDER BY day),
- 'customers',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name,'orders',orders,'sales_minor',sales::text) ORDER BY sales DESC,id),'[]') FROM buyers))
- FROM days`, s.OrganizationID, s.StoreID, from, to).Scan(&result)
-		return result, err
+		return dbsql.New(tx).GetRangeReport(ctx, dbsql.GetRangeReportParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID, FirstDay: from, LastDay: to})
 	})
 }
 
@@ -692,8 +579,7 @@ func (h Handler) export(w http.ResponseWriter, r *http.Request) {
 			if err != nil || day.Year() == 0 {
 				return nil, &api.Error{Status: 400, Code: "INVALID_REPORT_FILTER"}
 			}
-			err = tx.QueryRow(ctx, `INSERT INTO tezroq.sales_exports(organization_id,store_id,requester,business_day)
- VALUES($1,$2,$3,$4) RETURNING id::text`, s.OrganizationID, s.StoreID, user, day).Scan(&id)
+			id, err := dbsql.New(tx).CreateSalesExport(ctx, dbsql.CreateSalesExportParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID, Requester: user, BusinessDay: day})
 			return map[string]string{"id": id, "status": "pending"}, err
 		}
 		missing := &api.Error{Status: 404, Code: "EXPORT_NOT_FOUND"}
@@ -703,8 +589,7 @@ func (h Handler) export(w http.ResponseWriter, r *http.Request) {
 		if err = tenant.Actor(ctx, tx, user); err != nil {
 			return nil, err
 		}
-		var data *string
-		err = tx.QueryRow(ctx, `SELECT csv FROM tezroq.sales_exports WHERE organization_id=$1 AND store_id=$2 AND requester=$3 AND id=$4`, s.OrganizationID, s.StoreID, user, id).Scan(&data)
+		data, err := dbsql.New(tx).GetSalesExport(ctx, dbsql.GetSalesExportParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID, Requester: user, ID: id})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, missing
 		}

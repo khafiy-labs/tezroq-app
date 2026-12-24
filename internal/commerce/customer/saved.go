@@ -14,9 +14,10 @@ const maxSaved = 5
 // send marketing.
 const savedPurpose = "checkout_profile"
 
-// Held requires explicit checkout-profile consent; legacy order contact data
-// is not permission to reuse the details in checkout.
-const Held = `coalesce((SELECT granted FROM tezroq.consents WHERE organization_id=c.organization_id AND customer_id=c.id AND purpose='` + savedPurpose + `' ORDER BY recorded_at DESC LIMIT 1),
+// held requires explicit checkout-profile consent; legacy order contact data
+// is not permission to reuse the details in checkout. The query GetCustomer
+// repeats this rule.
+const held = `coalesce((SELECT granted FROM tezroq.consents WHERE organization_id=c.organization_id AND customer_id=c.id AND purpose='` + savedPurpose + `' ORDER BY recorded_at DESC LIMIT 1),
  false)`
 
 type Address struct {
@@ -46,7 +47,7 @@ type Saved struct {
 // Load reads the saved data of a buyer, the last used first.
 func Load(ctx context.Context, tx pgx.Tx, org, id string) (Saved, error) {
 	var s Saved
-	err := tx.QueryRow(ctx, `SELECT `+Held+`,display_name,coalesce(p.value,''),p.verified_at IS NOT NULL FROM tezroq.customers c
+	err := tx.QueryRow(ctx, `SELECT `+held+`,display_name,coalesce(p.value,''),p.verified_at IS NOT NULL FROM tezroq.customers c
  LEFT JOIN LATERAL (SELECT value,verified_at FROM tezroq.customer_channels WHERE organization_id=c.organization_id AND customer_id=c.id AND kind='phone' LIMIT 1) p ON true
  WHERE c.organization_id=$1 AND c.id=$2`, org, id).Scan(&s.Held, &s.Name, &s.Phone, &s.Verified)
 	if err != nil || !s.Held {
