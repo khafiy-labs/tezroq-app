@@ -74,3 +74,9 @@ func RequireStockReview(ctx context.Context, tx pgx.Tx, org, shop, order string)
 func ReceiptReviewed(ctx context.Context, tx pgx.Tx, org, shop, order, actor, decision string) error {
 	return dbsql.New(tx).AddReceiptReview(ctx, dbsql.AddReceiptReviewParams{ActorID: actor, Reason: "receipt_" + decision, OrganizationID: org, StoreID: shop, OrderID: order})
 }
+
+// ResolveRefundReview clears the open stock decision task only for a fully
+// refunded cancelled order. It does not reopen the order or change stock.
+func ResolveRefundReview(ctx context.Context, tx pgx.Tx, org, shop, order string) error {
+	return dbsql.New(tx).ClearRefundedStockReview(ctx, dbsql.ClearRefundedStockReviewParams{OrganizationID: org, StoreID: shop, ID: order})
+}

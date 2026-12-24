@@ -128,6 +128,25 @@ func (q *Queries) AddTransition(ctx context.Context, arg AddTransitionParams) (i
 	return result.RowsAffected(), nil
 }
 
+const ClearRefundedStockReview = `-- name: ClearRefundedStockReview :exec
+UPDATE tezroq.orders o SET stock_review_at=NULL
+WHERE o.organization_id= $1 AND o.store_id= $2 AND o.id= $3 AND o.status='cancelled' AND o.stock_review_at IS NOT NULL
+AND (SELECT coalesce(sum(p.amount_minor-coalesce((SELECT sum(CASE d.kind WHEN 'refund' THEN d.amount_minor WHEN 'reversal' THEN -d.amount_minor ELSE 0 END)
+ FROM tezroq.disbursements d WHERE (d.organization_id,d.store_id,d.payment_id)=(p.organization_id,p.store_id,p.id)),0)),0) FROM tezroq.payments p
+ WHERE (p.organization_id,p.store_id,p.order_id)=(o.organization_id,o.store_id,o.id))=0
+`
+
+type ClearRefundedStockReviewParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+	ID             string `json:"id"`
+}
+
+func (q *Queries) ClearRefundedStockReview(ctx context.Context, arg ClearRefundedStockReviewParams) error {
+	_, err := q.db.Exec(ctx, ClearRefundedStockReview, arg.OrganizationID, arg.StoreID, arg.ID)
+	return err
+}
+
 const CountOrders = `-- name: CountOrders :many
 SELECT o.status,count(*) AS count FROM tezroq.orders o
 WHERE o.organization_id= $1::uuid AND o.store_id= $2::uuid AND o.branch_id IS NOT NULL

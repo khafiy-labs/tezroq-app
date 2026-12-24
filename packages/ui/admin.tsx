@@ -200,6 +200,7 @@ export function Menu({
 }
 const metrics = {
 	tasks: ["E’tibor talab qiladi", "Требуют внимания"],
+	review: ["To‘lov va zaxirani solishtirish", "Сверка платежей и запасов"],
 	handover: ["Savdo", "Продажи"],
 	receipt: ["Tushum", "Поступления"],
 	new: ["Yangi buyurtmalar", "Новые заказы"],
@@ -352,6 +353,7 @@ export function Overview({
 		);
 	}
 	const tasks = rows("tasks");
+	const reviews = rows("review");
 	const low = rows("low");
 	// The rows cover two days, so a longer period has only its totals.
 	const detail = keys.includes(filter) && (filter === "due" || days === 1);
@@ -393,6 +395,40 @@ export function Overview({
 						/>
 					))}
 				</div>
+			)}
+			{data.orders && data.finance && reviews.length > 0 && (
+				<Shortlist
+					title={metrics.review[i]}
+					count={reviews.length}
+					empty=""
+					all="/orders"
+					ru={ru}
+				>
+					{reviews.slice(0, shownRows).map((row) => (
+						<li key={row.ID} className={shortRow}>
+							<span className="grid min-w-0 gap-1">
+								<span>
+									{ru ? "Заказ" : "Buyurtma"}{" "}
+									{order(row.OrderID ?? row.ID, row.Value)}
+								</span>
+								{row.Customer && (
+									<span className="type-small text-muted">{row.Customer}</span>
+								)}
+							</span>
+							<span className="grid shrink-0 justify-items-end gap-1">
+								<StatusBadge tone="warning">
+									{ru ? "Сверить" : "Solishtirish"}
+								</StatusBadge>
+								{BigInt(row.Total ?? "0") > 0n && (
+									<span className="type-small tabular-nums">
+										{ru ? "К возврату: " : "Qaytarilishi kerak: "}
+										{moneyText(row.Total ?? "0")} {currency}
+									</span>
+								)}
+							</span>
+						</li>
+					))}
+				</Shortlist>
 			)}
 			{(data.orders || data.stock) && (
 				<div className="grid items-start gap-4 lg:auto-cols-fr lg:grid-flow-col">

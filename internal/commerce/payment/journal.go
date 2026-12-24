@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart/orders"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
@@ -82,6 +83,12 @@ func (r Recorder) post(ctx context.Context, t pgx.Tx, d Disbursement, mode posti
 	action := access.FinanceRecord
 	if d.Payment != "" {
 		action = access.OrderRefund
+		if d.Kind == "reversal" {
+			err = t.QueryRow(ctx, `SELECT o.id::text FROM tezroq.payments p JOIN tezroq.orders o ON (p.organization_id,p.store_id,p.order_id)=(o.organization_id,o.store_id,o.id) WHERE p.organization_id=$1 AND p.store_id=$2 AND p.id=$3 FOR UPDATE OF o`, org, shop, d.Payment).Scan(&orderID)
+			if err != nil {
+				return "", err
+			}
+		}
 	}
 	if !m.Can(action, access.Target{BranchID: d.Branch}) {
 		return "", ErrDenied
@@ -150,7 +157,7 @@ func (r Recorder) post(ctx context.Context, t pgx.Tx, d Disbursement, mode posti
 		if err = t.QueryRow(ctx, `SELECT EXISTS(SELECT FROM tezroq.pickup_fulfillments WHERE organization_id=$1 AND store_id=$2 AND order_id=$3 AND handed_at IS NOT NULL)`, org, shop, orderID).Scan(&physical); err != nil {
 			return "", err
 		}
-		if f.Order == "cancelled" || f.Returned > 0 || physical {
+		if f.Order == "cancelled" || f.Returned > 0 || physical || f.Received > f.Total {
 			var held int64
 			err = t.QueryRow(ctx, `SELECT coalesce(sum(h.amount_minor),0)::bigint FROM tezroq.refund_holds h JOIN tezroq.payments p ON (p.organization_id,p.store_id,p.id)=(h.organization_id,h.store_id,h.payment_id)
  WHERE h.organization_id=$1 AND h.store_id=$2 AND p.order_id=$3 AND h.source<>$4 AND h.cancelled_at IS NULL AND h.created_at+interval '15 minutes'>clock_timestamp()
@@ -177,6 +184,14 @@ func (r Recorder) post(ctx context.Context, t pgx.Tx, d Disbursement, mode posti
  ON CONFLICT DO NOTHING RETURNING id`, org, shop, d.Kind, r.Actor, d.Reason, d.Minor, d.Branch, d.Register, d.Currency, d.Payment, d.Original, d.Source, account).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrConflict
+	}
+	if err == nil && orderID != "" {
+		if d.Kind == "refund" {
+			err = orders.ResolveRefundReview(ctx, t, org, shop, orderID)
+		}
+		if d.Kind == "reversal" {
+			err = orders.RequireStockReview(ctx, t, org, shop, orderID)
+		}
 	}
 	return id, err
 }

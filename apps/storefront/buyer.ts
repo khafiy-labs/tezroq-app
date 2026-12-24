@@ -399,6 +399,9 @@ export type OrderPayment = {
 	payable_minor?: string;
 	return_approved_minor?: string;
 	refund_due_minor?: string;
+	remaining_minor?: string;
+	received_minor?: string;
+	stock_review?: boolean;
 	payment_deadline?: string | null;
 	payment_expired?: boolean;
 	retry_blocked?: boolean;

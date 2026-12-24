@@ -121,6 +121,10 @@ for (const width of [360, 1440])
 			]);
 		} else {
 			await page
+				.getByLabel("Bankka haqiqatan tushgan summa (so‘m)")
+				.fill("32000");
+			await expect(page.getByText(/Haqiqiy summa hisoblanadi/)).toBeVisible();
+			await page
 				.getByLabel("Bank hisobida aynan shu summa tushganini tekshirdim.")
 				.check();
 			await page.getByRole("button", { name: "To‘lovni qayd etish" }).click();
@@ -130,7 +134,12 @@ for (const width of [360, 1440])
 					.filter({ hasText: "Bron holatini tekshiring" }),
 			).toBeVisible();
 			expect(writes).toEqual([
-				{ decision: "accepted", reference: "TEST-123", reason: "" },
+				{
+					decision: "accepted",
+					reference: "TEST-123",
+					reason: "",
+					received_minor: "3200000",
+				},
 			]);
 		}
 		await expect(page.getByText("Tekshirish uchun chek yo‘q.")).toBeVisible();

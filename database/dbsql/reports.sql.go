@@ -87,6 +87,10 @@ SELECT kind,source_id::text AS id,sum(amount_minor)::text AS value,today-day AS 
 UNION ALL SELECT 'new',order_id::text,'1',today-(created_at AT TIME ZONE $4::text)::date,order_id,NULL,NULL FROM tezroq.order_history CROSS JOIN dates
  WHERE organization_id= $1::uuid AND store_id= $2::uuid AND $7::bool AND version=1 AND (created_at AT TIME ZONE $4::text)::date BETWEEN today-1 AND today
 UNION ALL SELECT 'tasks',id::text,status,0,id,NULL,NULL FROM items WHERE status IN ('pending','ready')
+UNION ALL SELECT 'review',o.id::text,o.status,0,o.id,NULL,NULL
+ FROM tezroq.orders o LEFT JOIN balances b ON b.order_id=o.id
+ WHERE o.organization_id= $1::uuid AND o.store_id= $2::uuid AND $7::bool AND $6::bool AND o.currency= $5::text
+ AND (o.stock_review_at IS NOT NULL OR coalesce(b.paid,0)>CASE WHEN o.status='cancelled' THEN 0 ELSE greatest(0,o.total-coalesce((SELECT sum(r.amount_minor) FROM tezroq.order_returns r WHERE (r.organization_id,r.store_id,r.order_id)=(o.organization_id,o.store_id,o.id)),0)) END)
 UNION ALL SELECT 'due',id::text,(total-coalesce(paid,0))::text,0,id,NULL,NULL FROM items LEFT JOIN balances ON order_id=id WHERE $6::bool AND total>coalesce(paid,0)
 UNION ALL SELECT 'low',warehouse_id::text||' / '||variant_id::text,(on_hand-reserved)::text,0,NULL,warehouse_id,variant_id FROM tezroq.stock_balances
  WHERE organization_id= $1::uuid AND store_id= $2::uuid AND $8::bool AND on_hand-reserved<=1
@@ -102,10 +106,11 @@ SELECT f.kind::text AS kind,f.id::text AS id,f.value::text AS value,f.day::int A
  concat_ws(E' \u00b7 ',p.name,(SELECT string_agg(o,', ' ORDER BY n) FROM unnest(v.combination) WITH ORDINALITY c(o,n) WHERE n%2=0))::text AS name,
  coalesce(p.unit,'')::text AS unit,
  (CASE WHEN (SELECT count(*) FROM tezroq.warehouses WHERE organization_id= $1::uuid AND store_id= $2::uuid)>1 THEN coalesce(b.name||E' \u203a '||w.name,'') ELSE '' END)::text AS warehouse,
- (CASE WHEN f.kind='tasks' THEN o.total::text ELSE '' END)::text AS total,made.created_at AS created,
- (CASE WHEN f.kind='tasks' AND $3::bool THEN coalesce(nullif(c.display_name,''),nullif(o.recipient_name,''),o.contact,'') ELSE '' END)::text AS customer
+ (CASE WHEN f.kind='tasks' THEN o.total::text WHEN f.kind='review' THEN greatest(0,coalesce(rb.paid,0)-CASE WHEN o.status='cancelled' THEN 0 ELSE greatest(0,o.total-coalesce((SELECT sum(r.amount_minor) FROM tezroq.order_returns r WHERE (r.organization_id,r.store_id,r.order_id)=(o.organization_id,o.store_id,o.id)),0)) END)::text ELSE '' END)::text AS total,made.created_at AS created,
+ (CASE WHEN f.kind IN ('tasks','review') AND $3::bool THEN coalesce(nullif(c.display_name,''),nullif(o.recipient_name,''),o.contact,'') ELSE '' END)::text AS customer
 FROM facts f
-LEFT JOIN tezroq.orders o ON f.kind='tasks' AND (o.organization_id,o.store_id,o.id)=($1::uuid,$2::uuid,f.order_id)
+LEFT JOIN tezroq.orders o ON f.kind IN ('tasks','review') AND (o.organization_id,o.store_id,o.id)=($1::uuid,$2::uuid,f.order_id)
+LEFT JOIN balances rb ON f.kind='review' AND rb.order_id=f.order_id
 LEFT JOIN tezroq.order_history made ON (made.organization_id,made.store_id,made.order_id,made.version)=(o.organization_id,o.store_id,o.id,1)
 LEFT JOIN tezroq.customer_orders l ON (l.organization_id,l.store_id,l.order_id)=(o.organization_id,o.store_id,o.id)
 LEFT JOIN tezroq.customers c ON (c.organization_id,c.id)=(l.organization_id,l.customer_id)

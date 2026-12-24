@@ -38,6 +38,7 @@ type reviewInput struct {
 	Reference        string `json:"reference"`
 	Reason           string `json:"reason"`
 	NoMoneyConfirmed bool   `json:"no_money_confirmed"`
+	ReceivedMinor    *int64 `json:"received_minor,string,omitempty"`
 }
 type reviewResult struct {
 	Attempt          string     `json:"attempt_id"`
@@ -48,6 +49,7 @@ type reviewResult struct {
 	StockReview      bool       `json:"stock_review"`
 	NoMoneyConfirmed bool       `json:"no_money_confirmed,omitempty"`
 	RetryUntil       *time.Time `json:"retry_until,omitempty"`
+	ReceivedMinor    int64      `json:"received_minor,string,omitempty"`
 }
 
 var errDuplicateReceipt = &api.Error{Status: 409, Code: "RECEIPT_DUPLICATE"}
@@ -172,11 +174,11 @@ func (rec Recorder) review(ctx context.Context, tx pgx.Tx, attempt string, input
 	input.Reference = strings.ToUpper(strings.TrimSpace(input.Reference))
 	input.Reason = strings.TrimSpace(input.Reason)
 	if input.Decision == "accepted" {
-		if !validRef(input.Reference) || input.Reason != "" || input.NoMoneyConfirmed {
+		if !validRef(input.Reference) || input.Reason != "" || input.NoMoneyConfirmed || (input.ReceivedMinor != nil && *input.ReceivedMinor <= 0) {
 			return result, ErrInvalid
 		}
 	} else if input.Decision == "rejected" {
-		if input.Reference != "" || input.Reason == "" || utf8.RuneCountInString(input.Reason) > 500 {
+		if input.ReceivedMinor != nil || input.Reference != "" || input.Reason == "" || utf8.RuneCountInString(input.Reason) > 500 {
 			return result, ErrInvalid
 		}
 	} else {
@@ -187,9 +189,13 @@ func (rec Recorder) review(ctx context.Context, tx pgx.Tx, attempt string, input
 		return result, err
 	}
 	result.Attempt = attempt
-	err = tx.QueryRow(ctx, `SELECT decision,coalesce(payment_id::text,''),coalesce(reference,''),coalesce(reason,''),no_money_confirmed FROM tezroq.receipt_reviews WHERE organization_id=$1 AND store_id=$2 AND attempt_id::text=$3`, rec.Organization, rec.Store, attempt).Scan(&result.Status, &result.Payment, &result.Reference, &result.Reason, &result.NoMoneyConfirmed)
+	actual := t.amount
+	if input.ReceivedMinor != nil {
+		actual = *input.ReceivedMinor
+	}
+	err = tx.QueryRow(ctx, `SELECT rv.decision,coalesce(rv.payment_id::text,''),coalesce(rv.reference,''),coalesce(rv.reason,''),rv.no_money_confirmed,coalesce(p.amount_minor,0) FROM tezroq.receipt_reviews rv LEFT JOIN tezroq.payments p ON (p.organization_id,p.store_id,p.id)=(rv.organization_id,rv.store_id,rv.payment_id) WHERE rv.organization_id=$1 AND rv.store_id=$2 AND rv.attempt_id::text=$3`, rec.Organization, rec.Store, attempt).Scan(&result.Status, &result.Payment, &result.Reference, &result.Reason, &result.NoMoneyConfirmed, &result.ReceivedMinor)
 	if err == nil {
-		if result.Status != input.Decision || result.Reference != input.Reference || result.Reason != input.Reason || result.NoMoneyConfirmed != input.NoMoneyConfirmed {
+		if result.Status != input.Decision || result.Reference != input.Reference || result.Reason != input.Reason || result.NoMoneyConfirmed != input.NoMoneyConfirmed || (input.Decision == "accepted" && result.ReceivedMinor != actual) {
 			return result, errReviewChanged
 		}
 		if err = rec.retryResult(ctx, tx, t.order, &result); err != nil {
@@ -208,12 +214,17 @@ func (rec Recorder) review(ctx context.Context, tx pgx.Tx, attempt string, input
 		if err != nil {
 			return result, err
 		}
-		if f.closed() || f.due() != t.amount || t.amount <= 0 {
+		if input.ReceivedMinor == nil && (f.closed() || f.due() != t.amount || t.amount <= 0) {
 			return result, errReviewChanged
 		}
 		// Bank reference uniqueness already exists on payments. A new accepted
 		// receipt hash is independently unique in the immutable audit table.
-		result.Payment, err = rec.save(ctx, tx, "receipt/"+attempt, "bank", input.Reference, Amount{t.order, t.currency, t.amount}, true)
+		reason := ""
+		if input.ReceivedMinor != nil {
+			reason = "Verified bank receipt actual amount"
+		}
+		result.Payment, err = rec.saveConfirmed(ctx, tx, "receipt/"+attempt, "bank", input.Reference, Amount{t.order, t.currency, actual}, true, reason)
+		result.ReceivedMinor = actual
 		if err != nil {
 			return result, err
 		}
