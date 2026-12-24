@@ -113,6 +113,12 @@ func (a Writer) signImages(ctx context.Context, media store.Objects, out any) {
 				}
 				p.Images = a.signAll(ctx, media, p.media)
 				v.Items[i] = p
+			case SellerProduct:
+				p.Image = a.sign(ctx, media, p.media, ".png")
+				v.Items[i] = p
+			case CostProduct:
+				p.Image = a.sign(ctx, media, p.media, ".png")
+				v.Items[i] = p
 			case ShowcaseCategory:
 				p.Image = a.sign(ctx, media, p.media, ".png")
 				v.Items[i] = p
@@ -153,12 +159,5 @@ func (a Writer) signCategories(ctx context.Context, media store.Objects, out any
 
 // sign returns an address that the browser can load, or an empty text.
 func (a Writer) sign(ctx context.Context, media store.Objects, id, suffix string) string {
-	if media == nil || id == "" {
-		return ""
-	}
-	url, err := media.URL(ctx, a.org+"/"+a.shop+"/"+id+suffix)
-	if err != nil {
-		return ""
-	}
-	return url
+	return store.SignedURL(ctx, media, a.org, a.shop, id, suffix)
 }

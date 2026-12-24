@@ -1,34 +1,4 @@
-import { NavIcon, SidebarIcon } from "./icons";
-import { useAnyLoading, useLoading, useScreenLoader } from "./loader";
-import { Navigation } from "./navigation";
-import { Workspace } from "./workspace";
-import { Account } from "./account";
-import { Menu, extra, settingsPages } from "./admin";
-import { AcceptInvitation } from "./invitations";
-import {
-	lastStore,
-	openStore,
-	rememberPage,
-	signedIn,
-	useSignedOut,
-	useStores,
-	useSwitching,
-	useSwitchStore,
-} from "./session";
-import { Landing } from "./landing";
-import { SignInPage } from "./sign-in";
-import { SettingsHead } from "./settings";
-import { ShopShell } from "./shop-shell";
-import { StoreBotPage } from "./store-bot";
-import { Design } from "./store-design";
-import { PaymentMethodsPage } from "./payment-methods";
-import { StorePage } from "./store-form";
-import { StorePanel, StoreSwitch, Failure } from "./stores";
-import { SupportBar, SuspendedNotice } from "./support";
-import { ProductForm } from "./product-form";
-import { ProductPage } from "./product-page";
-import { Categories } from "./categories";
-import { NoStore, Products } from "./products";
+import { Dialog } from "@base-ui/react/dialog";
 import {
 	QueryClient,
 	QueryClientProvider,
@@ -43,18 +13,48 @@ import {
 	useNavigate,
 	useRouter,
 } from "@tanstack/react-router";
-import { Dialog } from "@base-ui/react/dialog";
+import { messages } from "@tezroq/i18n";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { messages } from "@tezroq/i18n";
+import { Account } from "./account";
+import { extra, Menu, settingsPages } from "./admin";
+import { Categories } from "./categories";
+import { NavIcon, SidebarIcon } from "./icons";
+import { AcceptInvitation } from "./invitations";
+import { Landing } from "./landing";
+import { useAnyLoading, useLoading, useScreenLoader } from "./loader";
+import { Navigation } from "./navigation";
+import { PaymentMethodsPage } from "./payment-methods";
+import { ProductForm } from "./product-form";
+import { ProductPage } from "./product-page";
+import { NoStore, Products } from "./products";
+import {
+	lastStore,
+	openStore,
+	rememberPage,
+	signedIn,
+	useSignedOut,
+	useStores,
+	useSwitching,
+	useSwitchStore,
+} from "./session";
+import { SettingsHead } from "./settings";
+import { ShopShell } from "./shop-shell";
+import { SignInPage } from "./sign-in";
+import { StoreBotPage } from "./store-bot";
+import { Design } from "./store-design";
+import { StorePage } from "./store-form";
+import { Failure, StorePanel, StoreSwitch } from "./stores";
+import { SupportBar, SuspendedNotice } from "./support";
+import { Workspace } from "./workspace";
 import "@tezroq/design-tokens/theme.css";
 import "./splash.css";
 import mark from "./assets/tijoratchi-symbol.svg";
-import logoDark from "./assets/tijoratchi-wordmark-reverse.svg";
 import logo from "./assets/tijoratchi-wordmark-primary.svg";
+import logoDark from "./assets/tijoratchi-wordmark-reverse.svg";
 import { Button, LanguageButton } from "./button";
 import { cn } from "./cn";
-import { NotFoundPage } from "./states";
+import { NotFoundPage, Skeleton } from "./states";
 import {
 	isTelegram,
 	startTelegram,
@@ -498,9 +498,22 @@ export function mount(
 						{loading && (
 							<output
 								data-page-loader
-								className="absolute inset-x-0 top-32 mx-auto size-6 rounded-full border-2 border-divider border-t-accent transition-opacity delay-300 duration-150 motion-safe:animate-spin starting:opacity-0"
+								className="absolute inset-x-0 top-0 grid gap-4 p-4 transition-opacity delay-150 duration-150 starting:opacity-0 md:p-6"
 							>
 								<span className="sr-only">{label}</span>
+								<Skeleton className="h-10 w-2/3 max-w-80 rounded-sm" />
+								<span className="grid overflow-hidden rounded-md border border-divider bg-panel">
+									{[..."123456"].map((key) => (
+										<span
+											key={key}
+											className="flex items-center gap-4 border-b border-divider p-4 last:border-b-0"
+										>
+											<Skeleton className="size-10 shrink-0 rounded-sm" />
+											<Skeleton className="w-1/3" />
+											<Skeleton className="ms-auto w-1/5" />
+										</span>
+									))}
+								</span>
 							</output>
 						)}
 						<div className={cn(loading && "opacity-0")}>

@@ -3,7 +3,7 @@ import { Bot as BotIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
-import { controlClass, FormField } from "./components";
+import { controlClass, FormField, StatusBadge } from "./components";
 import { ImagePicker, useOneImage } from "./image-picker";
 import { useLoading } from "./loader";
 import { Card } from "./product-form";
@@ -461,7 +461,36 @@ function Fields({
 				>
 					<div className="flex flex-wrap items-center justify-between gap-3">
 						<div className="grid min-w-0">
-							<strong className="text-ink">@{bot.username}</strong>
+							<span className="flex flex-wrap items-center gap-2">
+								<strong className="text-ink">@{bot.username}</strong>
+								<StatusBadge
+									tone={
+										bot.sync_error === "BOT_TOKEN_REVOKED"
+											? "danger"
+											: troubled
+												? "warning"
+												: bot.synced_at
+													? "success"
+													: "neutral"
+									}
+								>
+									{bot.sync_error === "BOT_TOKEN_REVOKED"
+										? ru
+											? "Бот не работает"
+											: "Bot ishlamayapti"
+										: troubled
+											? ru
+												? "Синхронизация не завершена"
+												: "Sinxronlash tugamagan"
+											: bot.synced_at
+												? ru
+													? "Работает, данные совпадают"
+													: "Ishlayapti, ma’lumotlar mos"
+												: ru
+													? "Ещё не синхронизирован"
+													: "Hali sinxronlanmagan"}
+								</StatusBadge>
+							</span>
 							{bot.synced_at && (
 								<span className="type-small text-muted">
 									{ru

@@ -73,6 +73,11 @@ func register(router chi.Router, h store.Handler, slots api.Limiter) {
 				}
 				if !write {
 					out, err := list(r, tx, user, s, path)
+					if err == nil {
+						err = addPictures(out, func(media string) string {
+							return h.Preview(r.Context(), s.OrganizationID, s.StoreID, media)
+						})
+					}
 					return out, failure(r, err)
 				}
 				var b struct {
@@ -142,7 +147,7 @@ func list(r *http.Request, tx pgx.Tx, user string, s *login.Seller, path string)
 		}
 		if q.Get("all") == "true" {
 			// A variant without a movement has no balance row, but it can get its first receipt.
-			query = `SELECT lower(p.name)||'/'||p.id||'/'||v.sku||'/'||v.id AS k,v.id AS variant_id,p.id AS product_id,p.name AS product_name,p.unit,v.sku,v.combination,
+			query = `SELECT lower(p.name)||'/'||p.id||'/'||v.sku||'/'||v.id AS k,v.id AS variant_id,p.id AS product_id,p.name AS product_name,p.unit,v.sku,v.combination,` + picture + `,
  coalesce(b.on_hand,0)::text AS on_hand,coalesce(b.reserved,0)::text AS reserved,(coalesce(b.on_hand,0)-coalesce(b.reserved,0))::text AS available
  FROM tezroq.variants v JOIN tezroq.products p ON (p.organization_id,p.store_id,p.id)=(v.organization_id,v.store_id,v.product_id)
  LEFT JOIN tezroq.stock_balances b ON (b.organization_id,b.store_id,b.warehouse_id,b.variant_id)=(v.organization_id,v.store_id,$3,v.id)
@@ -154,6 +159,15 @@ func list(r *http.Request, tx pgx.Tx, user string, s *login.Seller, path string)
 				extra = append(extra, text)
 				at := "lower($" + strconv.Itoa(5+len(extra)) + "::text)"
 				query += ` AND (strpos(lower(p.name),` + at + `)>0 OR strpos(lower(v.sku),` + at + `)>0 OR lower(v.barcode)=` + at + `)`
+			}
+			switch q.Get("stock") {
+			case "":
+			case "low":
+				query += ` AND coalesce(b.on_hand-b.reserved,0)<=1`
+			case "out":
+				query += ` AND coalesce(b.on_hand-b.reserved,0)<=0`
+			default:
+				return nil, ErrInvalid
 			}
 		}
 	case "/movements":
@@ -199,15 +213,53 @@ func list(r *http.Request, tx pgx.Tx, user string, s *login.Seller, path string)
 		}
 		return map[string]any{"items": items, "next_cursor": next}, rows.Err()
 	case "/reservations":
-		query = `SELECT m.id::text AS k,r.id,m.variant_id,m.reserved_delta::text AS quantity,r.status,r.expires_at
+		// The key counts down, so that the newest reservation comes first.
+		query = `SELECT to_char(9e15-extract(epoch FROM m.created_at)*1e6,'FM0000000000000000')||'/'||m.id AS k,
+ r.id,m.variant_id,m.reserved_delta::text AS quantity,r.status,r.expires_at,m.created_at,
+ p.id AS product_id,p.name AS product_name,p.unit,v.sku,v.combination,o.id AS order_id,o.status AS order_status,` + picture + `
  FROM tezroq.stock_movements m JOIN tezroq.reservation_items i ON (i.organization_id,i.store_id,i.movement_id)=(m.organization_id,m.store_id,m.id)
  JOIN tezroq.reservations r ON (r.organization_id,r.store_id,r.id)=(i.organization_id,i.store_id,i.reservation_id)
+ JOIN tezroq.variants v ON (v.organization_id,v.store_id,v.id)=(m.organization_id,m.store_id,m.variant_id)
+ JOIN tezroq.products p ON (p.organization_id,p.store_id,p.id)=(v.organization_id,v.store_id,v.product_id)
+ LEFT JOIN tezroq.orders o ON (o.organization_id,o.store_id,o.reservation_id)=(r.organization_id,r.store_id,r.id)
  WHERE m.organization_id=$1 AND m.store_id=$2 AND m.warehouse_id=$3`
+		if status := q.Get("status"); status != "" {
+			query += ` AND r.status=$6`
+			extra = append(extra, status)
+		}
 	case "/stock-reviews":
 		warehouse = branch
 		query = `SELECT stock_review_at::text||'/'||id AS k,id AS order_id,stock_review_at FROM tezroq.orders WHERE organization_id=$1 AND store_id=$2 AND branch_id=$3 AND stock_review_at IS NOT NULL`
 	}
 	return page(ctx, tx, query, org, shop, warehouse, q.Get("cursor"), limit, extra...)
+}
+
+// picture selects the first picture of product p. addPictures signs it.
+const picture = `(SELECT x.media_id FROM tezroq.product_media x WHERE (x.organization_id,x.store_id,x.product_id)=(p.organization_id,p.store_id,p.id) ORDER BY x.id LIMIT 1) AS media_id`
+
+// addPictures replaces the media ID of each row with an address for the browser.
+func addPictures(out any, sign func(media string) string) error {
+	page, _ := out.(map[string]any)
+	items, _ := page["items"].([]json.RawMessage)
+	for i, raw := range items {
+		var row map[string]any
+		if err := json.Unmarshal(raw, &row); err != nil {
+			return err
+		}
+		media, ok := row["media_id"]
+		if !ok {
+			continue
+		}
+		id, _ := media.(string)
+		row["image_url"] = sign(id)
+		delete(row, "media_id")
+		next, err := json.Marshal(row)
+		if err != nil {
+			return err
+		}
+		items[i] = next
+	}
+	return nil
 }
 
 // page runs a query whose unique column k orders the rows and is the cursor.

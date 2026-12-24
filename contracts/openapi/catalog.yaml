@@ -43,10 +43,11 @@ paths:
       parameters:
         - {name: cursor, in: query, schema: {type: string}}
         - {name: limit, in: query, schema: {type: integer}}
-        - {name: q, in: query, schema: {type: string}}
-        - {name: category_id, in: query, schema: {type: string}}
+        - {name: q, in: query, schema: {type: string}, description: 'A part of the name or of a SKU, or a full barcode'}
+        - {name: category_id, in: query, schema: {type: string}, description: Includes the products of its subcategories}
         - {name: order, in: query, schema: {type: string}}
         - {name: status, in: query, schema: {type: string}}
+        - {name: stock, in: query, schema: {type: string, enum: [low, out]}, description: 'low has a variant with one available unit or less and out has no available unit. It needs store-wide inventory.read'}
       responses:
         '200':
           description: Page with items and next_cursor
@@ -374,6 +375,10 @@ components:
                 amount_minor: {type: string, pattern: '^[0-9]+$'}
                 currency: {type: string}
         price_varies: {type: boolean, description: True when variants have different prices}
+        image_url: {type: string, description: First picture or an empty text}
+        sku: {type: string, description: SKU of the first variant}
+        variant_count: {type: integer}
+        available: {type: [string, 'null'], description: Available stock of all warehouses. Null without store-wide inventory.read}
         cost:
           description: Only for members with product.cost_read
           oneOf:

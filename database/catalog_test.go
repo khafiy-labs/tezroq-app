@@ -132,10 +132,17 @@ func checkCatalog(t *testing.T, p *pgxpool.Pool) {
 	if len(public.Items) != 1 || public.Items[0].(catalog.PublicProduct).ID != id {
 		t.Fatal(public)
 	}
-	empty, err := catalog.Seller(ctx, tx, seedMulti, seedAtlas, seedChil, q)
+	// The seller list has the same rule, and it also finds a SKU and an empty stock.
+	inside, err := catalog.Seller(ctx, tx, seedMulti, seedAtlas, seedChil, catalog.Search{Category: root, Query: "SMALL-1", Status: "published", Stock: "out"})
 	must(err)
-	if len(empty.Items) != 0 {
-		t.Fatal(empty)
+	if len(inside.Items) != 1 {
+		t.Fatal(inside)
+	}
+	if p := inside.Items[0].(catalog.CostProduct); p.ID != id || p.Variants != 11 || p.SKU == "" || p.Available == nil || *p.Available != "0" {
+		t.Fatalf("seller fields: %+v", p)
+	}
+	if _, err = catalog.Seller(ctx, tx, seedMulti, seedAtlas, seedChil, catalog.Search{Stock: "wrong"}); !errors.Is(err, catalog.ErrSearch) {
+		t.Fatal(err)
 	}
 	q.Category = cat
 	q.Status = "published"

@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { controlClass, FormField, Select } from "./components";
+import { ChevronDown } from "lucide-react";
+import { useId, useState } from "react";
+import { Button } from "./button";
 import { cn } from "./cn";
+import { controlClass, FormField, Select, StatusBadge } from "./components";
 import { Switch } from "./inputs";
 import { useLoading } from "./loader";
 import { Card } from "./product-form";
@@ -155,6 +157,8 @@ function MethodForm({
 		confirmed: false,
 	};
 	const [draft, setDraft] = useState(initial);
+	const [opened, setOpened] = useState(false);
+	const body = useId();
 	const client = useQueryClient();
 	const differs = (...keys: (keyof typeof initial)[]) =>
 		keys.some((key) => draft[key] !== initial[key]);
@@ -162,6 +166,8 @@ function MethodForm({
 	const newTest = differs("merchant_id", "service_id");
 	const dirty =
 		newDetails || newTest || differs("enabled", "instruction", "confirmed");
+	// A change that is not saved stays in view.
+	const open = opened || dirty;
 	const save = useMutation({
 		mutationFn: () =>
 			request<PaymentMethod>(`${path}/${method}`, {
@@ -277,139 +283,193 @@ function MethodForm({
 						</Switch>
 					}
 				>
-					{method === "transfer" && (
-						<div className="grid min-w-0 items-start gap-4 md:grid-cols-2">
-							<FormField label={ru ? "Куда" : "Qayerga"}>
-								{(aria) => (
-									<Select
-										{...aria}
-										value={draft.kind}
-										onChange={(e) =>
-											set({
-												kind: e.target.value === "bank" ? "bank" : "card",
-												account: "",
-												confirmed: false,
-											})
-										}
-									>
-										<option value="card">{ru ? "Карта" : "Karta"}</option>
-										<option value="bank">
-											{ru ? "Банковский счёт" : "Bank hisobi"}
-										</option>
-									</Select>
-								)}
-							</FormField>
-							{input("holder", ru ? "Получатель" : "Qabul qiluvchi")}
-							{input(
-								"account",
-								draft.kind === "card"
+					<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+						<StatusBadge tone={saved.enabled ? "success" : "neutral"}>
+							{saved.enabled
+								? ru
+									? "Включён"
+									: "Yoqilgan"
+								: method === "click"
 									? ru
-										? "Номер карты"
-										: "Karta raqami"
+										? "Не подключён"
+										: "Ulanmagan"
 									: ru
-										? "Номер счёта"
-										: "Hisob raqami",
-								{
-									numeric: true,
-									max: 30,
-									placeholder: keeps ? saved.details?.account_mask : undefined,
-									hint: keeps
-										? ru
-											? "Оставьте пустым, чтобы не менять номер"
-											: "Raqam o‘zgarmasa, bo‘sh qoldiring"
-										: ru
-											? `${length} цифр`
-											: `${length} ta raqam`,
-								},
+										? "Выключен"
+										: "O‘chirilgan"}
+						</StatusBadge>
+						{saved.details?.account_mask && (
+							<span className="type-small text-muted tabular-nums">
+								{[saved.details.account_mask, saved.details.holder]
+									.filter(Boolean)
+									.join(" · ")}
+							</span>
+						)}
+						<Button
+							variant="secondary"
+							size="sm"
+							className="ms-auto max-md:min-h-(--size-tap)"
+							aria-expanded={open}
+							aria-controls={body}
+							aria-label={`${names[method][i]}: ${ru ? "настроить" : "sozlash"}`}
+							disabled={dirty}
+							onClick={() => setOpened(!opened)}
+						>
+							{open
+								? ru
+									? "Свернуть"
+									: "Yopish"
+								: ru
+									? "Настроить"
+									: "Sozlash"}
+							<ChevronDown
+								aria-hidden="true"
+								size={16}
+								className={open ? "rotate-180" : undefined}
+							/>
+						</Button>
+					</div>
+					{open && (
+						<div id={body} className="grid min-w-0 gap-4">
+							{method === "transfer" && (
+								<div className="grid min-w-0 items-start gap-4 md:grid-cols-2">
+									<FormField label={ru ? "Куда" : "Qayerga"}>
+										{(aria) => (
+											<Select
+												{...aria}
+												value={draft.kind}
+												onChange={(e) =>
+													set({
+														kind: e.target.value === "bank" ? "bank" : "card",
+														account: "",
+														confirmed: false,
+													})
+												}
+											>
+												<option value="card">{ru ? "Карта" : "Karta"}</option>
+												<option value="bank">
+													{ru ? "Банковский счёт" : "Bank hisobi"}
+												</option>
+											</Select>
+										)}
+									</FormField>
+									{input("holder", ru ? "Получатель" : "Qabul qiluvchi")}
+									{input(
+										"account",
+										draft.kind === "card"
+											? ru
+												? "Номер карты"
+												: "Karta raqami"
+											: ru
+												? "Номер счёта"
+												: "Hisob raqami",
+										{
+											numeric: true,
+											max: 30,
+											placeholder: keeps
+												? saved.details?.account_mask
+												: undefined,
+											hint: keeps
+												? ru
+													? "Оставьте пустым, чтобы не менять номер"
+													: "Raqam o‘zgarmasa, bo‘sh qoldiring"
+												: ru
+													? `${length} цифр`
+													: `${length} ta raqam`,
+										},
+									)}
+									{input("bank", ru ? "Банк" : "Bank", {
+										required: draft.kind === "bank",
+									})}
+									{draft.kind === "bank" &&
+										input("bank_code", ru ? "МФО" : "MFO", {
+											numeric: true,
+											max: 5,
+										})}
+								</div>
 							)}
-							{input("bank", ru ? "Банк" : "Bank", {
-								required: draft.kind === "bank",
-							})}
-							{draft.kind === "bank" &&
-								input("bank_code", ru ? "МФО" : "MFO", {
-									numeric: true,
-									max: 5,
-								})}
-						</div>
-					)}
-					{method === "click" ? (
-						<div className="grid min-w-0 items-start gap-4 md:grid-cols-2">
-							{(["merchant_id", "service_id"] as const).map((field) => (
+							{method === "click" ? (
+								<div className="grid min-w-0 items-start gap-4 md:grid-cols-2">
+									{(["merchant_id", "service_id"] as const).map((field) => (
+										<FormField
+											key={field}
+											label={
+												(field === "merchant_id"
+													? "Merchant ID"
+													: "Service ID") + (ru ? " (тест)" : " (sinov)")
+											}
+											error={wrong("test." + field)}
+										>
+											{(aria) => (
+												<input
+													{...aria}
+													name={field}
+													className={controlClass}
+													inputMode="numeric"
+													maxLength={20}
+													autoComplete="off"
+													value={draft[field]}
+													onChange={(e) => set({ [field]: e.target.value })}
+												/>
+											)}
+										</FormField>
+									))}
+								</div>
+							) : (
 								<FormField
-									key={field}
 									label={
-										(field === "merchant_id" ? "Merchant ID" : "Service ID") +
-										(ru ? " (тест)" : " (sinov)")
+										ru ? "Инструкция для покупателя" : "Xaridorga ko‘rsatma"
 									}
-									error={wrong("test." + field)}
+									hint={
+										ru
+											? "Не пишите номер карты и не просите CVV, PIN или код из SMS."
+											: "Karta raqamini yozmang, CVV, PIN yoki SMS kodni so‘ramang."
+									}
+									error={wrong("instruction")}
+								>
+									{(aria) => (
+										<textarea
+											{...aria}
+											name="instruction"
+											rows={3}
+											maxLength={500}
+											className={cn(controlClass, "resize-y")}
+											value={draft.instruction}
+											onChange={(e) => set({ instruction: e.target.value })}
+										/>
+									)}
+								</FormField>
+							)}
+							{askConfirm && (
+								<FormField
+									inline
+									label={
+										ru
+											? "Реквизиты принадлежат магазину, я проверил(а) номер"
+											: "Rekvizit do‘konga tegishli, raqamni tekshirdim"
+									}
+									error={wrong("confirmed")}
 								>
 									{(aria) => (
 										<input
 											{...aria}
-											name={field}
-											className={controlClass}
-											inputMode="numeric"
-											maxLength={20}
-											autoComplete="off"
-											value={draft[field]}
-											onChange={(e) => set({ [field]: e.target.value })}
+											type="checkbox"
+											className="size-5 shrink-0 accent-accent"
+											checked={draft.confirmed}
+											onChange={(e) => set({ confirmed: e.target.checked })}
 										/>
 									)}
 								</FormField>
-							))}
+							)}
+							<SaveBar
+								ru={ru}
+								dirty={dirty}
+								valid
+								saved={save.isSuccess}
+								error={refusals[refusal?.code ?? ""]?.[i] ?? save.error}
+								onReset={() => set(initial)}
+							/>
 						</div>
-					) : (
-						<FormField
-							label={ru ? "Инструкция для покупателя" : "Xaridorga ko‘rsatma"}
-							hint={
-								ru
-									? "Не пишите номер карты и не просите CVV, PIN или код из SMS."
-									: "Karta raqamini yozmang, CVV, PIN yoki SMS kodni so‘ramang."
-							}
-							error={wrong("instruction")}
-						>
-							{(aria) => (
-								<textarea
-									{...aria}
-									name="instruction"
-									rows={3}
-									maxLength={500}
-									className={cn(controlClass, "resize-y")}
-									value={draft.instruction}
-									onChange={(e) => set({ instruction: e.target.value })}
-								/>
-							)}
-						</FormField>
 					)}
-					{askConfirm && (
-						<FormField
-							inline
-							label={
-								ru
-									? "Реквизиты принадлежат магазину, я проверил(а) номер"
-									: "Rekvizit do‘konga tegishli, raqamni tekshirdim"
-							}
-							error={wrong("confirmed")}
-						>
-							{(aria) => (
-								<input
-									{...aria}
-									type="checkbox"
-									className="size-5 shrink-0 accent-accent"
-									checked={draft.confirmed}
-									onChange={(e) => set({ confirmed: e.target.checked })}
-								/>
-							)}
-						</FormField>
-					)}
-					<SaveBar
-						ru={ru}
-						dirty={dirty}
-						valid
-						saved={save.isSuccess}
-						error={refusals[refusal?.code ?? ""]?.[i] ?? save.error}
-						onReset={() => set(initial)}
-					/>
 				</Card>
 			</fieldset>
 		</form>

@@ -165,6 +165,7 @@ func (h Handler) Register(r chi.Router) {
 	r.Get("/api/v1/stores/{store_id}/jobs/{id}", h.export)
 	r.Get("/api/v1/stores/{store_id}/jobs/{id}/download", h.export)
 	r.Get("/api/v1/stores/{store_id}/reports/sales", h.salesReport)
+	r.Get("/api/v1/stores/{store_id}/reports/sales/range", h.rangeReport)
 	r.Get("/api/v1/stores/{store_id}/effective-config", h.config)
 	r.Get("/api/v1/stores/{store_id}/settings", h.config)
 	r.Patch("/api/v1/stores/{store_id}/settings", h.config)
@@ -481,6 +482,7 @@ func (h Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
+		buyers := m.Permissions[access.CustomerRead] == access.ScopeStore
 		orders := m.Permissions[access.OrderRead] == access.ScopeStore
 		finance := m.Permissions[access.FinanceRead] == access.ScopeStore
 		stock := m.Permissions[access.InventoryRead] == access.ScopeStore
@@ -490,17 +492,17 @@ WITH journal AS (
  FROM tezroq.journal_entries WHERE organization_id=$1 AND store_id=$2 AND currency=$4 AND $6
 ), dates AS (SELECT (now() AT TIME ZONE $3::text)::date AS today),
 calendar AS (
- SELECT today-n AS day,n AS age FROM dates CROSS JOIN generate_series(0,29) AS g(n)
+ SELECT today-n AS day,n AS age FROM dates CROSS JOIN generate_series(0,59) AS g(n)
  WHERE $5 OR $6
 ), history_money AS (
  SELECT day,sum(amount_minor) FILTER (WHERE kind='handover') AS sales,
  sum(amount_minor) FILTER (WHERE kind='receipt') AS receipts
- FROM journal CROSS JOIN dates WHERE kind IN ('handover','receipt') AND day BETWEEN today-29 AND today GROUP BY day
+ FROM journal CROSS JOIN dates WHERE kind IN ('handover','receipt') AND day BETWEEN today-59 AND today GROUP BY day
 ), history_orders AS (
  SELECT (created_at AT TIME ZONE $3::text)::date AS day,count(*) AS orders
  FROM tezroq.order_history CROSS JOIN dates
  WHERE organization_id=$1 AND store_id=$2 AND $5 AND version=1
- AND created_at >= ((today-29)::timestamp AT TIME ZONE $3::text)
+ AND created_at >= ((today-59)::timestamp AT TIME ZONE $3::text)
  AND created_at < ((today+1)::timestamp AT TIME ZONE $3::text) GROUP BY 1
 ), items AS (
  SELECT id,status,total FROM tezroq.orders WHERE organization_id=$1 AND store_id=$2 AND $5 AND currency=$4 AND status NOT IN ('completed','cancelled')
@@ -527,13 +529,19 @@ UNION ALL SELECT 'trend',c.day::text,jsonb_strip_nulls(jsonb_build_object(
 SELECT f.kind,f.id,f.value,f.day,coalesce(f.order_id::text,''),coalesce(p.id::text,''),
  concat_ws(' · ',p.name,(SELECT string_agg(o,', ' ORDER BY n) FROM unnest(v.combination) WITH ORDINALITY c(o,n) WHERE n%2=0)),
  coalesce(p.unit,''),
- CASE WHEN (SELECT count(*) FROM tezroq.warehouses WHERE organization_id=$1 AND store_id=$2)>1 THEN coalesce(b.name||' › '||w.name,'') ELSE '' END
+ CASE WHEN (SELECT count(*) FROM tezroq.warehouses WHERE organization_id=$1 AND store_id=$2)>1 THEN coalesce(b.name||' › '||w.name,'') ELSE '' END,
+ CASE WHEN f.kind='tasks' THEN o.total::text ELSE '' END,made.created_at,
+ CASE WHEN f.kind='tasks' AND $8 THEN coalesce(nullif(c.display_name,''),nullif(o.recipient_name,''),o.contact,'') ELSE '' END
 FROM facts f
+LEFT JOIN tezroq.orders o ON f.kind='tasks' AND (o.organization_id,o.store_id,o.id)=($1,$2,f.order_id)
+LEFT JOIN tezroq.order_history made ON (made.organization_id,made.store_id,made.order_id,made.version)=(o.organization_id,o.store_id,o.id,1)
+LEFT JOIN tezroq.customer_orders l ON (l.organization_id,l.store_id,l.order_id)=(o.organization_id,o.store_id,o.id)
+LEFT JOIN tezroq.customers c ON (c.organization_id,c.id)=(l.organization_id,l.customer_id)
 LEFT JOIN tezroq.variants v ON (v.organization_id,v.store_id,v.id)=($1,$2,f.variant_id)
 LEFT JOIN tezroq.products p ON (p.organization_id,p.store_id,p.id)=(v.organization_id,v.store_id,v.product_id)
 LEFT JOIN tezroq.warehouses w ON (w.organization_id,w.store_id,w.id)=($1,$2,f.warehouse_id)
 LEFT JOIN tezroq.branches b ON (b.organization_id,b.store_id,b.id)=(w.organization_id,w.store_id,w.branch_id)
-ORDER BY f.kind,f.day,p.name,f.id`, s.OrganizationID, s.StoreID, settings.TimeZone, settings.Currency, orders, finance, stock)
+ORDER BY f.kind,f.day,p.name,made.created_at,f.id`, s.OrganizationID, s.StoreID, settings.TimeZone, settings.Currency, orders, finance, stock, buyers)
 		if err != nil {
 			return nil, err
 		}
@@ -544,6 +552,10 @@ ORDER BY f.kind,f.day,p.name,f.id`, s.OrganizationID, s.StoreID, settings.TimeZo
 			OrderID, ProductID, Name, Unit string
 			// Warehouse is set only when the store has several.
 			Warehouse string
+			// Only a task has these. The customer needs customer.read.
+			Total    string
+			Created  *time.Time
+			Customer string
 		}
 		items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[item])
 		if err != nil {
@@ -551,16 +563,21 @@ ORDER BY f.kind,f.day,p.name,f.id`, s.OrganizationID, s.StoreID, settings.TimeZo
 		}
 		// The daily aggregates and contributing rows come from one statement,
 		// so the graph matches today's and yesterday's KPI cards even under writes.
-		trend := make([]json.RawMessage, 0, 30)
+		// The client compares a period with the one before it, so it also gets the
+		// 30 days before the trend.
+		trend, before := make([]json.RawMessage, 0, 30), make([]json.RawMessage, 0, 30)
 		visibleItems := make([]item, 0, len(items))
 		for _, row := range items {
-			if row.Kind == "trend" {
-				trend = append(trend, json.RawMessage(row.Value))
-			} else {
+			switch {
+			case row.Kind != "trend":
 				visibleItems = append(visibleItems, row)
+			case row.Day < 30:
+				trend = append(trend, json.RawMessage(row.Value))
+			default:
+				before = append(before, json.RawMessage(row.Value))
 			}
 		}
-		return map[string]any{"currency": settings.Currency, "items": visibleItems, "orders": orders, "finance": finance, "stock": stock, "actions": m.Permissions, "trend": trend}, nil
+		return map[string]any{"currency": settings.Currency, "items": visibleItems, "orders": orders, "finance": finance, "stock": stock, "actions": m.Permissions, "trend": trend, "trend_before": before}, nil
 	})
 }
 
@@ -587,6 +604,58 @@ func (h Handler) salesReport(w http.ResponseWriter, r *http.Request) {
 		}
 		var result json.RawMessage
 		err = tx.QueryRow(ctx, "SELECT tezroq.daily_report($1,$2,$3,$4)", s.OrganizationID, s.StoreID, day, cursor).Scan(&result)
+		return result, err
+	})
+}
+
+// reportDays limits the work of one range report.
+const reportDays = 92
+
+// rangeReport adds up the daily reports, so that both reports show the same money.
+func (h Handler) rangeReport(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	h.seller(w, r, false, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
+		if chi.URLParam(r, "store_id") != s.StoreID {
+			return nil, errNotFound
+		}
+		m, err := active(ctx, tx, user, s, access.ReportRead)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range []access.Action{access.ReportRead, access.ProductCostRead, access.CustomerRead} {
+			if m.Permissions[a] != access.ScopeStore {
+				return nil, errForbidden
+			}
+		}
+		q := r.URL.Query()
+		from, err := time.Parse(time.DateOnly, q.Get("from"))
+		to, last := time.Parse(time.DateOnly, q.Get("to"))
+		if err != nil || last != nil || from.Year() == 0 || to.Before(from) || to.Sub(from) >= reportDays*24*time.Hour {
+			return nil, &api.Error{Status: 400, Code: "INVALID_REPORT_FILTER"}
+		}
+		var result json.RawMessage
+		err = tx.QueryRow(ctx, `WITH days AS MATERIALIZED (
+ SELECT d::date AS day,tezroq.daily_report($1,$2,d::date)-'customers'-'next_cursor' AS r
+ FROM generate_series($3::date,$4::date,interval '1 day') d
+), buyers AS (
+ SELECT l.customer_id::text AS id,max(c.display_name) AS name,count(*) AS orders,sum(o.total) AS sales
+ FROM tezroq.orders o
+ JOIN tezroq.stores s ON (s.organization_id,s.id)=(o.organization_id,o.store_id) AND s.currency=o.currency
+ JOIN tezroq.order_history h ON (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id) AND h.status='completed'
+ JOIN tezroq.customer_orders l ON (l.organization_id,l.store_id,l.order_id)=(o.organization_id,o.store_id,o.id)
+ JOIN tezroq.customers c ON (c.organization_id,c.id)=(l.organization_id,l.customer_id)
+ WHERE o.organization_id=$1 AND o.store_id=$2 AND h.created_at>=$3::date::timestamp AT TIME ZONE s.time_zone
+ AND h.created_at<($4::date+1)::timestamp AT TIME ZONE s.time_zone
+ GROUP BY l.customer_id ORDER BY sales DESC,l.customer_id LIMIT 10
+)
+SELECT jsonb_build_object('from',$3::date,'to',$4::date,'currency',max(r->>'currency'),
+ 'sales_minor',sum((r->>'sales_minor')::numeric)::text,'receipts_minor',sum((r->>'receipts_minor')::numeric)::text,
+ 'refunds_minor',sum((r->>'refunds_minor')::numeric)::text,'expenses_minor',sum((r->>'expenses_minor')::numeric)::text,
+ 'cost_minor',sum((r->>'cost_minor')::numeric)::text,'cost_incomplete',bool_or((r->>'cost_incomplete')::boolean),
+ 'journal_warning',bool_or((r->>'journal_warning')::boolean),
+ 'days',jsonb_agg(r-'currency'-'cost_incomplete'-'journal_warning' ORDER BY day),
+ 'customers',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name,'orders',orders,'sales_minor',sales::text) ORDER BY sales DESC,id),'[]') FROM buyers))
+ FROM days`, s.OrganizationID, s.StoreID, from, to).Scan(&result)
 		return result, err
 	})
 }

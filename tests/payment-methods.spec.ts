@@ -96,11 +96,18 @@ test("a finance employee saves the card of the store", async ({ page }) => {
 
 	const form = page.getByRole("form", { name: "Karta yoki bankka o‘tkazma" });
 	await expect(form.getByRole("switch")).not.toBeChecked();
+	// The fields appear only after the seller opens the method.
+	await expect(form.getByLabel("Qabul qiluvchi")).toHaveCount(0);
+	await form.getByRole("button", { name: /sozlash/ }).click();
 	await form.getByLabel("Qabul qiluvchi").fill("ALI VALIYEV");
 	await form.getByLabel("Karta raqami").fill("0000 1111 2222 3333");
 	await form.getByLabel("Rekvizit do‘konga tegishli").check();
 	await form.getByRole("switch").check();
 	await form.getByRole("button", { name: "Saqlash" }).click();
+	// A saved method closes and shows the masked number.
+	await expect(form).toContainText("•••• 3333");
+	await expect(form.getByLabel("Karta raqami")).toHaveCount(0);
+	await form.getByRole("button", { name: /sozlash/ }).click();
 	await expect(form.getByLabel("Karta raqami")).toHaveAttribute(
 		"placeholder",
 		"•••• 3333",
@@ -136,6 +143,7 @@ test("a refused instruction is marked and nothing is lost", async ({
 		refusal: { code: "SECRET_REQUEST", path: "instruction" },
 	});
 	const form = page.getByRole("form", { name: "Naqd yoki olishda to‘lash" });
+	await form.getByRole("button", { name: /sozlash/ }).click();
 	const text = form.getByLabel("Xaridorga ko‘rsatma");
 	await text.fill("CVV kodni ayting");
 	await form.getByRole("button", { name: "Saqlash" }).click();

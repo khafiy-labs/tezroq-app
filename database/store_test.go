@@ -261,7 +261,7 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 				t.Fatalf("%s: %v", category, got)
 			}
 		}
-		if got := api("GET", "products?category_id="+top, "", 200)["items"].([]any); len(got) != 0 {
+		if got := api("GET", "products?category_id="+top, "", 200)["items"].([]any); len(got) != 1 {
 			t.Fatal(got)
 		}
 		call("GET", "/api/v1/shop/unknown-shop/categories", "", "", "", 404)
@@ -479,6 +479,17 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 		t.Fatal("empty daily report")
 	}
 	call("GET", reportPath+"2026-02-29", cookieA, noOrigin, "", 400)
+	rangePath := "/api/v1/stores/" + alpha + "/reports/sales/range?from="
+	if got := call("GET", rangePath+"2026-02-27&to=2026-03-01", cookieA, noOrigin, "", 200); len(got["days"].([]any)) != 3 || got["sales_minor"] != "0" || got["currency"] != "UZS" || got["journal_warning"] != false {
+		t.Fatal(got)
+	}
+	for _, wrong := range []string{"2026-03-02&to=2026-03-01", "2026-01-01&to=2026-04-03", "2026-01-01"} {
+		call("GET", rangePath+wrong, cookieA, noOrigin, "", 400)
+	}
+	call("GET", "/api/v1/stores/"+gamma+"/reports/sales/range?from=2026-03-01&to=2026-03-01", cookieA, noOrigin, "", 404)
+	if before := dashboard["trend_before"].([]any); len(before) != 30 || before[0].(map[string]any)["day"].(string) >= trend[29].(map[string]any)["day"].(string) || before[29].(map[string]any)["sales_minor"] != "0" {
+		t.Fatal(before)
+	}
 	call("GET", "/api/v1/stores/"+gamma+"/reports/sales?day=2026-03-01", cookieA, noOrigin, "", 404)
 	call("GET", "/api/v1/stores/"+gamma+"/dashboard", cookieA, noOrigin, "", 404)
 	call("POST", "/api/v1/stores/"+gamma+"/exports", cookieA, origin, "{}", 404)

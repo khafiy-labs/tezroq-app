@@ -8,6 +8,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -214,6 +215,19 @@ func (rec Recorder) journal(r *http.Request, tx pgx.Tx) (any, error) {
 			return nil, ErrInvalid
 		}
 	}
+	kinds := []string{} // An empty list means every kind.
+	if raw := q.Get("kind"); raw != "" {
+		kinds = strings.Split(raw, ",")
+		for _, kind := range kinds {
+			if !slices.Contains([]string{"receipt", "handover", "refund", "expense", "reversal"}, kind) {
+				return nil, ErrInvalid
+			}
+		}
+	}
+	compare, direction := ">", "ASC"
+	if q.Get("order") == "desc" {
+		compare, direction = "<", "DESC"
+	}
 	// One handover may produce both an advance and a receivable entry.
 	var at time.Time
 	var id pgtype.UUID
@@ -230,12 +244,17 @@ func (rec Recorder) journal(r *http.Request, tx pgx.Tx) (any, error) {
 		kind, debit = parts[2], parts[3]
 	} else {
 		id.Valid = true
+		if direction == "DESC" {
+			at = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+		}
 	}
-	rows, err := tx.Query(ctx, `SELECT source_id::text,kind,branch_id::text,created_at,currency,amount_minor::text AS amount_minor,debit,credit
+	order := strings.ReplaceAll(" ORDER BY created_at ?,j.source_id ?,kind ?,debit ?", "?", direction)
+	rows, err := tx.Query(ctx, `SELECT source_id::text,kind,branch_id::text,created_at,currency,amount_minor::text AS amount_minor,debit,credit,order_id::text,
+ (SELECT d.reason FROM tezroq.disbursements d WHERE (d.organization_id,d.store_id,d.id)=(j.organization_id,j.store_id,j.source_id)) AS reason
  FROM tezroq.journal_entries j WHERE organization_id=$1 AND store_id=$2
  AND ($3::uuid[] IS NULL OR branch_id=ANY($3))
- AND (created_at,j.source_id,kind,debit)>($4,$5,$6,$7)
- ORDER BY created_at,j.source_id,kind,debit LIMIT $8`, rec.Organization, rec.Store, branches, at, id, kind, debit, limit+1)
+ AND (cardinality($9::text[])=0 OR kind=ANY($9))
+ AND (created_at,j.source_id,kind,debit)`+compare+`($4,$5,$6,$7)`+order+` LIMIT $8`, rec.Organization, rec.Store, branches, at, id, kind, debit, limit+1, kinds)
 	if err != nil {
 		return nil, err
 	}
