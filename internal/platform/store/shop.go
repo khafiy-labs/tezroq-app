@@ -21,6 +21,8 @@ type Shop struct {
 	Suspended bool
 	// Warehouse is where buyer orders reserve stock.
 	Warehouse string
+	// TracksStock and MadeToOrder describe the effective configuration, never a buyer choice.
+	TracksStock, MadeToOrder bool
 	// Color is empty until the seller saves the storefront settings.
 	Color, Description, Layout string
 	Comment                    bool
@@ -73,6 +75,7 @@ func OpenShop(ctx context.Context, tx pgx.Tx, slug string) (Shop, error) {
 	if err != nil {
 		return s, err
 	}
+	s.TracksStock, s.MadeToOrder = *effective.Stock, *effective.Made
 	if *effective.Stock {
 		s.Warehouse = *effective.Warehouse
 		return s, nil

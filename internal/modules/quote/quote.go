@@ -28,7 +28,8 @@ var (
 	ErrStale   = errors.New("quote version is not current")
 	ErrExpired = errors.New("quote expired")
 	// ErrOffers means that the store sends and takes no offers now.
-	ErrOffers = errors.New("the store takes no offers")
+	ErrOffers       = errors.New("the store takes no offers")
+	ErrBuyerConsent = errors.New("the buyer must accept the version")
 )
 
 // HoldDays is how long an accepted quote's order waits for its advance.
@@ -46,17 +47,19 @@ type Offer struct {
 
 // Quote is the current state of a quote.
 type Quote struct {
-	ID         string     `json:"id"`
-	Status     string     `json:"status"`
-	Version    int        `json:"version"`
-	Contact    string     `json:"contact"`
-	Request    string     `json:"request"`
-	OrderID    *string    `json:"order_id"`
-	Total      *int64     `json:"total_minor"`
-	Currency   *string    `json:"currency"`
-	Advance    *int64     `json:"required_advance_minor"`
-	ValidUntil *time.Time `json:"valid_until"`
-	Production *string    `json:"production_task_id"`
+	ID            string     `json:"id"`
+	Status        string     `json:"status"`
+	Version       int        `json:"version"`
+	Contact       string     `json:"contact"`
+	Request       string     `json:"request"`
+	OrderID       *string    `json:"order_id"`
+	Total         *int64     `json:"total_minor"`
+	Currency      *string    `json:"currency"`
+	Advance       *int64     `json:"required_advance_minor"`
+	ValidUntil    *time.Time `json:"valid_until"`
+	Production    *string    `json:"production_task_id"`
+	InquiryID     *string    `json:"inquiry_id,omitempty"`
+	buyerTelegram *string
 }
 
 // Advance is the required advance in minor units, rounded half up.
@@ -93,9 +96,9 @@ func (s Service) lock(ctx context.Context, tx pgx.Tx, id string, action access.A
 	if err = store.Scope(ctx, tx, s.Actor, s.Organization, s.Store); err != nil {
 		return
 	}
-	err = tx.QueryRow(ctx, `SELECT id::text,status,version,contact,request,order_id::text,warehouse_id::text FROM tezroq.quotes
+	err = tx.QueryRow(ctx, `SELECT id::text,status,version,contact,request,order_id::text,warehouse_id::text,inquiry_id::text,buyer_telegram FROM tezroq.quotes
  WHERE organization_id=$1 AND store_id=$2 AND id=$3 FOR UPDATE`, s.Organization, s.Store, id).
-		Scan(&q.ID, &q.Status, &q.Version, &q.Contact, &q.Request, &q.OrderID, &warehouse)
+		Scan(&q.ID, &q.Status, &q.Version, &q.Contact, &q.Request, &q.OrderID, &warehouse, &q.InquiryID, &q.buyerTelegram)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -140,6 +143,9 @@ func (s Service) Quote(ctx context.Context, tx pgx.Tx, id string, expected int, 
 	q, _, err := s.lock(ctx, tx, id, access.OrderCreate)
 	if err != nil {
 		return 0, err
+	}
+	if q.buyerTelegram != nil {
+		return 0, ErrBuyerConsent
 	}
 	if q.Version != expected || (q.Status != "requested" && q.Status != "quoted") {
 		return 0, ErrStale
@@ -199,6 +205,9 @@ func (s Service) Accept(ctx context.Context, tx pgx.Tx, id string, version int) 
 	}
 	if err := s.offers(ctx, tx); err != nil {
 		return "", err
+	}
+	if q.buyerTelegram != nil {
+		return "", ErrBuyerConsent
 	}
 	var o Offer
 	var currency string
@@ -334,4 +343,26 @@ func (s Service) Production(ctx context.Context, tx pgx.Tx, task string, expecte
 	_, err = tx.Exec(ctx, `UPDATE tezroq.production_tasks SET status=$4,version=version+1,reason=nullif($5,''),updated_at=clock_timestamp()
  WHERE organization_id=$1 AND store_id=$2 AND id=$3`, s.Organization, s.Store, task, to, reason)
 	return err
+}
+
+// SellerAccept never creates a new order on behalf of a buyer. An already
+// accepted version can still be read idempotently by an authorized seller.
+func (s Service) SellerAccept(ctx context.Context, tx pgx.Tx, id string, version int) (string, error) {
+	q, _, err := s.lock(ctx, tx, id, access.OrderCreate)
+	if err != nil {
+		return "", err
+	}
+	if q.Version != version {
+		return "", ErrStale
+	}
+	if q.OrderID != nil {
+		return *q.OrderID, nil
+	}
+	if q.Status != "quoted" {
+		return "", ErrStale
+	}
+	if err = s.offers(ctx, tx); err != nil {
+		return "", err
+	}
+	return "", ErrBuyerConsent
 }

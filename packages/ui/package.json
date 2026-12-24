@@ -25,6 +25,7 @@
 		"./store-theme": "./store-theme.ts",
 		"./shop-shell": "./shop-shell.tsx",
 		"./storefront": "./storefront.tsx",
+		"./quote-model": "./quote-model.ts",
 		"./telegram": "./telegram.ts"
 	},
 	"dependencies": {

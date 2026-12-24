@@ -4,6 +4,8 @@ package orders
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/database/dbsql"
@@ -79,4 +81,32 @@ func ReceiptReviewed(ctx context.Context, tx pgx.Tx, org, shop, order, actor, de
 // refunded cancelled order. It does not reopen the order or change stock.
 func ResolveRefundReview(ctx context.Context, tx pgx.Tx, org, shop, order string) error {
 	return dbsql.New(tx).ClearRefundedStockReview(ctx, dbsql.ClearRefundedStockReviewParams{OrganizationID: org, StoreID: shop, ID: order})
+}
+
+// QuoteItem is an explicitly agreed catalog line. The quote service has locked
+// and checked the live variant before reserving it; order history keeps price
+// and quantity even after further catalog edits.
+type QuoteItem struct {
+	Variant  string `json:"variant"`
+	Unit     string `json:"unit"`
+	Quantity string `json:"quantity"`
+	Price    int64  `json:"price"`
+	Gross    int64  `json:"gross"`
+	Discount int64  `json:"discount"`
+	N        int    `json:"n"`
+}
+
+func AddQuoteItems(ctx context.Context, tx pgx.Tx, org, shop, order string, items []QuoteItem) error {
+	if len(items) == 0 {
+		return nil
+	}
+	raw, err := json.Marshal(items)
+	if err != nil {
+		return err
+	}
+	n, err := dbsql.New(tx).AddOrderItems(ctx, dbsql.AddOrderItemsParams{OrganizationID: org, StoreID: shop, OrderID: order, Lines: raw})
+	if err == nil && n != int64(len(items)) {
+		return errors.New("quote catalog line changed")
+	}
+	return err
 }

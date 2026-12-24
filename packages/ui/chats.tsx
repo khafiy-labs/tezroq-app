@@ -49,6 +49,8 @@ import {
 	Skeleton,
 } from "./states";
 import { useBackButton } from "./telegram";
+import { SellerQuote } from "./seller-quote";
+import { useSalesState } from "./sales-state";
 
 type Conversation = {
 	id: string;
@@ -480,6 +482,11 @@ function Thread({
 	});
 	const thread = useThread(path);
 	const { items, sync } = thread;
+	const quoteAccess =
+		writable &&
+		permissions.includes("order.create") &&
+		!!items?.some((m) => m.inquiry_cart && !m.order_id);
+	const sales = useSalesState(store, quoteAccess);
 	const { refetch } = head;
 	const seen = useRef(changes);
 	useEffect(() => {
@@ -789,6 +796,17 @@ function Thread({
 														: undefined
 												}
 											/>
+											{quoteAccess &&
+												sales.data?.accepts.offers &&
+												message.inquiry_cart &&
+												!message.order_id && (
+													<SellerQuote
+														store={store}
+														message={message}
+														ru={ru}
+														conversation={id}
+													/>
+												)}
 										</Fragment>
 									))}
 								</div>

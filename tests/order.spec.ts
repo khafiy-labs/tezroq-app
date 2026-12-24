@@ -78,6 +78,9 @@ async function shop(
 		salesPath: "direct",
 		inquiries: [] as { key: string; body: Record<string, unknown> }[],
 		inquiryLost: false,
+		quoteOffer: undefined as any,
+		quoteAccepts: [] as number[],
+		quoteStaleOnce: false,
 		/** The saved order is a pickup. */
 		pickup: false,
 		pickupStatus: undefined as
@@ -178,6 +181,32 @@ async function shop(
 				json: { id: "question-1", conversation_id: "conversation-1" },
 			});
 		}
+		if (path.endsWith("/me/quotes"))
+			return route.fulfill({
+				json: { items: state.quoteOffer ? [state.quoteOffer] : [] },
+			});
+		if (path.includes("/me/quotes/") && path.endsWith("/accept")) {
+			state.quoteAccepts.push(request.postDataJSON().version);
+			if (state.quoteStaleOnce) {
+				state.quoteStaleOnce = false;
+				state.quoteOffer = {
+					...state.quoteOffer,
+					version: 2,
+					agreement: {
+						...state.quoteOffer.agreement,
+						total_minor: "45000000",
+						due_minor: "45000000",
+					},
+				};
+				return route.fulfill({
+					status: 409,
+					json: { error: { code: "QUOTE_VERSION_STALE", fields: [] } },
+				});
+			}
+			return route.fulfill({ json: { order_id: orderID } });
+		}
+		if (path.includes("/me/quotes/"))
+			return route.fulfill({ json: { offer: state.quoteOffer } });
 		if (path.endsWith("/me/chat"))
 			return route.fulfill({ json: { enabled: true, state: "not_started" } });
 		if (path.endsWith("/checkout/preview"))
@@ -1085,3 +1114,79 @@ test("quote and inquiries-only do not show checkout action", async ({
 		page.getByRole("button", { name: "Rasmiylashtirish" }),
 	).toHaveCount(0);
 });
+
+for (const width of [360, 390])
+	test(
+		"buyer quote link shows terms and needs fresh consent after version change " +
+			width,
+		async ({ page }) => {
+			await page.setViewportSize({ width, height: 800 });
+			const state = await shop(page, { delivery: false });
+			state.salesPath = "quote";
+			state.consultation = true;
+			state.quoteStaleOnce = true;
+			const quoteID = "aaaaaaaa-2222-4333-8444-000000000017";
+			state.quoteOffer = {
+				id: quoteID,
+				inquiry_id: "question-1",
+				version: 1,
+				status: "quoted",
+				valid_until: new Date(Date.now() + 72 * 3600 * 1000).toISOString(),
+				agreement: {
+					lines: [
+						{
+							name: "Atlas",
+							quantity: 2,
+							unit_minor: "20000000",
+							discount_minor: "0",
+							unit: "dona",
+						},
+					],
+					fulfillment: "pickup",
+					address: "Navoiy 1",
+					delivery_minor: "0",
+					ready_at: new Date(Date.now() + 96 * 3600 * 1000).toISOString(),
+					method: "transfer",
+					timing: "full",
+					advance_percent: 100,
+					total_minor: "40000000",
+					due_minor: "40000000",
+					currency: "UZS",
+				},
+			};
+			await page.goto(`${origin}/?startapp=atlas_q_${quoteID}`);
+			await expect(page).toHaveURL(`${origin}/history`);
+			await expect(
+				page.getByRole("region", { name: "Takliflarim" }),
+			).toBeVisible();
+			await expect(
+				page
+					.getByRole("region", { name: "Takliflarim" })
+					.getByText("Atlas × 2", { exact: true }),
+			).toBeVisible();
+			await expect(
+				page.getByRole("region", { name: "Takliflarim" }).getByText(/Navoiy 1/),
+			).toBeVisible();
+			await expect(page.getByText("v1", { exact: true })).toBeVisible();
+			await page
+				.getByRole("button", { name: "Qabul qilish va buyurtma berish" })
+				.click();
+			await expect(page.getByRole("alert")).toContainText("Shartlar o‘zgardi");
+			await expect(page.getByText("v2", { exact: true })).toBeVisible();
+			await expect(
+				page.getByRole("button", { name: "Qabul qilish va buyurtma berish" }),
+			).toBeDisabled();
+			await page
+				.getByRole("button", { name: "Yangi shartlarni ko‘rdim" })
+				.click();
+			expect(state.quoteAccepts).toEqual([1]);
+			expect(
+				await page.evaluate(() => document.documentElement.scrollWidth),
+			).toBe(width);
+			await page
+				.getByRole("button", { name: "Qabul qilish va buyurtma berish" })
+				.click();
+			await expect(page).toHaveURL(`${origin}/status`);
+			expect(state.quoteAccepts).toEqual([1, 2]);
+		},
+	);
