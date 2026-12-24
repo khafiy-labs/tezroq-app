@@ -197,6 +197,11 @@ const answers: Record<string, (params: URLSearchParams) => unknown> = {
 	"/reports/sales/range": () => ({
 		currency: "UZS",
 		sales_minor: "1234567",
+		inquiries: 10,
+		orders: 3,
+		order_value_minor: "6000000",
+		completed_orders: 1,
+		payment_count: 2,
 		receipts_minor: "500000",
 		refunds_minor: "0",
 		expenses_minor: "20050",
@@ -475,6 +480,10 @@ test("the journal is simple until the accounting view is on", async ({
 test("a report has a period, a chart and a file", async ({ page }) => {
 	const asked = await open(page, "/reports");
 	await expect(page.getByRole("img", { name: /Savdo/ })).toBeVisible();
+	const counts = page.getByRole("region", { name: "Savdo natijalari" });
+	await expect(counts).toContainText(/Narx so‘rovlari\s*10/);
+	await expect(counts).toContainText(/Yaratilgan buyurtmalar\s*3/);
+	await expect(counts).toContainText(/Tasdiqlangan to‘lovlar\s*2/);
 	expect(asked).toContain("/reports/sales/range?from=2026-12-18&to=2026-12-24");
 	await expect(page.getByText("18-dek").first()).toBeVisible();
 	const waiting = page.waitForEvent("download");
@@ -483,7 +492,9 @@ test("a report has a period, a chart and a file", async ({ page }) => {
 	expect(file.suggestedFilename()).toBe("hisobot-2026-12-18_2026-12-24.csv");
 	const text = await readFile(await file.path(), "utf8");
 	expect(text.trim().split("\r\n")).toHaveLength(9);
-	expect(text).toContain('"Jami","12345.67","5000.00","0.00","200.50"');
+	expect(text).toContain(
+		'"Jami","12345.67","5000.00","0.00","200.50","10","3","60000.00","1","2"',
+	);
 	await page.getByRole("button", { name: "Davr", exact: true }).click();
 	await page.getByLabel("Dan").fill("2026-01-01");
 	await expect(page.getByRole("alert")).toContainText("92");

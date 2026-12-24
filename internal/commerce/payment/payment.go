@@ -103,8 +103,8 @@ func (r Recorder) save(ctx context.Context, t pgx.Tx, key, method, source string
 	}
 	// Serialize a bank reference across orders and actors. Older records may
 	// contain lowercase references; compare canonically without rewriting history.
-	if method == "bank" {
-		if _, err = t.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", shop+"/bank/"+source); err != nil {
+	if method == "bank" || method == "cash" {
+		if _, err = t.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", shop+"/"+method+"/"+source); err != nil {
 			return "", err
 		}
 	}
@@ -126,6 +126,17 @@ func (r Recorder) save(ctx context.Context, t pgx.Tx, key, method, source string
 	if method == "bank" {
 		var used bool
 		if err = t.QueryRow(ctx, "SELECT EXISTS(SELECT FROM tezroq.payments WHERE organization_id=$1 AND store_id=$2 AND method='bank' AND upper(source)=$3)", org, shop, source).Scan(&used); err != nil {
+			return "", err
+		}
+		if used {
+			return "", ErrConflict
+		}
+	}
+	if method == "cash" {
+		// A different idempotency key cannot claim a receipt number already
+		// used. Replays of the original key returned above, even after close.
+		var used bool
+		if err = t.QueryRow(ctx, `SELECT EXISTS(SELECT FROM tezroq.payments WHERE organization_id=$1 AND store_id=$2 AND method='cash' AND source=$3)`, org, shop, source).Scan(&used); err != nil {
 			return "", err
 		}
 		if used {

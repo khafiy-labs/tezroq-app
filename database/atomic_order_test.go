@@ -136,6 +136,7 @@ func checkAtomicOrder(t *testing.T, dsn string) {
 	router := chi.NewRouter()
 	service := login.Service{DB: pool, Origin: origin, Buyer: func(raw string, now time.Time) (login.Account, []byte) { return integrations.Telegram(token, raw, now) }}
 	service.Register(router)
+	store.Handler{DB: pool, Origin: origin}.Register(router)
 	cart.Register(router, store.Handler{DB: pool, Origin: origin})
 	policy.Register(router, store.Handler{DB: pool, Origin: origin}, false)
 	payment.Register(router, store.Handler{DB: pool, Origin: origin}, payment.Sandbox{})
@@ -601,7 +602,36 @@ func checkAtomicOrder(t *testing.T, dsn string) {
 	}
 	var total string
 	must(admin.QueryRow(ctx, `SELECT total::text FROM tezroq.orders WHERE id=$1`, confirmed).Scan(&total))
-	expect(seller, "POST", orderPath+"/payments", "pickup-cash", fmt.Sprintf(`{"amount_minor":%q,"currency":"UZS","method":"cash","reference":"pickup-cash","confirmed":true}`, total), 201)
+	var journalOK bool
+	must(admin.QueryRow(ctx, `SELECT count(*)=1 AND sum(amount_minor)::text=$2 AND bool_and(debit='receivable' AND credit='sales') FROM tezroq.journal_entries WHERE order_id=$1 AND kind='handover'`, confirmed, total).Scan(&journalOK))
+	if !journalOK {
+		t.Fatal("unpaid physical handover did not recognize receivable")
+	}
+	cashBody := fmt.Sprintf(`{"amount_minor":%q,"currency":"UZS","method":"cash","reference":"pickup-cash","confirmed":true}`, total)
+	cashReplies := make(chan *httptest.ResponseRecorder, 2)
+	for _, key := range []string{"pickup-cash", "pickup-cash"} {
+		go func() { cashReplies <- call(seller, "POST", orderPath+"/payments", key, cashBody) }()
+	}
+	var receiptID string
+	for range 2 {
+		reply := <-cashReplies
+		if reply.Code != 201 {
+			t.Fatalf("cash receipt: %d %s", reply.Code, reply.Body)
+		}
+		var x map[string]string
+		must(json.Unmarshal(reply.Body.Bytes(), &x))
+		if receiptID != "" && x["id"] != receiptID {
+			t.Fatal("cash receipt was duplicated")
+		}
+		receiptID = x["id"]
+	}
+	expect(seller, "POST", orderPath+"/payments", "pickup-cash-other-key", cashBody, 409)
+	expect(seller, "POST", orderPath+"/payments", "pickup-cash-conflict", strings.Replace(cashBody, `"amount_minor":`+fmt.Sprintf("%q", total), `"amount_minor":"1"`, 1), 409)
+	must(admin.QueryRow(ctx, `SELECT count(*)=1 AND sum(amount_minor)::text=$2 AND bool_and(debit='cash' AND credit='receivable') FROM tezroq.journal_entries WHERE order_id=$1 AND kind='receipt'`, confirmed, total).Scan(&journalOK))
+	if !journalOK {
+		t.Fatal("cash after pickup must settle the receivable exactly once")
+	}
+
 	v := number(`SELECT max(version)::int FROM tezroq.order_history WHERE order_id=$1`, confirmed)
 	change("final-paid", "completed", v, 200)
 	change("final-paid", "completed", v, 200)
@@ -609,5 +639,56 @@ func checkAtomicOrder(t *testing.T, dsn string) {
 	if !dueOK {
 		t.Fatal("paid handed order did not complete")
 	}
+
+	must(admin.QueryRow(ctx, `SELECT count(*)=1 AND sum(amount_minor)::text=$2 FROM tezroq.journal_entries WHERE order_id=$1 AND kind='handover'`, confirmed, total).Scan(&journalOK))
+	if !journalOK {
+		t.Fatal("completion recognized a sale twice")
+	}
+	must(admin.QueryRow(ctx, `SELECT sum(debit_minor)=sum(credit_minor) FROM tezroq.journal_lines WHERE order_id=$1`, confirmed).Scan(&journalOK))
+	if !journalOK {
+		t.Fatal("journal unbalanced")
+	}
+
+	// A28: a branch seller is not a cashier or refund approver; both failures
+	// create the fixed refusal audit without cash or refund writes.
+	noFinance := "30000000-0000-4000-8000-0000000e6003"
+	exec(`INSERT INTO tezroq.users(id,email) VALUES($1,'no-cash@example.org')`, noFinance)
+	exec(`INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role) VALUES($1,$2,$3,'seller')`, org, shop, noFinance)
+	exec(`INSERT INTO tezroq.member_scopes(organization_id,store_id,user_id,branch_id) VALUES($1,$2,$3,$4)`, org, shop, noFinance, branch)
+	fh := sha256.Sum256([]byte("no-cash"))
+	exec(`INSERT INTO tezroq.sessions(digest,provider,external_id,organization_id,store_id) VALUES($1,'email','no-cash@example.org',$2,$3)`, fh[:], org, shop)
+	deniedCaller := caller{cookie: "no-cash"}
+	expect(deniedCaller, "POST", orderPath+"/payments", "no-cash", cashBody, 403)
+	expect(deniedCaller, "POST", seat+"/payments/"+receiptID+"/refunds", "no-refund", `{"currency":"UZS","amount_minor":"1","reason":"test"}`, 403)
+	if n := number(`SELECT count(*) FROM tezroq.audit_log WHERE organization_id=$1 AND store_id=$2 AND actor_id=$3 AND resource='payment_refusal'`, org, shop, noFinance); n != 2 {
+		t.Fatalf("refusal audit: %d", n)
+	}
+	if n := number(`SELECT count(*) FROM tezroq.payments WHERE order_id=$1`, confirmed); n != 1 {
+		t.Fatal("denied cash changed receipts")
+	}
+	if n := number(`SELECT count(*) FROM tezroq.disbursements WHERE payment_id=$1`, receiptID); n != 0 {
+		t.Fatal("denied refund changed accounting")
+	}
+
+	// A26: a separate synthetic store has ten price inquiries, three orders and
+	// two real ledger entries. No order has been handed over yet.
+	foreignSeller := caller{cookie: "atom-ikki"}
+	foreignSeat := "stores/" + foreign
+	for range 10 {
+		exec(`INSERT INTO tezroq.quotes(organization_id,store_id,warehouse_id,contact,request,actor_id) VALUES($1,$2,$3,'synthetic buyer','fixture request',$4)`, other, foreign, warehouse, stranger)
+	}
+	twoMore := []string{abroad}
+	for _, key := range []string{"report-order-2", "report-order-3"} {
+		twoMore = append(twoMore, placed(expect(guest, "POST", "shop/atom-ikki"+checkout, key, quote(guest, "atom-ikki", foreign, "", "begona 1"), 201)))
+	}
+	for i, id := range twoMore[:2] {
+		key := fmt.Sprintf("report-receipt-%d", i)
+		expect(foreignSeller, "POST", foreignSeat+"/orders/"+id+"/payments", key, fmt.Sprintf(`{"amount_minor":"1000","currency":"UZS","method":"cash","reference":%q,"confirmed":true}`, key), 201)
+	}
+	var day string
+	must(admin.QueryRow(ctx, `SELECT (now() AT TIME ZONE time_zone)::date::text FROM tezroq.stores WHERE id=$1`, foreign).Scan(&day))
+	requiredReport := []string{`"inquiries":10`, `"orders":3`, `"payment_count":2`, `"order_value_minor":"60000000"`, `"receipts_minor":"2000"`, `"sales_minor":"0"`, `"completed_orders":0`, `"journal_warning":false`}
+	expect(foreignSeller, "GET", foreignSeat+"/reports/sales?day="+day, "", "", 200, requiredReport...)
+	expect(foreignSeller, "GET", foreignSeat+"/reports/sales/range?from="+day+"&to="+day, "", "", 200, requiredReport...)
 
 }

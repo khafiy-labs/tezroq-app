@@ -63,7 +63,7 @@ func (r Recorder) post(ctx context.Context, t pgx.Tx, d Disbursement, mode posti
 			return "", ErrInvalid
 		}
 		err = t.QueryRow(ctx, `SELECT o.branch_id,p.method,p.currency,p.amount_minor,
- CASE WHEN o.status='completed' THEN 'returns' ELSE 'advance' END
+ CASE WHEN EXISTS(SELECT FROM tezroq.order_handovers h WHERE (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id)) THEN 'returns' ELSE 'advance' END
  FROM tezroq.payments p JOIN tezroq.orders o ON (o.organization_id,o.store_id,o.id)=(p.organization_id,p.store_id,p.order_id)
  WHERE p.organization_id=$1 AND p.store_id=$2 AND p.id=$3 FOR UPDATE OF o,p`, org, shop, d.Payment).Scan(&d.Branch, &d.Register, &d.Currency, &available, &account)
 	case "reversal":
