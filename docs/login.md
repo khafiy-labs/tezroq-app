@@ -20,12 +20,21 @@ When the API answers 401, the admin panel opens the login page. After the login,
 
 ## One store for each account
 
-An account can open one store. `POST /api/v1/organizations` answers 409 `STORE_LIMIT` for a second one.
-The table `tezroq.store_creations` keeps one row for each account, so a new session or a parallel request does not help.
-The row stays when the owner leaves the store. An active member of any store also cannot open a store.
-A retry with the same `Idempotency-Key` and name returns the first store.
+An account can own one store. The column `tezroq.users.max_owned_stores` holds the limit, and the default is 1.
+The function `organization.CheckLimit` is the only check. It locks the account, so parallel requests run one after the other.
+Three operations use it: a new store, an accepted owner invitation, and a change of a role to owner.
+
+These stores count:
+
+- A store that the account opened. The table `tezroq.store_creations` keeps the row when the owner leaves the store.
+- A store where the account has the owner role. A blocked owner and a suspended store also count.
+
+A store where the account is an employee does not count. An employee can open an own store.
+`POST /api/v1/organizations` over the limit creates nothing. It answers 200 with the store that the account owns.
+It answers 409 `STORE_LIMIT` if the account left that store or is blocked in it.
+A retry with the same `Idempotency-Key` and name returns the first store with 201.
+An owner invitation or a role change over the limit also answers 409 `STORE_LIMIT`. The invitation stays open.
 An account that had more stores before this limit keeps them and can switch between them in the header.
-An invitation still adds a member to a store with the role of the invitation.
 
 ## Buyer session
 
@@ -128,6 +137,9 @@ Down of 050 removes the provider links and gives each user without an email the 
 Apply migration 051 before you update the API to a version with buyer orders.
 Down of 051 removes the links between buyers and Telegram and the recipient names. The orders stay.
 Down of 004 removes pending links and sessions.
+Apply migration 073 before you update the API. The previous API cannot create a store after 073, because it needs the old primary key.
+If you roll back the API to a version before 073, run Down of 073 too.
+Down of 073 changes nothing and fails if an account opened more than one store.
 
 ## Domain root cutover
 

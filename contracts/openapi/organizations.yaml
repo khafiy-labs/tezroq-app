@@ -8,11 +8,13 @@ paths:
   /organizations:
     post:
       operationId: createOrganization
-      summary: Create the first store of the active seller (no pagination)
+      summary: Create the own store of the active seller (no pagination)
       description: >-
-        An account opens one store. The limit belongs to the account, not to the
-        session. An active member of any store cannot open another one. A retry
-        with the same Idempotency-Key and name returns the first result.
+        An account owns one store. The limit belongs to the account, not to the
+        session or the organization. A store of an employer does not count. A
+        request over the limit creates nothing and returns the store that the
+        account already owns. A retry with the same Idempotency-Key and name
+        returns the first result.
       security: [{seller: []}]
       parameters:
         - name: Origin
@@ -36,12 +38,22 @@ paths:
                 name: {type: string, minLength: 1, example: Atlas}
       responses:
         '409':
-          description: The account already has a store or has opened one before. Nothing is created.
+          description: The account is at its limit and is not an active owner of a store that it opened or received. Nothing is created.
           content:
             application/json:
               example: {error: {code: STORE_LIMIT}}
         '429':
           description: Session quota of 5 reached (SESSION_QUOTA).
+        '200':
+          description: The account is at its limit. This is the store that it already owns. The name of the request is not used.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [organization_id, store_id]
+                properties:
+                  organization_id: {type: string, format: uuid}
+                  store_id: {type: string, format: uuid}
         '201':
           description: Organization, store, main branch, default warehouse and owner created, or the same result for a retry
           content:

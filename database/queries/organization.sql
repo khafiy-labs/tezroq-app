@@ -1,7 +1,6 @@
--- name: ClaimStoreCreation :one
+-- name: ClaimStoreCreation :exec
 INSERT INTO tezroq.store_creations(user_id,organization_id,store_id,request_digest)
-VALUES (@user_id,gen_random_uuid(),gen_random_uuid(),@request_digest) ON CONFLICT (user_id) DO NOTHING
-RETURNING organization_id::text,store_id::text;
+VALUES (@user_id,@organization_id,@store_id,@request_digest);
 
 -- A retry works only while the account can still open the store.
 -- name: FindStoreCreation :one
@@ -9,9 +8,17 @@ SELECT c.organization_id::text AS organization_id,c.store_id::text AS store_id F
 JOIN tezroq.memberships m ON (m.organization_id,m.store_id,m.user_id)=(c.organization_id,c.store_id,c.user_id)
 WHERE c.user_id= @user_id AND c.request_digest= @request_digest AND m.blocked_at IS NULL;
 
--- An employee works in the store of the employer. A blocked owner still owns the store.
--- name: UserHasStore :one
-SELECT EXISTS (SELECT FROM tezroq.memberships WHERE user_id= @user_id AND (blocked_at IS NULL OR role='owner'));
+-- A store counts if the account opened it or has the owner role in it, also when blocked.
+-- name: MayOwnStore :one
+SELECT (u.max_owned_stores>(SELECT count(*) FROM (
+ SELECT c.store_id FROM tezroq.store_creations c WHERE c.user_id= @user_id AND c.store_id<> @store_id
+ UNION SELECT m.store_id FROM tezroq.memberships m WHERE m.user_id= @user_id AND m.role='owner' AND m.store_id<> @store_id
+) owned))::bool AS allowed FROM tezroq.users u WHERE u.id= @user_id;
+
+-- name: FindOwnedStore :one
+SELECT m.organization_id::text AS organization_id,m.store_id::text AS store_id FROM tezroq.memberships m
+LEFT JOIN tezroq.store_creations c ON (c.organization_id,c.store_id,c.user_id)=(m.organization_id,m.store_id,m.user_id)
+WHERE m.user_id= @user_id AND m.role='owner' AND m.blocked_at IS NULL ORDER BY c.created_at,m.store_id LIMIT 1;
 
 -- name: NewID :one
 SELECT gen_random_uuid()::text;

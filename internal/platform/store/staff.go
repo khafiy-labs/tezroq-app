@@ -19,6 +19,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/organization"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
 
@@ -27,6 +28,7 @@ import (
 //     branches of seller, warehouse, finance and courier members;
 //   - role.manage is needed as well to grant owner or admin and to touch a
 //     member or invitation that has one of those roles;
+//   - a new owner must be below the store limit of the own account;
 //   - the store always keeps one active owner (trigger keep_store_owner).
 
 // Member is one membership of the active store.
@@ -351,6 +353,11 @@ func (h Handler) updateMember(w http.ResponseWriter, r *http.Request) {
 				return nil, err
 			}
 		}
+		if role == "owner" && x.Role != "owner" {
+			if err := organization.CheckLimit(ctx, tx, x.UserID, s.StoreID); err != nil {
+				return nil, err
+			}
+		}
 		q := dbsql.New(tx)
 		err = q.UpdateMember(ctx, dbsql.UpdateMemberParams{Role: role, Blocked: input.Blocked, OrganizationID: s.OrganizationID, StoreID: s.StoreID, UserID: x.UserID})
 		if err != nil {
@@ -441,6 +448,11 @@ func (h Handler) accept(w http.ResponseWriter, r *http.Request) {
 		role, branches := accepted.Role, accepted.BranchIDs
 		if err := checkBranches(ctx, tx, &login.Seller{OrganizationID: org, StoreID: store}, role, branches); err != nil {
 			return nil, err
+		}
+		if role == "owner" {
+			if err := organization.CheckLimit(ctx, tx, userID, store); err != nil {
+				return nil, err
+			}
 		}
 		if err := q.CreateMembership(ctx, dbsql.CreateMembershipParams{OrganizationID: org, StoreID: store, UserID: userID, Role: role}); err != nil {
 			return nil, storeError(err)
