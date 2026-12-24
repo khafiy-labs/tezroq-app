@@ -48,6 +48,39 @@ The API saves a change first and then sends it to Telegram. The column `pending`
 | `BOT_REJECTED` | Change the text or the photo. |
 | `BOT_UNAVAILABLE` | Send the items again later. |
 
+## Buyer chats
+
+`BUYER_CHAT=on` lets a buyer connect to the seller through a bot. Without the variable, the bots only answer `/start`.
+The messages of the buyers are not stored yet (KHA-127), and the bot says so. Keep the variable off in production until then.
+
+1. The buyer opens an order in the Mini App and presses **Botni ochish** or **Sotuvchiga yozish**.
+2. The API creates a link for this Telegram account, bot, store and order. It works once and for ten minutes.
+3. Telegram sends the link back with `/start`. The API links the account that Telegram names in the webhook.
+
+The buyer continues in the bot that opened the Mini App. The username of the buyer is never used.
+A bot cannot write first. It can write only after the buyer opened it.
+
+| State | Meaning |
+| --- | --- |
+| `no_telegram` | The order did not come from the Mini App. |
+| `not_started` | The buyer did not open the bot. Ask the buyer to press **Botni ochish** on the order page. |
+| `linked` | The bot can write. This does not mean that the buyer got or read a message. |
+| `blocked` | The buyer blocked the bot. |
+
+A message goes to the store and the order that the buyer selected in the last 12 hours.
+Without a selection, the bot uses the destination only if there is just one. Otherwise it asks the buyer with buttons.
+The buttons show the 15 newest stores and the 5 newest open orders of each. The Mini App opens any other order.
+
+To turn the chats on, do these steps:
+
+1. Apply migration 062 and set `BUYER_CHAT=on` in the environment of the API.
+2. Press **Qayta tekshirish** for each store bot in the platform panel. The webhook then also gets buttons and blocks.
+3. For the shared bot, set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_ID` and `TELEGRAM_WEBHOOK_SECRET`.
+   Its webhook must allow `message`, `callback_query` and `my_chat_member`.
+
+To roll back, remove `BUYER_CHAT` and restart the API. Then the previous API can also run on the new schema.
+Down of 062 deletes the links and the chats. The buyers must then open the bot again.
+
 ## Security
 
 The holder of a bot token can sign Mini App data for any Telegram user.

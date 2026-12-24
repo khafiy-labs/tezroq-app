@@ -2,11 +2,47 @@ package bot
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
+
+// ErrBuyer refuses a request without a Mini App session for the store.
+var ErrBuyer = &api.Error{Status: 401, Code: "UNAUTHORIZED"}
+
+// Visit authenticates the buyer and opens the public store. It returns
+// pgx.ErrNoRows for an unknown slug.
+func Visit(r *http.Request, tx pgx.Tx, slug string) (store.Shop, login.Buyer, error) {
+	ctx := r.Context()
+	cookie, err := r.Cookie("__Host-session")
+	if err != nil {
+		return store.Shop{}, login.Buyer{}, ErrBuyer
+	}
+	session, err := login.ActiveBuyer(ctx, tx, cookie.Value)
+	// Telegram accounts on one phone share cookies. The header can only
+	// refuse a session of another account. It never identifies the buyer.
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && r.Header.Get("X-Telegram-User") != session.Telegram {
+		return store.Shop{}, session, ErrBuyer
+	}
+	if err != nil {
+		return store.Shop{}, session, err
+	}
+	shop, err := store.OpenShop(ctx, tx, slug)
+	if err != nil || session.Bot == 0 {
+		return shop, session, err
+	}
+	ok, err := Admits(ctx, tx, shop.OrganizationID, shop.StoreID, session.Bot, session.Opened)
+	if err == nil && !ok {
+		err = ErrBuyer
+	}
+	return shop, session, err
+}
 
 // Buyer checks Mini App data against the token of one connected bot. It
 // returns an empty ID for an unknown bot or a wrong signature.

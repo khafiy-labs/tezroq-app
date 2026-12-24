@@ -105,7 +105,7 @@ func checkBots(t *testing.T, p *pgxpool.Pool, url string) {
 	cart.Register(router, stores)
 	operator.Register(router, stores, "/admin/", bots)
 	bot.Register(router, stores, bots)
-	router.Post("/api/v1/webhooks/telegram/{bot_ref}", webhook.Telegram(p, "9100", "shared-secret", bots))
+	router.Post("/api/v1/webhooks/telegram/{bot_ref}", webhook.Telegram(p, "9100", "shared-secret", bots, nil))
 	send := func(cookie, method, path, body string, header ...string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, "/api/v1/"+path, strings.NewReader(body))
 		req.Header.Set("Origin", platOrigin)

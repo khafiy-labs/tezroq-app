@@ -37,6 +37,8 @@ export type WebApp = {
 	contentSafeAreaInset?: Inset;
 	ready(): void;
 	expand(): void;
+	/** Opens a t.me link inside Telegram. */
+	openTelegramLink?(url: string): void;
 	setHeaderColor?(color: string): void;
 	setBackgroundColor?(color: string): void;
 	setBottomBarColor?(color: string): void;

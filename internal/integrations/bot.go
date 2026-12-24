@@ -25,6 +25,8 @@ const (
 	BotLimited      BotFailure = "too many requests"
 	BotRejected     BotFailure = "request refused"
 	BotUnavailable  BotFailure = "no answer"
+	// BotBlocked means that the user blocked the bot or deleted the account.
+	BotBlocked BotFailure = "blocked by the user"
 )
 
 func (e *BotError) Error() string { return "telegram bot: " + string(e.Kind) }
@@ -80,11 +82,17 @@ func (b Bot) SetMenu(ctx context.Context, text, url string) error {
 }
 
 func (b Bot) SetWebhook(ctx context.Context, url, secret string, drop bool) error {
-	return b.call(ctx, "setWebhook", map[string]any{"url": url, "secret_token": secret, "allowed_updates": []string{"message"}, "drop_pending_updates": drop}, nil)
+	return b.call(ctx, "setWebhook", map[string]any{"url": url, "secret_token": secret, "allowed_updates": []string{"message", "callback_query", "my_chat_member"}, "drop_pending_updates": drop}, nil)
 }
 
 func (b Bot) DeleteWebhook(ctx context.Context) error {
 	return b.call(ctx, "deleteWebhook", nil, nil)
+}
+
+// Typing shows the typing status in a private chat. It is the only call that
+// tests a chat without a message.
+func (b Bot) Typing(ctx context.Context, chat int64) error {
+	return b.call(ctx, "sendChatAction", map[string]any{"chat_id": chat, "action": "typing"}, nil)
 }
 
 // SetPhoto accepts only JPEG data.
@@ -142,6 +150,8 @@ func (b Bot) send(ctx context.Context, method, content string, body io.Reader, o
 	// Telegram answers 404 for a token with a wrong format.
 	case res.StatusCode == 401 || res.StatusCode == 404:
 		return &BotError{Kind: BotUnauthorized}
+	case res.StatusCode == 403:
+		return &BotError{Kind: BotBlocked}
 	case res.StatusCode == 429:
 		return &BotError{Kind: BotLimited, RetryAfter: time.Duration(max(1, reply.Parameters.RetryAfter)) * time.Second}
 	case res.StatusCode >= 500 || decoded != nil:
