@@ -1,3 +1,11 @@
+/** Same rule as NormalizePhone on the server: nine local digits or an international number. */
+export function validPhone(text: string) {
+	const digits = text.trim().replace(/[\s()-]/g, "");
+	if (/^(\+|00)?998/.test(digits) && !/^\d{9}$/.test(digits))
+		return /^(\+|00)?998\d{9}$/.test(digits);
+	return /^(\d{9}|(\+|00)[1-9]\d{6,14})$/.test(digits);
+}
+
 /** The format that the server stores, for comparing two phones. */
 function normal(phone: string) {
 	const text = phone.replace(/[\s()-]/g, "").replace(/^00/, "+");

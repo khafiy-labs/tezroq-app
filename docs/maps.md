@@ -94,7 +94,7 @@ The own server needs 338 MB of disk and no more memory or processor time than fo
 - Nothing leaves the page before the order. The order has the latitude, the longitude, the source and, for an unmoved position, the accuracy.
   Altitude, course and speed never leave the phone.
 - A changed address needs a new confirmation. More details at the end of the same address keep the point.
-- The point of a saved recipient belongs to the name and the phone. After a change of one of them it does not go into the order.
+- The point for another recipient, saved or confirmed on the map, belongs to the name and the phone. After a change of one of them it does not go into the order.
 - The point changes neither the zone nor the fee. There is no reverse geocoding.
 
 The server checks the range, refuses 0,0, keeps six decimals and sets the time. It cannot prove that the person is there.
