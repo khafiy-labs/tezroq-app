@@ -116,7 +116,12 @@ for (const width of [360, 390, 768, 1440]) {
 		const language = page.getByRole("button", { name: "Русский" });
 		await expect(language).toBeVisible();
 		await expect(language).toHaveText("RU");
-		await expect(page.locator("header svg[aria-hidden=true]")).toHaveCount(4);
+		// The language button replaces the select and its separate chevron.
+		await expect(page.locator("header svg[aria-hidden=true]")).toHaveCount(3);
+		const globe = language.locator("svg[aria-hidden=true]");
+		await expect(globe).toHaveCount(1);
+		if (width < 640) await expect(globe).toBeHidden();
+		else await expect(globe).toBeVisible();
 		await expect(nav.locator("a svg.lucide")).toHaveCount(12);
 		const press = (key: string) => page.keyboard.press(key);
 		await press("Tab");
