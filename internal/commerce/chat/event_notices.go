@@ -1,0 +1,90 @@
+package chat
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// QueueNextNotice turns a committed sale fact into a normal private message.
+// The lock and handled marker commit with the message, so process crashes and
+// multiple API replicas cannot enqueue it twice. Transport remains separate.
+func (s *Service) QueueNextNotice(ctx context.Context) (bool, error) {
+	if !s.Enabled() {
+		return false, nil
+	}
+	var org, shop, id string
+	err := s.Bots.DB.QueryRow(ctx, "SELECT org::text,shop::text,event_id::text FROM tezroq.next_buyer_notice()").Scan(&org, &shop, &id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	worked := false
+	err = s.scoped(ctx, org, shop, func(tx pgx.Tx) error {
+		var kind, key, order, quote, telegram, actor, title string
+		var version int
+		var fresh bool
+		err := tx.QueryRow(ctx, `SELECT e.kind,e.event_key,coalesce(e.order_id::text,''),coalesce(e.quote_id::text,''),coalesce(e.quote_version,0),
+ e.telegram_id,e.actor_id::text,s.name,e.created_at>clock_timestamp()-interval '24 hours'
+ FROM tezroq.buyer_notice_events e JOIN tezroq.stores s ON (s.organization_id,s.id)=(e.organization_id,e.store_id)
+ WHERE e.organization_id=$1 AND e.store_id=$2 AND e.id=$3 AND e.handled_at IS NULL AND e.next_attempt_at<=clock_timestamp() FOR UPDATE OF e SKIP LOCKED`, org, shop, id).Scan(&kind, &key, &order, &quote, &version, &telegram, &actor, &title, &fresh)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		worked = true
+		valid := fresh
+		if valid && quote != "" {
+			// Never tell the buyer to act on a superseded/expired offer.
+			err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM tezroq.quotes q JOIN tezroq.chat_messages i ON (i.organization_id,i.store_id,i.id,i.telegram_id)=(q.organization_id,q.store_id,q.inquiry_id,q.buyer_telegram) AND i.inquiry_key IS NOT NULL JOIN tezroq.quote_versions v ON (v.organization_id,v.store_id,v.quote_id,v.version)=(q.organization_id,q.store_id,q.id,q.version)
+ WHERE (q.organization_id,q.store_id,q.id) = ($1,$2,$3) AND q.status='quoted' AND q.version=$4 AND q.buyer_telegram=$5 AND v.valid_until>now())`, org, shop, quote, version, telegram).Scan(&valid)
+		} else if valid {
+			err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM tezroq.orders o JOIN tezroq.buyers b ON (b.organization_id,b.store_id,b.user_id)=(o.organization_id,o.store_id,o.actor_id)
+ WHERE (o.organization_id,o.store_id,o.id)=($1,$2,$3) AND b.telegram_id=$4 AND ($5::text<>'created' OR o.status NOT IN ('cancelled','completed')))`, org, shop, order, telegram, kind).Scan(&valid)
+		}
+		if err != nil {
+			return err
+		}
+		outcome := "skipped"
+		if valid {
+			text := eventNoticeText(title, order, quote, version, kind)
+			queued, err := s.queueNotice(ctx, tx, org, shop, actor, telegram, order, noticeKey+key, text)
+			if errors.Is(err, errNoticeQueueFull) {
+				_, err = tx.Exec(ctx, `UPDATE tezroq.buyer_notice_events SET next_attempt_at=clock_timestamp()+interval '30 seconds' WHERE organization_id=$1 AND store_id=$2 AND id=$3 AND handled_at IS NULL`, org, shop, id)
+				return err
+			}
+			if err != nil {
+				return err
+			}
+			if queued {
+				outcome = "queued"
+			}
+		}
+		_, err = tx.Exec(ctx, `UPDATE tezroq.buyer_notice_events SET handled_at=clock_timestamp(),outcome=$4 WHERE organization_id=$1 AND store_id=$2 AND id=$3 AND handled_at IS NULL`, org, shop, id, outcome)
+		return err
+	})
+	return worked, err
+}
+
+func eventNoticeText(shop, order, quote string, version int, kind string) string {
+	if kind == "offer" {
+		uz, ru := "Taklifingiz tayyor.", "Предложение готово."
+		if version > 1 {
+			uz, ru = "Taklifingiz yangilandi.", "Предложение обновлено."
+		}
+		return shop + "\n#" + quote[max(0, len(quote)-8):] + " · " + uz + " Narx va shartlarni Mini App’da ko‘ring.\n" + ru + " Цена и условия в мини-приложении."
+	}
+	number := "#" + order[max(0, len(order)-8):]
+	words := map[string][2]string{
+		"created":          {"Buyurtmangiz yaratildi. Keyingi qadamni Mini App’da ko‘ring.", "Заказ создан. Следующий шаг в мини-приложении."},
+		"payment":          {"Tasdiqlangan to‘lov qayd etildi. Qoldiqni Mini App’da tekshiring.", "Подтверждённый платёж записан. Остаток в мини-приложении."},
+		"receipt_rejected": {"Chek tasdiqlanmadi. Buyurtma holatini tekshiring.", "Чек не подтверждён. Проверьте статус заказа."},
+		"handover":         {"Buyurtma topshirildi. Hisob-kitob holatini Mini App’da ko‘ring.", "Заказ передан. Проверьте расчёт в мини-приложении."},
+	}[kind]
+	return shop + "\n" + number + " · " + words[0] + "\n" + words[1]
+}

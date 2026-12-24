@@ -103,7 +103,18 @@ func (s *Service) Loops() []func(context.Context) {
 	if !s.Enabled() {
 		return out
 	}
-	for range senders {
+	// Reuse a sender's connection budget for materializing committed notices.
+	out = append(out, func(ctx context.Context) {
+		repeat(ctx, "chat delivery", time.Second, func(ctx context.Context) (bool, error) {
+			queued, err := s.QueueNextNotice(ctx)
+			if err != nil && ctx.Err() == nil {
+				log.Print("buyer notice queue failed")
+			}
+			sent, err := s.SendNext(ctx)
+			return queued || sent, err
+		})
+	})
+	for i := 1; i < senders; i++ {
 		out = append(out, func(ctx context.Context) { repeat(ctx, "chat delivery", time.Second, s.SendNext) })
 	}
 	if s.Photos() {
