@@ -8,6 +8,7 @@ info:
     members. role.manage (owner) is needed as well to grant owner or admin
     and to change a member or invitation that has one of those roles. A store
     always keeps one active owner, also under concurrent requests (LAST_OWNER).
+    An account becomes an owner only below its own store limit (STORE_LIMIT).
     Seller and warehouse require at least one branch ID on invitation or role change. Other roles accept no branch IDs.
 servers: [{url: /api/v1}]
 components:
@@ -139,7 +140,7 @@ paths:
           content: {application/json: {schema: {$ref: '#/components/schemas/Member'}}}
         '403': {description: INVALID_ORIGIN or FORBIDDEN, $ref: '#/components/responses/Error'}
         '404': {description: MEMBER_NOT_FOUND, $ref: '#/components/responses/Error'}
-        '409': {description: LAST_OWNER or STORE_NOT_SELECTED, $ref: '#/components/responses/Error'}
+        '409': {description: 'LAST_OWNER, STORE_LIMIT (the member already owns another store) or STORE_NOT_SELECTED', $ref: '#/components/responses/Error'}
         '422': {description: 'INVALID_STAFF with field role, branch_ids or blocked', $ref: '#/components/responses/Error'}
     delete:
       operationId: removeMember
@@ -169,4 +170,4 @@ paths:
         '200': {description: '{store: Settings, role}'}
         '401': {$ref: '#/components/responses/Error'}
         '404': {description: 'INVITATION_NOT_FOUND: unknown, used, revoked, expired or for another email', $ref: '#/components/responses/Error'}
-        '409': {description: ALREADY_MEMBER, $ref: '#/components/responses/Error'}
+        '409': {description: 'ALREADY_MEMBER or STORE_LIMIT (an owner invitation for an account that already owns another store. The invitation stays open)', $ref: '#/components/responses/Error'}

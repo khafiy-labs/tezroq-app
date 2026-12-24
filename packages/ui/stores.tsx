@@ -160,7 +160,7 @@ export function StorePanel({
 	);
 }
 
-/** Creates the first store. The server makes it the active one for the session. */
+/** Creates the own store. The server makes it the active one for the session. */
 function useCreateStore() {
 	const client = useQueryClient();
 	// A retry after a lost answer repeats the key, so the server returns the same store.
@@ -202,7 +202,39 @@ function createError(error: Error, ru: boolean) {
 		(ru ? "Магазин не создан" : "Do‘kon yaratilmadi")
 	);
 }
-function CreateStore({ lang }: { lang: Language }) {
+/** Lets an employee without an own store open one. */
+export function OwnStore({
+	stores,
+	lang,
+}: {
+	stores: Store[];
+	lang: Language;
+}) {
+	const [open, setOpen] = useState(false);
+	// The temporary access of a platform admin is not an own store.
+	const owner = stores.some((s) => s.role === "owner" && !s.support_until);
+	const employee = stores.some((s) => s.role && s.role !== "owner");
+	if (owner || !employee) return null;
+	return (
+		<div className="mb-4">
+			{open ? (
+				<CreateStore lang={lang} employee />
+			) : (
+				<Button variant="secondary" size="block" onClick={() => setOpen(true)}>
+					<NavIcon name="store" />
+					{lang === "ru" ? "Открыть свой магазин" : "O‘z do‘konimni ochish"}
+				</Button>
+			)}
+		</div>
+	);
+}
+function CreateStore({
+	lang,
+	employee = false,
+}: {
+	lang: Language;
+	employee?: boolean;
+}) {
 	const ru = lang === "ru";
 	const [name, setName] = useState("");
 	const create = useCreateStore();
@@ -218,9 +250,13 @@ function CreateStore({ lang }: { lang: Language }) {
 				{ru ? "Откройте магазин" : "Do‘kon oching"}
 			</strong>
 			<p className="m-0 type-small text-muted">
-				{ru
-					? "У вас пока нет магазина. Если вас пригласили как сотрудника, откройте ссылку из письма."
-					: "Sizda hali do‘kon yo‘q. Xodim sifatida taklif qilingan bo‘lsangiz, xatdagi havolani oching."}
+				{employee
+					? ru
+						? "Это будет ваш отдельный магазин. Работа сотрудником в другом магазине сохранится."
+						: "Bu sizning alohida do‘koningiz bo‘ladi. Boshqa do‘kondagi xodimligingiz saqlanadi."
+					: ru
+						? "У вас пока нет магазина. Если вас пригласили как сотрудника, откройте ссылку из письма."
+						: "Sizda hali do‘kon yo‘q. Xodim sifatida taklif qilingan bo‘lsangiz, xatdagi havolani oching."}
 			</p>
 			<label className={fieldLabel}>
 				<span className="text-ink">{ru ? "Название" : "Nomi"}</span>
