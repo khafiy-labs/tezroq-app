@@ -2,7 +2,7 @@ import { Check, Store, Truck } from "@tezroq/ui/buyer-controls";
 import { BottomBar } from "@tezroq/ui/shop-shell";
 import { Action } from "@tezroq/ui/storefront";
 import { type ReactNode, useRef, useState } from "react";
-import { canOrder, type Shop } from "./buyer";
+import { canOrder, type PickupPoint, type Shop } from "./buyer";
 import { validPhone } from "./phone";
 import { bindPin, DeliveryPin } from "./point";
 import { closedText, problemText } from "./problems";
@@ -30,11 +30,12 @@ import {
 /** What the store offers for this way. Undefined also until the settings load. */
 export const wayOf = (store: Shop | undefined, type: "pickup" | "delivery") =>
 	store?.fulfillment_options.find((o) => o.type === type);
-/** Address and hours of a pickup. Empty until the store saves them. */
-export const pickupPoint = (store?: Shop) => {
-	const point = wayOf(store, "pickup")?.pickup_point;
-	return [point?.address, point?.hours].filter(Boolean).join("\n");
-};
+/** Address and hours on two lines. */
+export const pointText = (point?: PickupPoint | null) =>
+	[point?.address, point?.hours].filter(Boolean).join("\n");
+/** The current point of the store. Empty until the store saves it. */
+export const pickupPoint = (store?: Shop) =>
+	pointText(wayOf(store, "pickup")?.pickup_point);
 /** The store can stop a way after the buyer selects it, or offer only one. */
 export const delivers = (form: Form, store?: Shop) =>
 	store
@@ -65,6 +66,8 @@ export function Checkout({ basket, slug, ru, go, store }: Props) {
 	const pickup = !store || !!wayOf(store, "pickup");
 	const delivered = !store || !!wayOf(store, "delivery");
 	const delivery = delivers(form, store);
+	/** The store gives orders in no way now, so nothing can be confirmed. */
+	const closed = !!store && !pickup && !delivered;
 	const needName = store?.require_name ?? true;
 	const needPhone = !store || store.require_phone || (delivery && !form.other);
 	const wrong: Record<TextKey | "zone", boolean> = {
@@ -210,6 +213,16 @@ export function Checkout({ basket, slug, ru, go, store }: Props) {
 					className="m-0 rounded-md bg-warning-soft px-4 py-3.5 font-medium text-warning"
 				>
 					{problemText({ code: "QUOTE_REQUIRED", status: 409 }, ru)}
+				</p>
+			)}
+			{closed && store.sales_path !== "quote" && (
+				<p
+					role="alert"
+					className="m-0 rounded-md bg-warning-soft px-4 py-3.5 font-medium text-warning"
+				>
+					{ru
+						? "Магазин сейчас не выдаёт и не доставляет заказы. Корзина сохранится."
+						: "Do‘kon hozir buyurtmani topshirmaydi va yetkazmaydi. Savatcha saqlanib turadi."}
 				</p>
 			)}
 			<section className={panel + " gap-3.5"}>
@@ -428,8 +441,8 @@ export function Checkout({ basket, slug, ru, go, store }: Props) {
 					)}
 					<p className="m-0 text-sm text-muted">
 						{ru
-							? "Имя, телефон, адрес и точка на карте сохранятся только в этом магазине. Их можно удалить."
-							: "Ism, telefon, manzil va xaritadagi nuqta faqat shu do‘konda saqlanadi. Ularni o‘chirish mumkin."}
+							? `${delivery ? "Имя, телефон, адрес и точка на карте" : "Имя и телефон"} сохранятся только в этом магазине. Их можно удалить.`
+							: `${delivery ? "Ism, telefon, manzil va xaritadagi nuqta" : "Ism va telefon"} faqat shu do‘konda saqlanadi. Ularni o‘chirish mumkin.`}
 					</p>
 				</section>
 			)}
@@ -444,7 +457,7 @@ export function Checkout({ basket, slug, ru, go, store }: Props) {
 						: "Qoralama uchun to‘lov olinmaydi."}
 			</p>
 			<BottomBar>
-				<Action type="submit" form="checkout">
+				<Action type="submit" form="checkout" disabled={closed}>
 					<span>
 						{ru ? "Продолжить" : "Davom etish"} ·{" "}
 						<span className={amount}>

@@ -154,6 +154,7 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 			}
 		}
 		var phone, zone string
+		var point []byte
 		buyerAddress := r.Address
 		if r.Delivery == nil && r.Location != nil {
 			return ErrDelivery
@@ -165,6 +166,11 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 			}
 			zone = r.Delivery.Zone
 			buyerAddress = ""
+		} else if settings.PickupAddress != "" {
+			// A later edit of the store must not move an order that exists.
+			if point, err = json.Marshal(pickupPoint{settings.PickupAddress, settings.PickupHours}); err != nil {
+				return err
+			}
 		}
 		if estimate.Merchandise.Currency != currency {
 			return ErrScope
@@ -191,7 +197,7 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 			ID: id, Actor: actor, Key: key, Hash: hash[:], Contact: r.Contact, Currency: currency, Total: estimate.Total, Advance: advance,
 			Reservation: reservation, Media: r.Media, Source: r.Draft.Source, PolicyVersion: version, PricingRevision: estimate.Version, Branch: branch,
 			Phone: phone, Zone: zone, Delivery: estimate.Delivery, Recipient: r.Recipient, Comment: r.Comment, Reason: "checkout", Address: &r.Address, Location: r.Location,
-			PaymentMethod: method, PaymentSnapshot: terms,
+			PaymentMethod: method, PaymentSnapshot: terms, PickupPoint: point,
 		})
 		if err != nil {
 			return err

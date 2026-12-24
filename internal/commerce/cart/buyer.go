@@ -466,7 +466,7 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, session login.Buye
 		}
 		payments := current.payments(way.Type, quote)
 		return result{"test": tester, "payment_options": payments, "fulfillment_options": current.fulfillments(), "fulfillment_option_id": way.ID,
-			"pricing_revision": current.revision(quote, payments), "currency": s.Scope.Currency, "merchandise_minor": strconv.FormatInt(quote.Merchandise.Total, 10),
+			"pricing_revision": current.revision(way.Type, quote, payments), "currency": s.Scope.Currency, "merchandise_minor": strconv.FormatInt(quote.Merchandise.Total, 10),
 			"delivery_minor": strconv.FormatInt(quote.Delivery, 10), "total_minor": strconv.FormatInt(quote.Total, 10)}, nil
 	}
 	if priced, _, _ := strings.Cut(b.Revision, "."); quote.Version != priced {

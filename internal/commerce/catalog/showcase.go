@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strconv"
 
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
 
@@ -62,35 +63,19 @@ func (a Writer) showcase(ctx context.Context, page Page) (Page, error) {
 	for i, item := range page.Items {
 		ids[i] = item.(PublicProduct).ID
 	}
-	rows, err := a.tx.Query(ctx, `SELECT p.id::text,s.currency,min(v.price_minor),max(v.price_minor),
- ARRAY(SELECT m.media_id::text FROM tezroq.product_media m
- WHERE m.organization_id=$1 AND m.store_id=$2 AND m.product_id=p.id ORDER BY m.id),
- coalesce(jsonb_agg(jsonb_build_object('id',v.id,'combination',v.combination,'price_minor',v.price_minor::text) ORDER BY v.id)
- FILTER (WHERE v.id IS NOT NULL),'[]'),p.description,p.characteristics
- FROM tezroq.products p JOIN tezroq.stores s ON (s.organization_id,s.id)=(p.organization_id,p.store_id)
- LEFT JOIN tezroq.variants v ON (v.organization_id,v.store_id,v.product_id)=(p.organization_id,p.store_id,p.id) AND v.active
- WHERE p.organization_id=$1 AND p.store_id=$2 AND p.id=ANY($3::text[]::uuid[])
- GROUP BY p.id,s.currency,p.description,p.characteristics`, a.org, a.shop, ids)
+	rows, err := dbsql.New(a.tx).ListShowcase(ctx, dbsql.ListShowcaseParams{OrganizationID: a.org, StoreID: a.shop, IDs: ids})
 	if err != nil {
 		return Page{}, err
 	}
-	defer rows.Close()
 	found := make(map[string]ShowcaseProduct, len(ids))
-	for rows.Next() {
-		var id, currency string
-		var low, high *int64
-		var p ShowcaseProduct
-		if err := rows.Scan(&id, &currency, &low, &high, &p.media, &p.Variants, &p.Description, &p.Characteristics); err != nil {
-			return Page{}, err
+	for _, row := range rows {
+		p := ShowcaseProduct{Variants: row.Variants, Description: row.Description, Characteristics: row.Characteristics, media: row.Media}
+		// Zero means that no variant has a price.
+		if row.Low > 0 {
+			p.Price = &Money{strconv.FormatInt(row.Low, 10), row.Currency}
+			p.Varies = row.Low != row.High
 		}
-		if low != nil {
-			p.Price = &Money{strconv.FormatInt(*low, 10), currency}
-			p.Varies = *low != *high
-		}
-		found[id] = p
-	}
-	if err := rows.Err(); err != nil {
-		return Page{}, err
+		found[row.ID] = p
 	}
 	for i, item := range page.Items {
 		p := found[ids[i]]

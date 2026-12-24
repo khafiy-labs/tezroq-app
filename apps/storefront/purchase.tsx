@@ -255,6 +255,8 @@ export type Props = {
 	go: (path: string, replace?: boolean) => void;
 	/** Rules of the store, or undefined when they are unknown. */
 	store?: Shop;
+	/** Reads the rules again after the server refused the known ones. */
+	reloadStore: () => void;
 	shopName?: string;
 };
 

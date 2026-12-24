@@ -1,9 +1,9 @@
 -- An empty ID is generated.
 -- name: CreateOrder :one
-INSERT INTO tezroq.orders(organization_id,store_id,id,actor_id,request_key,request_hash,contact,currency,total,reservation_id,media_ids,source,policy_version,pricing_revision,branch_id,recipient_phone,delivery_zone,delivery_minor,required_advance,recipient_name,buyer_comment,payment_method,payment_snapshot)
+INSERT INTO tezroq.orders(organization_id,store_id,id,actor_id,request_key,request_hash,contact,currency,total,reservation_id,media_ids,source,policy_version,pricing_revision,branch_id,recipient_phone,delivery_zone,delivery_minor,required_advance,recipient_name,buyer_comment,payment_method,payment_snapshot,pickup_point)
 VALUES (@organization_id,@store_id,coalesce(nullif(@id::text,'')::uuid,gen_random_uuid()),@actor_id,@request_key,@request_hash,@contact,@currency,@total,@reservation_id,
  coalesce(@media_ids::uuid[],'{}'),@source,@policy_version,@pricing_revision,@branch_id::uuid,nullif(@recipient_phone::text,''),nullif(@delivery_zone::text,''),@delivery_minor,@required_advance,
- nullif(@recipient_name::text,''),nullif(@buyer_comment::text,''),nullif(@payment_method::text,''),@payment_snapshot)
+ nullif(@recipient_name::text,''),nullif(@buyer_comment::text,''),nullif(@payment_method::text,''),@payment_snapshot,@pickup_point)
 RETURNING id::text;
 
 -- name: StartOrderHistory :exec
@@ -160,7 +160,7 @@ ORDER BY h.created_at DESC,o.id DESC LIMIT @page_size;
 
 -- name: GetBuyerOrder :one
 SELECT o.id::text AS order_id,o.status,o.currency,o.total::text AS total_minor,o.delivery_minor::text AS delivery_minor,
- o.required_advance::text AS advance_minor,(o.recipient_phone IS NOT NULL)::bool AS delivery,o.buyer_comment AS comment,
+ o.required_advance::text AS advance_minor,(o.recipient_phone IS NOT NULL)::bool AS delivery,o.buyer_comment AS comment,o.pickup_point,
  (SELECT a.address FROM tezroq.order_history a WHERE (a.organization_id,a.store_id,a.order_id)=(o.organization_id,o.store_id,o.id) ORDER BY a.version DESC LIMIT 1) AS address,
  (SELECT json_agg(json_build_object('status',a.status,'at',a.created_at) ORDER BY a.version) FROM tezroq.order_history a
  WHERE (a.organization_id,a.store_id,a.order_id)=(o.organization_id,o.store_id,o.id) AND a.status IS DISTINCT FROM a.previous_status AND a.edit_key IS NULL)::json AS history,
