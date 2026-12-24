@@ -18,6 +18,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/catalog"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
@@ -33,7 +34,8 @@ type clickMock struct {
 	reports map[string]payment.Report
 	refunds int
 	// down fails the state request, lost fails a refund after the money moved.
-	down, lost, refuse bool
+	down, lost, refuse, noMove bool
+	started, release           chan struct{}
 }
 
 func (m *clickMock) Status(ctx context.Context, transaction string) (payment.Report, error) {
@@ -47,11 +49,22 @@ func (m *clickMock) Status(ctx context.Context, transaction string) (payment.Rep
 
 func (m *clickMock) Refund(_ context.Context, transaction string) error {
 	m.Lock()
+	started, release := m.started, m.release
+	if started != nil {
+		m.started, m.release = nil, nil
+		close(started)
+		m.Unlock()
+		<-release
+		m.Lock()
+	}
 	defer m.Unlock()
 	if m.refuse {
 		return payment.ErrRefused
 	}
 	m.refunds++
+	if m.noMove {
+		return context.DeadlineExceeded
+	}
 	r := m.reports[transaction]
 	r.State = payment.TransactionCancelled
 	m.reports[transaction] = r
@@ -157,12 +170,13 @@ func checkClick(t *testing.T, dsn string) {
 	payment.Register(elsewhere, stores, payment.Sandbox{}, payment.ClickConnection(payment.Recorder{Organization: other, Store: foreign, Actor: owner}, adapter))
 
 	cookie := ""
+	buyerID := "7301"
 	send := func(method, path, key, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "/api/v1/"+path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Origin", origin)
 		r.Header.Set("Idempotency-Key", key)
-		r.Header.Set("X-Telegram-User", "7301")
+		r.Header.Set("X-Telegram-User", buyerID)
 		r.AddCookie(&http.Cookie{Name: "__Host-session", Value: cookie})
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, r)
@@ -183,28 +197,35 @@ func checkClick(t *testing.T, dsn string) {
 		must(json.Unmarshal(w.Body.Bytes(), &out))
 		return out
 	}
-	login, err := json.Marshal(map[string]string{"initData": signedInitData(token, "7301")})
-	must(err)
-	w := send("POST", "auth/telegram", "", string(login))
-	if w.Code != 204 {
-		t.Fatalf("Mini App login %d", w.Code)
+	loginBuyer := func(id string) {
+		t.Helper()
+		buyerID = id
+		cookie = ""
+		payload, e := json.Marshal(map[string]string{"initData": signedInitData(token, id)})
+		must(e)
+		w := send("POST", "auth/telegram", "", string(payload))
+		if w.Code != 204 {
+			t.Fatalf("Mini App login %d", w.Code)
+		}
+		cookie = w.Result().Cookies()[0].Value
 	}
-	cookie = w.Result().Cookies()[0].Value
+	loginBuyer("7301")
 	orders := 0
 	// place makes an order and its first attempt.
-	place := func() (order, attempt string) {
+	placeQty := func(qty int) (order, attempt string) {
 		t.Helper()
 		orders++
 		n := strconv.Itoa(orders)
 		body := func(revision string) string {
-			return `{"lines":[{"variant_id":"` + variant + `","quantity":"1"}],"name":"Ali","phone":"901112233"` + options(shop, "cash", "pickup") + `,"pricing_revision":"` + revision + `"}`
+			return `{"lines":[{"variant_id":"` + variant + `","quantity":"` + strconv.Itoa(qty) + `"}],"name":"Ali","phone":"901112233"` + options(shop, "cash", "pickup") + `,"pricing_revision":"` + revision + `"}`
 		}
 		revision := call("POST", "shop/klik/checkout/preview", "", body(""), 200)["pricing_revision"].(string)
 		order = call("POST", "shop/klik/checkout", "order-"+n, body(revision), 201)["order_id"].(string)
 		exec(`UPDATE tezroq.orders SET payment_method='click' WHERE id=$1`, order)
-		attempt = call("POST", history+"/"+order+"/payment-attempts", "try-"+n, "{}", 201, `"amount_minor":"45000000"`)["attempt_id"].(string)
+		attempt = call("POST", history+"/"+order+"/payment-attempts", "try-"+n, "{}", 201, `"amount_minor":"`+strconv.FormatInt(total*int64(qty), 10)+`"`)["attempt_id"].(string)
 		return order, attempt
 	}
+	place := func() (string, string) { return placeQty(1) }
 	type answer struct {
 		Transaction int64  `json:"click_trans_id"`
 		Attempt     string `json:"merchant_trans_id"`
@@ -213,8 +234,8 @@ func checkClick(t *testing.T, dsn string) {
 		Error       int    `json:"error"`
 	}
 	type request struct {
-		transaction, attempt, amount, failed string
-		prepared                             int64
+		transaction, attempt, amount, failed, merchant, service string
+		prepared                                                int64
 	}
 	// post signs without the code under test. prepared is zero in Prepare.
 	post := func(router http.Handler, q request) (answer, int) {
@@ -224,17 +245,23 @@ func checkClick(t *testing.T, dsn string) {
 		if q.failed == "" {
 			q.failed = "0"
 		}
+		if q.merchant == "" {
+			q.merchant = "12"
+		}
+		if q.service == "" {
+			q.service = "34"
+		}
 		action, prepared, at := "0", "", "2026-12-24 10:00:00"
 		if q.prepared != 0 {
 			action, prepared = "1", strconv.FormatInt(q.prepared, 10)
 		}
-		sum := md5.Sum([]byte(q.transaction + "34" + key + q.attempt + prepared + q.amount + action + at))
-		form := url.Values{"click_trans_id": {q.transaction}, "service_id": {"34"}, "click_paydoc_id": {"1"}, "merchant_trans_id": {q.attempt}, "amount": {q.amount},
+		sum := md5.Sum([]byte(q.transaction + q.service + key + q.attempt + prepared + q.amount + action + at))
+		form := url.Values{"click_trans_id": {q.transaction}, "service_id": {q.service}, "click_paydoc_id": {"1"}, "merchant_trans_id": {q.attempt}, "amount": {q.amount},
 			"action": {action}, "error": {q.failed}, "error_note": {""}, "sign_time": {at}, "sign_string": {hex.EncodeToString(sum[:])}}
 		if prepared != "" {
 			form.Set("merchant_prepare_id", prepared)
 		}
-		r := httptest.NewRequest("POST", "/api/v1/webhooks/payments/click/12", strings.NewReader(form.Encode()))
+		r := httptest.NewRequest("POST", "/api/v1/webhooks/payments/click/"+q.merchant, strings.NewReader(form.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, r)
@@ -278,6 +305,8 @@ func checkClick(t *testing.T, dsn string) {
 		expect(request{transaction: "1001", attempt: attempt, prepared: first.Prepare + 1}, -6)
 		expect(request{transaction: "1002", attempt: attempt, prepared: first.Prepare}, -6)
 		money(order, 0, "unpaid")
+		call("GET", history+"/"+order, "", "", 200, `"provider_pending":true`)
+		call("POST", history+"/"+order+"/payment-attempts", "second-attempt", "{}", 409, "ATTEMPT_CLOSED")
 		if done := expect(request{transaction: "1001", attempt: attempt, prepared: first.Prepare}, 0); done.Confirm != first.Prepare {
 			t.Fatalf("%+v", done)
 		}
@@ -343,10 +372,16 @@ func checkClick(t *testing.T, dsn string) {
 			if _, err := rec.Record(ctx, tx, "click/1203", cash); !errors.Is(err, payment.ErrInvalid) {
 				t.Errorf("a manual receipt took the key of a provider: %v", err)
 			}
-			_, err := rec.Record(ctx, tx, "klik-cash", cash)
+			if _, err := rec.Record(ctx, tx, "klik-cash", cash); !errors.Is(err, payment.ErrConflict) {
+				t.Fatalf("second method while payment unknown: %v", err)
+			}
+			return nil
+		}))
+		expect(request{transaction: "1203", attempt: attempt, prepared: third, failed: "-5017"}, -9)
+		must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
+			_, err := rec.Record(ctx, tx, "klik-cash", payment.Manual{Amount: payment.Amount{Order: order, Currency: "UZS", Minor: 100}, Method: "cash", Reference: "KASSA", Confirmed: true})
 			return err
 		}))
-		expect(request{transaction: "1203", attempt: attempt, prepared: third}, -9)
 		money(order, 1, "partial")
 
 		order, attempt = place()
@@ -415,7 +450,7 @@ func checkClick(t *testing.T, dsn string) {
 	t.Run("reconcile", func(t *testing.T) {
 		order, attempt := place()
 		id := expect(request{transaction: "1501", attempt: attempt}, 0).Prepare
-		report := payment.Report{State: payment.TransactionPrepared, Attempt: attempt, Currency: "UZS", Minor: total}
+		report := payment.Report{Transaction: "1501", Merchant: "12", Service: "34", State: payment.TransactionPrepared, Attempt: attempt, Currency: "UZS", Minor: total}
 		check := func(state string, want string, wantErr error) {
 			t.Helper()
 			report.State = state
@@ -444,13 +479,13 @@ func checkClick(t *testing.T, dsn string) {
 
 		order, attempt = place()
 		id = expect(request{transaction: "1502", attempt: attempt}, 0).Prepare
-		mock.reports["1502"] = payment.Report{State: payment.TransactionCancelled, Attempt: attempt, Currency: "UZS", Minor: total}
+		mock.reports["1502"] = payment.Report{Transaction: "1502", Merchant: "12", Service: "34", State: payment.TransactionCancelled, Attempt: attempt, Currency: "UZS", Minor: total}
 		if state, err := click.Reconcile(ctx, pool, "1502"); err != nil || state != payment.TransactionCancelled {
 			t.Fatal(state, err)
 		}
 		expect(request{transaction: "1502", attempt: attempt, prepared: id}, -9)
 		// Money for a transaction that the store ended needs a person.
-		mock.reports["1502"] = payment.Report{State: payment.TransactionPaid, Attempt: attempt, Currency: "UZS", Minor: total}
+		mock.reports["1502"] = payment.Report{Transaction: "1502", Merchant: "12", Service: "34", State: payment.TransactionPaid, Attempt: attempt, Currency: "UZS", Minor: total}
 		if _, err := click.Reconcile(ctx, pool, "1502"); !errors.Is(err, payment.ErrMismatch) {
 			t.Fatal(err)
 		}
@@ -461,7 +496,7 @@ func checkClick(t *testing.T, dsn string) {
 		order, attempt := place()
 		id := expect(request{transaction: "1601", attempt: attempt}, 0).Prepare
 		expect(request{transaction: "1601", attempt: attempt, prepared: id}, 0)
-		mock.reports["1601"] = payment.Report{State: payment.TransactionPaid, Attempt: attempt, Currency: "UZS", Minor: total}
+		mock.reports["1601"] = payment.Report{Transaction: "1601", Merchant: "12", Service: "34", State: payment.TransactionPaid, Attempt: attempt, Currency: "UZS", Minor: total}
 		var receipt string
 		must(admin.QueryRow(ctx, `SELECT id::text FROM tezroq.payments WHERE order_id=$1`, order).Scan(&receipt))
 		refund := func(source string, want error) string {
@@ -472,14 +507,47 @@ func checkClick(t *testing.T, dsn string) {
 			}
 			return out
 		}
+		wrong := payment.ClickConnection(rec, payment.ClickAdapter{Merchant: "12", Service: "35", Key: key, Remote: mock})
+		if _, err := wrong.Return(ctx, pool, rec, receipt, "foreign-account", "qaytarish"); !errors.Is(err, payment.ErrMismatch) {
+			t.Fatal(err)
+		}
+		wrong = click
+		wrong.Branch = "d0000000-0000-4000-8000-0000000e3999"
+		if _, err := wrong.Return(ctx, pool, rec, receipt, "foreign-branch", "qaytarish"); !errors.Is(err, payment.ErrMismatch) {
+			t.Fatal(err)
+		}
+		must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
+			if _, err := rec.ReserveRefund(ctx, tx, payment.Disbursement{Kind: "refund", Payment: receipt, Source: "manual-partial", Reason: "qaytarish", Minor: 100}); !errors.Is(err, payment.ErrMethod) {
+				t.Fatal(err)
+			}
+			return nil
+		}))
 		mock.refuse = true
 		refund("refused", payment.ErrRefused)
 		mock.refuse, mock.down = false, true
 		refund("back", payment.ErrUnknown)
+		// A durable provider hold never times out into a second attempt.
+		exec(`UPDATE tezroq.refund_holds SET created_at=now()-interval '2 days' WHERE payment_id=$1 AND source='back'`, receipt)
 		// Without an answer the hold stays, so no second refund can start.
 		refund("parallel", payment.ErrConflict)
-		mock.down, mock.lost = false, true
+		mock.down = false
+		valid := mock.reports["1601"]
+		for _, bad := range []payment.Report{
+			{Transaction: "other", Merchant: "12", Service: "34", Attempt: attempt, Currency: "UZS", Minor: total, State: payment.TransactionPaid},
+			{Transaction: "1601", Merchant: "12", Service: "35", Attempt: attempt, Currency: "UZS", Minor: total, State: payment.TransactionPaid},
+			{Transaction: "1601", Merchant: "12", Service: "34", Attempt: "other", Currency: "UZS", Minor: total, State: payment.TransactionPaid},
+			{Transaction: "1601", Merchant: "12", Service: "34", Attempt: attempt, Currency: "USD", Minor: total, State: payment.TransactionPaid},
+			{Transaction: "1601", Merchant: "12", Service: "34", Attempt: attempt, Currency: "UZS", Minor: total - 1, State: payment.TransactionPaid},
+		} {
+			mock.reports["1601"] = bad
+			refund("back", payment.ErrMismatch)
+		}
+		mock.reports["1601"] = valid
+		// Original account drains after changing settings.
+		exec(`UPDATE tezroq.payment_methods SET service_ref='35' WHERE method='click' AND store_id=$1`, shop)
+		mock.lost = true
 		refund("back", payment.ErrUnknown)
+		exec(`UPDATE tezroq.payment_methods SET service_ref='34' WHERE method='click' AND store_id=$1`, shop)
 		money(order, 1, "paid")
 		mock.lost = false
 		first := refund("back", nil)
@@ -492,6 +560,170 @@ func checkClick(t *testing.T, dsn string) {
 		if _, err := click.Return(ctx, pool, stranger, receipt, "foreign", "x"); !errors.Is(err, payment.ErrDenied) {
 			t.Fatal(err)
 		}
+	})
+
+	t.Run("refund dispatch crash and concurrent replay", func(t *testing.T) {
+		order, attempt := place()
+		id := expect(request{transaction: "1602", attempt: attempt}, 0).Prepare
+		expect(request{transaction: "1602", attempt: attempt, prepared: id}, 0)
+		mock.reports["1602"] = payment.Report{Transaction: "1602", Merchant: "12", Service: "34", Attempt: attempt, Currency: "UZS", Minor: total, State: payment.TransactionPaid}
+		var receipt string
+		must(admin.QueryRow(ctx, `SELECT id::text FROM tezroq.payments WHERE order_id=$1`, order).Scan(&receipt))
+		started, release := make(chan struct{}), make(chan struct{})
+		mock.started, mock.release, mock.noMove = started, release, true
+		ch := make(chan error, 1)
+		go func() { _, err := click.Return(ctx, pool, rec, receipt, "crash", "qaytarish"); ch <- err }()
+		select {
+		case <-started:
+		case err := <-ch:
+			t.Fatalf("dispatch not started: %v", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		_, err := click.Return(ctx, pool, rec, receipt, "crash", "qaytarish")
+		close(release)
+		if !errors.Is(err, payment.ErrUnknown) {
+			t.Fatalf("parallel %v", err)
+		}
+		if err = <-ch; !errors.Is(err, payment.ErrUnknown) {
+			t.Fatal(err)
+		}
+		mock.noMove = false
+		exec(`UPDATE tezroq.refund_holds SET created_at=now()-interval '2 days' WHERE payment_id=$1`, receipt)
+		if _, err = click.Return(ctx, pool, rec, receipt, "crash", "qaytarish"); !errors.Is(err, payment.ErrUnknown) {
+			t.Fatal(err)
+		}
+		if _, err = click.Return(ctx, pool, rec, receipt, "new-key", "qaytarish"); !errors.Is(err, payment.ErrConflict) {
+			t.Fatal(err)
+		}
+		if mock.refunds != 2 {
+			t.Fatalf("sent %d total refund calls", mock.refunds)
+		}
+		count(0, `SELECT count(*) FROM tezroq.disbursements WHERE payment_id=$1`, receipt)
+		count(1, `SELECT count(*) FROM tezroq.refund_holds WHERE payment_id=$1 AND provider_dispatched_at IS NOT NULL AND cancelled_at IS NULL`, receipt)
+		count(1, `SELECT count(*) FROM tezroq.audit_log a JOIN tezroq.refund_holds h ON a.resource_id=h.id WHERE h.payment_id=$1 AND a.resource='refund_holds' AND a.action='UPDATE' AND a.diff ? 'provider_dispatched_at' AND NOT (a.diff ? 'reason')`, receipt)
+		if err := WithinTx(ctx, pool, func(tx pgx.Tx) error {
+			if e := store.Scope(ctx, tx, finance, org, shop); e != nil {
+				return e
+			}
+			_, e := tx.Exec(ctx, `UPDATE tezroq.refund_holds SET provider_dispatched_at=NULL WHERE payment_id=$1 AND source='crash'`, receipt)
+			return e
+		}); err == nil {
+			t.Fatal("provider dispatch evidence reset")
+		}
+
+		money(order, 1, "paid")
+		call("GET", history+"/"+order, "", "", 200, `"provider_refund_pending":true`)
+		must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
+			if e := store.Scope(ctx, tx, finance, org, shop); e != nil {
+				return e
+			}
+			work, e := dbsql.New(tx).GetWorkQueue(ctx, dbsql.GetWorkQueueParams{OrganizationID: org, StoreID: shop, ActorID: finance, Orders: true, Finance: true})
+			if e != nil {
+				return e
+			}
+			for _, row := range work {
+				if row.Kind == "uncertain" && row.OrderID == order {
+					return nil
+				}
+			}
+			t.Fatal("uncertain refund missing from work queue")
+			return nil
+		}))
+	})
+	t.Run("two branch accounts and draining", func(t *testing.T) {
+		loginBuyer("7302")
+		const secondBranch = "d0000000-0000-4000-8000-0000000e3002"
+		exec(`INSERT INTO tezroq.branches(organization_id,store_id,id,name) VALUES($1,$2,$3,'Filial')`, org, shop, secondBranch)
+		first := click
+		first.Branch = branch
+		second := payment.ClickConnection(rec, payment.ClickAdapter{Merchant: "12", Service: "35", Key: key, Remote: mock, Pay: "https://pay.example.test/pay"})
+		second.Branch = secondBranch
+		makeRouter := func(a, b payment.Connection) *chi.Mux {
+			r := chi.NewRouter()
+			payment.Register(r, stores, payment.Sandbox{}, a, b)
+			return r
+		}
+		routes := makeRouter(first, second)
+		aOrder, aAttempt := place()
+		bOrder, bAttempt := place()
+		exec(`UPDATE tezroq.orders SET branch_id=$2 WHERE id=$1`, bOrder, secondBranch)
+		send := func(r http.Handler, q request, want int) answer {
+			t.Helper()
+			a, status := post(r, q)
+			if status != 200 || a.Error != want {
+				t.Fatalf("branch callback %d %+v want %d", status, a, want)
+			}
+			return a
+		}
+		send(routes, request{transaction: "1701", attempt: aAttempt, service: "35"}, -8)
+		send(routes, request{transaction: "1702", attempt: bAttempt, service: "34"}, -8)
+		a := send(routes, request{transaction: "1701", attempt: aAttempt, service: "34"}, 0)
+		b := send(routes, request{transaction: "1702", attempt: bAttempt, service: "35"}, 0)
+		previous := second
+		previous.Drain = true
+		draining := makeRouter(first, previous)
+		send(draining, request{transaction: "1703", attempt: bAttempt, service: "35"}, -8)
+		send(draining, request{transaction: "1702", attempt: bAttempt, service: "35", prepared: b.Prepare}, 0)
+		send(draining, request{transaction: "1701", attempt: aAttempt, service: "34", prepared: a.Prepare}, 0)
+		money(aOrder, 1, "paid")
+		money(bOrder, 1, "paid")
+		mock.reports["1701"] = payment.Report{Transaction: "1701", Merchant: "12", Service: "34", Attempt: aAttempt, Currency: "UZS", Minor: total, State: payment.TransactionPaid}
+		mock.reports["1702"] = payment.Report{Transaction: "1702", Merchant: "12", Service: "35", Attempt: bAttempt, Currency: "UZS", Minor: total, State: payment.TransactionPaid}
+		var aReceipt, bReceipt string
+		must(admin.QueryRow(ctx, `SELECT id::text FROM tezroq.payments WHERE order_id=$1`, aOrder).Scan(&aReceipt))
+		must(admin.QueryRow(ctx, `SELECT id::text FROM tezroq.payments WHERE order_id=$1`, bOrder).Scan(&bReceipt))
+		if _, err := first.Return(ctx, pool, rec, bReceipt, "bad-branch", "qaytarish"); !errors.Is(err, payment.ErrMismatch) {
+			t.Fatal(err)
+		}
+		before := mock.refunds
+		_, err := previous.Return(ctx, pool, rec, bReceipt, "branch-b", "qaytarish")
+		must(err)
+		_, err = first.Return(ctx, pool, rec, aReceipt, "branch-a", "qaytarish")
+		must(err)
+		if mock.refunds != before+2 {
+			t.Fatal("wrong number of branch refunds")
+		}
+		money(aOrder, 1, "refunded")
+		money(bOrder, 1, "refunded")
+		count(1, `SELECT count(*) FROM tezroq.provider_transactions WHERE payment_id=$1 AND branch_ref=$2 AND service_ref='35'`, bReceipt, secondBranch)
+	})
+	t.Run("partial provider refund remains manual work", func(t *testing.T) {
+		loginBuyer("7303")
+		order, attempt := placeQty(2)
+		id := expect(request{transaction: "1801", attempt: attempt, amount: "900000.00"}, 0).Prepare
+		expect(request{transaction: "1801", attempt: attempt, prepared: id, amount: "900000.00"}, 0)
+		var receipt string
+		must(admin.QueryRow(ctx, `SELECT id::text FROM tezroq.payments WHERE order_id=$1`, order).Scan(&receipt))
+		// A frozen approved-return fixture, without pretending the external money moved.
+		exec(`INSERT INTO tezroq.order_returns(organization_id,store_id,order_id,line_no,quantity,amount_minor,actor_id,reason,request_key,request_hash)
+		 VALUES($1,$2,$3,1,1,45000000,$4,'fixture','partial-click',decode(repeat('ab',32),'hex'))`, org, shop, order, finance)
+		mock.reports["1801"] = payment.Report{Transaction: "1801", Merchant: "12", Service: "34", Attempt: attempt, Currency: "UZS", Minor: 2 * total, State: payment.TransactionPaid}
+		before := mock.refunds
+		if _, err := click.Return(ctx, pool, rec, receipt, "partial", "qaytarish"); !errors.Is(err, payment.ErrConflict) {
+			t.Fatal("whole refund must not exceed approval", err)
+		}
+		if mock.refunds != before {
+			t.Fatal("unsupported partial refund contacted provider")
+		}
+		count(0, `SELECT count(*) FROM tezroq.disbursements WHERE payment_id=$1`, receipt)
+		call("GET", history+"/"+order, "", "", 200, `"refund_due_minor":"45000000"`)
+		must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
+			if e := store.Scope(ctx, tx, finance, org, shop); e != nil {
+				return e
+			}
+			work, e := dbsql.New(tx).GetWorkQueue(ctx, dbsql.GetWorkQueueParams{OrganizationID: org, StoreID: shop, ActorID: finance, Orders: true, Finance: true})
+			if e != nil {
+				return e
+			}
+			for _, row := range work {
+				if row.Kind == "refund" && row.OrderID == order {
+					return nil
+				}
+			}
+			t.Fatal("partial provider refund missing from manual queue")
+			return nil
+		}))
 	})
 
 	// The tables keep tenants apart, and money rows stay as they are.

@@ -133,3 +133,24 @@ func TestClickSecretStaysHidden(t *testing.T) {
 		}
 	}
 }
+
+func TestClickMultipleBranchAccounts(t *testing.T) {
+	fixture := func(service, branch string, drain bool) string {
+		return fmt.Sprintf(`{"organization_id":"o","store_id":"s","actor_id":"a","merchant_id":"12","service_id":"%s","branch_id":"%s","drain":%t,"secret_key":"sandbox-key-not-real","pay_url":"https://pay.example.test/pay"}`, service, branch, drain)
+	}
+	a, b := "d0000000-0000-4000-8000-0000000e3001", "d0000000-0000-4000-8000-0000000e3002"
+	list := func(left, right string) string { return "[" + left + "," + right + "]" }
+	ok, err := ParseClickSandboxes(list(fixture("34", a, false), fixture("35", b, false)))
+	if err != nil || len(ok) != 2 || ok[1].Branch != b {
+		t.Fatal("branch accounts", err)
+	}
+	for _, raw := range []string{list(fixture("34", a, false), fixture("34", b, false)), list(fixture("34", a, false), fixture("35", a, false)), list(fixture("34", "", false), fixture("35", b, false)), fixture("34", "not-a-branch", false)} {
+		if _, err = ParseClickSandboxes(raw); err == nil {
+			t.Fatal("overlapping or invalid test account accepted")
+		}
+	}
+	ok, err = ParseClickSandboxes(list(fixture("34", a, true), fixture("35", a, false)))
+	if err != nil || len(ok) != 2 || !ok[0].Drain {
+		t.Fatal("draining branch account", err)
+	}
+}

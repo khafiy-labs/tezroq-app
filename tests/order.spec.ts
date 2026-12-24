@@ -71,6 +71,7 @@ async function shop(
 		orders: [] as { key: string; body: Record<string, unknown> }[],
 		tests: [] as { key: string; body: Record<string, unknown> }[],
 		status: "pending",
+		payment: undefined as object | undefined,
 		deliveryStatus: undefined as string | undefined,
 		open: true,
 		state: undefined as string | undefined,
@@ -270,6 +271,7 @@ async function shop(
 		return route.fulfill({
 			json: {
 				...order,
+				payment: state.payment,
 				delivery: !state.pickup,
 				delivery_status: state.deliveryStatus,
 				pickup: state.pickupStatus,
@@ -1612,3 +1614,37 @@ for (const width of [360, 390, 1440]) {
 		});
 	}
 }
+
+test("buyer sees unresolved CLICK payment and does not pay again", async ({
+	page,
+}, info) => {
+	await page.setViewportSize({ width: 360, height: 800 });
+	const state = await shop(page);
+	state.payment = {
+		method: "click",
+		status: "unpaid",
+		due_minor: "26500000",
+		paid_minor: "0",
+		refunded_minor: "0",
+		provider_pending: true,
+		instruction: "",
+		details: null,
+		attempt: null,
+	};
+	await page.goto(`${origin}/?tgWebAppStartParam=atlas`);
+	await page
+		.getByRole("navigation")
+		.getByRole("link", { name: "Buyurtmalarim" })
+		.click();
+	await page.getByRole("button", { name: /Atlas × 2/ }).click();
+	await expect(
+		page.getByText(/To‘lov tekshirilmoqda. Hozircha qayta to‘lamang/),
+	).toBeVisible();
+	await expect(
+		page.getByRole("button", { name: /To‘lash|Chek yuborish/ }),
+	).toHaveCount(0);
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+		360,
+	);
+	await page.screenshot({ path: info.outputPath("click-buyer-pending.png") });
+});

@@ -40,6 +40,7 @@ type facts struct {
 	RetryElapsed                                      bool
 	SnapshotDeadlines, LatestRejection, RetryVerified bool
 	StockReview                                       bool
+	ProviderPending, ProviderRefundPending            bool
 }
 
 func (f facts) payable() int64 {
@@ -120,7 +121,9 @@ func loadAll(ctx context.Context, tx pgx.Tx, org, shop string, orders []string) 
  WHERE (p.organization_id,p.store_id,p.order_id)=(o.organization_id,o.store_id,o.id)),0)::bigint,
  coalesce((SELECT sum(r.amount_minor) FROM tezroq.order_returns r WHERE (r.organization_id,r.store_id,r.order_id)=(o.organization_id,o.store_id,o.id)),0)::bigint,
  coalesce(a.id::text,''),coalesce(a.status,''),coalesce(a.amount_minor,0),coalesce(a.reason,''),a.submitted_at,a.review_due_at,a.review_overdue_at,
- CASE WHEN (o.payment_method='transfer' OR (o.source='quote' AND o.payment_method='click')) AND o.payment_snapshot ? 'deadlines' THEN h.expires_at END,coalesce(h.expires_at<=clock_timestamp(),false),g.deadline,coalesce(g.deadline<=clock_timestamp(),false),coalesce(o.payment_snapshot ? 'deadlines',false),coalesce(terminal.status='rejected',false),(coalesce(rv.no_money_confirmed,false) OR g.deadline IS NOT NULL),o.stock_review_at IS NOT NULL
+ CASE WHEN (o.payment_method='transfer' OR (o.source='quote' AND o.payment_method='click')) AND o.payment_snapshot ? 'deadlines' THEN h.expires_at END,coalesce(h.expires_at<=clock_timestamp(),false),g.deadline,coalesce(g.deadline<=clock_timestamp(),false),coalesce(o.payment_snapshot ? 'deadlines',false),coalesce(terminal.status='rejected',false),(coalesce(rv.no_money_confirmed,false) OR g.deadline IS NOT NULL),o.stock_review_at IS NOT NULL,
+ EXISTS(SELECT FROM tezroq.provider_transactions p JOIN tezroq.payment_attempts pa ON (p.organization_id,p.store_id,p.attempt_id)=(pa.organization_id,pa.store_id,pa.id) WHERE (pa.organization_id,pa.store_id,pa.order_id)=(o.organization_id,o.store_id,o.id) AND p.state='prepared'),
+ EXISTS(SELECT FROM tezroq.refund_holds rh JOIN tezroq.payments rp ON (rh.organization_id,rh.store_id,rh.payment_id)=(rp.organization_id,rp.store_id,rp.id) WHERE (rp.organization_id,rp.store_id,rp.order_id)=(o.organization_id,o.store_id,o.id) AND rh.provider_hold AND rh.cancelled_at IS NULL AND NOT EXISTS(SELECT FROM tezroq.disbursements d WHERE (d.organization_id,d.store_id,d.payment_id)=(rh.organization_id,rh.store_id,rh.payment_id) AND d.kind='refund' AND d.source=rh.source))
  FROM tezroq.orders o LEFT JOIN LATERAL (SELECT id,status,amount_minor,reason,submitted_at,review_due_at,review_overdue_at FROM tezroq.payment_attempts x
  WHERE (x.organization_id,x.store_id,x.order_id)=(o.organization_id,o.store_id,o.id) AND x.status<>'cancelled' ORDER BY x.created_at DESC LIMIT 1) a ON true
  LEFT JOIN LATERAL (SELECT id,status FROM tezroq.payment_attempts x WHERE (x.organization_id,x.store_id,x.order_id)=(o.organization_id,o.store_id,o.id) AND x.status IN ('accepted','rejected') ORDER BY x.created_at DESC,x.id DESC LIMIT 1) terminal ON true
@@ -137,7 +140,7 @@ func loadAll(ctx context.Context, tx pgx.Tx, org, shop string, orders []string) 
 		var id string
 		var f facts
 		var snapshot []byte
-		if err = rows.Scan(&id, &f.Order, &f.Method, &f.Currency, &f.Total, &f.Advance, &snapshot, &f.Timing, &f.Source, &f.Received, &f.Refunded, &f.Returned, &f.AttemptID, &f.AttemptStatus, &f.AttemptMinor, &f.AttemptReason, &f.Submitted, &f.ReviewDue, &f.ReviewOverdue, &f.PaymentDeadline, &f.DeadlineElapsed, &f.RetryUntil, &f.RetryElapsed, &f.SnapshotDeadlines, &f.LatestRejection, &f.RetryVerified, &f.StockReview); err != nil {
+		if err = rows.Scan(&id, &f.Order, &f.Method, &f.Currency, &f.Total, &f.Advance, &snapshot, &f.Timing, &f.Source, &f.Received, &f.Refunded, &f.Returned, &f.AttemptID, &f.AttemptStatus, &f.AttemptMinor, &f.AttemptReason, &f.Submitted, &f.ReviewDue, &f.ReviewOverdue, &f.PaymentDeadline, &f.DeadlineElapsed, &f.RetryUntil, &f.RetryElapsed, &f.SnapshotDeadlines, &f.LatestRejection, &f.RetryVerified, &f.StockReview, &f.ProviderPending, &f.ProviderRefundPending); err != nil {
 			return nil, err
 		}
 		if snapshot != nil {
@@ -156,26 +159,28 @@ func (f facts) attempt() Attempt {
 
 // Summary is the payment state of an order. It has no account number.
 type Summary struct {
-	Method          *string    `json:"method"`
-	Status          string     `json:"status"`
-	Due             int64      `json:"due_minor,string"`
-	Paid            int64      `json:"paid_minor,string"`
-	Refunded        int64      `json:"refunded_minor,string"`
-	Payable         int64      `json:"payable_minor,string"`
-	Returned        int64      `json:"return_approved_minor,string"`
-	RefundDue       int64      `json:"refund_due_minor,string"`
-	PaymentDeadline *time.Time `json:"payment_deadline,omitempty"`
-	PaymentExpired  bool       `json:"payment_expired,omitempty"`
-	RetryBlocked    bool       `json:"retry_blocked,omitempty"`
-	RetryUntil      *time.Time `json:"retry_until,omitempty"`
-	RetryVerified   bool       `json:"retry_verified,omitempty"`
-	Remaining       int64      `json:"remaining_minor,string"`
-	Received        int64      `json:"received_minor,string"`
-	StockReview     bool       `json:"stock_review,omitempty"`
+	Method                *string    `json:"method"`
+	Status                string     `json:"status"`
+	Due                   int64      `json:"due_minor,string"`
+	Paid                  int64      `json:"paid_minor,string"`
+	Refunded              int64      `json:"refunded_minor,string"`
+	Payable               int64      `json:"payable_minor,string"`
+	Returned              int64      `json:"return_approved_minor,string"`
+	RefundDue             int64      `json:"refund_due_minor,string"`
+	PaymentDeadline       *time.Time `json:"payment_deadline,omitempty"`
+	PaymentExpired        bool       `json:"payment_expired,omitempty"`
+	RetryBlocked          bool       `json:"retry_blocked,omitempty"`
+	RetryUntil            *time.Time `json:"retry_until,omitempty"`
+	RetryVerified         bool       `json:"retry_verified,omitempty"`
+	Remaining             int64      `json:"remaining_minor,string"`
+	Received              int64      `json:"received_minor,string"`
+	StockReview           bool       `json:"stock_review,omitempty"`
+	ProviderPending       bool       `json:"provider_pending,omitempty"`
+	ProviderRefundPending bool       `json:"provider_refund_pending,omitempty"`
 }
 
 func (f facts) summary() Summary {
-	s := Summary{Status: f.status(), Due: f.due(), Paid: f.Received - f.Refunded, Refunded: f.Refunded, Payable: f.payable(), Returned: f.Returned, RefundDue: max(0, f.Received-f.Refunded-f.payable()), PaymentDeadline: f.PaymentDeadline, PaymentExpired: f.transferExpired(), RetryBlocked: f.retryBlocked(), RetryUntil: f.RetryUntil, RetryVerified: f.RetryVerified, Remaining: max(0, f.payable()-f.Received+f.Refunded), Received: f.Received, StockReview: f.StockReview}
+	s := Summary{Status: f.status(), Due: f.due(), Paid: f.Received - f.Refunded, Refunded: f.Refunded, Payable: f.payable(), Returned: f.Returned, RefundDue: max(0, f.Received-f.Refunded-f.payable()), PaymentDeadline: f.PaymentDeadline, PaymentExpired: f.transferExpired(), RetryBlocked: f.retryBlocked(), RetryUntil: f.RetryUntil, RetryVerified: f.RetryVerified, Remaining: max(0, f.payable()-f.Received+f.Refunded), Received: f.Received, StockReview: f.StockReview, ProviderPending: f.ProviderPending, ProviderRefundPending: f.ProviderRefundPending}
 	if f.Method != "" {
 		s.Method = &f.Method
 	}
@@ -254,6 +259,15 @@ func StartAttempt(ctx context.Context, tx pgx.Tx, org, shop, actor, order, key s
 	err := tx.QueryRow(ctx, `SELECT id::text FROM tezroq.orders WHERE organization_id=$1 AND store_id=$2 AND id::text=$3 AND actor_id=$4 FOR UPDATE`, org, shop, order, actor).Scan(&id)
 	if err != nil {
 		return a, false, err
+	}
+	// An unresolved provider attempt is not an invitation to pay again,
+	// including a replay of the original start key.
+	var uncertain bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM tezroq.provider_transactions p JOIN tezroq.payment_attempts a ON (p.organization_id,p.store_id,p.attempt_id)=(a.organization_id,a.store_id,a.id) WHERE a.organization_id=$1 AND a.store_id=$2 AND a.order_id=$3 AND p.state='prepared')`, org, shop, id).Scan(&uncertain); err != nil {
+		return a, false, err
+	}
+	if uncertain {
+		return a, false, ErrAttempt
 	}
 	var prior string
 	err = tx.QueryRow(ctx, `SELECT id::text,status,amount_minor,currency,order_id::text,submitted_at,review_due_at,review_overdue_at FROM tezroq.payment_attempts

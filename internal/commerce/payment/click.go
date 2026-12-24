@@ -40,8 +40,9 @@ type ClickAdapter struct {
 }
 
 var (
-	soums   = regexp.MustCompile(`^([0-9]{1,13})(?:\.([0-9]{1,2})0*)?$`)
-	clickID = regexp.MustCompile(`^[1-9][0-9]{0,18}$`)
+	soums    = regexp.MustCompile(`^([0-9]{1,13})(?:\.([0-9]{1,2})0*)?$`)
+	clickID  = regexp.MustCompile(`^[1-9][0-9]{0,18}$`)
+	branchID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 )
 
 // tiyin converts an amount of CLICK in soums without a rounding step.
@@ -201,6 +202,8 @@ func ParseClickSandbox(raw string) (Connection, error) {
 	var b struct {
 		Organization string `json:"organization_id"`
 		Store        string `json:"store_id"`
+		Branch       string `json:"branch_id,omitempty"`
+		Drain        bool   `json:"drain,omitempty"`
 		Actor        string `json:"actor_id"`
 		Merchant     string `json:"merchant_id"`
 		Service      string `json:"service_id"`
@@ -221,5 +224,44 @@ func ParseClickSandbox(raw string) (Connection, error) {
 		!providerID.MatchString(b.Merchant) || !providerID.MatchString(b.Service) {
 		return Connection{}, errClickSandbox
 	}
-	return ClickConnection(Recorder{b.Organization, b.Store, b.Actor}, ClickAdapter{Merchant: b.Merchant, Service: b.Service, Key: Secret(b.Secret), Pay: b.Pay}), nil
+	c := ClickConnection(Recorder{b.Organization, b.Store, b.Actor}, ClickAdapter{Merchant: b.Merchant, Service: b.Service, Key: Secret(b.Secret), Pay: b.Pay})
+	c.Branch, c.Drain = strings.ToLower(b.Branch), b.Drain
+	if c.Branch != "" && !branchID.MatchString(c.Branch) {
+		return Connection{}, errClickSandbox
+	}
+	return c, nil
+}
+
+// ParseClickSandboxes accepts one existing fixture or a list of isolated branch
+// fixtures. A merchant/service has exactly one owner in the process, and an
+// explicit branch does not overlap a store-wide account.
+func ParseClickSandboxes(raw string) ([]Connection, error) {
+	if !strings.HasPrefix(strings.TrimSpace(raw), "[") {
+		c, err := ParseClickSandbox(raw)
+		if err != nil {
+			return nil, err
+		}
+		return []Connection{c}, nil
+	}
+	var configs []json.RawMessage
+	if json.Unmarshal([]byte(raw), &configs) != nil || len(configs) == 0 || len(configs) > 32 {
+		return nil, errClickSandbox
+	}
+	var out []Connection
+	for _, v := range configs {
+		c, err := ParseClickSandbox(string(v))
+		if err != nil {
+			return nil, err
+		}
+		for _, old := range out {
+			if old.Merchant == c.Merchant && old.Service == c.Service {
+				return nil, errClickSandbox
+			}
+			if old.Organization == c.Organization && old.Store == c.Store && !old.Drain && !c.Drain && (old.Branch == "" || c.Branch == "" || old.Branch == c.Branch) {
+				return nil, errClickSandbox
+			}
+		}
+		out = append(out, c)
+	}
+	return out, nil
 }

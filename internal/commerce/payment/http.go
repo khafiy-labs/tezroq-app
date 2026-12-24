@@ -41,6 +41,8 @@ func failure(r *http.Request, err error) error {
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, ErrMethod):
+		return problem(r, 409, "PROVIDER_REVIEW_REQUIRED")
 	case errors.Is(err, ErrClosed), errors.Is(err, ErrConflict):
 		status = 409
 	case errors.Is(err, ErrDenied):
@@ -82,9 +84,7 @@ func Register(router chi.Router, h store.Handler, s Sandbox, providers ...Connec
 	}
 	registerMethods(router, h, limited)
 	registerReviews(router, h, limited)
-	for _, c := range providers {
-		registerProvider(router, h, c, limited)
-	}
+	registerProviders(router, h, providers, limited)
 	if len(s.Secret) >= 32 {
 		router.Post("/api/v1/webhooks/payments/sandbox/{merchant_ref}", limited(func(w http.ResponseWriter, r *http.Request) {
 			sig, err := hex.DecodeString(r.Header.Get("X-Signature"))

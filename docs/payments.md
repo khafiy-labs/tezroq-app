@@ -369,6 +369,15 @@ variable in production. It is JSON, all values are for tests:
 {"organization_id":"…","store_id":"…","actor_id":"…","merchant_id":"12","service_id":"34","secret_key":"at least 16 characters","pay_url":"https://pay.example.test/services/pay"}
 ```
 
+A JSON array of the same fixtures can represent multiple accounts (up to 32).
+For each branch account supply `branch_id` (the exact branch UUID); `drain: true`
+allows historic callbacks and refunds but no new Prepare. Active default store
+and branch accounts may not overlap, and the same merchant/service pair may not
+be assigned twice in the process. The declared service on a webhook selects
+which test connection verifies the signature; it never grants access. The store
+must still have a test payment method configured. Branch accounts in this
+version are trusted server-side sandbox fixtures, not a new live settings UI.
+
 `actor_id` is a member with `finance.record`. The receipts get this actor. The
 address of CLICK itself is refused as `pay_url`. The secret stays in the server
 configuration, and its type prints `[redacted]`.
@@ -398,19 +407,57 @@ the state from `payments` only.
 `Reconcile` is for a Complete that did not arrive. No answer or a timeout changes
 nothing. When CLICK and the store disagree, it returns `ErrMismatch`, and a person
 decides. `Return` refunds a whole receipt. It holds the amount first. After a
-timeout, a retry with the same source asks for the state before it refunds again.
-The hold lasts 15 minutes. After that, use a new source.
+timeout, a retry with the same source checks the state without resending after dispatch.
+For ordinary manual cash/bank refunds only, the hold lasts 15 minutes.
+CLICK uses a different safety rule (migration 103):
+
+* The authenticated Prepare freezes the original store, merchant/service and order
+  branch. A branch-restricted sandbox connection may supply `branch_id`; a
+  mismatched branch/account cannot prepare, complete, reconcile or refund. Changed
+  store-wide settings or marking an old branch connection as draining stop new transactions on the old connection, but do not move old
+  transactions to the replacement account. Keep the original credentials available
+  for draining after a real contract is approved. Existing unbound sandbox rows
+  cannot be guessed or silently migrated; investigate them manually.
+* A provider status report must authenticate the exact transaction, account,
+  attempt, minor amount and currency. No real remote gateway is implemented.
+  A normal second-method receipt or payment start is blocked while a provider
+  transaction is prepared. An independently verified actual incoming receipt can
+  still be recorded using the existing explicit actual-money review, not by
+  asking a customer to pay again.
+* The full refund capacity is reserved before remote I/O. The provider hold does
+  not expire; a claim is committed under the order lock before one dispatch.
+  Its timestamp is immutable and audited without reasons, account identifiers or
+  remote payloads. Another request cannot send a second refund, even with the
+  same source. A paid/unknown report after dispatch or a crash is **not** permission
+  to resend. Confirm only a matching cancelled status following the committed
+  dispatch. A definite rejection cancels that hold; a cancelled response before
+  our dispatch is a mismatch, not proof of our refund. If funds cannot be verified,
+  keep the existing work item open and inspect the original provider record.
+* Manual refund/confirmation/reversal endpoints cannot declare CLICK funds returned;
+  partial refunds are not supported by the mock adapter. An approved partial
+  return stays in the seller's existing refund work queue, with a clear review
+  notice on the order; do not mark it paid/refunded or transfer cash as a substitute.
+  An outstanding provider hold appears in the uncertainty queue. The buyer and
+  seller receive two separate status flags (payment and refund pending), no account
+  or provider transaction reference. The buyer is explicitly told not to pay again.
+* Never enable a live connection from these mock results. On rollback, prefer a
+  forward fix. Migration 103 refuses to remove bound transaction/hold evidence.
 
 Before CLICK can be live:
 
 1. The store has a contract with CLICK, a permission and an agreed settlement.
 2. CLICK gives test credentials, and its test tool passes against the callback.
 3. Someone compares the adapter with <https://docs.click.uz/>. The field tables of
-   that site could not be read when this was written. Fields, signature and codes
+   that site could not be read when this was written (rechecked 2026-12-25; the official [Merchant requests](https://docs.click.uz/merchant-api/requests) and [Shop requests](https://docs.click.uz/shop-api/requests) pages returned only the overview, not the field tables). Fields, signature and codes
    follow the commonly published Shop API. Check above all the answer to a
    repeated Complete, what CLICK does after `-4`, `-9` and 503, and how long it
    repeats a request.
-4. A `Gateway` calls the Merchant API for the state and the refund.
+4. A contract-tested `Gateway` must authenticate and verify remote transaction,
+   account, amount and currency and prove the exact meaning of cancelled/refunded
+   and definite refusal. If CLICK does not expose sufficient confirmation data,
+   do not adapt a generic status into proof. Keep live refund disabled. Test
+   concurrent calls, response loss, replay, partial capability and old-account
+   draining with provider-approved test credentials before any live enablement.
 5. Secrets of several stores get encrypted storage, and `Start` gets its route.
 6. A migration changes `payment_method_usable`.
 

@@ -96,6 +96,17 @@ func TestProductionConfig(t *testing.T) {
 	if a, err := loadAPI(t.Context(), startup.Config{Env: "local"}); err != nil || len(a.payments) != 1 {
 		t.Fatal("local CLICK sandbox", err)
 	}
+	// Array configuration also remains prohibited in production.
+	branchA := strings.Replace(click, `"service_id":"34"`, `"service_id":"34","branch_id":"d0000000-0000-4000-8000-0000000e3001"`, 1)
+	branchB := strings.Replace(branchA, `"service_id":"34"`, `"service_id":"35"`, 1)
+	branchB = strings.Replace(branchB, "0000000e3001", "0000000e3002", 1)
+	t.Setenv("CLICK_SANDBOX", "["+branchA+","+branchB+"]")
+	if a, err := loadAPI(t.Context(), startup.Config{Env: "local"}); err != nil || len(a.payments) != 2 {
+		t.Fatal("local branch sandbox", err)
+	}
+	if _, err := loadAPI(t.Context(), cfg); err == nil {
+		t.Fatal("production branch sandbox allowed")
+	}
 	t.Setenv("CLICK_SANDBOX", strings.Replace(click, "pay.example.test", "my.click.uz", 1))
 	if _, err := loadAPI(t.Context(), startup.Config{Env: "local"}); err == nil {
 		t.Fatal("the sandbox accepts the live payment page")
