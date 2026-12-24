@@ -285,3 +285,30 @@ test("dashboard sidebar preferences and keyboard navigation survive reload", asy
 	await expect(page.getByRole("dialog")).toBeHidden();
 	await fits(page, 1440);
 });
+
+for (const width of [360, 1440]) {
+	test("standalone unknown platform route " + width, async ({ page }) => {
+		await page.setViewportSize({ width, height: 800 });
+		await page.addInitScript(() => {
+			localStorage.setItem("tezroq:lang", "ru");
+			localStorage.setItem("tezroq:theme", "dark");
+		});
+		const apiCalls: string[] = [];
+		await serve(page, (route, path) => {
+			apiCalls.push(path);
+			if (path.startsWith("platform/overview"))
+				return route.fulfill({ json: overview });
+		});
+		await page.goto(origin + "/platform/unknown?private=do-not-display");
+		await expect(
+			page.getByRole("heading", { name: "Страница не найдена" }),
+		).toBeVisible();
+		await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+		await expect(page.locator("header, aside, footer, nav")).toHaveCount(0);
+		await expect(page.getByText("do-not-display")).toHaveCount(0);
+		await fits(page, width);
+		expect(apiCalls).toEqual([]);
+		await page.getByRole("button", { name: "На главную" }).click();
+		await expect(page).toHaveURL(origin + "/platform/");
+	});
+}

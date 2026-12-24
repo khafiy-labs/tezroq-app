@@ -55,6 +55,7 @@ import logo from "./assets/tijoratchi-wordmark-primary.svg";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { Select } from "./components";
+import { NotFoundPage } from "./states";
 import {
 	isTelegram,
 	startTelegram,
@@ -105,11 +106,10 @@ export function mount(
 				: undefined;
 		const page: Page | undefined = product ? "product" : pages[path];
 		// The admin keeps the choice in this browser. The storefront keeps it for the visit.
-		const remember = app === "admin" || !!page;
 		const kept = app === "admin" ? "localStorage" : "sessionStorage";
 		function preference(key: string) {
 			try {
-				return remember ? window[kept].getItem("tezroq:" + key) : null;
+				return window[kept].getItem("tezroq:" + key);
 			} catch {
 				return null;
 			}
@@ -133,7 +133,6 @@ export function mount(
 		/** The buyer opened this product from the catalog. */
 		const fromCatalog = useRef(false);
 		useEffect(() => {
-			if (!remember) return;
 			try {
 				window[kept].setItem("tezroq:lang", lang);
 				if (!telegram)
@@ -141,10 +140,12 @@ export function mount(
 			} catch {
 				/* Use in-memory preferences in restricted webviews. */
 			}
-		}, [remember, kept, lang, dark, telegram]);
+		}, [kept, lang, dark, telegram]);
 		useEffect(() => startTelegram((scheme) => setDark(scheme === "dark")), []);
 		function home() {
-			if (opened && fromCatalog.current) history.back();
+			if (!page && app === "storefront" && options.home)
+				openInApp(options.home);
+			else if (opened && fromCatalog.current) history.back();
 			else if (opened && options.home) openInApp(options.home);
 			else void navigate({ to: "/" });
 		}
@@ -161,7 +162,7 @@ export function mount(
 			else home();
 		}
 		useBackButton(telegram && (path !== "/" || !!opened), back);
-		useSettingsButton(() => setSettings(true));
+		useSettingsButton(() => setSettings(true), !!page);
 		const t: Record<string, string> = {
 			...messages[lang],
 			...Object.fromEntries(
@@ -198,8 +199,8 @@ export function mount(
 			previous.current = place;
 		}, [lang, dark, place, opened, atCatalog, title, app, landing]);
 		const client = useQueryClient();
-		const stores = useStores(admin && !signedOut);
-		const known = admin && !signedOut ? stores.data?.stores : undefined;
+		const stores = useStores(admin && !signedOut && !!page);
+		const known = admin && !signedOut && page ? stores.data?.stores : undefined;
 		// A new session has no store. Open the last store of this browser or the first one.
 		const [missed, setMissed] = useState("");
 		const found =
@@ -237,13 +238,14 @@ export function mount(
 		const showStore = admin && !signedOut && (!!known || stores.isPending);
 		const waiting = stores.isPending || switching || !!pick;
 		// Holds the loader until the parts of the page start their own requests.
-		useLoading(admin && !signedOut && waiting);
+		useLoading(admin && !!page && !signedOut && waiting);
 		const partLoading = useAnyLoading();
 		const opening = !signedOut && (stores.isPending || !!pick);
-		const screen = admin && (leave || opening || (!signedOut && switching));
+		const screen =
+			admin && !!page && (leave || opening || (!signedOut && switching));
 		const loading = screen || (admin && !signedOut && partLoading);
 		const label = lang === "ru" ? "Загрузка…" : "Yuklanmoqda…";
-		useScreenLoader({ screen, part: partLoading }, label);
+		useScreenLoader({ screen, part: !!page && partLoading }, label);
 		const [compact, setCompact] = useState(false);
 		// The form has its own heading and, on a phone, its own bottom panel.
 		const form = page === "product-new" || page === "product";
@@ -304,6 +306,15 @@ export function mount(
 				<NavIcon name={dark ? "sun" : "moon"} />
 			</Button>
 		);
+		if (!admin && !telegram)
+			return <NotFoundPage ru={lang === "ru"} telegramOnly />;
+		if (!page)
+			return (
+				<NotFoundPage
+					ru={lang === "ru"}
+					onHome={admin || options.home ? home : undefined}
+				/>
+			);
 		if (!admin)
 			return (
 				<ShopShell
