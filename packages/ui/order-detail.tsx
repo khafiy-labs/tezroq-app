@@ -83,6 +83,10 @@ type OrderDetail = {
 		payable_minor?: string;
 		return_approved_minor?: string;
 		refund_due_minor?: string;
+		payment_deadline?: string | null;
+		retry_until?: string | null;
+		retry_blocked?: boolean;
+		retry_verified?: boolean;
 	};
 	returns?: {
 		id: string;
@@ -98,6 +102,7 @@ type OrderDetail = {
 	}[];
 	can_receive_returns?: boolean;
 	can_refund_returns?: boolean;
+	can_confirm_no_money?: boolean;
 	history?: { status: string; at: string }[] | null;
 	receipts?: {
 		id?: string;
@@ -130,27 +135,43 @@ function HoldDeadline({
 }) {
 	const [open, setOpen] = useState(false);
 	const [hours, setHours] = useState("24");
+	const [noMoney, setNoMoney] = useState(false);
 	const [reason, setReason] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState(false);
 	const sent = useRef({ body: "", key: "" });
-	if (!order.current_hold_expires_at || order.status !== "pending") return null;
-	const original = order.current_hold_expires_at;
+	const retry =
+		order.payment?.method === "transfer" &&
+		order.payment.status === "rejected" &&
+		!["cancelled", "completed"].includes(order.status);
+	if (!retry && (!order.current_hold_expires_at || order.status !== "pending"))
+		return null;
+	const original = retry
+		? (order.payment?.retry_until ??
+			order.payment?.payment_deadline ??
+			new Date().toISOString())
+		: order.current_hold_expires_at!;
+	const verified = !!order.payment?.retry_verified;
 	const number = Number(hours);
 	const valid =
 		Number.isSafeInteger(number) &&
 		number > 0 &&
 		number <= 8760 &&
-		!!reason.trim();
+		!!reason.trim() &&
+		(!retry || verified || (!!order.can_confirm_no_money && noMoney));
 	async function save() {
 		if (!valid) return;
 		const deadline = new Date(
-			new Date(original).getTime() + number * 3600000,
+			(retry
+				? Math.max(Date.now(), new Date(original).getTime())
+				: new Date(original).getTime()) +
+				number * 3600000,
 		).toISOString();
 		const body = JSON.stringify({
 			deadline,
 			reason: reason.trim(),
 			expected_version: order.version,
+			...(retry && !verified && noMoney ? { no_money_confirmed: true } : {}),
 		});
 		if (sent.current.body !== body)
 			sent.current = { body, key: crypto.randomUUID() };
@@ -175,7 +196,17 @@ function HoldDeadline({
 		}
 	}
 	return (
-		<Part title={ru ? "Срок резерва" : "Bron muddati"}>
+		<Part
+			title={
+				retry
+					? ru
+						? "Повторная отправка чека"
+						: "Chekni qayta yuborish"
+					: ru
+						? "Срок резерва"
+						: "Bron muddati"
+			}
+		>
 			<p className="m-0">
 				{new Date(original).toLocaleString(ru ? "ru-RU" : "uz-UZ", {
 					timeZone: order.hold_time_zone || "Asia/Tashkent",
@@ -186,10 +217,30 @@ function HoldDeadline({
 					minute: "2-digit",
 				})}
 			</p>
+			{retry && !verified && !order.can_confirm_no_money && (
+				<p className="m-0 type-small text-muted">
+					{ru
+						? "Кассир должен проверить поступление денег."
+						: "Kassir pul tushganini tekshirishi kerak."}
+				</p>
+			)}
 			{editable &&
+				(!retry || verified || order.can_confirm_no_money) &&
 				(!open ? (
-					<Button variant="secondary" onClick={() => setOpen(true)}>
-						{ru ? "Продлить" : "Uzaytirish"}
+					<Button
+						variant="secondary"
+						onClick={() => {
+							setHours(retry ? "1" : "24");
+							setOpen(true);
+						}}
+					>
+						{retry
+							? ru
+								? "Разрешить снова"
+								: "Yana imkon berish"
+							: ru
+								? "Продлить"
+								: "Uzaytirish"}
 					</Button>
 				) : (
 					<div className="grid gap-2">
@@ -213,6 +264,20 @@ function HoldDeadline({
 								onChange={(e) => setReason(e.target.value)}
 							/>
 						</label>
+						{retry && !verified && (
+							<label className="flex items-start gap-2 type-small">
+								<input
+									type="checkbox"
+									checked={noMoney}
+									onChange={(e) => setNoMoney(e.target.checked)}
+								/>
+								<span>
+									{ru
+										? "Я проверил, деньги по чеку не поступили."
+										: "Chek bo‘yicha pul tushmaganini tekshirdim."}
+								</span>
+							</label>
+						)}
 						{error && (
 							<p role="alert" className="m-0 text-danger">
 								{ru

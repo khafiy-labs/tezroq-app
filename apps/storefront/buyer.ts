@@ -401,6 +401,9 @@ export type OrderPayment = {
 	refund_due_minor?: string;
 	payment_deadline?: string | null;
 	payment_expired?: boolean;
+	retry_blocked?: boolean;
+	retry_until?: string | null;
+	retry_verified?: boolean;
 	instruction: string;
 	details: PaymentDetails | null;
 	attempt: PaymentAttempt | null;

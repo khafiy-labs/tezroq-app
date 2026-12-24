@@ -61,6 +61,8 @@ export async function payShop(
 		paid: "0",
 		paymentDeadline: undefined as string | undefined,
 		paymentExpired: false,
+		retryBlocked: false,
+		retryUntil: undefined as string | undefined,
 		attempt: null as null | Record<string, unknown>,
 		receipt: undefined as Buffer | undefined,
 	};
@@ -72,6 +74,8 @@ export async function payShop(
 		refunded_minor: "0",
 		payment_deadline: state.paymentDeadline,
 		payment_expired: state.paymentExpired,
+		retry_blocked: state.retryBlocked,
+		retry_until: state.retryUntil,
 	});
 	await page.route("**/*", async (route) => {
 		const request = route.request();

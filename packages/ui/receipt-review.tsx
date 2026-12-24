@@ -24,6 +24,8 @@ type Result = {
 	attempt_id: string;
 	status: "accepted" | "rejected";
 	stock_review: boolean;
+	retry_until?: string | null;
+	no_money_confirmed?: boolean;
 };
 const msg = (ru: boolean, uz: string, rus: string) => (ru ? rus : uz);
 
@@ -55,8 +57,12 @@ export function ReceiptQueue({ store, ru }: { store: string; ru: boolean }) {
 						)
 					: msg(
 							ru,
-							"Chek rad etildi. Xaridor yangisini yuborishi mumkin.",
-							"Чек отклонён. Покупатель может отправить новый.",
+							result.retry_until
+								? "Chek rad etildi. Qayta yuborish muddati berildi."
+								: "Chek rad etildi. Yangi yuborish faqat tushum tekshirilgach ochiladi.",
+							result.retry_until
+								? "Чек отклонён. Разрешена повторная отправка."
+								: "Чек отклонён. Повторная отправка после проверки поступления.",
 						),
 		);
 		await Promise.all([
@@ -146,6 +152,7 @@ function ReceiptRow({
 	const [decision, setDecision] = useState<"accepted" | "rejected">("accepted");
 	const [reference, setReference] = useState("");
 	const [reason, setReason] = useState("");
+	const [noMoney, setNoMoney] = useState(false);
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
 	const lock = useRef(false);
@@ -187,6 +194,9 @@ function ReceiptRow({
 					decision,
 					reference: decision === "accepted" ? reference.trim() : "",
 					reason: decision === "rejected" ? reason.trim() : "",
+					...(decision === "rejected" && noMoney
+						? { no_money_confirmed: true }
+						: {}),
 				}),
 			});
 			await done(result);
@@ -367,6 +377,23 @@ function ReceiptRow({
 								disabled={busy}
 								required
 							/>
+						</label>
+					)}
+					{decision === "rejected" && (
+						<label className="flex items-start gap-2 type-small">
+							<input
+								type="checkbox"
+								checked={noMoney}
+								onChange={(e) => setNoMoney(e.target.checked)}
+								disabled={busy}
+							/>
+							<span>
+								{msg(
+									ru,
+									"Bank hisobida ushbu chek bo‘yicha pul tushmaganini tekshirdim. Shunda birinchi qayta yuborish uchun vaqt beriladi.",
+									"Я проверил, что деньги по этому чеку не поступили. Тогда будет разрешена первая повторная отправка.",
+								)}
+							</span>
 						</label>
 					)}
 					{error && (

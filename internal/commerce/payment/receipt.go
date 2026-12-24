@@ -51,7 +51,7 @@ func (t Target) Receipt(ctx context.Context, tx pgx.Tx, hash []byte) (Attempt, b
 	switch {
 	case err != nil:
 		return a, false, err
-	case f.transferExpired():
+	case f.transferExpired() || f.retryBlocked():
 		return a, false, ErrAttempt
 	case f.closed():
 		return a, false, ErrClosed

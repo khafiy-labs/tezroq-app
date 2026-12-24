@@ -414,3 +414,38 @@ test("proof review deadline never asks for a second payment", async ({
 	await expect(send(page)).toHaveCount(0);
 	expect(state.receipts).toHaveLength(1);
 });
+
+test("a rejected receipt waits for verified retry permission", async ({
+	page,
+}) => {
+	await page.clock.setFixedTime(new Date("2026-12-24T10:00:00Z"));
+	const state = await payShop(page);
+	await openPayment(page);
+	await choose(page);
+	await send(page).click();
+	await expect(
+		page.getByRole("heading", { name: "To‘lov tekshirilmoqda" }),
+	).toBeVisible();
+	state.status = "rejected";
+	state.retryBlocked = true;
+	state.attempt = {
+		...state.attempt,
+		status: "rejected",
+		reason: "Bankni tekshirish kerak",
+	};
+	await page.reload();
+	await expect(page.getByText(/Bankni tekshirish kerak/)).toBeVisible();
+	await expect(page.getByText(/Do‘kon tushumni tekshirib/)).toBeVisible();
+	await expect(send(page)).toHaveCount(0);
+	state.retryBlocked = false;
+	state.retryUntil = "2026-12-24T11:00:00Z";
+	await page.reload();
+	await expect(page.getByText("Chekni qayta yuborish uchun")).toBeVisible();
+	await expect(page.getByText("60:00", { exact: true })).toBeVisible();
+	await choose(page);
+	await send(page).click();
+	await expect(
+		page.getByRole("heading", { name: "To‘lov tekshirilmoqda" }),
+	).toBeVisible();
+	expect(state.receipts).toHaveLength(2);
+});

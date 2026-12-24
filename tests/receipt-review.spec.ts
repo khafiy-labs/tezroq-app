@@ -68,6 +68,12 @@ for (const width of [360, 1440])
 						attempt_id: id,
 						status: rejected ? "rejected" : "accepted",
 						stock_review: !rejected,
+						...(rejected
+							? {
+									retry_until: "2026-12-25T01:00:00Z",
+									no_money_confirmed: true,
+								}
+							: {}),
 					},
 				});
 			}
@@ -98,12 +104,20 @@ for (const width of [360, 1440])
 				page.getByRole("button", { name: "Chekni rad etish" }),
 			).toBeDisabled();
 			await page.getByLabel("Rad etish sababi").fill("Summa mos emas");
+			await page
+				.getByLabel(/Bank hisobida ushbu chek bo‘yicha pul tushmaganini/)
+				.check();
 			await page.getByRole("button", { name: "Chekni rad etish" }).click();
 			await expect(
 				page.getByRole("status").filter({ hasText: "Chek rad etildi" }),
 			).toBeVisible();
 			expect(writes).toEqual([
-				{ decision: "rejected", reference: "", reason: "Summa mos emas" },
+				{
+					decision: "rejected",
+					reference: "",
+					reason: "Summa mos emas",
+					no_money_confirmed: true,
+				},
 			]);
 		} else {
 			await page

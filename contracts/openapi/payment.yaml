@@ -75,7 +75,7 @@ paths:
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/payment-receipts/{id}/review:
     post:
-      description: finance.record. Accept a bank-verified exact amount using the unique bank transaction reference, or reject with a reason. Repeating the same decision returns the original result; different decision, changed amount or duplicate accepted image/reference returns 409. An expired stock hold is flagged for review, not silently prepared. The order state machine is separate.
+      description: finance.record. Accept a bank-verified exact amount using the unique bank transaction reference, or reject with a reason. Only explicit verification of no incoming funds can grant the first one-hour retry. Repeating the same decision returns the original result; different decision, changed amount or duplicate accepted image/reference returns 409. An expired stock hold is flagged for review, not silently prepared. The order state machine is separate.
       parameters:
         - {$ref: '#/components/parameters/Store'}
         - {$ref: '#/components/parameters/ID'}
@@ -90,6 +90,7 @@ paths:
               required: [decision]
               properties:
                 decision: {type: string, enum: [accepted, rejected]}
+                no_money_confirmed: {type: boolean, description: Rejected only; operator verified no bank credit for this proof}
                 reference: {type: string, maxLength: 128, description: Required for accepted}
                 reason: {type: string, maxLength: 500, description: Required for rejected}
       responses:
@@ -105,6 +106,8 @@ paths:
                   status: {type: string, enum: [accepted, rejected]}
                   payment_id: {type: string, format: uuid}
                   stock_review: {type: boolean}
+                  retry_until: {type: [string, 'null'], format: date-time}
+                  no_money_confirmed: {type: boolean}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/orders/{id}/payments:
     post:
