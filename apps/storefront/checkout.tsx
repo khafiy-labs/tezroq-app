@@ -3,6 +3,7 @@ import { BottomBar } from "@tezroq/ui/shop-shell";
 import { Action } from "@tezroq/ui/storefront";
 import { type ReactNode, useRef, useState } from "react";
 import { canOrder, type Shop } from "./buyer";
+import { validPhone } from "./phone";
 import { bindPin, DeliveryPin } from "./point";
 import {
 	confirmed,
@@ -24,14 +25,6 @@ import {
 	panel,
 	total,
 } from "./purchase";
-
-/** Same rule as NormalizePhone on the server: nine local digits or an international number. */
-function validPhone(text: string) {
-	const digits = text.trim().replace(/[\s()-]/g, "");
-	if (/^(\+|00)?998/.test(digits) && !/^\d{9}$/.test(digits))
-		return /^(\+|00)?998\d{9}$/.test(digits);
-	return /^(\d{9}|(\+|00)[1-9]\d{6,14})$/.test(digits);
-}
 
 /** The store can close delivery after the buyer selects it. */
 export const delivers = (form: Form, store?: Shop) =>
@@ -107,7 +100,7 @@ export function Checkout({ basket, slug, ru, go, store }: Props) {
 					className={control + " h-13"}
 					value={form[key]}
 					onChange={(e) => change({ [key]: e.target.value })}
-					onBlur={key === "address" ? () => basket.setForm(bindPin) : undefined}
+					onBlur={() => basket.setForm(bindPin)}
 				/>
 				{bad &&
 					error(

@@ -751,6 +751,82 @@ test("the point of a saved recipient never goes to another phone", async ({
 	});
 });
 
+test("a point confirmed on the map for one recipient never goes to another", async ({
+	page,
+}) => {
+	const state = await shop(
+		page,
+		{ version: "8.0" },
+		{
+			saved: true,
+			recipients: [
+				{
+					name: "Ona",
+					phone: "+998901115566",
+					address: "Vodiy 7",
+					zone: "Markaz",
+					location: { ...home, source: "manual" },
+				},
+			],
+		},
+	);
+	await checkout(page, "");
+	await page.getByText("Boshqa odam qabul qiladi").click();
+	await button(page, "Ona, +998901115566").click();
+	await openMap(page, "Nuqtani o‘zgartirish");
+	await drag(page, 60, 0);
+	await confirm(page).click();
+	await expect(marked(page)).toBeVisible();
+	await page.getByLabel("Telefon").last().fill("907778899");
+	await expect(page.getByText("Qabul qiluvchi o‘zgardi.")).toBeVisible();
+	await expect(marked(page)).toHaveCount(0);
+	await order(page);
+	expect(state.orders[0].delivery).toEqual({
+		address: "Vodiy 7",
+		zone: "Markaz",
+	});
+});
+
+test("a point before the recipient belongs to the recipient that comes next", async ({
+	page,
+}) => {
+	const state = await shop(page, {
+		version: "8.0",
+		gps: { ...here, accuracy: 9 },
+	});
+	await checkout(page, "");
+	await page.getByText("Boshqa odam qabul qiladi").click();
+	await address(page).fill("Vodiy 7");
+	await openMap(page);
+	await locate(page).click();
+	await confirm(page).click();
+	const name = page.getByLabel("Qabul qiluvchining ismi");
+	const phone = page.getByLabel("Telefon").last();
+	const changed = page.getByText("Qabul qiluvchi o‘zgardi.");
+	await name.fill("Ona");
+	// A phone that is not complete yet is nobody.
+	await phone.fill("90 111");
+	await phone.blur();
+	await phone.fill("90 111 55 66");
+	await phone.blur();
+	await expect(marked(page)).toBeVisible();
+	// The same number in another format is the same person.
+	await phone.fill("+998901115566");
+	await expect(marked(page)).toBeVisible();
+	await name.fill("Xola");
+	await expect(changed).toBeVisible();
+	await expect(marked(page)).toHaveCount(0);
+	await openMap(page, "Xaritada tekshirish");
+	await locate(page).click();
+	await confirm(page).click();
+	await expect(changed).toHaveCount(0);
+	await order(page);
+	expect(state.orders[0]).toMatchObject({
+		recipient: { name: "Xola" },
+		delivery: { address: "Vodiy 7", location: { confirmed: true } },
+	});
+});
+
 test("the development server gives only valid parts of the map file", async () => {
 	const root = mkdtempSync(join(tmpdir(), "map-"));
 	const file = join(root, "uzbekistan.pmtiles");

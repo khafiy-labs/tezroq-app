@@ -2,7 +2,7 @@ import { confirmedPin, type Pin, useMap } from "@tezroq/ui/geo";
 import { MapPicker } from "@tezroq/ui/map-picker";
 import { Action } from "@tezroq/ui/storefront";
 import { useState } from "react";
-import { samePerson } from "./phone";
+import { samePerson, validPhone } from "./phone";
 import type { Place, Profile } from "./profile";
 import type { Form } from "./purchase";
 
@@ -13,7 +13,7 @@ import type { Form } from "./purchase";
 export type AddressPin = Pin & {
 	address: string;
 	zone: string;
-	/** The saved recipient that the point came from. It is never the point of somebody else. */
+	/** The other recipient that the point was confirmed for. Absent while the buyer has not typed both fields. */
 	person?: { name: string; phone: string };
 };
 /** The other person in the form. */
@@ -21,10 +21,14 @@ export const recipientOf = (form: Form) => ({
 	name: form.recipient,
 	phone: form.recipientPhone,
 });
+const knownRecipient = (form: Form) =>
+	form.other && form.recipient.trim() && validPhone(form.recipientPhone)
+		? recipientOf(form)
+		: undefined;
 const samePin = ({ person }: AddressPin, form: Form) =>
 	!person || (form.other && samePerson(person, recipientOf(form)));
 
-/** False when the buyer changed the address or the saved recipient after the point. More details at the end are fine. */
+/** False when the buyer changed the address or the recipient after the point. More details at the end are fine. */
 export function pinFits(form: Form) {
 	const { pin } = form;
 	if (!pin || !samePin(pin, form)) return false;
@@ -37,16 +41,17 @@ export function pinFits(form: Form) {
 		(!pin.zone || pin.zone === form.zone)
 	);
 }
-/** Ties the point to the address that the buyer typed after it. */
+/** Ties the point to the address and the recipient that the buyer typed after it. */
 export function bindPin(form: Form): Form {
 	const { pin } = form;
-	if (!pin || (pin.address && pin.zone)) return form;
+	if (!pin) return form;
 	return {
 		...form,
 		pin: {
 			...pin,
 			address: pin.address || form.address.trim(),
 			zone: pin.zone || form.zone,
+			person: pin.person ?? knownRecipient(form),
 		},
 	};
 }
@@ -80,9 +85,14 @@ export function DeliveryPin({
 	)?.location;
 	const { pin } = form;
 	const fits = pinFits(form);
-	const pick = (next: Pin, person?: AddressPin["person"]) =>
+	const pick = (next: Pin) =>
 		onChange({
-			pin: { ...next, address: form.address.trim(), zone: form.zone, person },
+			pin: {
+				...next,
+				address: form.address.trim(),
+				zone: form.zone,
+				person: knownRecipient(form),
+			},
 		});
 	if (!map && !pin && !saved) return null;
 	return (
@@ -118,9 +128,7 @@ export function DeliveryPin({
 			{!fits && saved && (
 				<Action
 					className="bg-panel-sunken text-ink"
-					onClick={() =>
-						pick(saved, form.other ? recipientOf(form) : undefined)
-					}
+					onClick={() => pick(saved)}
 				>
 					{ru
 						? "Использовать сохранённую точку"
