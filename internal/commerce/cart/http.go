@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/json"
 	"errors"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"io"
 	"net/http"
@@ -93,6 +91,9 @@ func Register(router chi.Router, h store.Handler) {
 				switch route {
 				case "GET orders", "GET orders/{id}":
 					out, err := svc.readOrders(r, tx, m, id)
+					if item, ok := out.(result); ok && err == nil {
+						signLines(item, func(media string) string { return h.Preview(ctx, s.OrganizationID, s.StoreID, media) })
+					}
 					return out, failure(r, 0, err)
 				case "PATCH orders/{id}/address":
 					var b struct {
@@ -320,42 +321,12 @@ func paidTotal(ctx context.Context, t pgx.Tx, id string) (int64, error) {
 	return paid, err
 }
 
-//go:embed orders.sql
-var orderListSQL string
-
 func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id string) (any, error) {
 	if !m.Allows(access.OrderRead) {
 		return nil, ErrForbidden
 	}
 	if id == "" {
-		var cursor pgtype.UUID
-		if raw := r.URL.Query().Get("cursor"); raw != "" && cursor.Scan(raw) != nil {
-			return nil, ErrScope
-		}
-		args := []any{s.Scope.OrganizationID, s.Scope.StoreID}
-		filter := ""
-		switch m.Permissions[access.OrderRead] {
-		case access.ScopeStore:
-		case access.ScopeBranch:
-			filter = " AND o.branch_id=ANY($3::uuid[])"
-			args = append(args, m.BranchList())
-		case access.ScopeAssigned:
-			filter = " AND h.assignee=$3"
-			args = append(args, m.UserID)
-		default:
-			return nil, ErrForbidden
-		}
-		data, err := page(r, t, orderListSQL+filter, "o.id", args...)
-		if err != nil {
-			return nil, err
-		}
-		out := data.(result)
-		items := out["items"].([]map[string]any)
-		for _, item := range items {
-			item["order_id"] = item["id"]
-			delete(item, "id")
-		}
-		return result{"orders": items, "next_cursor": out["next_cursor"]}, nil
+		return s.orderList(r, t, m)
 	}
 	ctx := r.Context()
 	rows, err := t.Query(ctx, `SELECT o.id,o.branch_id,o.status,o.currency,o.total::text,h.version,coalesce(h.assignee::text,''),coalesce(h.address,''),o.delivery_minor::text,o.required_advance::text,o.contact,coalesce(o.recipient_name,''),coalesce(o.recipient_phone,''),coalesce(o.buyer_comment,'')
@@ -393,9 +364,6 @@ func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id strin
 		return nil, err
 	}
 	item["paid_minor"] = strconv.FormatInt(paid, 10)
-	var lines json.RawMessage
-	err = t.QueryRow(ctx, `SELECT coalesce(json_agg(json_build_object('name',name,'sku',sku,'quantity',quantity::text,'unit',unit,'unit_price',unit_price::text) ORDER BY line_no),'[]') FROM tezroq.order_items WHERE order_id=$1`, id).Scan(&lines)
-	item["lines"] = lines
 	item["address"] = address
-	return item, err
+	return item, s.orderDetails(ctx, t, m, id, item)
 }

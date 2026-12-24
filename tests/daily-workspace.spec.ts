@@ -1,0 +1,485 @@
+import { readFile } from "node:fs/promises";
+import { expect, type Page, test } from "@playwright/test";
+
+const origin = "https://admin.test";
+const id = (n: number) =>
+	`019fcf2b-6666-7000-8000-${String(n).padStart(12, "0")}`;
+const picture =
+	"data:image/svg+xml," +
+	encodeURIComponent(
+		'<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="#c96"/></svg>',
+	);
+const at = (day: number, hour = 9) =>
+	new Date(Date.UTC(2026, 11, day, hour)).toISOString();
+const order = (n: number, status: string, payment: string) => ({
+	order_id: id(n),
+	currency: "UZS",
+	total_minor: String(24_500_000 * n),
+	status,
+	version: 2,
+	created_at: at(24 - n),
+	delivery: n === 1,
+	customer_name: ["", "Dilnoza Karimova", "Jasur Aliyev", "Malika"][n],
+	item_name: "Atlas ko‘ylak",
+	item_count: n,
+	payment: { status: payment },
+});
+const orders = [
+	order(1, "pending", "pending_review"),
+	order(2, "ready", "paid"),
+	order(3, "completed", "paid"),
+];
+const variant = (n: number, color: string, free: string) => ({
+	product_id: id(50),
+	variant_id: id(60 + n),
+	product_name: "Atlas ko‘ylak",
+	sku: `ATL-${n}`,
+	combination: ["Rang", color, "O‘lcham", "M"],
+	unit: "dona",
+	image_url: picture,
+	on_hand: "5.000000",
+	reserved: "2.000000",
+	available: free,
+});
+const trend = Array.from({ length: 60 }, (_, i) => ({
+	day: new Date(Date.UTC(2026, 9, 26 + i)).toISOString().slice(0, 10),
+	sales_minor: "100000",
+	receipts_minor: "50000",
+	orders: 1,
+}));
+const answers: Record<string, (params: URLSearchParams) => unknown> = {
+	"/dashboard": () => ({
+		items: [
+			{
+				Kind: "tasks",
+				ID: id(1),
+				OrderID: id(1),
+				Value: "pending",
+				Day: 0,
+				Total: "24500000",
+				Created: at(23),
+				Customer: "Dilnoza Karimova",
+			},
+			{
+				Kind: "low",
+				ID: id(61),
+				ProductID: id(50),
+				Name: "Atlas ko‘ylak",
+				Value: "1.000000",
+				Unit: "dona",
+				Warehouse: "Asosiy ombor",
+				Day: 0,
+			},
+			{ Kind: "handover", ID: id(2), OrderID: id(2), Value: "700000", Day: 0 },
+		],
+		trend,
+		orders: true,
+		finance: true,
+		stock: true,
+		currency: "UZS",
+		actions: { "order.update": "1", "catalog.read": "1" },
+	}),
+	"/orders": (params) => {
+		const found = orders.filter(
+			(row) =>
+				(!params.get("status") || row.status === params.get("status")) &&
+				row.customer_name
+					.toLowerCase()
+					.includes((params.get("q") ?? "").toLowerCase()),
+		);
+		return {
+			orders: found,
+			next_cursor: null,
+			counts: { pending: 1, ready: 1, completed: 1 },
+		};
+	},
+	[`/orders/${id(1)}`]: () => ({
+		...orders[0],
+		paid_minor: "0",
+		payment: { status: "unpaid", method: "cash" },
+		contact: "+998901112233",
+		address: "Toshkent, Chilonzor 5",
+		lines: [
+			{
+				sku: "ATL-1",
+				name: "Atlas ko‘ylak",
+				quantity: "2.000000",
+				unit: "dona",
+				total_minor: "24500000",
+				product_id: id(50),
+				options: ["Qizil", "M"],
+				image_url: picture,
+			},
+		],
+		history: [
+			{ status: "draft", at: at(22) },
+			{ status: "pending", at: at(23) },
+		],
+		receipts: [{ method: "cash", amount_minor: "100000", at: at(23) }],
+	}),
+	"/inventory/warehouses": () => ({
+		items: [{ id: id(70), name: "Asosiy", branch_name: "Markaz" }],
+	}),
+	"/inventory": (params) => ({
+		items:
+			params.get("stock") === "out"
+				? [variant(2, "Ko‘k", "0.000000")]
+				: [
+						variant(1, "Qizil", "3.000000"),
+						variant(2, "Ko‘k", "0.000000"),
+						{
+							...variant(3, "Oq", "9.000000"),
+							product_id: id(51),
+							product_name: "Ro‘mol",
+						},
+					],
+	}),
+	"/inventory/reservations": () => ({
+		items: [
+			{
+				...variant(1, "Qizil", "3.000000"),
+				id: id(80),
+				quantity: "2.000000",
+				order_id: id(1),
+				order_status: "pending",
+				status: "active",
+				expires_at: at(25),
+			},
+		],
+	}),
+	"/customers": () => ({
+		items: [
+			{
+				id: id(90),
+				display_name: "Dilnoza Karimova",
+				orders_count: 4,
+				last_order_at: at(23),
+			},
+		],
+	}),
+	"/deliveries": () => ({
+		items: [
+			{
+				id: id(1),
+				order_id: id(1),
+				status: "ready",
+				address: "Toshkent, Chilonzor 5",
+				courier: "Bobur",
+				created_at: at(23),
+			},
+		],
+	}),
+	"/journal": (params) => ({
+		items: [
+			["receipt", "cash", "advance", id(1), null],
+			["expense", "expense", "cash", null, "Ijara"],
+			["refund", "returns", "cash", id(2), "Qaytardi"],
+			["handover", "receivable", "sales", id(2), null],
+		]
+			.filter(
+				([kind]) =>
+					!params.get("kind") ||
+					params.get("kind")?.split(",").includes(String(kind)),
+			)
+			.map(([kind, debit, credit, order_id, reason], i) => ({
+				source_id: id(100 + i),
+				kind,
+				debit,
+				credit,
+				order_id,
+				reason,
+				created_at: at(23, i),
+				currency: "UZS",
+				amount_minor: String((i + 1) * 100_000),
+			})),
+	}),
+	"/reports/sales/range": () => ({
+		currency: "UZS",
+		sales_minor: "1234567",
+		receipts_minor: "500000",
+		refunds_minor: "0",
+		expenses_minor: "20050",
+		days: trend.slice(-7).map(({ day, sales_minor, receipts_minor }) => ({
+			day,
+			sales_minor,
+			receipts_minor,
+			refunds_minor: "0",
+			expenses_minor: "0",
+		})),
+		customers: [
+			{ id: id(90), name: "Dilnoza", orders: 2, sales_minor: "700000" },
+		],
+	}),
+	"/products": (params) => ({
+		items: params.get("status")
+			? []
+			: [
+					{
+						id: id(50),
+						name: "Atlas ko‘ylak uzun nomli bahorgi to‘plam",
+						status: "published",
+						category_id: id(40),
+						unit: "dona",
+						price: { amount_minor: "24500000", currency: "UZS" },
+						image_url: picture,
+						sku: "ATL-1",
+						variant_count: 2,
+						available: "3.000000",
+					},
+				],
+	}),
+	"/categories": () => ({ items: [{ id: id(40), name: "Ko‘ylaklar" }] }),
+};
+const permissions = [
+	"order.read",
+	"order.update",
+	"catalog.read",
+	"catalog.write",
+	"inventory.read",
+	"inventory.adjust",
+	"customer.read",
+	"delivery.read",
+	"finance.read",
+	"report.read",
+	"report.export",
+];
+async function open(page: Page, path: string, width = 1440) {
+	const asked: string[] = [];
+	await page.clock.setFixedTime(at(24));
+	await page.route("**/*", (route) => {
+		const { pathname, hostname, searchParams, search } = new URL(
+			route.request().url(),
+		);
+		if (hostname !== "admin.test") return route.abort();
+		if (!pathname.startsWith("/api/"))
+			return route.fulfill({
+				path:
+					"apps/admin/dist" +
+					(pathname.startsWith("/assets/") ? pathname : "/index.html"),
+			});
+		if (pathname === "/api/v1/stores")
+			return route.fulfill({
+				json: {
+					stores: [
+						{
+							store_id: "shop",
+							organization_id: "org",
+							name: "Test",
+							active: true,
+							role: "owner",
+							permissions,
+						},
+					],
+				},
+			});
+		const key = pathname.replace("/api/v1/stores/shop", "");
+		asked.push(key + search);
+		const answer = answers[key];
+		if (answer) return route.fulfill({ json: answer(searchParams) });
+		return route.fulfill({
+			json: { items: [], capabilities: {}, layers: {}, members: [] },
+		});
+	});
+	await page.setViewportSize({ width, height: 900 });
+	await page.goto(origin + path);
+	return asked;
+}
+
+test("an order shows who, when, the payment and the next step", async ({
+	page,
+}) => {
+	const asked = await open(page, "/orders");
+	const row = page.getByRole("row").filter({ hasText: "#00000001" });
+	await expect(row).toContainText("Dilnoza Karimova");
+	await expect(row).toContainText("23.12.2026");
+	await expect(row).toContainText("Chek tekshiruvda");
+	await expect(row).toContainText("Tasdiqlash");
+	// One filter holds the statuses with their counts.
+	await expect(
+		page.getByRole("group", { name: "Buyurtma filtri" }),
+	).toHaveCount(1);
+	await expect(page.getByRole("main").getByRole("combobox")).toHaveCount(0);
+	await page.getByRole("button", { name: /^Tayyor/ }).click();
+	await expect(page.getByRole("row")).toHaveCount(2);
+	await page.getByRole("searchbox").fill("yo‘q odam");
+	await expect(page.getByText("Natija topilmadi")).toBeVisible();
+	expect(
+		asked.some((path) => path.startsWith("/orders?status=ready&q=yo")),
+	).toBe(true);
+	await page.getByRole("button", { name: "Filtrni tozalash" }).click();
+	await expect(page.getByRole("row")).toHaveCount(4);
+});
+
+test("the order window shows products, payments, history and one main action", async ({
+	page,
+}) => {
+	await open(page, "/orders");
+	await page.getByRole("button", { name: "#00000001", exact: true }).click();
+	const drawer = page.getByRole("dialog");
+	await expect(drawer.locator("li img")).toBeVisible();
+	await expect(drawer).toContainText("Qizil M · ATL-1");
+	await expect(drawer).toContainText("2 dona");
+	await expect(drawer).toContainText("Holatlar tarixi");
+	await expect(drawer).toContainText("Toshkent, Chilonzor 5");
+	await expect(drawer).not.toContainText(id(1));
+	await expect(
+		drawer.getByRole("button", { name: "Tasdiqlash", exact: true }),
+	).toBeInViewport();
+	expect((await drawer.boundingBox())?.width).toBeGreaterThan(600);
+});
+
+test("the product filters go to the server", async ({ page }) => {
+	const asked = await open(page, "/products");
+	const row = page.getByRole("row").filter({ hasText: "Atlas" });
+	await expect(row.locator("img")).toBeVisible();
+	await expect(row).toContainText("ATL-1 · 2 ta variant");
+	await expect(row).toContainText("3 dona");
+	await expect(row).toContainText("Ko‘ylaklar");
+	await page.getByLabel("Barcha kategoriyalar").selectOption("Ko‘ylaklar");
+	await page.getByLabel("Har qanday qoldiq").selectOption("low");
+	await page.getByRole("searchbox").fill("atl");
+	await expect
+		.poll(() => asked.at(-1))
+		.toBe(`/products?q=atl&category_id=${id(40)}&stock=low`);
+	await page.getByLabel("Barcha holatlar").selectOption("draft");
+	await expect(page.getByText("Natija topilmadi")).toBeVisible();
+	await page.getByRole("button", { name: "Filtrni tozalash" }).click();
+	await expect(row).toBeVisible();
+});
+
+test("a reservation names the product and opens the order", async ({
+	page,
+}) => {
+	await open(page, "/reservations");
+	const row = page.getByRole("row").filter({ hasText: "Atlas" });
+	await expect(row.locator("img")).toBeVisible();
+	await expect(row).toContainText("Qizil M");
+	await expect(row).toContainText("2 dona");
+	await expect(row).not.toContainText("2.000000");
+	await row.getByRole("button", { name: "#00000001" }).click();
+	await expect(page.getByRole("dialog")).toContainText("Holatlar tarixi");
+});
+
+test("the main page has periods, urgent orders and low stock", async ({
+	page,
+}) => {
+	await open(page, "/");
+	const main = page.getByRole("main");
+	await expect(
+		main.getByRole("heading", { name: /E’tibor talab qiladi/ }),
+	).toBeInViewport();
+	await expect(
+		main.getByRole("heading", { name: /Kam qoldiq/ }),
+	).toBeInViewport();
+	await expect(main).toContainText("Asosiy ombor");
+	const sales = main.getByRole("button", { name: /Savdo/ });
+	await expect(sales).toContainText("7 000");
+	await main.getByRole("button", { name: "30 kun" }).click();
+	await expect(sales).toContainText("30 000");
+	await main.getByRole("button", { name: "7 kun" }).click();
+	await expect(sales).toContainText("Oldingi 7 kun");
+	await expect(main.getByRole("img", { name: /Savdo/ })).toBeVisible();
+});
+
+test("the stock groups variants and filters what ran out", async ({ page }) => {
+	const asked = await open(page, "/inventory");
+	const group = page.getByRole("rowheader").filter({ hasText: "Atlas" });
+	await expect(group).toContainText("2 ta variant");
+	await expect(page.getByRole("rowheader")).toHaveCount(1);
+	await expect(
+		page.getByRole("columnheader", { name: "Sotuvga mavjud" }),
+	).toBeVisible();
+	await page.getByRole("button", { name: "Tugagan" }).click();
+	await expect(page.getByText("Qizil M")).toHaveCount(0);
+	expect(asked.at(-1)).toContain("stock=out");
+});
+
+test("customers and deliveries show facts instead of IDs", async ({ page }) => {
+	await open(page, "/customers");
+	const customer = page.getByRole("row").filter({ hasText: "Dilnoza" });
+	await expect(customer).toContainText("4");
+	await expect(customer).toContainText("23.12.2026");
+	await expect(customer).not.toContainText(id(90));
+	await page.goto(origin + "/delivery");
+	const delivery = page.getByRole("row").filter({ hasText: "#00000001" });
+	await expect(delivery).toContainText("Toshkent, Chilonzor 5");
+	await expect(delivery).toContainText("Bobur");
+	await expect(delivery).toContainText("Tayyor");
+});
+
+test("the journal is simple until the accounting view is on", async ({
+	page,
+}) => {
+	const asked = await open(page, "/transactions");
+	await expect(page.getByRole("row")).toHaveCount(4);
+	await expect(page.getByText("Kredit")).toHaveCount(0);
+	await expect(
+		page.getByRole("row").filter({ hasText: "Ijara" }),
+	).toContainText("−2 000");
+	await page.getByRole("button", { name: "Kirim", exact: true }).click();
+	await expect(page.getByRole("row")).toHaveCount(2);
+	expect(asked.at(-1)).toBe("/journal?order=desc&kind=receipt");
+	await page.getByRole("button", { name: "Buxgalteriya" }).click();
+	await expect(
+		page.getByRole("columnheader", { name: "Kredit" }),
+	).toBeVisible();
+	await expect(page.getByRole("row")).toHaveCount(5);
+	await page.reload();
+	await expect(
+		page.getByRole("columnheader", { name: "Kredit" }),
+	).toBeVisible();
+});
+
+test("a report has a period, a chart and a file", async ({ page }) => {
+	const asked = await open(page, "/reports");
+	await expect(page.getByRole("img", { name: /Savdo/ })).toBeVisible();
+	expect(asked).toContain("/reports/sales/range?from=2026-12-18&to=2026-12-24");
+	await expect(page.getByText("18-dek").first()).toBeVisible();
+	const waiting = page.waitForEvent("download");
+	await page.getByRole("button", { name: "CSV" }).click();
+	const file = await waiting;
+	expect(file.suggestedFilename()).toBe("hisobot-2026-12-18_2026-12-24.csv");
+	const text = await readFile(await file.path(), "utf8");
+	expect(text.trim().split("\r\n")).toHaveLength(9);
+	expect(text).toContain('"Jami","12345.67","5000.00","0.00","200.50"');
+	await page.getByRole("button", { name: "Davr", exact: true }).click();
+	await page.getByLabel("Dan").fill("2026-01-01");
+	await expect(page.getByRole("alert")).toContainText("92");
+	await page.getByLabel("Dan").fill("2026-12-01");
+	await expect
+		.poll(() => asked.at(-1))
+		.toBe("/reports/sales/range?from=2026-12-01&to=2026-12-24");
+});
+
+for (const width of [360, 390, 1440])
+	test(`the daily pages fit ${width}`, async ({ page }, info) => {
+		await open(page, "/", width);
+		for (const [path, text] of [
+			["", "Asosiy ombor"],
+			["orders", "Dilnoza"],
+			["products", "Atlas"],
+			["inventory", "Atlas"],
+			["reservations", "Atlas"],
+			["customers", "Dilnoza"],
+			["delivery", "Bobur"],
+			["transactions", "Ijara"],
+			["reports", "Dilnoza"],
+		]) {
+			await page.goto(origin + "/" + path);
+			await expect(
+				page.getByRole("main").getByText(text).first(),
+			).toBeVisible();
+			expect(
+				await page.evaluate(() => document.documentElement.scrollWidth),
+				path,
+			).toBe(width);
+			await page.screenshot({
+				path: info.outputPath(`${path || "home"}.png`),
+				fullPage: true,
+			});
+		}
+		await page.goto(origin + "/orders");
+		await page.getByRole("button", { name: "#00000001", exact: true }).click();
+		await expect(page.getByText("Holatlar tarixi")).toBeVisible();
+		await page.screenshot({ path: info.outputPath("order.png") });
+	});

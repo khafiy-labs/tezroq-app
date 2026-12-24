@@ -23,7 +23,7 @@ export function Navigation({
 	function item(key: string) {
 		const to = key === "home" ? "/" : "/" + key;
 		const classes = cn(
-			"group flex min-w-0 items-center justify-center gap-2 rounded-sm type-small font-medium text-muted no-underline hover:bg-panel-sunken hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-link aria-[current=page]:font-semibold max-md:min-h-(--size-nav-bottom) max-md:aria-[current=page]:bg-transparent md:min-h-9 md:flex-row md:justify-start md:gap-2.5 md:px-2.5 md:py-1.5 md:text-start",
+			"group flex min-w-0 items-center justify-center gap-2 rounded-sm max-md:flex-col max-md:gap-0.5 max-md:py-1.5 type-small font-medium text-muted no-underline hover:bg-panel-sunken hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-link aria-[current=page]:font-semibold max-md:min-h-(--size-nav-bottom) max-md:aria-[current=page]:bg-transparent md:min-h-9 md:flex-row md:justify-start md:gap-2.5 md:px-2.5 md:py-1.5 md:text-start",
 			// Its other tabs have no link here.
 			((key === "settings" && settingsPages.includes(path.slice(1))) ||
 				(key === "products" && productPages.includes(path.slice(1)))) &&
@@ -38,7 +38,7 @@ export function Navigation({
 			<>
 				<span
 					className={cn(
-						"max-md:grid max-md:size-(--size-tap) max-md:place-items-center max-md:rounded-full",
+						"max-md:grid max-md:h-8 max-md:w-12 max-md:place-items-center max-md:rounded-full",
 						key === "create"
 							? "max-md:bg-accent max-md:text-on-accent max-md:group-aria-[current=page]:ring-4 max-md:group-aria-[current=page]:ring-accent-soft"
 							: "max-md:group-aria-[current=page]:bg-accent-soft",
@@ -49,7 +49,12 @@ export function Navigation({
 						className="size-[18px] shrink-0 group-aria-[current=page]:stroke-[2.2] max-md:size-6"
 					/>
 				</span>
-				<span className={cn("max-md:sr-only", compact && "md:sr-only")}>
+				<span
+					className={cn(
+						"max-md:max-w-full max-md:truncate max-md:text-[11px]/4",
+						compact && "md:sr-only",
+					)}
+				>
 					{t[key]}
 				</span>
 			</>

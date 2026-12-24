@@ -12,7 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -201,9 +201,7 @@ func checkCheckout(t *testing.T, dsn string) {
 		_, err = tx.Exec(ctx, "ANALYZE tezroq.orders; ANALYZE tezroq.order_history; SET LOCAL ROLE tezroq_api")
 		must(err)
 		must(store.Scope(ctx, tx, seedMulti, seedAtlas, seedChil))
-		sql, err := os.ReadFile("../internal/commerce/cart/orders.sql")
-		must(err)
-		rows, err := tx.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+string(sql)+" ORDER BY o.id LIMIT 26", seedAtlas, seedChil)
+		rows, err := tx.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+cart.OrderListSQL, seedAtlas, seedChil, true, nil, "", "", "", nil, 26)
 		must(err)
 		plan, err := pgx.CollectRows(rows, pgx.RowTo[string])
 		must(err)
@@ -996,6 +994,49 @@ func checkCheckout(t *testing.T, dsn string) {
 		check("GET", profile, "", 200)
 		check("GET", profile+"/orders", "", 200)
 		check("GET", "customers?q=fixture", "", 200)
+		read := func(path string) map[string]any {
+			t.Helper()
+			var out map[string]any
+			must(json.Unmarshal([]byte(check("GET", path, "", 200)), &out))
+			return out
+		}
+		// The list finds the order by its number, and the counts follow the same search.
+		found := read("orders?status=ready&q=%23" + id[len(id)-8:])
+		if rows := found["orders"].([]any); len(rows) != 1 || found["counts"].(map[string]any)["ready"] != 1.0 || found["counts"].(map[string]any)["pending"] != 0.0 {
+			t.Fatal(found)
+		} else if row := rows[0].(map[string]any); row["order_id"] != id || row["customer_name"] == nil || row["item_name"] == nil || row["item_count"] != 1.0 || row["created_at"] == nil || row["payment"].(map[string]any)["status"] != "unpaid" {
+			t.Fatal(row)
+		}
+		if rows := read("orders?status=pending&q=%23" + id[len(id)-8:])["orders"].([]any); len(rows) != 0 {
+			t.Fatal(rows)
+		}
+		check("GET", "orders?status=wrong", "", 422)
+		recent := read("orders?limit=100")["orders"].([]any)
+		for i := 1; i < len(recent); i++ {
+			if recent[i-1].(map[string]any)["created_at"].(string) < recent[i].(map[string]any)["created_at"].(string) && len(recent[i-1].(map[string]any)["created_at"].(string)) == len(recent[i].(map[string]any)["created_at"].(string)) {
+				t.Fatal("the newest order is not first")
+			}
+		}
+		detail := read(path)
+		line := detail["lines"].([]any)[0].(map[string]any)
+		if len(detail["history"].([]any)) != 4 || len(detail["receipts"].([]any)) != 0 || detail["customer_id"] != buyer || line["product_id"] == nil || line["image_url"] != "" || line["media_id"] != nil {
+			t.Fatal(detail)
+		}
+		known := read("customers?limit=100")["items"].([]any)
+		if !slices.ContainsFunc(known, func(x any) bool {
+			row := x.(map[string]any)
+			return row["id"] == buyer && row["orders_count"].(float64) >= 1 && row["last_order_at"] != nil
+		}) {
+			t.Fatal(known)
+		}
+		var reserved bool
+		for _, x := range read("inventory/reservations?limit=100&status=confirmed&warehouse_id=" + warehouse)["items"].([]any) {
+			row := x.(map[string]any)
+			reserved = reserved || row["order_id"] == id && row["order_status"] == "ready" && row["variant_id"] == variant && row["product_name"] != "" && row["image_url"] == ""
+		}
+		if !reserved {
+			t.Fatal("the reservation does not name its order")
+		}
 		check("GET", "customers?limit=101", "", 422)
 		for i, grant := range []bool{false, true, false} {
 			if i > 0 {
@@ -1019,7 +1060,11 @@ func checkCheckout(t *testing.T, dsn string) {
 		if !strings.Contains(check("GET", "deliveries", "", 200), id) || !strings.Contains(check("GET", destination, "", 200), "+998900000002") {
 			t.Fatal("assigned destination missing")
 		}
+		check("GET", "deliveries?all=true", "", 403)
 		session = "cart-test"
+		if strings.Contains(check("GET", "deliveries", "", 200), id) || !strings.Contains(check("GET", "deliveries?all=true&limit=100", "", 200), "delivery-test@example.org") {
+			t.Fatal("the store does not see its deliveries")
+		}
 		checkMoney := func(method, path, key, body string, want int) string {
 			t.Helper()
 			w := call(method, path, key, body)
@@ -1074,6 +1119,19 @@ func checkCheckout(t *testing.T, dsn string) {
 				prev = page.Next
 			}
 		}
+
+		for i, want := range []string{"reversal", "expense"} {
+			var out struct{ Items []map[string]any }
+			w := call("GET", "journal?order=desc&kind=expense,reversal&limit=2", "", "")
+			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil || len(out.Items) != 2 || out.Items[i]["kind"] != want || out.Items[i]["reason"] == nil {
+				t.Fatal(w.Code, w.Body)
+			}
+		}
+		checkMoney("GET", "journal?kind=wrong", "", "", 422)
+		if w := call("GET", "inventory?all=true&stock=out&limit=100&warehouse_id="+warehouse, "", ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"image_url"`) {
+			t.Fatal(w.Code, w.Body)
+		}
+		checkMoney("GET", "inventory?all=true&stock=wrong&warehouse_id="+warehouse, "", "", 422)
 
 		sandbox := payment.Sandbox{Fake: payment.Fake{Recorder: rec, Secret: make([]byte, 32)}, Expected: payment.Amount{Order: id, Currency: "UZS", Minor: 10}}
 		callbacks := chi.NewRouter()

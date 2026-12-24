@@ -1,4 +1,5 @@
-import { test, expect } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
 const origin = "https://admin.test";
 test.beforeEach(async ({ page }) => {
 	await page.route("**/*", (route) => {
@@ -26,6 +27,7 @@ test.beforeEach(async ({ page }) => {
 		if (pathname.endsWith("/orders"))
 			return route.fulfill({
 				json: {
+					counts: { pending: 0, completed: 1 },
 					orders: [
 						{
 							order_id: "abc",
@@ -37,9 +39,14 @@ test.beforeEach(async ({ page }) => {
 							order_id: "xyz",
 							currency: "UZS",
 							total_minor: "350000",
-							status: "paid",
+							status: "completed",
 						},
-					],
+					].filter(
+						(row) =>
+							(!searchParams.has("status") ||
+								row.status === searchParams.get("status")) &&
+							row.order_id.includes(searchParams.get("q") ?? ""),
+					),
 				},
 			});
 		if (pathname.endsWith("/customers"))
@@ -154,6 +161,11 @@ test("the journal names each operation and account", async ({ page }) => {
 	);
 	await page.goto(origin + "/transactions");
 	const rows = page.locator("tbody tr");
+	// The simple list has a sign and no accounts.
+	await expect(rows.nth(0)).toContainText(/Kirim.*\+2\s000\s000/);
+	await expect(rows.nth(2)).toContainText(/Qaytarildi.*−2\s000\s000/);
+	await expect(page.getByText("Debet")).toHaveCount(0);
+	await page.getByRole("button", { name: "Buxgalteriya" }).click();
 	await expect(rows.nth(0)).toContainText(/To‘lov.*Naqd.*Avans/);
 	await expect(rows.nth(1)).toContainText(/Topshirish.*Mijoz qarzi.*Savdo/);
 	await expect(rows.nth(2)).toContainText(/Pul qaytarish.*Qaytarishlar.*Bank/);
@@ -172,15 +184,15 @@ test("filter orders and page through customers", async ({ page }) => {
 	await page.getByText("#abc").click();
 	await expect(page.getByRole("dialog")).toContainText("Atlas");
 	await page.keyboard.press("Escape");
-	await page.getByLabel("Holat").selectOption("paid");
+	await page.getByRole("button", { name: /Yakunlangan/ }).click();
 	await expect(page.locator("tbody tr")).toHaveCount(1);
 	await page.getByRole("searchbox").fill("abc");
 	await expect(page.getByText("Natija topilmadi")).toBeVisible();
 	await page.goto(origin + "/customers");
 	await page.getByText("Keyingi").click();
-	await expect(page.locator("tbody")).toContainText("002");
+	await expect(page.locator("tbody")).toContainText("B");
 	await page.getByText("Oldingi").click();
-	await expect(page.locator("tbody")).toContainText("001");
+	await expect(page.locator("tbody")).toContainText("A");
 });
 for (const width of [360, 768, 1440])
 	test(`the page name fits next to the store list at ${width}`, async ({

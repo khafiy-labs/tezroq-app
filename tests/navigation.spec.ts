@@ -99,14 +99,17 @@ for (const width of [360, 390, 768, 1440]) {
 					return [
 						icon?.y,
 						icon?.height,
-						item.lastElementChild?.getBoundingClientRect().width,
+						(item.lastElementChild?.getBoundingClientRect().right ?? 0) <=
+							item.getBoundingClientRect().right,
+						(item.lastElementChild?.getBoundingClientRect().height ?? 0) > 8,
 					];
 				}),
 			);
-			for (const [top, height, labelWidth] of positions) {
+			for (const [top, height, fits, readable] of positions) {
 				expect(top).toBe(positions[0][0]);
 				expect(height).toBe(24);
-				expect(labelWidth).toBe(1);
+				expect(fits).toBe(true);
+				expect(readable).toBe(true);
 			}
 		}
 		await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(

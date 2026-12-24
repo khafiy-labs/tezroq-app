@@ -1,3 +1,6 @@
+import { AlertDialog } from "@base-ui/react/alert-dialog";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { cva, type VariantProps } from "class-variance-authority";
 import {
 	Camera,
 	ChevronDown,
@@ -6,19 +9,16 @@ import {
 	TriangleAlert,
 	X,
 } from "lucide-react";
-import { AlertDialog } from "@base-ui/react/alert-dialog";
-import { cva, type VariantProps } from "class-variance-authority";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { useEffect, useId, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
-import { useForm, type UseFormRegisterReturn } from "react-hook-form";
+import { useEffect, useId, useRef, useState } from "react";
+import { type UseFormRegisterReturn, useForm } from "react-hook-form";
 import { Button } from "./button";
 import { cn } from "./cn";
 import {
+	type FormMessages,
 	formSchema,
 	toFormData,
 	uzMessages,
-	type FormMessages,
 } from "./form-schema";
 
 export const controlClass =
@@ -722,8 +722,11 @@ export function DataTable<T extends { id: string }>({
 	rows,
 	columns,
 	empty,
+	plain,
 }: {
 	rows: T[];
+	/** Leaves out the border, for a table inside a panel. */
+	plain?: boolean;
 	/** `className` applies to the heading and the cells, e.g. to hide a column on a phone. */
 	columns: {
 		label: string;
@@ -733,7 +736,12 @@ export function DataTable<T extends { id: string }>({
 	empty: string;
 }) {
 	return rows.length ? (
-		<div className="mt-4 overflow-x-auto rounded-md border border-divider bg-panel">
+		<div
+			className={cn(
+				"overflow-x-auto",
+				!plain && "mt-4 rounded-md border border-divider bg-panel",
+			)}
+		>
 			<table className="w-full border-collapse type-table">
 				<thead>
 					<tr>

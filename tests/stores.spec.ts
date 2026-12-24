@@ -1,4 +1,5 @@
-import { test, expect } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
 const origin = "https://admin.test";
 const tasks = (id: string) => ({
 	items: [{ Kind: "tasks", ID: id, OrderID: id, Value: "pending", Day: 0 }],
@@ -221,12 +222,15 @@ test("dashboard rows name the product and open it or the order", async ({
 	);
 	await page.setViewportSize({ width: 360, height: 800 });
 	await page.goto(origin);
-	await expect(page.locator("li")).toHaveText("Buyurtma #4a7b66acKutilmoqda");
+	// Both lists are on the first screen without a click.
+	const items = page.getByRole("main").locator("li");
+	await expect(items).toHaveText([
+		"Buyurtma #4a7b66acKutilmoqda",
+		"Ko‘ylak · XL1 dona",
+	]);
 	await page.getByRole("button", { name: "#4a7b66ac" }).click();
 	await expect(page.getByRole("dialog")).toContainText("Jami · 10");
 	await page.getByRole("button", { name: "Yopish" }).click();
-	await page.getByRole("button", { name: /Kam qoldiq/ }).click();
-	await expect(page.locator("li")).toHaveText("Ko‘ylak · XL1 dona");
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
 		360,
 	);
@@ -235,9 +239,8 @@ test("dashboard rows name the product and open it or the order", async ({
 	// Without access to the catalogue the name is not a link.
 	data.actions = {};
 	await page.goto(origin);
-	await page.getByRole("button", { name: /Kam qoldiq/ }).click();
-	await expect(page.locator("li")).toHaveText("Ko‘ylak · XL1 dona");
-	await expect(page.locator("li a")).toHaveCount(0);
+	await expect(items.last()).toHaveText("Ko‘ylak · XL1 dona");
+	await expect(items.locator("a")).toHaveCount(0);
 });
 
 test("seller storefront preview and versioned save", async ({ page }) => {

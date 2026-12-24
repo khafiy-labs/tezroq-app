@@ -179,8 +179,10 @@ paths:
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/journal:
     get:
-      description: finance.read. Entries in stable source, kind and debit order.
+      description: finance.read. Entries in stable source, kind and debit order, oldest first by default.
       parameters:
+        - {name: order, in: query, schema: {type: string, enum: [asc, desc], default: asc}}
+        - {name: kind, in: query, schema: {type: string}, description: 'One or more of receipt, handover, refund, expense and reversal, with commas between them'}
         - {$ref: '#/components/parameters/Store'}
         - {$ref: '#/components/parameters/Cursor'}
         - {$ref: '#/components/parameters/Limit'}
