@@ -164,11 +164,11 @@ export function ChatInquiry({
 			</strong>
 			{sent ? (
 				<>
-					<p role="status" className="m-0 text-success">
+					<output className="block m-0 text-success">
 						{ru
 							? "Запрос отправлен. Откройте бота, чтобы получить ответ."
 							: "So‘rov yuborildi. Javob olish uchun Telegram botni oching."}
-					</p>
+					</output>
 					<ChatLink slug={slug} ru={ru} />
 					<Action className={quietAction} onClick={() => setSent(false)}>
 						{ru ? "Задать ещё вопрос" : "Yana savol berish"}

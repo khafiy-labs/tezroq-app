@@ -634,6 +634,7 @@ export function OrderStatus({
 					</div>
 				))}
 				{order.work?.custom_lines?.map((l, i) => (
+					// biome-ignore lint/suspicious/noArrayIndexKey: immutable ordered custom-line snapshot, duplicate names are allowed
 					<div key={"work-" + i} className={row}>
 						<div className="min-w-0">
 							<div className="leading-snug">{l.name}</div>

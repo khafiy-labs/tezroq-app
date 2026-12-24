@@ -441,7 +441,11 @@ test("a rejected receipt waits for verified retry permission", async ({
 	state.retryUntil = "2026-12-24T11:00:00Z";
 	await page.reload();
 	await expect(page.getByText("Chekni qayta yuborish uchun")).toBeVisible();
-	await expect(page.getByText("60:00", { exact: true })).toBeVisible();
+	// Hour-plus deadlines intentionally use a readable hours/minutes label.
+	await expect(page.getByText("1 soat 0 daq", { exact: true })).toBeVisible();
+	await page.clock.setFixedTime(new Date("2026-12-24T10:00:01Z"));
+	await page.reload();
+	await expect(page.getByText("59:59", { exact: true })).toBeVisible();
 	await choose(page);
 	await send(page).click();
 	await expect(
