@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
+	"regexp"
+	"strconv"
 	"time"
 )
 
@@ -16,6 +20,9 @@ type BotError struct {
 	Kind BotFailure
 	// RetryAfter is set only with BotLimited.
 	RetryAfter time.Duration
+	// Unsent is set only when Telegram certainly did not get the request.
+	// Without it, a call that got no answer may still have worked.
+	Unsent bool
 }
 
 type BotFailure string
@@ -112,7 +119,7 @@ func (b Bot) SetPhoto(ctx context.Context, jpeg []byte) error {
 	if err != nil {
 		return &BotError{Kind: BotRejected}
 	}
-	return b.send(ctx, "setMyProfilePhoto", form.FormDataContentType(), &body, nil)
+	return b.send(ctx, callTime, "setMyProfilePhoto", form.FormDataContentType(), &body, nil)
 }
 
 func (b Bot) call(ctx context.Context, method string, params map[string]any, out any) error {
@@ -123,19 +130,116 @@ func (b Bot) call(ctx context.Context, method string, params map[string]any, out
 	if err != nil {
 		return &BotError{Kind: BotRejected}
 	}
-	return b.send(ctx, method, "application/json", bytes.NewReader(body), out)
+	return b.send(ctx, callTime, method, "application/json", bytes.NewReader(body), out)
 }
 
-func (b Bot) send(ctx context.Context, method, content string, body io.Reader, out any) error {
+const (
+	callTime = 5 * time.Second
+	fileTime = 25 * time.Second
+	// MaxFile is the limit of Telegram for a photo that a bot sends. A bot
+	// can download 20 MB, but the media flow stores at most 10 MB.
+	MaxFile = 10 << 20
+)
+
+type sentMessage struct {
+	ID int64 `json:"message_id"`
+}
+
+func quote(message int64) map[string]any {
+	return map[string]any{"message_id": message, "allow_sending_without_reply": true}
+}
+
+// SendText sends plain text without a parse mode, so no character of it is
+// markup. It returns the ID of the message. reply is zero or a message ID.
+func (b Bot) SendText(ctx context.Context, chat int64, text string, reply int64) (int64, error) {
+	params := map[string]any{"chat_id": chat, "text": text}
+	if reply != 0 {
+		params["reply_parameters"] = quote(reply)
+	}
+	var out sentMessage
+	err := b.call(ctx, "sendMessage", params, &out)
+	return out.ID, err
+}
+
+// SendPhoto uploads the photo, so Telegram never gets an address of our storage.
+func (b Bot) SendPhoto(ctx context.Context, chat int64, photo []byte, caption string, reply int64) (int64, error) {
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	fields := map[string]string{"chat_id": strconv.FormatInt(chat, 10), "caption": caption}
+	if reply != 0 {
+		raw, _ := json.Marshal(quote(reply))
+		fields["reply_parameters"] = string(raw)
+	}
+	for name, value := range fields {
+		if value != "" {
+			_ = form.WriteField(name, value) // A buffer never fails.
+		}
+	}
+	part, err := form.CreateFormFile("photo", "photo")
+	if err == nil {
+		_, _ = part.Write(photo)
+		err = form.Close()
+	}
+	if err != nil {
+		return 0, &BotError{Kind: BotRejected}
+	}
+	var out sentMessage
+	err = b.send(ctx, fileTime, "sendPhoto", form.FormDataContentType(), &body, &out)
+	return out.ID, err
+}
+
+var filePath = regexp.MustCompile(`^[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*$`)
+
+// File downloads a file that a user sent. It refuses a file above MaxFile.
+func (b Bot) File(ctx context.Context, id string) ([]byte, error) {
+	var info struct {
+		Path string `json:"file_path"`
+		Size int64  `json:"file_size"`
+	}
+	if err := b.call(ctx, "getFile", map[string]any{"file_id": id}, &info); err != nil {
+		return nil, err
+	}
+	if info.Size > MaxFile || !filePath.MatchString(info.Path) {
+		return nil, &BotError{Kind: BotRejected}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.telegram.org/file/bot"+b.Token+"/"+info.Path, nil)
+	if err != nil {
+		return nil, &BotError{Kind: BotRejected}
+	}
+	res, err := b.http(fileTime).Do(req)
+	if err != nil {
+		// The error holds the address, and the address holds the token.
+		return nil, &BotError{Kind: BotUnavailable}
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		// The path of a file can expire, so the caller may ask for it again.
+		return nil, &BotError{Kind: BotUnavailable}
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, MaxFile+1))
+	if err != nil {
+		return nil, &BotError{Kind: BotUnavailable}
+	}
+	if len(data) > MaxFile {
+		return nil, &BotError{Kind: BotRejected}
+	}
+	return data, nil
+}
+
+func (b Bot) http(limit time.Duration) *http.Client {
+	return &http.Client{Transport: b.Transport, Timeout: limit, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+func (b Bot) send(ctx context.Context, limit time.Duration, method, content string, body io.Reader, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.telegram.org/bot"+b.Token+"/"+method, body)
 	if err != nil {
 		return &BotError{Kind: BotUnauthorized}
 	}
 	req.Header.Set("Content-Type", content)
-	client := http.Client{Transport: b.Transport, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := client.Do(req)
+	res, err := b.http(limit).Do(req)
 	if err != nil {
-		return &BotError{Kind: BotUnavailable}
+		var op *net.OpError
+		return &BotError{Kind: BotUnavailable, Unsent: errors.As(err, &op) && op.Op == "dial"}
 	}
 	defer res.Body.Close()
 	var reply struct {

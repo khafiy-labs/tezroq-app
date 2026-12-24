@@ -8,6 +8,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -72,13 +73,18 @@ const (
 	reverse    = "journal/{id}/reversals"
 )
 
-func Register(router chi.Router, h store.Handler, s Sandbox) {
+// Register mounts the payment routes. Without a connection no provider has a
+// callback, which is the default.
+func Register(router chi.Router, h store.Handler, s Sandbox, providers ...Connection) {
 	slots := api.NewLimiter(64)
 	limited := func(next http.HandlerFunc) http.HandlerFunc {
 		return slots.Wrap("payment", "", next)
 	}
 	registerMethods(router, h, limited)
 	registerReviews(router, h, limited)
+	for _, c := range providers {
+		registerProvider(router, h, c, limited)
+	}
 	if len(s.Secret) >= 32 {
 		router.Post("/api/v1/webhooks/payments/sandbox/{merchant_ref}", limited(func(w http.ResponseWriter, r *http.Request) {
 			sig, err := hex.DecodeString(r.Header.Get("X-Signature"))
@@ -214,6 +220,19 @@ func (rec Recorder) journal(r *http.Request, tx pgx.Tx) (any, error) {
 			return nil, ErrInvalid
 		}
 	}
+	kinds := []string{} // An empty list means every kind.
+	if raw := q.Get("kind"); raw != "" {
+		kinds = strings.Split(raw, ",")
+		for _, kind := range kinds {
+			if !slices.Contains([]string{"receipt", "handover", "refund", "expense", "reversal"}, kind) {
+				return nil, ErrInvalid
+			}
+		}
+	}
+	compare, direction := ">", "ASC"
+	if q.Get("order") == "desc" {
+		compare, direction = "<", "DESC"
+	}
 	// One handover may produce both an advance and a receivable entry.
 	var at time.Time
 	var id pgtype.UUID
@@ -230,12 +249,17 @@ func (rec Recorder) journal(r *http.Request, tx pgx.Tx) (any, error) {
 		kind, debit = parts[2], parts[3]
 	} else {
 		id.Valid = true
+		if direction == "DESC" {
+			at = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+		}
 	}
-	rows, err := tx.Query(ctx, `SELECT source_id::text,kind,branch_id::text,created_at,currency,amount_minor::text AS amount_minor,debit,credit
+	order := strings.ReplaceAll(" ORDER BY created_at ?,j.source_id ?,kind ?,debit ?", "?", direction)
+	rows, err := tx.Query(ctx, `SELECT source_id::text,kind,branch_id::text,created_at,currency,amount_minor::text AS amount_minor,debit,credit,order_id::text,
+ (SELECT d.reason FROM tezroq.disbursements d WHERE (d.organization_id,d.store_id,d.id)=(j.organization_id,j.store_id,j.source_id)) AS reason
  FROM tezroq.journal_entries j WHERE organization_id=$1 AND store_id=$2
  AND ($3::uuid[] IS NULL OR branch_id=ANY($3))
- AND (created_at,j.source_id,kind,debit)>($4,$5,$6,$7)
- ORDER BY created_at,j.source_id,kind,debit LIMIT $8`, rec.Organization, rec.Store, branches, at, id, kind, debit, limit+1)
+ AND (cardinality($9::text[])=0 OR kind=ANY($9))
+ AND (created_at,j.source_id,kind,debit)`+compare+`($4,$5,$6,$7)`+order+` LIMIT $8`, rec.Organization, rec.Store, branches, at, id, kind, debit, limit+1, kinds)
 	if err != nil {
 		return nil, err
 	}

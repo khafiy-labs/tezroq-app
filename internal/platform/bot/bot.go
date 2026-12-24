@@ -165,6 +165,12 @@ func lock(ctx context.Context, tx pgx.Tx, org, shop string) (*Bot, error) {
 	return scan(tx.QueryRow(ctx, "SELECT "+columns+" FROM tezroq.store_bots WHERE organization_id=$1 AND store_id=$2 FOR UPDATE", org, shop))
 }
 
+// LockForUse locks a store's bot until the caller's non-retried transaction
+// finishes. It serializes a bounded token operation with Disconnect and Connect.
+func LockForUse(ctx context.Context, tx pgx.Tx, org, shop string) (*Bot, error) {
+	return lock(ctx, tx, org, shop)
+}
+
 // Find returns the connected bot with this ID or nil. It sets the tenant
 // context of its store for the rest of tx, so authenticate the request before
 // any use of the store.

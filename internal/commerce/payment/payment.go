@@ -1,5 +1,5 @@
 // Package payment records receipts inside the caller's transaction.
-// Roll back on any error. Neither adapter contacts a payment network.
+// Roll back on any error. No adapter contacts a payment network.
 package payment
 
 import (
@@ -38,7 +38,7 @@ type Manual struct {
 }
 
 func (r Recorder) Record(ctx context.Context, tx pgx.Tx, key string, m Manual) (string, error) {
-	if strings.HasPrefix(key, "receipt/") || !m.Confirmed || (m.Method != "cash" && m.Method != "bank") {
+	if strings.HasPrefix(key, "receipt/") || strings.HasPrefix(key, Click+"/") || !m.Confirmed || (m.Method != "cash" && m.Method != "bank") {
 		return "", ErrInvalid
 	}
 	if m.Method == "bank" {

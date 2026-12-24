@@ -1,13 +1,17 @@
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { buttonVariants } from "./button";
 import { cn } from "./cn";
-import { formatQuantity, moneyText } from "./format";
+import { StatusBadge, toneOf } from "./components";
+import { DashboardTrend, type TrendDay } from "./dashboard-trend";
+import { moneyText } from "./format";
 import { NavIcon } from "./icons";
+import { dateTime, Segments } from "./list";
 import { KpiCard } from "./order";
-import { unitAfter } from "./product-form";
+import { OrderLink } from "./order-detail";
 import type { Store } from "./session";
-import { localized, OrderLink } from "./workspace";
+import { stockQuantity } from "./stock-dialog";
+import { localized } from "./workspace";
 
 const grid = "my-6 grid gap-4 sm:grid-cols-2 2xl:grid-cols-4";
 export const groups = [
@@ -115,7 +119,7 @@ export function PageTabs({
 					to={"/" + key}
 					className="flex min-h-(--size-tap) shrink-0 items-center border-b-2 border-transparent px-3 type-small font-semibold text-muted no-underline hover:text-ink aria-[current=page]:border-link aria-[current=page]:text-link"
 				>
-					{key === "settings" ? (ru ? "Магазины" : "Do‘konlar") : name(key)}
+					{key === "settings" ? (ru ? "Магазин" : "Do‘kon") : name(key)}
 				</Link>
 			))}
 		</nav>
@@ -172,7 +176,7 @@ export function Menu({
 	);
 }
 const metrics = {
-	tasks: ["Vazifalar", "Задачи"],
+	tasks: ["E’tibor talab qiladi", "Требуют внимания"],
 	handover: ["Savdo", "Продажи"],
 	receipt: ["Tushum", "Поступления"],
 	new: ["Yangi buyurtmalar", "Новые заказы"],
@@ -180,24 +184,34 @@ const metrics = {
 	low: ["Kam qoldiq (≤ 1)", "Мало на складе (≤ 1)"],
 };
 type Key = keyof typeof metrics;
+type Item = {
+	Kind: Key;
+	ID: string;
+	Value: string;
+	Day: number;
+	OrderID?: string;
+	ProductID?: string;
+	Name?: string;
+	Unit?: string;
+	Warehouse?: string;
+	Total?: string;
+	Created?: string | null;
+	Customer?: string;
+};
 export type Snapshot = {
-	items: {
-		Kind: Key;
-		ID: string;
-		Value: string;
-		Day: number;
-		OrderID?: string;
-		ProductID?: string;
-		Name?: string;
-		Unit?: string;
-		Warehouse?: string;
-	}[];
+	items: Item[];
 	orders: boolean;
 	finance: boolean;
 	stock: boolean;
 	currency: string;
+	/** The last 30 days, newest first. */
+	trend?: TrendDay[];
+	/** The 30 days before them. */
+	trend_before?: TrendDay[];
 	actions: Record<string, string>;
 };
+/** Rows of a list on the first screen. The page behind its link has all of them. */
+const shownRows = 5;
 const actions = [
 	["order.create", "orders", "Buyurtma", "Заказ"],
 	["catalog.write", "products", "Mahsulot", "Товар"],
@@ -216,9 +230,8 @@ export function Overview({
 	store: Store;
 	create: boolean;
 }) {
-	const [filter, setFilter] = useState<Key>(
-		data.orders ? "tasks" : data.finance ? "handover" : "low",
-	);
+	const [filter, setFilter] = useState<Key>(data.finance ? "handover" : "new");
+	const [period, setPeriod] = useState<"1" | "7" | "30">("1");
 	if (create) {
 		const allowed = actions.filter(
 			([permission, path]) => data.actions[permission] && canOpen(path),
@@ -250,177 +263,304 @@ export function Overview({
 			</section>
 		);
 	}
-	const visible = {
-		tasks: data.orders,
-		new: data.orders,
-		handover: data.finance,
-		receipt: data.finance,
-		due: data.orders && data.finance,
-		low: data.stock,
-	};
+	const i = ru ? 1 : 0;
+	const days = Number(period);
+	const trend = data.trend ?? [];
+	const history = [...trend, ...(data.trend_before ?? [])];
 	const keys = (
-		["handover", "receipt", "new", "due", "tasks", "low"] as Key[]
-	).filter((k) => visible[k]);
+		[
+			["handover", data.finance],
+			["receipt", data.finance],
+			["new", data.orders],
+			["due", data.orders && data.finance],
+		] as [Key, boolean][]
+	)
+		.filter(([, seen]) => seen)
+		.map(([key]) => key);
 	const rows = (key: Key, day = 0) =>
 		data.items.filter((row) => row.Kind === key && row.Day === day);
-	function amount(key: Key, day: number) {
-		return rows(key, day).reduce((sum, row) => sum + BigInt(row.Value), 0n);
-	}
-	const isCount = (key: Key) => ["tasks", "new", "low"].includes(key);
-	function metric(key: Key, day = 0) {
-		return isCount(key)
-			? rows(key, day).length
-			: moneyText(String(amount(key, day)));
+	const sum = (values: string[]) =>
+		values.reduce((total, value) => total + BigInt(value), 0n);
+	const dayValue = (key: Key, row: TrendDay) =>
+		key === "new"
+			? BigInt(row.orders ?? "0")
+			: BigInt(
+					(key === "receipt" ? row.receipts_minor : row.sales_minor) ?? "0",
+				);
+	/** The value of the period, or of the one before it. */
+	function amount(key: Key, before = false) {
+		if (key === "due") return sum(rows(key).map((row) => row.Value));
+		if (days === 1) {
+			const found = rows(key, before ? 1 : 0);
+			return key === "new"
+				? BigInt(found.length)
+				: sum(found.map((row) => row.Value));
+		}
+		return history
+			.slice(before ? days : 0, before ? days * 2 : days)
+			.reduce((total, row) => total + dayValue(key, row), 0n);
 	}
 	const currency =
 		data.currency === "UZS" ? (ru ? "сум" : "so‘m") : data.currency;
-	function total(key: Key, day = 0) {
-		return isCount(key) ? metric(key, day) : metric(key, day) + " " + currency;
-	}
-	const sales = data.finance
-		? [amount("handover", 0), amount("handover", 1)]
-		: [];
-	const peak = sales.reduce((max, value) => (value > max ? value : max), 0n);
-	const i = ru ? 1 : 0;
-	function subject(row: Snapshot["items"][number]) {
-		if (row.Kind === "low") {
-			const name = row.Name || (ru ? "Товар" : "Mahsulot");
-			return (
-				<span className="grid min-w-0 gap-0.5">
-					{row.ProductID && data.actions["catalog.read"] ? (
-						<Link
-							to={"/products/" + encodeURIComponent(row.ProductID)}
-							className="font-semibold break-words text-link underline-offset-4 hover:underline"
-						>
-							{name}
-						</Link>
-					) : (
-						<span className="font-semibold break-words">{name}</span>
-					)}
-					{row.Warehouse && (
-						<span className="type-small text-muted">{row.Warehouse}</span>
-					)}
-				</span>
-			);
-		}
-		if (!row.OrderID) return <span>{metrics[row.Kind][i]}</span>;
+	const figure = (key: Key, value: bigint) =>
+		key === "new" ? String(value) : moneyText(String(value));
+	const total = (key: Key, value: bigint) =>
+		figure(key, value) + (key === "new" ? "" : " " + currency);
+	const previous =
+		days === 1
+			? ru
+				? "Вчера"
+				: "Kecha"
+			: ru
+				? `Прошлые ${days} дней`
+				: `Oldingi ${days} kun`;
+	const orders = `stores/${encodeURIComponent(store.store_id)}/orders`;
+	function order(id: string, status?: string) {
+		if (!data.orders) return <strong>#{id.slice(-8)}</strong>;
 		return (
-			<span>
-				{ru ? "Заказ" : "Buyurtma"}{" "}
-				{data.orders ? (
-					<OrderLink
-						id={row.OrderID}
-						path={`stores/${encodeURIComponent(store.store_id)}/orders`}
-						ru={ru}
-						status={row.Kind === "tasks" ? row.Value : undefined}
-						editable={!!data.actions["order.update"]}
-						payable={!!data.actions["finance.record"]}
-					/>
-				) : (
-					<strong>#{row.OrderID.slice(-8)}</strong>
-				)}
-			</span>
+			<OrderLink
+				id={id}
+				path={orders}
+				ru={ru}
+				status={status}
+				editable={!!data.actions["order.update"]}
+				payable={!!data.actions["finance.record"]}
+			/>
 		);
 	}
-	function detail(row: Snapshot["items"][number]) {
-		if (row.Kind === "low")
-			return `${formatQuantity(row.Value)} ${unitAfter(row.Unit ?? "", ru)}`.trim();
-		if (row.Kind === "tasks") return localized(row.Value, ru);
-		// Each row of the new orders is one order, so a figure says nothing.
-		return row.Kind === "new" ? "" : `${moneyText(row.Value)} ${currency}`;
-	}
+	const tasks = rows("tasks");
+	const low = rows("low");
+	// The rows cover two days, so a longer period has only its totals.
+	const detail = keys.includes(filter) && (filter === "due" || days === 1);
+	const list = rows(filter);
 	return (
-		<section>
-			<div className="mt-2 mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:gap-4">
-				{keys.map((key) => (
-					<KpiCard
-						key={key}
-						icon={<NavIcon name={key} />}
-						label={metrics[key][i]}
-						value={metric(key)}
-						unit={isCount(key) ? undefined : currency}
-						pressed={filter === key}
-						onOpen={() => setFilter(key)}
-						delta={
-							["new", "handover", "receipt"].includes(key)
-								? `${ru ? "Вчера" : "Kecha"} · ${total(key, 1)}`
-								: undefined
-						}
+		<section className="grid gap-4">
+			{trend.length > 1 && keys.length > 0 && (
+				<div>
+					<Segments
+						label={ru ? "Период" : "Davr"}
+						value={period}
+						onChange={setPeriod}
+						items={[
+							{ key: "1", label: ru ? "Сегодня" : "Bugun" },
+							{ key: "7", label: ru ? "7 дней" : "7 kun" },
+							{ key: "30", label: ru ? "30 дней" : "30 kun" },
+						]}
 					/>
-				))}
-			</div>
-			<div
-				className={data.finance && peak > 0n ? "grid gap-4 lg:grid-cols-2" : ""}
-			>
-				{data.finance && peak > 0n && (
-					<figure className="m-0 flex flex-col gap-4 rounded-md border border-divider bg-panel shadow-card p-4">
-						<figcaption className="type-heading text-ink">
-							{metrics.handover[i]}
-						</figcaption>
-						{sales.map((value, day) => (
-							<div key={day === 0 ? "today" : "yesterday"}>
-								<div className="mb-2 flex flex-wrap justify-between gap-2 type-small">
-									<span className="text-muted">
-										{day === 0
-											? ru
-												? "Сегодня"
-												: "Bugun"
-											: ru
-												? "Вчера"
-												: "Kecha"}
+				</div>
+			)}
+			{keys.length > 0 && (
+				<div className="grid grid-cols-2 gap-3 xl:auto-cols-fr xl:grid-flow-col xl:grid-cols-none xl:gap-4">
+					{keys.map((key) => (
+						<KpiCard
+							key={key}
+							icon={<NavIcon name={key} />}
+							label={metrics[key][i]}
+							value={figure(key, amount(key))}
+							unit={key === "new" ? undefined : currency}
+							pressed={filter === key}
+							onOpen={() => setFilter(key)}
+							delta={
+								key === "due"
+									? ru
+										? "Сейчас"
+										: "Hozir"
+									: `${previous} · ${total(key, amount(key, true))}`
+							}
+						/>
+					))}
+				</div>
+			)}
+			{(data.orders || data.stock) && (
+				<div className="grid items-start gap-4 lg:auto-cols-fr lg:grid-flow-col">
+					{data.orders && (
+						<Shortlist
+							title={metrics.tasks[i]}
+							count={tasks.length}
+							empty={
+								ru ? "Все заказы обработаны" : "Hamma buyurtma ko‘rib chiqilgan"
+							}
+							all="/orders?status=pending"
+							ru={ru}
+						>
+							{tasks.slice(0, shownRows).map((row) => (
+								<li key={row.ID} className={shortRow}>
+									<span className="grid min-w-0 gap-0.5">
+										<span>
+											{ru ? "Заказ" : "Buyurtma"}{" "}
+											{order(row.OrderID ?? row.ID, row.Value)}
+										</span>
+										{(row.Customer || row.Created) && (
+											<span className="type-small text-muted [overflow-wrap:anywhere]">
+												{[row.Customer, row.Created && dateTime(row.Created)]
+													.filter(Boolean)
+													.join(" · ")}
+											</span>
+										)}
 									</span>
-									<strong className="tabular-nums">
-										{total("handover", day)}
-									</strong>
-								</div>
-								<div
-									aria-hidden="true"
-									className="h-2.5 overflow-hidden rounded-full bg-panel-sunken"
-								>
-									<div
-										className={
-											day === 0
-												? "h-full rounded-full bg-accent"
-												: "h-full rounded-full bg-muted/55"
-										}
-										style={{
-											width:
-												Math.max(0, Number((value * 1000n) / peak) / 10) + "%",
-										}}
-									/>
-								</div>
-							</div>
-						))}
-					</figure>
-				)}
-				{filter && visible[filter] && (
-					<section
-						aria-live="polite"
-						className="rounded-md border border-divider bg-panel shadow-card p-4"
-					>
-						<h2 className="m-0 mb-2 type-heading text-ink">
-							{metrics[filter][i]}
-						</h2>
-						{rows(filter).length ? (
-							<ul className="m-0 list-none p-0 type-table">
-								{rows(filter).map((row) => (
-									<li
-										key={row.ID}
-										className="flex items-center justify-between gap-4 border-t border-divider py-3 first:border-t-0"
-									>
-										{subject(row)}
-										<span className="shrink-0 tabular-nums">{detail(row)}</span>
+									<span className="grid shrink-0 justify-items-end gap-1">
+										<StatusBadge tone={toneOf(row.Value)}>
+											{localized(row.Value, ru)}
+										</StatusBadge>
+										{row.Total && (
+											<span className="type-small tabular-nums">
+												{moneyText(row.Total)} {currency}
+											</span>
+										)}
+									</span>
+								</li>
+							))}
+						</Shortlist>
+					)}
+					{data.stock && (
+						<Shortlist
+							title={metrics.low[i]}
+							count={low.length}
+							empty={ru ? "Остатков достаточно" : "Qoldiq yetarli"}
+							all="/inventory?stock=low"
+							ru={ru}
+						>
+							{low.slice(0, shownRows).map((row) => {
+								const name = row.Name || (ru ? "Товар" : "Mahsulot");
+								return (
+									<li key={row.ID} className={shortRow}>
+										<span className="grid min-w-0 gap-0.5">
+											{row.ProductID && data.actions["catalog.read"] ? (
+												<Link
+													to={"/products/" + encodeURIComponent(row.ProductID)}
+													className="font-semibold break-words text-link underline-offset-4 hover:underline"
+												>
+													{name}
+												</Link>
+											) : (
+												<span className="font-semibold break-words">
+													{name}
+												</span>
+											)}
+											{row.Warehouse && (
+												<span className="type-small text-muted">
+													{row.Warehouse}
+												</span>
+											)}
+										</span>
+										<span className="shrink-0 tabular-nums">
+											{stockQuantity(row.Value, row.Unit, ru)}
+										</span>
 									</li>
-								))}
-							</ul>
-						) : ru ? (
-							"Нет данных"
-						) : (
-							"Natija yo‘q"
-						)}
-					</section>
+								);
+							})}
+						</Shortlist>
+					)}
+				</div>
+			)}
+			{(trend.length > 0 || detail) && (
+				<div
+					className={cn(
+						"grid min-w-0 items-start gap-4",
+						trend.length > 0 &&
+							detail &&
+							"xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]",
+					)}
+				>
+					{trend.length > 0 && (
+						<DashboardTrend
+							trend={trend}
+							finance={data.finance}
+							orders={data.orders}
+							ru={ru}
+							currency={currency}
+						/>
+					)}
+					{detail && (
+						<section
+							aria-live="polite"
+							className="min-w-0 rounded-md border border-divider bg-panel p-4 shadow-card"
+						>
+							<h2 className="m-0 mb-2 type-heading text-ink">
+								{metrics[filter][i]}
+								{filter !== "due" && (
+									<span className="type-small font-normal text-muted">
+										{ru ? " · сегодня" : " · bugun"}
+									</span>
+								)}
+							</h2>
+							{list.length ? (
+								<ul className="m-0 max-h-96 list-none overflow-y-auto p-0 type-table">
+									{list.map((row) => (
+										<li key={row.ID} className={shortRow}>
+											<span>
+												{row.OrderID ? (
+													<>
+														{ru ? "Заказ" : "Buyurtma"} {order(row.OrderID)}
+													</>
+												) : (
+													metrics[row.Kind][i]
+												)}
+											</span>
+											{/* Each row of the new orders is one order, so a figure says nothing. */}
+											{filter !== "new" && (
+												<span className="shrink-0 tabular-nums">
+													{moneyText(row.Value)} {currency}
+												</span>
+											)}
+										</li>
+									))}
+								</ul>
+							) : (
+								<p className="m-0 text-muted">
+									{ru ? "Нет данных" : "Natija yo‘q"}
+								</p>
+							)}
+						</section>
+					)}
+				</div>
+			)}
+		</section>
+	);
+}
+const shortRow =
+	"flex items-center justify-between gap-4 border-t border-divider py-3 first:border-t-0";
+/** The first rows of a list with a link to the page of the whole list. */
+function Shortlist({
+	title,
+	count,
+	empty,
+	all,
+	ru,
+	children,
+}: {
+	title: string;
+	count: number;
+	empty: string;
+	all: string;
+	ru: boolean;
+	children: ReactNode;
+}) {
+	return (
+		<section className="min-w-0 rounded-md border border-divider bg-panel p-4 shadow-card">
+			<div className="flex items-center justify-between gap-3">
+				<h2 className="m-0 type-heading text-ink">
+					{title}
+					{count > 0 && (
+						<span className="ms-2 rounded-xs bg-neutral-soft px-1.5 py-0.5 type-small text-muted tabular-nums">
+							{count}
+						</span>
+					)}
+				</h2>
+				{count > shownRows && (
+					<a
+						href={import.meta.env.BASE_URL + all.slice(1)}
+						className="shrink-0 type-small font-semibold text-link"
+					>
+						{ru ? "Все" : "Barchasi"} →
+					</a>
 				)}
 			</div>
+			{count ? (
+				<ul className="m-0 mt-1 list-none p-0 type-table">{children}</ul>
+			) : (
+				<p className="m-0 mt-2 text-muted">{empty}</p>
+			)}
 		</section>
 	);
 }

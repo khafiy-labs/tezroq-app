@@ -1,6 +1,6 @@
 import { Menu, Overview, type Snapshot } from "./admin";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { Select, controlClass, fieldLabel } from "./components";
@@ -51,7 +51,7 @@ export function Failure({
 	);
 }
 
-/** Shows the active store in the header. A seller with more stores can switch here. */
+/** Shows the active store in the header. Only an account that already has more stores can switch here. */
 export function StoreSwitch({
 	stores,
 	change,
@@ -160,23 +160,43 @@ export function StorePanel({
 	);
 }
 
-/** Creates a store. The server makes it the active one for the session. */
-export function useCreateStore() {
+/** Creates the first store. The server makes it the active one for the session. */
+function useCreateStore() {
 	const client = useQueryClient();
+	// A retry after a lost answer repeats the key, so the server returns the same store.
+	const sent = useRef({ name: "", key: "" });
 	return useMutation({
-		mutationFn: (name: string) =>
-			request<{ store_id: string }>("organizations", {
+		mutationFn: (value: string) => {
+			const name = value.trim();
+			if (sent.current.name !== name)
+				sent.current = { name, key: crypto.randomUUID() };
+			return request<{ store_id: string }>("organizations", {
 				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ name: name.trim() }),
-			}),
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": sent.current.key,
+				},
+				body: JSON.stringify({ name }),
+			});
+		},
 		onSuccess: ({ store_id }) => {
 			rememberStore(store_id);
 			return client.invalidateQueries({ queryKey: ["my-stores"] });
 		},
+		// Another tab has opened the store. The new list shows it.
+		onError: (error) =>
+			limited(error)
+				? client.invalidateQueries({ queryKey: ["my-stores"] })
+				: undefined,
 	});
 }
-export function createError(error: Error, ru: boolean) {
+const limited = (error: Error) =>
+	error instanceof ApiError && error.code === "STORE_LIMIT";
+function createError(error: Error, ru: boolean) {
+	if (limited(error))
+		return ru
+			? "Один аккаунт может открыть только один магазин. Этот аккаунт уже использовал эту возможность"
+			: "Bitta hisob faqat bitta do‘kon ocha oladi. Bu hisob imkoniyatdan foydalangan";
 	return (
 		(error instanceof ApiError && errors[error.status]?.[ru ? 1 : 0]) ||
 		(ru ? "Магазин не создан" : "Do‘kon yaratilmadi")

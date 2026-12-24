@@ -13,10 +13,10 @@ const maxSaved = 5
 // send marketing.
 const savedPurpose = "checkout_profile"
 
-// Held tells in SQL whether customer c keeps checkout data. Profiles from
-// before the choice hold the phone of the first order.
+// Held requires explicit checkout-profile consent; legacy order contact data
+// is not permission to reuse the details in checkout.
 const Held = `coalesce((SELECT granted FROM tezroq.consents WHERE organization_id=c.organization_id AND customer_id=c.id AND purpose='` + savedPurpose + `' ORDER BY recorded_at DESC LIMIT 1),
- EXISTS (SELECT FROM tezroq.customer_channels WHERE organization_id=c.organization_id AND customer_id=c.id AND kind='phone'))`
+ false)`
 
 type Address struct {
 	Address string `json:"address"`

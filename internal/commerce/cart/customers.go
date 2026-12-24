@@ -22,6 +22,9 @@ var customerRoutes = []string{
 // Profiles are organization-wide. Only expose purchasers linked to this store.
 const purchasers = ` FROM tezroq.customers c WHERE c.organization_id=$1 AND EXISTS
  (SELECT FROM tezroq.customer_orders h WHERE h.organization_id=c.organization_id AND h.store_id=$2 AND h.customer_id=c.id)`
+const purchases = `(SELECT count(*) FROM tezroq.customer_orders h JOIN tezroq.orders o ON (o.organization_id,o.store_id,o.id)=(h.organization_id,h.store_id,h.order_id)
+ WHERE h.organization_id=c.organization_id AND h.store_id=$2 AND h.customer_id=c.id AND o.status<>'cancelled') AS orders_count,
+ (SELECT max(h.created_at) FROM tezroq.customer_orders h WHERE h.organization_id=c.organization_id AND h.store_id=$2 AND h.customer_id=c.id) AS last_order_at`
 const channels = `ARRAY(SELECT value FROM tezroq.customer_channels WHERE organization_id=c.organization_id AND customer_id=c.id ORDER BY kind,value)`
 const marketing = `(SELECT granted FROM tezroq.consents WHERE organization_id=c.organization_id AND customer_id=c.id AND purpose='marketing' ORDER BY recorded_at DESC LIMIT 1)`
 
@@ -58,10 +61,17 @@ func (s Service) customerHTTP(r *http.Request, t pgx.Tx, m access.Member, path, 
 			contact, err := s.AssignedContact(ctx, t, m.UserID, id)
 			return result{"phone": contact.Phone, "address": contact.Address, "name": contact.Name}, err
 		}
-		return page(r, t, `SELECT o.id::text AS id,o.status FROM tezroq.orders o
+		all := r.URL.Query().Get("all") == "true"
+		if all && (m.Permissions[access.DeliveryRead] == access.ScopeAssigned || !m.Allows(access.CustomerRead)) {
+			return nil, ErrForbidden
+		}
+		return page(r, t, `SELECT o.id::text AS id,o.status,made.created_at,coalesce(h.address,'') AS address,coalesce(o.recipient_name,'') AS name,
+ coalesce(nullif(u.name,''),u.email,'') AS courier,h.assignee IS NOT DISTINCT FROM $3::uuid AS mine FROM tezroq.orders o
+ JOIN LATERAL (SELECT assignee,address FROM tezroq.order_history WHERE organization_id=$1 AND store_id=$2 AND order_id=o.id ORDER BY version DESC LIMIT 1) h ON true
+ JOIN tezroq.order_history made ON (made.organization_id,made.store_id,made.order_id,made.version)=(o.organization_id,o.store_id,o.id,1)
+ LEFT JOIN tezroq.users u ON u.id=h.assignee
  WHERE o.organization_id=$1 AND o.store_id=$2 AND o.recipient_phone IS NOT NULL AND o.status NOT IN ('completed','cancelled')
- AND (SELECT assignee FROM tezroq.order_history WHERE organization_id=$1 AND store_id=$2 AND order_id=o.id ORDER BY version DESC LIMIT 1)=$3
- AND ($4::uuid[] IS NULL OR o.branch_id=ANY($4))`, "o.id", org, shop, m.UserID, m.BranchList())
+ AND ($5 OR h.assignee=$3) AND ($4::uuid[] IS NULL OR o.branch_id=ANY($4))`, "o.id", org, shop, m.UserID, m.BranchList(), all)
 	}
 	if !m.Can(access.CustomerRead, access.Target{}) || (r.Method != "GET" || path == "customers/export") && m.Role != "owner" {
 		return nil, ErrForbidden
@@ -121,7 +131,7 @@ func (s Service) customerHTTP(r *http.Request, t pgx.Tx, m access.Member, path, 
 		if phone, err := customer.NormalizePhone(q); err == nil {
 			q = phone
 		}
-		return page(r, t, "SELECT c.id::text AS id,c.display_name"+purchasers+` AND (strpos(lower(c.display_name),lower($3))>0 OR EXISTS
+		return page(r, t, "SELECT c.id::text AS id,c.display_name,"+purchases+purchasers+` AND (strpos(lower(c.display_name),lower($3))>0 OR EXISTS
  (SELECT FROM tezroq.customer_channels WHERE organization_id=c.organization_id AND customer_id=c.id AND value=$3))`, "c.id", org, shop, q)
 	}
 }

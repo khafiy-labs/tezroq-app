@@ -142,9 +142,20 @@ REVOKE ALL ON FUNCTION tezroq.record_profile_change FROM PUBLIC,tezroq_worker;
 GRANT EXECUTE ON FUNCTION tezroq.record_profile_change TO tezroq_api;
 
 -- +goose Down
--- The previous API works with this schema, so roll back only the API. Down
--- deletes the saved data and keeps the first store of each buyer. The buyer
--- then does not see the orders of the other stores of the organization.
+-- Keep this schema for an application rollback. Never discard customer data
+-- or merge store-scoped identities while persisted records exist.
+LOCK TABLE tezroq.buyers,tezroq.recipients,tezroq.contact_requests IN ACCESS EXCLUSIVE MODE;
+ALTER TABLE tezroq.buyers NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE tezroq.recipients NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE tezroq.contact_requests NO FORCE ROW LEVEL SECURITY;
+-- +goose StatementBegin
+DO $$
+BEGIN
+ IF EXISTS(SELECT FROM tezroq.buyers) OR EXISTS(SELECT FROM tezroq.recipients) OR EXISTS(SELECT FROM tezroq.contact_requests) THEN
+  RAISE EXCEPTION 'refusing to roll back populated buyer profiles';
+ END IF;
+END $$;
+-- +goose StatementEnd
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION tezroq.cleanup_login() RETURNS void LANGUAGE sql SECURITY DEFINER
  SET search_path=pg_catalog,pg_temp AS $$

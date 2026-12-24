@@ -368,6 +368,30 @@ paths:
                   orders: {type: boolean}
                   finance: {type: boolean}
                   stock: {type: boolean}
+                  trend:
+                    type: array
+                    description: Up to 30 calendar days in the store time zone, newest first, including zero-activity days. Financial fields are omitted without store-wide finance.read; orders is omitted without store-wide order.read. Monetary amounts use the same handover and receipt journal entries as the KPI cards. Empty when neither permission is available.
+                    maxItems: 30
+                    items:
+                      type: object
+                      required: [day]
+                      properties:
+                        day: {type: string, format: date}
+                        sales_minor: {type: string, description: 'Recognized handovers, in minor units'}
+                        receipts_minor: {type: string, description: 'Gross receipts, in minor units'}
+                        orders: {type: string, description: Count of newly created orders}
+                  trend_before:
+                    type: array
+                    description: The 30 days before trend, with the same order, fields and permissions.
+                    maxItems: 30
+                    items:
+                      type: object
+                      required: [day]
+                      properties:
+                        day: {type: string, format: date}
+                        sales_minor: {type: string, description: 'Recognized handovers, in minor units'}
+                        receipts_minor: {type: string, description: 'Gross receipts, in minor units'}
+                        orders: {type: string, description: Count of newly created orders}
                   actions:
                     type: object
                     description: Permissions of the member with their scope. The API rechecks on use.
@@ -394,6 +418,9 @@ paths:
                         Name: {type: string, description: 'Product name and variant options of a low row. Empty for the others'}
                         Unit: {type: string, description: 'Product unit of a low row. Empty for the others'}
                         Warehouse: {type: string, description: 'Branch and warehouse names of a low row when the store has several warehouses'}
+                        Total: {type: string, description: 'Order total of a tasks row. Empty for the others'}
+                        Created: {type: [string, 'null'], format: date-time, description: Order time of a tasks row}
+                        Customer: {type: string, description: 'Customer of a tasks row. It needs store-wide customer.read'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {description: STORE_NOT_FOUND (not the active store)}
@@ -407,7 +434,7 @@ paths:
         record of this store only: `id` is the event id, `event` its kind and
         `data` a JSON object. Order events need store-wide order.read, payment
         and refund events finance.read, stock and inventory events
-        inventory.read. Access is checked again on every poll (about once a
+        inventory.read, chat events chat.read. Access is checked again on every poll (about once a
         second); when the session expires or the membership or permission is
         gone, the server sends `event: closed` with `{"code": ...}` and ends
         the stream. A comment line keeps an idle stream alive every 15 seconds.
@@ -461,6 +488,55 @@ paths:
                         orders: {type: integer}
                         sales_minor: {type: string}
                   next_cursor: {type: [string, 'null']}
+        '400': {description: INVALID_REPORT_FILTER}
+        '401': {description: UNAUTHORIZED}
+        '403': {description: FORBIDDEN}
+  /stores/{store_id}/reports/sales/range:
+    parameters: *storeParams
+    get:
+      summary: Totals, daily rows and the 10 best buyers of 1 to 92 days
+      description: Requires the same permissions as the daily report. Each day has the amounts of the daily report.
+      parameters:
+        - {name: from, in: query, required: true, schema: {type: string, format: date}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date}, description: The last day of the range}
+      responses:
+        '200':
+          description: Minor units as decimal strings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  from: {type: string, format: date}
+                  to: {type: string, format: date}
+                  currency: {type: string}
+                  sales_minor: {type: string}
+                  receipts_minor: {type: string}
+                  refunds_minor: {type: string}
+                  expenses_minor: {type: string}
+                  cost_minor: {type: string}
+                  cost_incomplete: {type: boolean}
+                  journal_warning: {type: boolean}
+                  days:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        day: {type: string, format: date}
+                        sales_minor: {type: string}
+                        receipts_minor: {type: string}
+                        refunds_minor: {type: string}
+                        expenses_minor: {type: string}
+                        cost_minor: {type: string}
+                  customers:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string, format: uuid}
+                        name: {type: string}
+                        orders: {type: integer}
+                        sales_minor: {type: string}
         '400': {description: INVALID_REPORT_FILTER}
         '401': {description: UNAUTHORIZED}
         '403': {description: FORBIDDEN}

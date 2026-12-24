@@ -16,7 +16,7 @@ paths:
           description: Success
           content:
             application/json:
-              schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {id: {type: string}, display_name: {type: string}}}}, next_cursor: {type: [string, 'null']}}}
+              schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {id: {type: string}, display_name: {type: string}, orders_count: {type: integer, description: Orders of this store that are not cancelled}, last_order_at: {type: [string, 'null'], format: date-time}}}}, next_cursor: {type: [string, 'null']}}}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/customers/export:
     parameters:
@@ -117,12 +117,14 @@ paths:
       - {$ref: '#/components/parameters/Cursor'}
     get:
       summary: delivery.read. Active assignments of current user
+      parameters:
+        - {name: all, in: query, schema: {type: boolean, default: false}, description: 'All active deliveries of the visible branches. It needs customer.read, and a courier cannot use it'}
       responses:
         '200':
           description: Success
           content:
             application/json:
-              schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {id: {type: string}, status: {type: string}}}}, next_cursor: {type: [string, 'null']}}}
+              schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {id: {type: string}, status: {type: string}, created_at: {type: string, format: date-time}, address: {type: string}, name: {type: string, description: Recipient when it is not the purchaser}, courier: {type: string, description: Empty without an assignment}, mine: {type: boolean}}}}, next_cursor: {type: [string, 'null']}}}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/deliveries/{id}/contact:
     parameters:

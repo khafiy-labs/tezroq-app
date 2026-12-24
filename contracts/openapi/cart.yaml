@@ -54,8 +54,35 @@ paths:
       parameters:
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
         - {name: cursor, in: query, schema: {type: string, format: uuid}}
+        - {name: status, in: query, schema: {type: string, enum: [pending, confirmed, processing, ready, completed, cancelled]}}
+        - {name: q, in: query, schema: {type: string, maxLength: 200}, description: 'A part of the order ID after # or with six characters or more. With customer.read also a part of the customer name, the recipient name or the phone'}
       responses:
-        '200': {description: 'Visible orders with status and version, plus next_cursor (null on the last page)'}
+        '200':
+          description: 'Visible orders, newest first, plus next_cursor (null on the last page)'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  next_cursor: {type: [string, 'null']}
+                  counts: {type: object, description: 'Orders of each status for the same q. Only on the first page', additionalProperties: {type: integer}}
+                  orders:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        order_id: {type: string}
+                        status: {type: string}
+                        currency: {type: string}
+                        total_minor: {type: string}
+                        delivery_minor: {type: string}
+                        version: {type: integer}
+                        created_at: {type: string, format: date-time}
+                        delivery: {type: boolean, description: False for pickup}
+                        customer_name: {type: [string, 'null'], description: Null without customer.read}
+                        item_name: {type: [string, 'null'], description: The first line}
+                        item_count: {type: integer, description: The number of lines}
+                        payment: {type: object, description: 'method, status, due_minor, paid_minor and refunded_minor as in the order'}
         default: {$ref: '#/components/responses/Error'}
     post:
       parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}]
@@ -70,7 +97,7 @@ paths:
       - {name: id, in: path, required: true, schema: {type: string}}
     get:
       responses:
-        '200': {description: 'Order with frozen lines, current address, required_advance_minor and paid_minor (receipts without refunds). payment has method, status (unpaid, pending_review, partial, paid, rejected, refunded), due_minor, paid_minor and refunded_minor, without the account. Contact, recipient_name, recipient_phone and comment need customer.read'}
+        '200': {description: 'Order with frozen lines, current address, required_advance_minor and paid_minor (receipts without refunds). payment has method, status (unpaid, pending_review, partial, paid, rejected, refunded), due_minor, paid_minor and refunded_minor, without the account. Contact, recipient_name, recipient_phone, comment, customer_id and customer_name need customer.read. history has the status changes with their time. receipts has the received payments with method, amount_minor and at. A line also has options, product_id, total_minor and image_url'}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/orders/{id}/address:
     parameters:

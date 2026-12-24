@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/chat"
+	"github.com/khafiy-labs/tezroq-app/internal/integrations"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 )
 
@@ -27,14 +28,17 @@ type flood struct {
 	seen  map[[2]int64]int
 }
 
-func (f *flood) admit(bot, sender int64, now time.Time) bool {
+// admit reports whether to handle the update. first is true only for the first
+// refused one, so the sender learns about the limit once.
+func (f *flood) admit(bot, sender int64, now time.Time) (ok, first bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.seen == nil || now.Sub(f.start) >= time.Minute {
 		f.start, f.seen = now, map[[2]int64]int{}
 	}
 	f.seen[[2]int64{bot, sender}]++
-	return f.seen[[2]int64{bot, sender}] <= maxUpdates
+	n := f.seen[[2]int64{bot, sender}]
+	return n <= maxUpdates, n == maxUpdates+1
 }
 
 var payload = regexp.MustCompile(`^/start(?:@\w+)? +(\S+)\s*$`)
@@ -46,6 +50,7 @@ type admission func(ctx context.Context, tx pgx.Tx, c *chat.Sender) error
 type conversation struct {
 	pool   *pgxpool.Pool
 	bots   *bot.Service
+	chats  *chat.Service
 	flood  *flood
 	admit  admission
 	number int64
@@ -77,11 +82,17 @@ func (v conversation) serve(w http.ResponseWriter, r *http.Request, u update) er
 	if id <= 0 || u.Callback != nil && (u.Callback.ID == "" || !chat.IsButton(u.Callback.Data)) {
 		return nil
 	}
-	// A block must reach the database even during a flood.
-	if u.Member == nil && !v.flood.admit(v.number, id, time.Now()) {
-		return nil
-	}
 	ru := strings.HasPrefix(language, "ru")
+	// A block must reach the database even during a flood.
+	if u.Member == nil {
+		if ok, first := v.flood.admit(v.number, id, time.Now()); !ok {
+			if first && u.Message != nil {
+				respond(w, id, map[string]any{"text": say(ru, "Xabarlar juda ko‘p. Bir daqiqa kuting: undan oldingi xabarlar sotuvchiga yuborilmaydi.",
+					"Слишком много сообщений. Подождите минуту: до этого сообщения не отправляются продавцу.")})
+			}
+			return nil
+		}
+	}
 	var out map[string]any
 	err := transaction.WithinRetryableTx(r.Context(), v.pool, func(tx pgx.Tx) error {
 		ctx := r.Context()
@@ -115,21 +126,47 @@ func (v conversation) serve(w http.ResponseWriter, r *http.Request, u update) er
 			out = map[string]any{"method": "answerCallbackQuery", "callback_query_id": u.Callback.ID, "text": clip(text, 200), "show_alert": true}
 			return nil
 		}
-		out, err = v.message(ctx, tx, c, u.Message.Text, ru, language)
+		out, err = v.message(ctx, tx, c, u, ru, language)
 		return err
 	})
 	if err != nil || out == nil {
 		return err
 	}
-	w.Header().Set("Content-Type", "application/json")
 	if u.Message != nil {
-		out["method"], out["chat_id"] = "sendMessage", id
+		respond(w, id, out)
+		return nil
 	}
+	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
 	return nil
 }
 
-func (v conversation) message(ctx context.Context, tx pgx.Tx, c chat.Sender, text string, ru bool, language string) (map[string]any, error) {
+// respond answers the webhook with a message to the chat.
+func respond(w http.ResponseWriter, id int64, out map[string]any) {
+	out["method"], out["chat_id"] = "sendMessage", id
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+// incoming reads the parts that the seller gets. The largest size below the
+// download limit wins.
+func (u update) incoming() chat.Incoming {
+	m := u.Message
+	in := chat.Incoming{Update: *u.ID, ID: m.ID, Text: m.Text + m.Caption, Name: m.From.First + " " + m.From.Last}
+	if m.Reply != nil {
+		in.Reply = m.Reply.ID
+	}
+	area := 0
+	for _, p := range m.Photo {
+		if p.Size <= integrations.MaxFile && p.Width*p.Height >= area && p.File != "" && len(p.File) <= 512 {
+			area, in.File = p.Width*p.Height, p.File
+		}
+	}
+	return in
+}
+
+func (v conversation) message(ctx context.Context, tx pgx.Tx, c chat.Sender, u update, ru bool, language string) (map[string]any, error) {
+	text, in := u.Message.Text, u.incoming()
 	starts := start.MatchString(text)
 	if m := payload.FindStringSubmatch(text); m != nil && chat.IsLink(m[1]) {
 		p, err := chat.Link(ctx, tx, c, m[1])
@@ -155,9 +192,25 @@ func (v conversation) message(ctx context.Context, tx pgx.Tx, c chat.Sender, tex
 	if err != nil {
 		return nil, err
 	}
+	if !starts {
+		// An answer to a message of a seller goes to that seller.
+		p, err := chat.Answered(ctx, tx, c, in.Reply)
+		if err != nil {
+			return nil, err
+		}
+		if p != nil {
+			route = chat.Route{Place: p}
+		}
+	}
+	known := route.Place != nil || len(route.Choices) > 0
 	switch {
+	case known && !starts && len(u.Message.Photo) > 0 && (in.File == "" || !v.chats.Photos()):
+		return v.reply(c, say(ru, "Rasm sotuvchiga yuborilmadi. Hozir faqat matn yozing.", "Фото не отправлено продавцу. Пока можно писать только текст."), ru), nil
+	case known && !starts && in.File == "" && strings.TrimSpace(in.Text) == "":
+		return v.reply(c, say(ru, "Bu xabar sotuvchiga yuborilmadi. Faqat matn va rasm yuborish mumkin.", "Это сообщение не отправлено продавцу. Можно отправлять только текст и фото."), ru), nil
 	case len(route.Choices) > 0:
-		out := v.reply(c, say(ru, "Savolingiz qaysi do‘kon yoki buyurtma haqida?", "О каком магазине или заказе ваш вопрос?"), ru)
+		out := v.reply(c, say(ru, "Savolingiz qaysi do‘kon yoki buyurtma haqida? Tanlang va xabarni qayta yuboring.",
+			"О каком магазине или заказе ваш вопрос? Выберите и отправьте сообщение ещё раз."), ru)
 		rows := [][]any{}
 		for _, p := range route.Choices {
 			rows = append(rows, []any{map[string]string{"text": label(p, ru), "callback_data": p.Button()}})
@@ -170,10 +223,12 @@ func (v conversation) message(ctx context.Context, tx pgx.Tx, c chat.Sender, tex
 	case starts:
 		return v.reply(c, say(ru, "Tanlangan: ", "Выбрано: ")+label(*route.Place, ru), ru), nil
 	}
-	// KHA-127 stores the message here. Until then, do not let the buyer think
-	// that the seller got it.
-	return v.reply(c, say(ru, "Xabar sotuvchiga yuborilmadi: bu botda yozishma hali ochilmagan.\nTanlangan: ",
-		"Сообщение не отправлено продавцу: переписка в этом боте пока не работает.\nВыбрано: ")+label(*route.Place, ru), ru), nil
+	announce, err := chat.Receive(ctx, tx, c, *route.Place, in)
+	if err != nil || !announce {
+		return nil, err
+	}
+	// The message is in the inbox of the store. That does not mean that a person read it.
+	return v.reply(c, say(ru, "Xabar sotuvchiga yuborildi: ", "Сообщение отправлено продавцу: ")+label(*route.Place, ru), ru), nil
 }
 
 // reply adds the button of the Mini App in a store bot.

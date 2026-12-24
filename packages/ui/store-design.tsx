@@ -1,12 +1,13 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Check, Package, Plus, Search } from "lucide-react";
 import { useState } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { controlClass, fieldLabel } from "./components";
+import { formatMoney, type Money } from "./format";
 import { Switch } from "./inputs";
 import { Card } from "./product-form";
-import type { Language, Store } from "./session";
+import { type Language, request, type Store } from "./session";
 import {
 	changed,
 	initials,
@@ -99,6 +100,7 @@ function Fields({
 }) {
 	const [draft, setDraft] = useState<Partial<Storefront>>({});
 	const [view, setView] = useState<"shop" | "form">("shop");
+	const products = usePreviewProducts(store, ru);
 	const scheme = useDocumentScheme();
 	const values = { ...front.values, ...draft };
 	const changes = changed(front.values, draft);
@@ -247,6 +249,7 @@ function Fields({
 				/>
 			</fieldset>
 			<Preview
+				products={products}
 				name={store.name}
 				logo={front.logo}
 				values={values}
@@ -282,8 +285,33 @@ function LayoutIcon({ list }: { list: boolean }) {
 	);
 }
 
-const prices = ["125 000", "89 000", "240 000", "56 000"];
+type Shown = {
+	id: string;
+	name: string;
+	price?: Money | null;
+	image_url?: string;
+};
+/** Samples for a store without published products. */
+const samples = ["12500000", "8900000", "24000000", "5600000"];
+function usePreviewProducts(store: Store, ru: boolean): Shown[] {
+	const query = useQuery({
+		queryKey: ["preview-products", store.store_id],
+		enabled: !!store.permissions?.includes("catalog.read"),
+		queryFn: ({ signal }) =>
+			request<{ items?: Shown[] }>(
+				`stores/${encodeURIComponent(store.store_id)}/products?status=published&limit=4`,
+				{ signal },
+			),
+	});
+	if (query.data?.items?.length) return query.data.items;
+	return samples.map((amount_minor, i) => ({
+		id: amount_minor,
+		name: `${ru ? "Товар" : "Mahsulot"} ${i + 1}`,
+		price: { amount_minor, currency: "UZS" },
+	}));
+}
 function Preview({
+	products,
 	name,
 	logo,
 	values,
@@ -291,6 +319,7 @@ function Preview({
 	onView,
 	ru,
 }: {
+	products: Shown[];
 	name: string;
 	logo: string;
 	values: Storefront;
@@ -391,9 +420,9 @@ function Preview({
 							<div
 								className={cn("grid gap-x-3 gap-y-3.5", !list && "grid-cols-2")}
 							>
-								{prices.map((price, i) => (
+								{products.map((product) => (
 									<div
-										key={price}
+										key={product.id}
 										className={cn(
 											"grid min-w-0 gap-2",
 											list && "grid-cols-[4.5rem_1fr] items-center gap-3",
@@ -401,19 +430,32 @@ function Preview({
 									>
 										<span
 											className={cn(
-												"grid place-items-center rounded-md bg-panel-sunken text-muted",
+												"grid place-items-center overflow-hidden rounded-md bg-panel-sunken text-muted",
 												list ? "h-18" : "h-31",
 											)}
 										>
-											<Package aria-hidden="true" strokeWidth={1.5} size={30} />
+											{product.image_url ? (
+												<img
+													src={product.image_url}
+													alt=""
+													referrerPolicy="no-referrer"
+													className="size-full object-cover"
+												/>
+											) : (
+												<Package
+													aria-hidden="true"
+													strokeWidth={1.5}
+													size={30}
+												/>
+											)}
 										</span>
 										<span className="flex items-center justify-between gap-1.5">
 											<span className="grid min-w-0 type-small text-ink">
-												<span className="truncate">
-													{ru ? "Товар" : "Mahsulot"} {i + 1}
-												</span>
+												<span className="truncate">{product.name}</span>
 												<span className="font-semibold whitespace-nowrap tabular-nums">
-													{price} {ru ? "сум" : "so‘m"}
+													{product.price
+														? formatMoney(product.price, ru ? "ru" : "uz")
+														: "—"}
 												</span>
 											</span>
 											<span

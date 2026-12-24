@@ -2,6 +2,7 @@ package webhook
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -29,14 +30,26 @@ func (u update) ownPhone() (sender int64, phone string) {
 // the secret, and admit checks the bot again inside the transaction.
 func share(ctx context.Context, pool *pgxpool.Pool, limit *flood, u update, bot int64, admit func(pgx.Tx) error) error {
 	sender, phone := u.ownPhone()
-	if sender == 0 || !limit.admit(bot, sender, time.Now()) {
+	if u.ID == nil || sender == 0 {
+		return nil
+	}
+	if ok, _ := limit.admit(bot, sender, time.Now()); !ok {
 		return nil
 	}
 	return transaction.WithinRetryableTx(ctx, pool, func(tx pgx.Tx) error {
 		if err := admit(tx); err != nil {
 			return err
 		}
-		// A repeated update finds no open request, so it needs no record.
+		// Record the update in the same transaction, even when there is no
+		// unique request. A replay must not fill a later checkout.
+		if _, err := tx.Exec(ctx, "SELECT set_config('app.telegram_bot',$1,true),set_config('app.telegram_sender',$2,true)",
+			strconv.FormatInt(bot, 10), strconv.FormatInt(sender, 10)); err != nil {
+			return err
+		}
+		first, err := record(ctx, tx, bot, *u.ID)
+		if err != nil || !first {
+			return err
+		}
 		return customer.ReceiveContact(ctx, tx, bot, sender, phone)
 	})
 }

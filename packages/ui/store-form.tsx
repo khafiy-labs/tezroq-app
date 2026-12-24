@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Plus } from "lucide-react";
+import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
@@ -25,7 +25,7 @@ import {
 	useStorefront,
 } from "./settings";
 import { type Bot, botLink, useStoreBot } from "./store-bot";
-import { createError, Failure, useCreateStore } from "./stores";
+import { Failure } from "./stores";
 import { localized } from "./workspace";
 
 type Values = { name: string; slug: string; time_zone: string };
@@ -35,7 +35,7 @@ const slugPattern = /^(?!.*--)[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 const maxName = 120;
 const maxDescription = 160;
 
-/** The active store on the left and the stores of the seller on the right. */
+/** The active store on the left. An account with more stores gets the list on the right. */
 export function StorePage({
 	store,
 	stores,
@@ -49,23 +49,28 @@ export function StorePage({
 }) {
 	const [dirty, setDirty] = useState(false);
 	const editable = !!store && canEditStore(store.permissions);
+	const listed = !editable || stores.length > 1;
 	return (
 		<div
 			className={cn(
 				"grid items-start gap-4 lg:gap-6",
-				editable && "xl:grid-cols-[minmax(0,1fr)_23.75rem]",
+				editable && listed && "xl:grid-cols-[minmax(0,1fr)_23.75rem]",
 			)}
 		>
 			{editable && <StoreForm store={store} ru={ru} onDirty={setDirty} />}
-			<div className="min-w-0 max-xl:order-first">
-				<StoreList
-					stores={stores}
-					change={change}
-					locked={dirty}
-					create={editable}
-					ru={ru}
-				/>
-			</div>
+			{listed && (
+				<div className="min-w-0 max-xl:order-first">
+					{store && stores.length === 1 ? (
+						<Card title={ru ? "Магазин" : "Do‘kon"}>
+							<div className="flex min-h-18 items-center gap-3">
+								<StoreRow store={store} ru={ru} />
+							</div>
+						</Card>
+					) : (
+						<StoreList stores={stores} change={change} locked={dirty} ru={ru} />
+					)}
+				</div>
+			)}
 		</div>
 	);
 }
@@ -101,18 +106,33 @@ function Logo({
 	);
 }
 
+function StoreRow({ store, ru }: { store: Store; ru: boolean }) {
+	return (
+		<>
+			<Logo name={store.name} className="size-11 rounded-sm bg-panel" />
+			<span className="grid min-w-0 flex-1">
+				<span className="truncate font-semibold">{store.name}</span>
+				<span className="truncate type-small text-muted">
+					{[store.slug, store.role && localized(store.role, ru)]
+						.filter(Boolean)
+						.join(" · ")}
+				</span>
+			</span>
+		</>
+	);
+}
+
+/** Only for an account that already has more stores. It cannot add one. */
 function StoreList({
 	stores,
 	change,
 	locked,
-	create,
 	ru,
 }: {
 	stores: Store[];
 	change: ReturnType<typeof useSwitchStore>;
 	/** The form has unsaved changes. A switch would lose them. */
 	locked: boolean;
-	create: boolean;
 	ru: boolean;
 }) {
 	const [query, setQuery] = useState("");
@@ -151,15 +171,7 @@ function StoreList({
 							}}
 							className="flex min-h-18 w-full items-center gap-3 rounded-sm border border-divider bg-panel p-3 text-start text-ink enabled:hover:bg-panel-sunken disabled:opacity-60 aria-pressed:border-accent aria-pressed:bg-accent-soft"
 						>
-							<Logo name={item.name} className="size-11 rounded-sm bg-panel" />
-							<span className="grid min-w-0 flex-1">
-								<span className="truncate font-semibold">{item.name}</span>
-								<span className="truncate type-small text-muted">
-									{[item.slug, item.role && localized(item.role, ru)]
-										.filter(Boolean)
-										.join(" · ")}
-								</span>
-							</span>
+							<StoreRow store={item} ru={ru} />
 							{item.active && (
 								<span className="grid size-6 shrink-0 place-items-center rounded-full bg-accent text-on-accent">
 									<Check aria-hidden="true" size={14} strokeWidth={3} />
@@ -174,81 +186,14 @@ function StoreList({
 					{ru ? "Магазин не найден" : "Bunday do‘kon topilmadi"}
 				</p>
 			)}
-			{create && <AddStore ru={ru} disabled={locked || change.isPending} />}
 			{locked && (
 				<p className="m-0 type-small text-muted">
 					{ru
-						? "Чтобы сменить или добавить магазин, сохраните или отмените изменения."
-						: "Do‘konni almashtirish yoki qo‘shish uchun avval o‘zgarishlarni saqlang yoki bekor qiling."}
+						? "Чтобы сменить магазин, сохраните или отмените изменения."
+						: "Do‘konni almashtirish uchun avval o‘zgarishlarni saqlang yoki bekor qiling."}
 				</p>
 			)}
 		</Card>
-	);
-}
-
-function AddStore({ ru, disabled }: { ru: boolean; disabled: boolean }) {
-	const [open, setOpen] = useState(false);
-	const [name, setName] = useState("");
-	const create = useCreateStore();
-	if (!open)
-		return (
-			<Button
-				variant="secondary"
-				size="block"
-				disabled={disabled}
-				onClick={() => setOpen(true)}
-			>
-				<Plus aria-hidden="true" size={18} />
-				{ru ? "Добавить магазин" : "Do‘kon qo‘shish"}
-			</Button>
-		);
-	return (
-		<form
-			className="grid gap-3 border-t border-divider pt-4"
-			onSubmit={(e) => {
-				e.preventDefault();
-				create.mutate(name);
-			}}
-		>
-			<FormField
-				label={ru ? "Название нового магазина" : "Yangi do‘kon nomi"}
-				required
-				error={create.error ? createError(create.error, ru) : undefined}
-			>
-				{(props) => (
-					<input
-						{...props}
-						// biome-ignore lint/a11y/noAutofocus: the employee has just opened this form.
-						autoFocus
-						className={controlClass}
-						maxLength={maxName}
-						pattern=".*\S.*"
-						required
-						value={name}
-						onChange={(e) => setName(e.target.value)}
-					/>
-				)}
-			</FormField>
-			<div className="flex flex-wrap gap-2">
-				<Button
-					type="submit"
-					disabled={disabled || create.isPending || create.isSuccess}
-				>
-					{ru ? "Создать" : "Yaratish"}
-				</Button>
-				<Button
-					variant="ghost"
-					disabled={create.isPending}
-					onClick={() => {
-						setOpen(false);
-						setName("");
-						create.reset();
-					}}
-				>
-					{ru ? "Отменить" : "Bekor qilish"}
-				</Button>
-			</div>
-		</form>
 	);
 }
 

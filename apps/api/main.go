@@ -144,13 +144,19 @@ func main() {
 	svc.BotBuyer = func(ctx context.Context, id, raw string, now time.Time) (login.Account, []byte, error) {
 		return bots.Buyer(ctx, bot.ParseID(id), raw, now)
 	}
-	chats := &chat.Service{On: api.chat, Bots: bots}
+	chats := &chat.Service{On: api.chat, Bots: bots, Keep: api.keep}
+	if api.bucket != nil {
+		chats.Files = api.bucket
+	}
 	// Without its webhook the shared bot cannot receive /start.
 	if api.bot != "" && api.bot == strconv.FormatInt(bots.Shared, 10) {
 		chats.Token = cfg.Token
 		stores.Bot = bots.Shared
 	} else if api.chat {
 		log.Print("buyer chats disabled in the shared bot")
+	}
+	for _, loop := range chats.Loops() {
+		startup.Go(&tasks, stop, func() { loop(ctx) })
 	}
 	routes(handler, &svc, stores, bots, chats, api)
 	server := newServer(ctx, handler)
@@ -183,7 +189,7 @@ func routes(r chi.Router, svc *login.Service, stores store.Handler, bots *bot.Se
 	chat.Register(r, stores, chats)
 	quote.Register(r, stores)
 	inventory.Register(r, stores)
-	payment.Register(r, stores, api.sandbox)
+	payment.Register(r, stores, api.sandbox, api.payments...)
 	operator.Register(r, stores, api.admin, bots)
 }
 
@@ -206,8 +212,12 @@ type apiConfig struct {
 	providers                                        map[string]login.Provider
 	bucket                                           *integrations.Bucket
 	sandbox                                          payment.Sandbox
+	// payments are the sandbox connections of payment providers.
+	payments []payment.Connection
 	// chat turns on the buyer chats of the bots.
 	chat bool
+	// keep is how many days the chat messages are kept.
+	keep int
 }
 
 func loadAPI(ctx context.Context, c startup.Config) (apiConfig, error) {
@@ -273,12 +283,24 @@ func loadAPI(ctx context.Context, c startup.Config) (apiConfig, error) {
 	default:
 		return a, errors.New("invalid BUYER_CHAT")
 	}
+	if raw := os.Getenv("CHAT_RETENTION_DAYS"); raw != "" {
+		if a.keep, e = strconv.Atoi(raw); e != nil || a.keep < 30 || a.keep > 3650 {
+			return a, errors.New("invalid CHAT_RETENTION_DAYS")
+		}
+	}
 	if raw := os.Getenv("PAYMENT_SANDBOX"); raw != "" {
 		if c.Env == "production" || c.Env == "" || json.Unmarshal([]byte(raw), &a.sandbox) != nil || len(a.sandbox.Secret) < 32 || a.sandbox.Store == "" {
 			return a, errors.New("invalid or prohibited PAYMENT_SANDBOX")
 		}
 	} else {
 		log.Print("sandbox webhook disabled")
+	}
+	if raw := os.Getenv("CLICK_SANDBOX"); raw != "" {
+		click, err := payment.ParseClickSandbox(raw)
+		if c.Env == "production" || c.Env == "" || err != nil {
+			return a, errors.New("invalid or prohibited CLICK_SANDBOX")
+		}
+		a.payments = append(a.payments, click)
 	}
 	endpoint, name, key, secret := os.Getenv("MEDIA_ENDPOINT"), os.Getenv("MEDIA_BUCKET"), os.Getenv("MEDIA_ACCESS_KEY"), os.Getenv("MEDIA_SECRET_KEY")
 	if endpoint == "" && name == "" && key == "" && secret == "" {

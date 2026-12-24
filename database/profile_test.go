@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/catalog"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations/webhook"
@@ -182,15 +183,20 @@ func checkProfiles(t *testing.T, dsn string) {
 		return out["order_id"]
 	}
 	const contactA = "shop/profil-a/me/contact"
-	hook := func(from, body string) {
+	updateID := 100000
+	hookID := func(id int, from, body string) {
 		t.Helper()
-		r := httptest.NewRequest("POST", "/api/v1/webhooks/telegram/9400", strings.NewReader(`{"update_id":1,"message":{"chat":{"id":`+from+`,"type":"private"},"from":{"id":`+from+`},`+body+`}}`))
+		r := httptest.NewRequest("POST", "/api/v1/webhooks/telegram/9400", strings.NewReader(`{"update_id":`+strconv.Itoa(id)+`,"message":{"chat":{"id":`+from+`,"type":"private"},"from":{"id":`+from+`},`+body+`}}`))
 		r.Header.Set("X-Telegram-Bot-Api-Secret-Token", "secret")
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, r)
 		if w.Code != 200 || w.Body.Len() != 0 {
 			t.Fatalf("contact webhook %d %s", w.Code, w.Body)
 		}
+	}
+	hook := func(from, body string) {
+		updateID++
+		hookID(updateID, from, body)
 	}
 	contact := func(owner, phone string) string {
 		return `"contact":{"phone_number":"` + phone + `","first_name":"x","user_id":` + owner + `}`
@@ -278,6 +284,19 @@ func checkProfiles(t *testing.T, dsn string) {
 	hook("7101", contact("7101", "12"))
 	if p = read(ali, "profil-a"); p.Shared != "" {
 		t.Fatalf("a foreign contact is kept: %+v", p)
+	}
+	// A shared bot cannot infer which of two active storefront requests
+	// the contact was intended for. Consume the update but save neither.
+	expect(ali, "POST", "shop/profil-b/me/contact", "", `{}`, 200)
+	hook("7101", contact("7101", "998909998877"))
+	ambiguous := updateID
+	if read(ali, "profil-a").Shared != "" || read(ali, "profil-b").Shared != "" {
+		t.Fatal("ambiguous contact escaped to a store")
+	}
+	exec("UPDATE tezroq.contact_requests SET expires_at=now() WHERE store_id=$1", shopB)
+	hookID(ambiguous, "7101", contact("7101", "998909998877"))
+	if read(ali, "profil-a").Shared != "" {
+		t.Fatal("a replay filled a later unambiguous request")
 	}
 	hook("7101", contact("7101", "998909998877"))
 	p = read(ali, "profil-a")
@@ -391,7 +410,7 @@ func checkProfiles(t *testing.T, dsn string) {
 	expect(ali, "POST", contactA, "", `{}`, 409, "CONTACT_UNAVAILABLE")
 }
 
-// TestProfileMigration splits one shared profile by store and goes back.
+// TestProfileMigration splits one shared profile by store and refuses unsafe rollback.
 func TestProfileMigration(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
@@ -433,7 +452,7 @@ func TestProfileMigration(t *testing.T) {
 	must(err)
 	p, err := goose.NewProvider(goose.DialectPostgres, db, files)
 	must(err)
-	_, err = p.UpTo(ctx, 64)
+	_, err = p.UpTo(ctx, 69)
 	must(err)
 	exec := func(sql string, args ...any) {
 		t.Helper()
@@ -454,7 +473,7 @@ func TestProfileMigration(t *testing.T) {
 		exec("INSERT INTO tezroq.order_history(organization_id,store_id,order_id,version,actor_id,status,reason,created_at) VALUES ($1,$2,$2,1,$3,'pending','x',now()+$4*interval '1 second')", org, shop, user, i)
 		exec("INSERT INTO tezroq.customer_orders(organization_id,store_id,order_id,customer_id) SELECT $1,$2,$2,customer_id FROM tezroq.buyers", org, shop)
 	}
-	_, err = p.UpTo(ctx, 66)
+	_, err = p.UpTo(ctx, 70)
 	must(err)
 	state := func() string {
 		t.Helper()
@@ -471,6 +490,16 @@ func TestProfileMigration(t *testing.T) {
 	if rows != 2 {
 		t.Fatalf("%d buyers after Up", rows)
 	}
+	// Legacy order contact must not count as explicit checkout-profile consent.
+	var kept string
+	must(admin.QueryRow(ctx, "SELECT customer_id::text FROM tezroq.buyers WHERE organization_id=$1 AND store_id=$2 AND telegram_id='42'", org, shopA).Scan(&kept))
+	must(pgx.BeginFunc(ctx, admin, func(tx pgx.Tx) error {
+		saved, err := customer.Load(ctx, tx, org, kept)
+		if err == nil && (saved.Held || saved.Phone != "") {
+			t.Error("legacy contact returned without consent")
+		}
+		return err
+	}))
 	checkRowSecurity(t, pool)
 	// The API of the previous release sends no store. Its context names it.
 	exec("INSERT INTO tezroq.users(id) VALUES ($1)", shopA)
@@ -478,11 +507,12 @@ func TestProfileMigration(t *testing.T) {
 		return execOK(tx.Exec(ctx, `WITH s AS (SELECT set_config('app.store_id',$2,true) v), c AS (INSERT INTO tezroq.customers(organization_id,display_name,source) SELECT $1::uuid,'old','telegram' FROM s WHERE v<>'' RETURNING id)
  INSERT INTO tezroq.buyers(organization_id,telegram_id,user_id,customer_id) SELECT $1::uuid,'43',$2::uuid,id FROM c`, org, shopA))
 	}))
-	_, err = p.DownTo(ctx, 64)
-	must(err)
-	if got := state(); got != "Ali:+998901112233" {
-		t.Fatalf("after Down: %s", got)
+	// An old order phone is not an opt-in, and an attempted rollback
+	// must preserve both store-scoped profiles and their order links.
+	if _, err = p.DownTo(ctx, 69); err == nil || !strings.Contains(err.Error(), "refusing to roll back populated buyer profiles") {
+		t.Fatalf("unsafe Down: %v", err)
 	}
-	_, err = p.Up(ctx)
-	must(err)
+	if got := state(); got != "Ali:+998901112233 contact-1:contact-1" {
+		t.Fatalf("after refused Down: %s", got)
+	}
 }

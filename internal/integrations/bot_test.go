@@ -1,8 +1,10 @@
 package integrations
 
 import (
+	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"testing"
@@ -57,5 +59,52 @@ func TestBotPhoto(t *testing.T) {
 	})}
 	if err := b.SetPhoto(t.Context(), []byte("jpeg")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A dial failure proves that nothing was sent. No other failure does.
+func TestBotUnsent(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		unsent bool
+	}{
+		{&net.OpError{Op: "dial", Err: errors.New("refused")}, true},
+		{&net.OpError{Op: "read", Err: errors.New("reset")}, false},
+		{context.DeadlineExceeded, false},
+	} {
+		b := Bot{Token: "42:x", Transport: botTransport(func(*http.Request) (*http.Response, error) { return nil, tc.err })}
+		_, err := b.SendText(t.Context(), 1, "x", 0)
+		var e *BotError
+		if !errors.As(err, &e) || e.Kind != BotUnavailable || e.Unsent != tc.unsent {
+			t.Errorf("%v: %+v", tc.err, err)
+		}
+	}
+}
+
+func TestBotFile(t *testing.T) {
+	for _, tc := range []struct {
+		info string
+		size int
+		kind BotFailure
+	}{
+		{`{"file_path":"photos/file_1.jpg"}`, 5, ""},
+		{`{"file_path":"photos/file_1.jpg","file_size":99999999}`, 5, BotRejected},
+		{`{"file_path":"photos/file_1.jpg"}`, MaxFile + 1, BotRejected},
+		{`{"file_path":"../../bot42:secret/getMe"}`, 5, BotRejected},
+		{`{"file_path":"a?b"}`, 5, BotRejected},
+		{`{}`, 5, BotRejected},
+	} {
+		b := Bot{Token: "42:secret", Transport: botTransport(func(r *http.Request) (*http.Response, error) {
+			body := `{"ok":true,"result":` + tc.info + `}`
+			if r.URL.Path == "/file/bot42:secret/photos/file_1.jpg" {
+				body = strings.Repeat("x", tc.size)
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})}
+		data, err := b.File(t.Context(), "id")
+		var e *BotError
+		if tc.kind == "" && (err != nil || len(data) != tc.size) || tc.kind != "" && (!errors.As(err, &e) || e.Kind != tc.kind) {
+			t.Errorf("%s: %d bytes, %v", tc.info, len(data), err)
+		}
 	}
 }

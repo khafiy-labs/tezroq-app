@@ -15,7 +15,19 @@ import (
 )
 
 type message struct {
-	Text string `json:"text"`
+	ID      int64  `json:"message_id"`
+	Text    string `json:"text"`
+	Caption string `json:"caption"`
+	// Photo lists the sizes of one photo.
+	Photo []struct {
+		File   string `json:"file_id"`
+		Size   int64  `json:"file_size"`
+		Width  int    `json:"width"`
+		Height int    `json:"height"`
+	} `json:"photo"`
+	Reply *struct {
+		ID int64 `json:"message_id"`
+	} `json:"reply_to_message"`
 	Chat struct {
 		ID   int64  `json:"id"`
 		Type string `json:"type"`
@@ -23,6 +35,8 @@ type message struct {
 	From struct {
 		ID       int64  `json:"id"`
 		Language string `json:"language_code"`
+		First    string `json:"first_name"`
+		Last     string `json:"last_name"`
 	} `json:"from"`
 	Contact *struct {
 		Phone string `json:"phone_number"`
@@ -71,7 +85,7 @@ func welcome(bots *bot.Service, chats *chat.Service, limit *flood, w http.Respon
 	}
 	if chats.Enabled() {
 		var name string
-		v := conversation{pool: bots.DB, bots: bots, flood: limit, number: id}
+		v := conversation{pool: bots.DB, bots: bots, chats: chats, flood: limit, number: id}
 		v.admit = func(ctx context.Context, tx pgx.Tx, c *chat.Sender) error {
 			// The bot can change between the first check and this transaction.
 			if b, err = bot.Find(ctx, tx, id); err != nil {
