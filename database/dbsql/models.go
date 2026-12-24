@@ -3,12 +3,3 @@
 //   sqlc v1.30.0
 
 package dbsql
-
-import (
-	"github.com/jackc/pgx/v5/pgtype"
-)
-
-type TezroqReadiness struct {
-	// True on a server outside recovery
-	PrimaryNode pgtype.Bool
-}

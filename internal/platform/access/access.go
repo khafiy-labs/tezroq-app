@@ -8,6 +8,7 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 )
 
 // Action is a resource.action code from tezroq.permissions.
@@ -134,18 +135,13 @@ func (m Member) BranchList() []string {
 
 // Known reports whether role is in the catalog.
 func Known(ctx context.Context, tx pgx.Tx, role string) (bool, error) {
-	var ok bool
-	err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM tezroq.roles WHERE code = $1)", role).Scan(&ok)
-	return ok, err
+	return dbsql.New(tx).RoleExists(ctx, role)
 }
 
 // Branched reports whether a role takes a branch scope: it holds at least one
 // permission with ScopeBranch.
 func Branched(ctx context.Context, tx pgx.Tx, role string) (bool, error) {
-	var ok bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM tezroq.role_permissions
- WHERE role = $1 AND scope = 'branch')`, role).Scan(&ok)
-	return ok, err
+	return dbsql.New(tx).RoleHasBranchScope(ctx, role)
 }
 
 // Privileged reports whether granting the role, or changing a member or an
@@ -154,9 +150,7 @@ func Privileged(role string) bool { return role == "owner" || role == "admin" }
 
 // Supports reports whether the user is a platform admin with open access to the store.
 func Supports(ctx context.Context, tx pgx.Tx, organizationID, storeID, userID string) (bool, error) {
-	var ok bool
-	err := tx.QueryRow(ctx, "SELECT tezroq.support_until($1::uuid,$2::uuid,$3::uuid) IS NOT NULL", organizationID, storeID, userID).Scan(&ok)
-	return ok, err
+	return dbsql.New(tx).HasSupportAccess(ctx, dbsql.HasSupportAccessParams{OrganizationID: organizationID, StoreID: storeID, UserID: userID})
 }
 
 // Load reads the member from a transaction that already carries the tenant
@@ -164,9 +158,9 @@ func Supports(ctx context.Context, tx pgx.Tx, organizationID, storeID, userID st
 // repeat what RLS enforces.
 func Load(ctx context.Context, tx pgx.Tx, organizationID, storeID, userID string) (Member, error) {
 	m := Member{UserID: userID, Permissions: map[Action]Scope{}}
-	err := tx.QueryRow(ctx, `SELECT role FROM tezroq.memberships
- WHERE organization_id = $1::uuid AND store_id = $2::uuid AND user_id = $3::uuid
- AND blocked_at IS NULL`, organizationID, storeID, userID).Scan(&m.Role)
+	q := dbsql.New(tx)
+	var err error
+	m.Role, err = q.GetMemberRole(ctx, dbsql.GetMemberRoleParams{OrganizationID: organizationID, StoreID: storeID, UserID: userID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		m.Support, err = Supports(ctx, tx, organizationID, storeID, userID)
 		if err == nil && !m.Support {
@@ -177,35 +171,19 @@ func Load(ctx context.Context, tx pgx.Tx, organizationID, storeID, userID string
 	if err != nil {
 		return m, err
 	}
-	rows, err := tx.Query(ctx, "SELECT permission, scope FROM tezroq.role_permissions WHERE role = $1", m.Role)
+	permissions, err := q.ListRolePermissions(ctx, m.Role)
 	if err != nil {
 		return m, err
 	}
-	for rows.Next() {
-		var a, s string
-		if err := rows.Scan(&a, &s); err != nil {
-			return m, err
-		}
-		m.Permissions[Action(a)] = Scope(s)
+	for _, p := range permissions {
+		m.Permissions[Action(p.Permission)] = Scope(p.Scope)
 	}
-	if err := rows.Err(); err != nil {
-		return m, err
-	}
-	rows, err = tx.Query(ctx, `SELECT branch_id::text FROM tezroq.member_scopes
- WHERE organization_id = $1::uuid AND store_id = $2::uuid AND user_id = $3::uuid`,
-		organizationID, storeID, userID)
-	if err != nil {
-		return m, err
-	}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return m, err
-		}
+	branches, err := q.ListMemberBranches(ctx, dbsql.ListMemberBranchesParams{OrganizationID: organizationID, StoreID: storeID, UserID: userID})
+	for _, id := range branches {
 		if m.Branches == nil {
 			m.Branches = map[string]bool{}
 		}
 		m.Branches[id] = true
 	}
-	return m, rows.Err()
+	return m, err
 }

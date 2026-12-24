@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
-
 	"errors"
 	"net/http"
 	"net/mail"
@@ -16,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
@@ -50,7 +50,7 @@ type Invitation struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	Token     string    `json:"token,omitempty"`
 	// EmailSent is only set in the reply that creates the invitation.
-	EmailSent *bool `json:"email_sent,omitempty" db:"-"`
+	EmailSent *bool `json:"email_sent,omitempty"`
 }
 
 var (
@@ -137,10 +137,8 @@ func checkBranches(ctx context.Context, tx pgx.Tx, s *login.Seller, role string,
 	if !branched {
 		return invalid("branch_ids")
 	}
-	var n int
-	err = tx.QueryRow(ctx, `SELECT count(*) FROM tezroq.branches
- WHERE organization_id = $1::uuid AND store_id = $2::uuid AND id = ANY($3::uuid[])`, s.OrganizationID, s.StoreID, ids).Scan(&n)
-	if err == nil && n != len(ids) {
+	n, err := dbsql.New(tx).CountBranches(ctx, dbsql.CountBranchesParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID, IDs: ids})
+	if err == nil && int(n) != len(ids) {
 		err = invalid("branch_ids")
 	}
 	return err
@@ -163,27 +161,19 @@ func (h Handler) staff(w http.ResponseWriter, r *http.Request) {
 		if _, err := active(ctx, tx, userID, s, access.StaffManage); err != nil {
 			return nil, err
 		}
-		rows, err := tx.Query(ctx, `SELECT m.user_id::text, coalesce(u.email,''), m.role,
- array(SELECT branch_id::text FROM tezroq.member_scopes x WHERE (x.organization_id, x.store_id, x.user_id) =
-  (m.organization_id, m.store_id, m.user_id) ORDER BY branch_id), m.blocked_at IS NOT NULL, coalesce(u.name,'')
- FROM tezroq.memberships m JOIN tezroq.users u ON u.id = m.user_id
- WHERE m.organization_id = $1::uuid AND m.store_id = $2::uuid ORDER BY u.email, m.user_id LIMIT 500`, s.OrganizationID, s.StoreID)
+		q := dbsql.New(tx)
+		rows, err := q.ListMembers(ctx, dbsql.ListMembersParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID})
 		if err != nil {
 			return nil, err
 		}
-		members, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Member])
-		if err != nil {
-			return nil, err
+		members := make([]Member, len(rows))
+		for i, x := range rows {
+			members[i] = Member(x)
 		}
-		rows, err = tx.Query(ctx, `SELECT id::text, email, role, branch_ids::text[], expires_at, ''
- FROM tezroq.invitations WHERE organization_id = $1::uuid AND store_id = $2::uuid
- AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now() ORDER BY created_at LIMIT 500`, s.OrganizationID, s.StoreID)
-		if err != nil {
-			return nil, err
-		}
-		invitations, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Invitation])
-		if invitations == nil {
-			invitations = []Invitation{}
+		open, err := q.ListInvitations(ctx, dbsql.ListInvitationsParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID})
+		invitations := make([]Invitation, len(open))
+		for i, x := range open {
+			invitations[i] = Invitation{ID: x.ID, Email: x.Email, Role: x.Role, BranchIDs: x.BranchIDs, ExpiresAt: x.ExpiresAt}
 		}
 		return map[string]any{"members": members, "invitations": invitations}, err
 	})
@@ -230,26 +220,20 @@ func (h Handler) invite(w http.ResponseWriter, r *http.Request) {
 		if err := checkBranches(ctx, tx, s, input.Role, input.BranchIDs); err != nil {
 			return nil, err
 		}
-		var member bool
-		err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM tezroq.memberships m JOIN tezroq.users u ON u.id = m.user_id
- WHERE m.organization_id = $1::uuid AND m.store_id = $2::uuid AND lower(u.email) = lower($3))`,
-			s.OrganizationID, s.StoreID, input.Email).Scan(&member)
+		q := dbsql.New(tx)
+		member, err := q.IsMemberEmail(ctx, dbsql.IsMemberEmailParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID, Email: input.Email})
 		if err != nil {
 			return nil, err
 		}
 		if member {
 			return nil, errAlreadyMember
 		}
-		// An expired invitation no longer blocks a new one.
-		if _, err := tx.Exec(ctx, `UPDATE tezroq.invitations SET revoked_at = now()
- WHERE organization_id = $1::uuid AND store_id = $2::uuid AND lower(email) = lower($3)
- AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at <= now()`, s.OrganizationID, s.StoreID, input.Email); err != nil {
+		if err := q.RevokeExpiredInvitations(ctx, dbsql.RevokeExpiredInvitationsParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID, Email: input.Email}); err != nil {
 			return nil, err
 		}
 		// Every invitation sends an email to an arbitrary address.
-		var recent int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM tezroq.invitations
- WHERE organization_id = $1::uuid AND store_id = $2::uuid AND created_at > now() - interval '1 day'`, s.OrganizationID, s.StoreID).Scan(&recent); err != nil {
+		recent, err := q.CountRecentInvitations(ctx, dbsql.CountRecentInvitationsParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID})
+		if err != nil {
 			return nil, err
 		}
 		if recent >= dailyInvitations {
@@ -260,10 +244,9 @@ func (h Handler) invite(w http.ResponseWriter, r *http.Request) {
 		token := base64.RawURLEncoding.EncodeToString(raw)
 		sum := sha256.Sum256([]byte(token))
 		inv := Invitation{Email: input.Email, Role: input.Role, BranchIDs: input.BranchIDs, Token: token}
-		err = tx.QueryRow(ctx, `INSERT INTO tezroq.invitations
- (organization_id, store_id, email, role, branch_ids, token_digest, invited_by)
- VALUES ($1, $2, $3, $4, $5::uuid[], $6, $7) RETURNING id::text, expires_at`,
-			s.OrganizationID, s.StoreID, input.Email, input.Role, input.BranchIDs, sum[:], userID).Scan(&inv.ID, &inv.ExpiresAt)
+		row, err := q.CreateInvitation(ctx, dbsql.CreateInvitationParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID, Email: input.Email, Role: input.Role,
+			BranchIDs: input.BranchIDs, TokenDigest: sum[:], InvitedBy: userID})
+		inv.ID, inv.ExpiresAt = row.ID, row.ExpiresAt
 		return inv, storeError(err)
 	})
 	if err != nil {
@@ -287,10 +270,8 @@ func (h Handler) revoke(w http.ResponseWriter, r *http.Request) {
 		if !uuidPattern.MatchString(id) {
 			return nil, errInvitationNotFound
 		}
-		var role string
-		err = tx.QueryRow(ctx, `SELECT role FROM tezroq.invitations
- WHERE organization_id = $1::uuid AND store_id = $2::uuid AND id = $3::uuid
- AND accepted_at IS NULL AND revoked_at IS NULL FOR UPDATE`, s.OrganizationID, s.StoreID, id).Scan(&role)
+		q := dbsql.New(tx)
+		role, err := q.LockInvitationRole(ctx, dbsql.LockInvitationRoleParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID, ID: id})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, errInvitationNotFound
 		}
@@ -300,8 +281,7 @@ func (h Handler) revoke(w http.ResponseWriter, r *http.Request) {
 		if err := guard(m, role); err != nil {
 			return nil, err
 		}
-		_, err = tx.Exec(ctx, `UPDATE tezroq.invitations SET revoked_at = now()
- WHERE organization_id = $1::uuid AND store_id = $2::uuid AND id = $3::uuid`, s.OrganizationID, s.StoreID, id)
+		err = q.RevokeInvitation(ctx, dbsql.RevokeInvitationParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID, ID: id})
 		return map[string]string{"id": id, "status": "revoked"}, err
 	})
 }
@@ -312,16 +292,14 @@ func target(ctx context.Context, tx pgx.Tx, s *login.Seller, m access.Member, id
 	if !uuidPattern.MatchString(id) {
 		return x, errMemberNotFound
 	}
-	err := tx.QueryRow(ctx, `SELECT m.user_id::text, coalesce(u.email,''), m.role, m.blocked_at IS NOT NULL
- FROM tezroq.memberships m JOIN tezroq.users u ON u.id = m.user_id
- WHERE m.organization_id = $1::uuid AND m.store_id = $2::uuid AND m.user_id = $3::uuid
- FOR NO KEY UPDATE OF m`, s.OrganizationID, s.StoreID, id).Scan(&x.UserID, &x.Email, &x.Role, &x.Blocked)
+	row, err := dbsql.New(tx).LockMember(ctx, dbsql.LockMemberParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID, UserID: id})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return x, errMemberNotFound
 	}
 	if err != nil {
 		return x, err
 	}
+	x = Member{UserID: row.UserID, Email: row.Email, Role: row.Role, Blocked: row.Blocked}
 	return x, guard(m, x.Role)
 }
 
@@ -373,36 +351,25 @@ func (h Handler) updateMember(w http.ResponseWriter, r *http.Request) {
 				return nil, err
 			}
 		}
-		blockedAt := "keep"
-		if input.Blocked != nil {
-			blockedAt = map[bool]string{true: "true", false: "false"}[*input.Blocked]
-		}
-		_, err = tx.Exec(ctx, `UPDATE tezroq.memberships SET role = $4,
- blocked_at = CASE $5::text WHEN 'true' THEN coalesce(blocked_at, now()) WHEN 'false' THEN NULL ELSE blocked_at END
- WHERE organization_id = $1::uuid AND store_id = $2::uuid AND user_id = $3::uuid`,
-			s.OrganizationID, s.StoreID, x.UserID, role, blockedAt)
+		q := dbsql.New(tx)
+		err = q.UpdateMember(ctx, dbsql.UpdateMemberParams{Role: role, Blocked: input.Blocked, OrganizationID: s.OrganizationID, StoreID: s.StoreID, UserID: x.UserID})
 		if err != nil {
 			return nil, storeError(err)
 		}
 		// A new branch list replaces the old one; a role without branch scope
 		// keeps none.
 		if input.BranchIDs != nil || !branched {
-			if _, err := tx.Exec(ctx, `DELETE FROM tezroq.member_scopes
- WHERE organization_id = $1::uuid AND store_id = $2::uuid AND user_id = $3::uuid`, s.OrganizationID, s.StoreID, x.UserID); err != nil {
+			if err := q.ClearMemberBranches(ctx, dbsql.ClearMemberBranchesParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID, UserID: x.UserID}); err != nil {
 				return nil, err
 			}
 		}
 		if len(branches) > 0 {
-			if _, err := tx.Exec(ctx, `INSERT INTO tezroq.member_scopes (organization_id, store_id, user_id, branch_id)
- SELECT $1, $2, $3, unnest($4::uuid[])`, s.OrganizationID, s.StoreID, x.UserID, branches); err != nil {
+			if err := q.AddMemberBranches(ctx, dbsql.AddMemberBranchesParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID, UserID: x.UserID, Branches: branches}); err != nil {
 				return nil, storeError(err)
 			}
 		}
-		err = tx.QueryRow(ctx, `SELECT m.role, array(SELECT branch_id::text FROM tezroq.member_scopes x
- WHERE (x.organization_id, x.store_id, x.user_id) = (m.organization_id, m.store_id, m.user_id) ORDER BY branch_id),
- m.blocked_at IS NOT NULL FROM tezroq.memberships m
- WHERE m.organization_id = $1::uuid AND m.store_id = $2::uuid AND m.user_id = $3::uuid`,
-			s.OrganizationID, s.StoreID, x.UserID).Scan(&x.Role, &x.BranchIDs, &x.Blocked)
+		state, err := q.GetMemberState(ctx, dbsql.GetMemberStateParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID, UserID: x.UserID})
+		x.Role, x.BranchIDs, x.Blocked = state.Role, state.BranchIDs, state.Blocked
 		return x, err
 	})
 }
@@ -419,8 +386,7 @@ func (h Handler) removeMember(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		_, err = tx.Exec(ctx, `DELETE FROM tezroq.memberships
- WHERE organization_id = $1::uuid AND store_id = $2::uuid AND user_id = $3::uuid`, s.OrganizationID, s.StoreID, x.UserID)
+		err = dbsql.New(tx).RemoveMember(ctx, dbsql.RemoveMemberParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID, UserID: x.UserID})
 		if err != nil {
 			return nil, storeError(err)
 		}
@@ -446,14 +412,15 @@ func (h Handler) accept(w http.ResponseWriter, r *http.Request) {
 	sum := sha256.Sum256([]byte(input.Token))
 	h.AnyStore().seller(w, r, true, func(tx pgx.Tx, _ string, s *login.Seller) (any, error) {
 		ctx := r.Context()
-		var org, store, id string
-		err := tx.QueryRow(ctx, "SELECT * FROM tezroq.find_invitation($1,$2)", sum[:], s.Email).Scan(&org, &store, &id)
+		q := dbsql.New(tx)
+		found, err := q.FindInvitation(ctx, dbsql.FindInvitationParams{TokenDigest: sum[:], Email: s.Email})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, errInvitationNotFound
 		}
 		if err != nil {
 			return nil, err
 		}
+		org, store := found.OrganizationID, found.StoreID
 		if err := tenant.Scope(ctx, tx, org, store); err != nil {
 			return nil, err
 		}
@@ -464,28 +431,22 @@ func (h Handler) accept(w http.ResponseWriter, r *http.Request) {
 		if err := tenant.Actor(ctx, tx, userID); err != nil {
 			return nil, err
 		}
-		var role string
-		var branches []string
-		err = tx.QueryRow(ctx, `UPDATE tezroq.invitations SET accepted_at = now()
- WHERE organization_id = $1::uuid AND store_id = $2::uuid AND id = $3::uuid
- AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()
- RETURNING role, branch_ids::text[]`, org, store, id).Scan(&role, &branches)
+		accepted, err := q.AcceptInvitation(ctx, dbsql.AcceptInvitationParams{OrganizationID: org, StoreID: store, ID: found.ID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, errInvitationNotFound
 		}
 		if err != nil {
 			return nil, err
 		}
+		role, branches := accepted.Role, accepted.BranchIDs
 		if err := checkBranches(ctx, tx, &login.Seller{OrganizationID: org, StoreID: store}, role, branches); err != nil {
 			return nil, err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO tezroq.memberships (organization_id, store_id, user_id, role)
- VALUES ($1, $2, $3, $4)`, org, store, userID, role); err != nil {
+		if err := q.CreateMembership(ctx, dbsql.CreateMembershipParams{OrganizationID: org, StoreID: store, UserID: userID, Role: role}); err != nil {
 			return nil, storeError(err)
 		}
 		if len(branches) > 0 {
-			if _, err := tx.Exec(ctx, `INSERT INTO tezroq.member_scopes (organization_id, store_id, user_id, branch_id)
- SELECT $1, $2, $3, unnest($4::uuid[])`, org, store, userID, branches); err != nil {
+			if err := q.AddMemberBranches(ctx, dbsql.AddMemberBranchesParams{OrganizationID: org, StoreID: store, UserID: userID, Branches: branches}); err != nil {
 				return nil, storeError(err)
 			}
 		}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
@@ -77,8 +78,8 @@ func (u *Upload) Reserve(ctx context.Context, tx pgx.Tx, org, storeID string) er
 	if err := tenant.Actor(ctx, tx, u.owner); err != nil {
 		return err
 	}
-	err := tx.QueryRow(ctx, `INSERT INTO tezroq.media(organization_id,store_id,owner_id,expires_at,uploading_until)
- VALUES ($1,$2,$3,clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 minutes') RETURNING id::text,uploading_until`, org, storeID, u.owner).Scan(&u.ID, &u.lease)
+	row, err := dbsql.New(tx).ReserveLeasedUpload(ctx, dbsql.ReserveLeasedUploadParams{OrganizationID: org, StoreID: storeID, OwnerID: u.owner})
+	u.ID, u.lease = row.ID, row.Lease
 	u.key = org + "/" + storeID + "/" + u.ID
 	return err
 }
@@ -98,9 +99,8 @@ func (u *Upload) Keep(ctx context.Context, tx pgx.Tx) error {
 	if err := tenant.Actor(ctx, tx, u.owner); err != nil {
 		return err
 	}
-	tag, err := tx.Exec(ctx, `UPDATE tezroq.media SET expires_at=NULL,mime=$2,width=$3,height=$4,uploading_until=NULL
- WHERE id=$1 AND uploading_until=$5 AND uploading_until>clock_timestamp()`, u.ID, u.mime, u.size.Width, u.size.Height, u.lease)
-	if err == nil && tag.RowsAffected() != 1 {
+	kept, err := dbsql.New(tx).KeepUpload(ctx, dbsql.KeepUploadParams{Mime: u.mime, Width: int32(u.size.Width), Height: int32(u.size.Height), ID: u.ID, Lease: u.lease})
+	if err == nil && kept != 1 {
 		return ErrMediaUnavailable
 	}
 	return err
@@ -111,8 +111,7 @@ func (u *Upload) Drop(ctx context.Context, tx pgx.Tx) error {
 	if err := tenant.Actor(ctx, tx, u.owner); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, "UPDATE tezroq.media SET expires_at=clock_timestamp(),uploading_until=NULL WHERE id=$1 AND expires_at IS NOT NULL", u.ID)
-	return err
+	return dbsql.New(tx).DropUpload(ctx, u.ID)
 }
 
 // Links are temporary private addresses of one image.

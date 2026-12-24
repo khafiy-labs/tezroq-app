@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
 
@@ -50,11 +51,7 @@ func (s *Service) providers(w http.ResponseWriter, r *http.Request) {
 		out.Providers = []string{}
 	}
 	if cookie, err := r.Cookie("__Host-session"); err == nil && cookie.Value != "" {
-		err := s.DB.QueryRow(r.Context(), `SELECT coalesce(array_agg(i.provider ORDER BY i.provider),'{}')
- FROM tezroq.sessions s JOIN tezroq.identities i ON i.user_id=CASE s.provider
-  WHEN 'email' THEN (SELECT id FROM tezroq.users WHERE email=s.external_id)
-  WHEN 'user' THEN s.external_id::uuid END
- WHERE s.digest=$1 AND s.expires_at>now()`, digest(cookie.Value)).Scan(&out.Linked)
+		out.Linked, err = dbsql.New(s.DB).ListLinkedProviders(r.Context(), digest(cookie.Value))
 		if err != nil {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
@@ -164,8 +161,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 }
 
 func identityOwner(ctx context.Context, tx pgx.Tx, provider string, id Identity) (string, error) {
-	var user string
-	err := tx.QueryRow(ctx, "SELECT user_id::text FROM tezroq.identities WHERE provider=$1 AND external_id=$2", provider, id.Subject).Scan(&user)
+	user, err := dbsql.New(tx).GetIdentityUser(ctx, dbsql.GetIdentityUserParams{Provider: provider, ExternalID: id.Subject})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -173,9 +169,8 @@ func identityOwner(ctx context.Context, tx pgx.Tx, provider string, id Identity)
 }
 
 func addIdentity(ctx context.Context, tx pgx.Tx, provider string, id Identity, user string) error {
-	tag, err := tx.Exec(ctx, `INSERT INTO tezroq.identities(provider,external_id,user_id)
- VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, provider, id.Subject, user)
-	if err == nil && tag.RowsAffected() == 0 {
+	added, err := dbsql.New(tx).AddIdentity(ctx, dbsql.AddIdentityParams{Provider: provider, ExternalID: id.Subject, UserID: user})
+	if err == nil && added == 0 {
 		return errTaken
 	}
 	return err
@@ -192,7 +187,7 @@ func open(ctx context.Context, tx pgx.Tx, provider string, id Identity, secret s
 		case id.Email != "":
 			user, err = EnsureUser(ctx, tx, Seller{Email: id.Email})
 		case provider == "telegram":
-			err = tx.QueryRow(ctx, "INSERT INTO tezroq.users(name) VALUES (left($1,200)) RETURNING id::text", id.Name).Scan(&user)
+			user, err = dbsql.New(tx).CreateNamedUser(ctx, id.Name)
 		default:
 			return errEmail
 		}
@@ -203,11 +198,7 @@ func open(ctx context.Context, tx pgx.Tx, provider string, id Identity, secret s
 			return err
 		}
 	}
-	// All sessions of one user share one key, so logout-all ends each of them.
-	_, err = tx.Exec(ctx, `INSERT INTO tezroq.sessions(digest,provider,external_id,expires_at)
- SELECT $1,CASE WHEN email IS NULL THEN 'user' ELSE 'email' END,coalesce(email,id::text),now()+make_interval(secs=>$3)
- FROM tezroq.users WHERE id=$2`, digest(secret), user, sellerIdle)
-	return err
+	return dbsql.New(tx).OpenUserSession(ctx, dbsql.OpenUserSessionParams{Digest: digest(secret), IdleSeconds: sellerIdle, UserID: user})
 }
 
 // connect adds the identity to the user of the active session.
@@ -235,13 +226,12 @@ func connect(ctx context.Context, tx pgx.Tx, provider string, id Identity, sessi
 	if err != nil || id.Email == "" || seller.Email != "" {
 		return err
 	}
-	tag, err := tx.Exec(ctx, `UPDATE tezroq.users SET email=$2 WHERE id=$1 AND email IS NULL
- AND NOT EXISTS (SELECT FROM tezroq.users WHERE email=$2)`, user, id.Email)
-	if err != nil || tag.RowsAffected() == 0 {
+	q := dbsql.New(tx)
+	changed, err := q.SetUserEmail(ctx, dbsql.SetUserEmailParams{Email: id.Email, ID: user})
+	if err != nil || changed == 0 {
 		return err
 	}
-	_, err = tx.Exec(ctx, "UPDATE tezroq.sessions SET provider='email',external_id=$2 WHERE provider='user' AND external_id=$1", user, id.Email)
-	return err
+	return q.MoveUserSessions(ctx, dbsql.MoveUserSessionsParams{Email: id.Email, UserID: user})
 }
 
 // takeIdentity moves the identity from a user without an email and stores.
@@ -250,16 +240,13 @@ func takeIdentity(ctx context.Context, tx pgx.Tx, provider string, id Identity, 
 	if err := tenant.User(ctx, tx, owner); err != nil {
 		return err
 	}
-	tag, err := tx.Exec(ctx, `UPDATE tezroq.identities i SET user_id=$4 FROM tezroq.users u
- WHERE i.provider=$1 AND i.external_id=$2 AND i.user_id=$3 AND u.id=i.user_id AND u.email IS NULL
- AND NOT EXISTS (SELECT FROM tezroq.memberships m WHERE m.user_id=$3)
- AND NOT EXISTS (SELECT FROM tezroq.identities x WHERE x.user_id=$4 AND x.provider=$1)`, provider, id.Subject, owner, user)
+	q := dbsql.New(tx)
+	moved, err := q.TakeIdentity(ctx, dbsql.TakeIdentityParams{UserID: user, Provider: provider, ExternalID: id.Subject, OwnerID: owner})
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
+	if moved == 0 {
 		return errTaken
 	}
-	_, err = tx.Exec(ctx, "UPDATE tezroq.sessions SET expires_at=now() WHERE provider='user' AND external_id=$1 AND expires_at>now()", owner)
-	return err
+	return q.EndUserSessions(ctx, owner)
 }

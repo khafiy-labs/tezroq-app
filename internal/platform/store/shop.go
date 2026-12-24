@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
@@ -32,14 +33,15 @@ func (s Shop) LogoURL(ctx context.Context, media Objects) string {
 // It returns pgx.ErrNoRows for an unknown slug.
 func OpenShop(ctx context.Context, tx pgx.Tx, slug string) (Shop, error) {
 	var s Shop
-	if _, err := tx.Exec(ctx, "SELECT set_config('app.shop_slug',$1,true)", slug); err != nil {
+	q := dbsql.New(tx)
+	if err := q.SetShopSlug(ctx, slug); err != nil {
 		return s, err
 	}
-	var suspended bool
-	if err := tx.QueryRow(ctx, "SELECT organization_id::text,id::text,name,currency,suspended_at IS NOT NULL FROM tezroq.stores WHERE slug=$1", slug).
-		Scan(&s.OrganizationID, &s.StoreID, &s.Name, &s.Currency, &suspended); err != nil {
+	row, err := q.FindShop(ctx, slug)
+	if err != nil {
 		return s, err
 	}
+	s.OrganizationID, s.StoreID, s.Name, s.Currency = row.OrganizationID, row.StoreID, row.Name, row.Currency
 	if err := tenant.Scope(ctx, tx, s.OrganizationID, s.StoreID); err != nil {
 		return s, err
 	}
@@ -55,7 +57,7 @@ func OpenShop(ctx context.Context, tx pgx.Tx, slug string) (Shop, error) {
 		s.Color, s.Description, s.Comment, s.look = v.Color, v.Description, v.Comment, *v
 		s.Layout = v.layout()
 	}
-	s.Open = s.Open && !suspended
+	s.Open = s.Open && !row.Suspended
 	effective, err := data.resolve()
 	if err != nil {
 		return s, err
@@ -64,6 +66,6 @@ func OpenShop(ctx context.Context, tx pgx.Tx, slug string) (Shop, error) {
 		s.Warehouse = *effective.Warehouse
 		return s, nil
 	}
-	err = tx.QueryRow(ctx, "SELECT id::text FROM tezroq.warehouses WHERE organization_id=$1 AND store_id=$2 AND is_default", s.OrganizationID, s.StoreID).Scan(&s.Warehouse)
+	s.Warehouse, err = q.GetDefaultWarehouse(ctx, dbsql.GetDefaultWarehouseParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID})
 	return s, err
 }

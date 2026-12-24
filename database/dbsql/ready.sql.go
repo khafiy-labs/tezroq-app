@@ -9,12 +9,12 @@ import (
 	"context"
 )
 
-const isPrimary = `-- name: IsPrimary :one
+const IsPrimary = `-- name: IsPrimary :one
 SELECT primary_node::boolean AS ready FROM tezroq.readiness
 `
 
 func (q *Queries) IsPrimary(ctx context.Context) (bool, error) {
-	row := q.db.QueryRow(ctx, isPrimary)
+	row := q.db.QueryRow(ctx, IsPrimary)
 	var ready bool
 	err := row.Scan(&ready)
 	return ready, err

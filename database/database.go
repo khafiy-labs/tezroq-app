@@ -18,6 +18,8 @@ import (
 	"github.com/riverqueue/river/rivermigrate"
 )
 
+//go:generate go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0 generate -f ../sqlc.yaml
+
 //go:embed migrations/*.sql
 var migrations embed.FS
 

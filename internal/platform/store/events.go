@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
@@ -59,28 +60,24 @@ func (h Handler) poll(ctx context.Context, cookie, storeID string, st *stream) (
 			return err
 		}
 		st.user = user
+		q := dbsql.New(tx)
 		if st.sent == nil {
 			st.sent = map[string]time.Time{}
-			return tx.QueryRow(ctx, "SELECT now()").Scan(&st.since)
+			st.since, err = q.Now(ctx)
+			return err
 		}
-		// The WHERE clause repeats what RLS enforces.
-		rows, err := tx.Query(ctx, `SELECT id::text,kind,order_id::text,created_at FROM tezroq.outbox
- WHERE organization_id=$1 AND store_id=$2 AND created_at>$3
- AND CASE split_part(kind,'.',1) WHEN 'order' THEN $4::bool WHEN 'payment' THEN $5::bool WHEN 'refund' THEN $5::bool
-  WHEN 'stock' THEN $6::bool WHEN 'inventory' THEN $6::bool WHEN 'chat' THEN $7::bool ELSE true END
- ORDER BY created_at,id LIMIT 500`, s.OrganizationID, s.StoreID, st.since.Add(-lag),
-			m.Permissions[access.OrderRead] == access.ScopeStore,
-			m.Permissions[access.FinanceRead] == access.ScopeStore,
-			m.Permissions[access.InventoryRead] == access.ScopeStore,
-			m.Permissions[access.ChatRead] == access.ScopeStore)
+		rows, err := q.ListStoreEvents(ctx, dbsql.ListStoreEventsParams{
+			OrganizationID: s.OrganizationID, StoreID: s.StoreID, Since: st.since.Add(-lag),
+			Orders:  m.Permissions[access.OrderRead] == access.ScopeStore,
+			Finance: m.Permissions[access.FinanceRead] == access.ScopeStore,
+			Stock:   m.Permissions[access.InventoryRead] == access.ScopeStore,
+			Chat:    m.Permissions[access.ChatRead] == access.ScopeStore,
+		})
 		if err != nil {
 			return err
 		}
-		events, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Event])
-		if err != nil {
-			return err
-		}
-		for _, e := range events {
+		for _, row := range rows {
+			e := Event(row)
 			if _, ok := st.sent[e.ID]; ok {
 				continue
 			}

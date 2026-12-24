@@ -16,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
@@ -333,15 +334,16 @@ func shopInfo(ctx context.Context, t pgx.Tx, slug string) (result, store.Shop, e
 // the fee is unknown, and a zero fee would promise free delivery.
 func deliveryRates(ctx context.Context, t pgx.Tx, shop store.Shop) (DeliveryRates, bool, error) {
 	var rates DeliveryRates
-	var offered bool
-	err := t.QueryRow(ctx, "SELECT delivery_rates,delivery_rates<>'{}'::jsonb FROM tezroq.stores WHERE organization_id=$1 AND id=$2", shop.OrganizationID, shop.StoreID).Scan(&rates, &offered)
-	return rates, offered, err
+	row, err := dbsql.New(t).GetCheckoutStore(ctx, dbsql.GetCheckoutStoreParams{OrganizationID: shop.OrganizationID, ID: shop.StoreID})
+	if err == nil {
+		err = json.Unmarshal(row.DeliveryRates, &rates)
+	}
+	return rates, row.Delivers, err
 }
 
 // lockBuyer serializes the checkouts and the profile changes of one account.
 func lockBuyer(ctx context.Context, t pgx.Tx, org, telegram string) error {
-	_, err := t.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", strings.Join([]string{org, "buyer", telegram}, "/"))
-	return err
+	return dbsql.New(t).LockKey(ctx, strings.Join([]string{org, "buyer", telegram}, "/"))
 }
 
 func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, session login.Buyer, key string, sale bool, shop store.Shop, b buyerOrder) (any, error) {
@@ -362,17 +364,16 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, session login.Buye
 		}
 		buyer, err := customer.FindBuyer(ctx, t, org, shopID, session.Telegram)
 		if err == nil {
-			var id string
-			var prior []byte
-			err = t.QueryRow(ctx, "SELECT id::text,request_hash FROM tezroq.orders WHERE organization_id=$1 AND store_id=$2 AND actor_id=$3 AND request_key=$4", org, shopID, buyer.UserID, key).Scan(&id, &prior)
+			var prior dbsql.FindOrderByKeyRow
+			prior, err = dbsql.New(t).FindOrderByKey(ctx, dbsql.FindOrderByKeyParams{OrganizationID: org, StoreID: shopID, ActorID: buyer.UserID, RequestKey: key})
 			if err == nil {
-				if !bytes.Equal(prior, hash[:]) {
+				if !bytes.Equal(prior.RequestHash, hash[:]) {
 					// This is the verified buyer's own earlier order in this store.
 					// Do not create another order when a lost response is followed
 					// by an edited basket or contact form.
-					return nil, buyerError{409, "IDEMPOTENCY_KEY_REUSED", []any{result{"path": "order_id", "order_id": id}}}
+					return nil, buyerError{409, "IDEMPOTENCY_KEY_REUSED", []any{result{"path": "order_id", "order_id": prior.ID}}}
 				}
-				return result{"order_id": id}, nil
+				return result{"order_id": prior.ID}, nil
 			}
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
@@ -454,10 +455,8 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, session login.Buye
 	if err != nil {
 		return nil, err
 	}
-	var holds int
-	if err = t.QueryRow(ctx, `SELECT count(*) FROM tezroq.orders o JOIN tezroq.reservations r
- ON (r.organization_id,r.store_id,r.id)=(o.organization_id,o.store_id,o.reservation_id)
- WHERE o.organization_id=$1 AND o.store_id=$2 AND o.actor_id=$3 AND o.status='pending' AND r.status='active' AND r.expires_at>clock_timestamp()`, org, shopID, buyer.UserID).Scan(&holds); err != nil {
+	holds, err := dbsql.New(t).CountBuyerHolds(ctx, dbsql.CountBuyerHoldsParams{OrganizationID: org, StoreID: shopID, ActorID: buyer.UserID})
+	if err != nil {
 		return nil, err
 	}
 	if holds >= maxHolds {
@@ -491,21 +490,12 @@ func (s Service) shortage(ctx context.Context, t pgx.Tx, warehouse string, varia
 	return buyerError{409, "INSUFFICIENT_STOCK", fields}
 }
 
-const buyerItems = `(SELECT json_agg(json_build_object('variant_id',i.variant_id,'name',i.name,
- 'options',ARRAY(SELECT v FROM unnest(i.combination) WITH ORDINALITY c(v,n) WHERE n%2=0 ORDER BY n),
- 'quantity',trim_scale(i.quantity)::text,'unit',i.unit,'total_minor',(i.gross-i.discount)::text) ORDER BY i.line_no)
- FROM tezroq.order_items i WHERE (i.organization_id,i.store_id,i.order_id)=(o.organization_id,o.store_id,o.id))`
-
 // buyerOrders lists the newest orders of this buyer in this store first.
 func (s Service) buyerOrders(r *http.Request, t pgx.Tx, telegram string) (any, error) {
 	ctx, q := r.Context(), r.URL.Query()
-	limit := 25
-	if q.Has("limit") {
-		n, err := strconv.Atoi(q.Get("limit"))
-		if err != nil || n < 1 || n > 100 {
-			return nil, buyerInvalid("limit")
-		}
-		limit = n
+	limit, ok := pageSize(q)
+	if !ok {
+		return nil, buyerInvalid("limit")
 	}
 	buyer, err := customer.FindBuyer(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, telegram)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -514,33 +504,31 @@ func (s Service) buyerOrders(r *http.Request, t pgx.Tx, telegram string) (any, e
 	if err != nil {
 		return nil, err
 	}
-	rows, err := t.Query(ctx, `SELECT o.id::text AS order_id,o.status,o.currency,o.total::text AS total_minor,h.created_at,`+buyerItems+` AS lines
- FROM tezroq.orders o JOIN tezroq.order_history h ON (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id) AND h.version=1
- WHERE o.organization_id=$1 AND o.store_id=$2 AND o.actor_id=$3 AND ($4='' OR (h.created_at,o.id)<(
- SELECT x.created_at,x.order_id FROM tezroq.order_history x WHERE x.organization_id=$1 AND x.store_id=$2 AND x.actor_id=$3 AND x.order_id=nullif($4,'')::uuid AND x.version=1))
- ORDER BY h.created_at DESC,o.id DESC LIMIT $5`, s.Scope.OrganizationID, s.Scope.StoreID, buyer.UserID, q.Get("cursor"), limit+1)
-	if err != nil {
-		return nil, err
-	}
-	items, err := pgx.CollectRows(rows, pgx.RowToMap)
+	rows, err := dbsql.New(t).ListBuyerOrders(ctx, dbsql.ListBuyerOrdersParams{OrganizationID: s.Scope.OrganizationID, StoreID: s.Scope.StoreID, ActorID: buyer.UserID,
+		Cursor: q.Get("cursor"), PageSize: int32(limit + 1)})
 	if err != nil {
 		return nil, err
 	}
 	var next any
-	if len(items) > limit {
-		items = items[:limit]
-		next = items[limit-1]["order_id"]
+	if len(rows) > limit {
+		rows = rows[:limit]
+		next = rows[limit-1].OrderID
 	}
-	ids := make([]string, len(items))
-	for i, item := range items {
-		ids[i] = item["order_id"].(string)
+	ids := make([]string, len(rows))
+	for i, row := range rows {
+		ids[i] = row.OrderID
 	}
 	payments, err := payment.Summaries(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, ids)
 	if err != nil {
 		return nil, err
 	}
-	for i, id := range ids {
-		items[i]["payment"] = payments[id]
+	type item struct {
+		dbsql.ListBuyerOrdersRow
+		Payment any `json:"payment"`
+	}
+	items := make([]item, len(rows))
+	for i, row := range rows {
+		items[i] = item{row, payments[row.OrderID]}
 	}
 	return result{"items": items, "next_cursor": next}, nil
 }
@@ -551,26 +539,21 @@ func (s Service) buyerOrder(ctx context.Context, t pgx.Tx, telegram, id string) 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := t.Query(ctx, `SELECT o.id::text AS order_id,o.status,o.currency,o.total::text AS total_minor,o.delivery_minor::text AS delivery_minor,
- o.required_advance::text AS advance_minor,o.recipient_phone IS NOT NULL AS delivery,o.buyer_comment AS comment,
- (SELECT address FROM tezroq.order_history a WHERE (a.organization_id,a.store_id,a.order_id)=(o.organization_id,o.store_id,o.id) ORDER BY version DESC LIMIT 1) AS address,
- (SELECT json_agg(json_build_object('status',a.status,'at',a.created_at) ORDER BY a.version) FROM tezroq.order_history a
- WHERE (a.organization_id,a.store_id,a.order_id)=(o.organization_id,o.store_id,o.id) AND a.status IS DISTINCT FROM a.previous_status AND a.edit_key IS NULL) AS history,`+buyerItems+` AS lines
- FROM tezroq.orders o WHERE o.organization_id=$1 AND o.store_id=$2 AND o.actor_id=$3 AND o.id::text=$4`, s.Scope.OrganizationID, s.Scope.StoreID, buyer.UserID, id)
+	q := dbsql.New(t)
+	order, err := q.GetBuyerOrder(ctx, dbsql.GetBuyerOrderParams{OrganizationID: s.Scope.OrganizationID, StoreID: s.Scope.StoreID, ActorID: buyer.UserID, ID: id})
 	if err != nil {
 		return nil, err
 	}
-	out, err := pgx.CollectExactlyOneRow(rows, pgx.RowToMap)
+	point, err := q.GetOrderLocation(ctx, dbsql.GetOrderLocationParams{OrganizationID: s.Scope.OrganizationID, StoreID: s.Scope.StoreID, OrderID: id})
 	if err != nil {
 		return nil, err
 	}
-	var point *location.Point
-	if err = t.QueryRow(ctx, "SELECT location FROM tezroq.order_history WHERE organization_id=$1 AND store_id=$2 AND order_id=$3 ORDER BY version DESC LIMIT 1", s.Scope.OrganizationID, s.Scope.StoreID, id).Scan(&point); err != nil {
-		return nil, err
-	}
-	out["location"] = location.Show(point, out["delivery"] == true)
-	out["payment"], err = payment.BuyerOrder(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
-	return out, err
+	paid, err := payment.BuyerOrder(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
+	return struct {
+		dbsql.GetBuyerOrderRow
+		Location any `json:"location"`
+		Payment  any `json:"payment"`
+	}{order, location.Show(point, order.Delivery), paid}, err
 }
 
 // buyerAttempt starts the payment of an own order.

@@ -120,8 +120,41 @@ func text(e ast.Expr) string {
 	return dynamic
 }
 
-func violations(module string, file *ast.File) map[token.Pos][]string {
+// generated lists the packages without SQL in Go. Their queries are in
+// database/queries. Add a package here after its conversion.
+var generated = []string{"platform/login", "platform/access", "platform/organization", "platform/store", "commerce/cart"}
+
+const dbsqlPath = "github.com/khafiy-labs/tezroq-app/database/dbsql"
+
+// readQueries returns the SQL of each generated query by the name of its method.
+func readQueries(t *testing.T) map[string]string {
+	t.Helper()
+	paths, err := filepath.Glob("../database/dbsql/*.sql.go")
+	if err != nil || len(paths) == 0 {
+		t.Fatal("no generated queries", err)
+	}
+	out := map[string]string{}
+	for _, path := range paths {
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range file.Decls {
+			if d, ok := decl.(*ast.GenDecl); ok && d.Tok == token.CONST {
+				for _, spec := range d.Specs {
+					value := spec.(*ast.ValueSpec)
+					out[value.Names[0].Name] = text(value.Values[0])
+				}
+			}
+		}
+	}
+	return out
+}
+
+func violations(module string, file *ast.File, queries map[string]string) map[token.Pos][]string {
 	out := map[token.Pos][]string{}
+	uses := slices.ContainsFunc(file.Imports, func(i *ast.ImportSpec) bool { return i.Path.Value == strconv.Quote(dbsqlPath) })
+	noSQL := slices.ContainsFunc(generated, func(dir string) bool { return module == dir || strings.HasPrefix(module, dir+"/") })
 	joined := map[ast.Expr]bool{}
 	ast.Inspect(file, func(n ast.Node) bool {
 		e, ok := n.(ast.Expr)
@@ -130,6 +163,15 @@ func violations(module string, file *ast.File) map[token.Pos][]string {
 		}
 		if sel, ok := e.(*ast.SelectorExpr); ok && sel.Sel.Name == "CopyFrom" {
 			out[e.Pos()] = append(out[e.Pos()], "CopyFrom hides its table from this test")
+		} else if ok && uses {
+			if found := foreignWrites(module, queries[sel.Sel.Name]); len(found) > 0 {
+				out[e.Pos()] = append(out[e.Pos()], found...)
+			}
+		}
+		if call, ok := e.(*ast.CallExpr); ok && noSQL && len(call.Args) > 0 {
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && slices.Contains([]string{"Exec", "Query", "QueryRow", "Queue", "SendBatch"}, sel.Sel.Name) {
+				out[e.Pos()] = append(out[e.Pos()], "write the query in database/queries and run go generate ./database")
+			}
 		}
 		inner := joined[e]
 		switch x := e.(type) {
@@ -189,7 +231,35 @@ func TestTableOwnerRule(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := 0
-		for _, found := range violations(c.module, file) {
+		for _, found := range violations(c.module, file, nil) {
+			got += len(found)
+		}
+		if got != c.want {
+			t.Errorf("%s: %s: got %d violations, want %d", c.module, c.code, got, c.want)
+		}
+	}
+}
+
+func TestGeneratedQueryRule(t *testing.T) {
+	queries := map[string]string{"SetTotal": "UPDATE tezroq.orders SET total=1", "GetTotal": "SELECT total FROM tezroq.orders"}
+	for _, c := range []struct {
+		module, code string
+		want         int
+	}{
+		{"modules/quote", "dbsql.New(tx).SetTotal(ctx)", 1},
+		{"modules/quote", "dbsql.New(tx).GetTotal(ctx)", 0},
+		{"commerce/cart", "dbsql.New(tx).SetTotal(ctx)", 0},
+		{"commerce/cart", "tx.QueryRow(ctx, sql)", 1},
+		{"commerce/cart/orders", "tx.Exec(ctx, sql)", 1},
+		{"commerce/cart", "r.URL.Query()", 0},
+		{"modules/quote", "tx.Query(ctx, sql)", 0},
+	} {
+		file, err := parser.ParseFile(token.NewFileSet(), "", "package p\nimport "+strconv.Quote(dbsqlPath)+"\nvar _ = "+c.code, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := 0
+		for _, found := range violations(c.module, file, queries) {
 			got += len(found)
 		}
 		if got != c.want {
@@ -199,6 +269,7 @@ func TestTableOwnerRule(t *testing.T) {
 }
 
 func TestCoreBoundaries(t *testing.T) {
+	queries := readQueries(t)
 	files := token.NewFileSet()
 	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -222,7 +293,7 @@ func TestCoreBoundaries(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		for pos, found := range violations(module, file) {
+		for pos, found := range violations(module, file, queries) {
 			t.Errorf("%s: %s", files.Position(pos), strings.Join(found, "; "))
 		}
 		if !strings.HasPrefix(path, "../internal/industries/") {
