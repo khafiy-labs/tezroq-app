@@ -2,6 +2,7 @@ import { confirmedPin, type Pin, useMap } from "@tezroq/ui/geo";
 import { MapPicker } from "@tezroq/ui/map-picker";
 import { Action } from "@tezroq/ui/storefront";
 import { useState } from "react";
+import { samePerson } from "./phone";
 import type { Place, Profile } from "./profile";
 import type { Form } from "./purchase";
 
@@ -9,12 +10,24 @@ import type { Form } from "./purchase";
  * A confirmed point with the address that it was confirmed for. An empty text
  * means that the buyer had not typed the address yet.
  */
-export type AddressPin = Pin & { address: string; zone: string };
+export type AddressPin = Pin & {
+	address: string;
+	zone: string;
+	/** The saved recipient that the point came from. It is never the point of somebody else. */
+	person?: { name: string; phone: string };
+};
+/** The other person in the form. */
+export const recipientOf = (form: Form) => ({
+	name: form.recipient,
+	phone: form.recipientPhone,
+});
+const samePin = ({ person }: AddressPin, form: Form) =>
+	!person || (form.other && samePerson(person, recipientOf(form)));
 
-/** False when the buyer changed the address after the point. More details at the end are fine. */
+/** False when the buyer changed the address or the saved recipient after the point. More details at the end are fine. */
 export function pinFits(form: Form) {
 	const { pin } = form;
-	if (!pin) return false;
+	if (!pin || !samePin(pin, form)) return false;
 	const text = form.address.trim();
 	const rest = text.startsWith(pin.address)
 		? text.slice(pin.address.length)
@@ -56,7 +69,7 @@ export function DeliveryPin({
 	const [open, setOpen] = useState(false);
 	const map = useMap();
 	const own = form.other
-		? (profile?.recipients.filter((r) => r.name === form.recipient.trim()) ??
+		? (profile?.recipients.filter((r) => samePerson(r, recipientOf(form))) ??
 			[])
 		: (profile?.addresses ?? []);
 	const saved = own.find(
@@ -67,9 +80,9 @@ export function DeliveryPin({
 	)?.location;
 	const { pin } = form;
 	const fits = pinFits(form);
-	const pick = (next: Pin) =>
+	const pick = (next: Pin, person?: AddressPin["person"]) =>
 		onChange({
-			pin: { ...next, address: form.address.trim(), zone: form.zone },
+			pin: { ...next, address: form.address.trim(), zone: form.zone, person },
 		});
 	if (!map && !pin && !saved) return null;
 	return (
@@ -93,15 +106,21 @@ export function DeliveryPin({
 					role="alert"
 					className="m-0 rounded-[14px] bg-warning-soft px-3.5 py-3 text-[15px]/5.5 text-warning"
 				>
-					{ru
-						? "Адрес изменился. Подтвердите точку на карте ещё раз, иначе она не попадёт в заказ."
-						: "Manzil o‘zgardi. Nuqtani xaritada qayta tasdiqlang, aks holda u buyurtmaga qo‘shilmaydi."}
+					{!samePin(pin, form)
+						? ru
+							? "Получатель изменился. Подтвердите точку на карте ещё раз, иначе она не попадёт в заказ."
+							: "Qabul qiluvchi o‘zgardi. Nuqtani xaritada qayta tasdiqlang, aks holda u buyurtmaga qo‘shilmaydi."
+						: ru
+							? "Адрес изменился. Подтвердите точку на карте ещё раз, иначе она не попадёт в заказ."
+							: "Manzil o‘zgardi. Nuqtani xaritada qayta tasdiqlang, aks holda u buyurtmaga qo‘shilmaydi."}
 				</p>
 			)}
-			{!pin && saved && (
+			{!fits && saved && (
 				<Action
 					className="bg-panel-sunken text-ink"
-					onClick={() => pick(saved)}
+					onClick={() =>
+						pick(saved, form.other ? recipientOf(form) : undefined)
+					}
 				>
 					{ru
 						? "Использовать сохранённую точку"
@@ -130,7 +149,9 @@ export function DeliveryPin({
 				open={open}
 				initial={fits ? pin : undefined}
 				near={
-					pin ?? saved ?? profile?.addresses.find((a) => a.location)?.location
+					(fits ? pin : saved) ??
+					pin ??
+					profile?.addresses.find((a) => a.location)?.location
 				}
 				ru={ru}
 				onClose={() => setOpen(false)}

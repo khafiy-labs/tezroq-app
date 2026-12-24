@@ -21,7 +21,7 @@ Do not hide it with CSS. A changed copy of the map data must stay under ODbL. Or
 ## The map file
 
 The map is one static file, `/maps/uzbekistan.pmtiles`, on the same origin. There is no tile server and no paid API.
-The file is not in git. Without it the interfaces hide the map buttons.
+The file is not in git. The interfaces show the map buttons only after the server proved that it has the file.
 
 ```sh
 make maps MAP_BUILD=YYYYMMDD
@@ -46,7 +46,9 @@ A rectangle around the country has 601 MB at zoom 15. `MAP_ZOOM=14` halves the f
 
 1. Run `make maps` on a work computer.
 2. Copy the file to a directory of the web server that no release replaces.
-3. Set `TEZROQ_MAPS_DIR` and add the `/maps/*` route of `infra/Caddyfile.root-routes`.
+3. Set `TEZROQ_MAPS_DIR` to that directory and add the `/maps` routes of `infra/Caddyfile.root-routes`.
+   The default is `/var/lib/tezroq/maps`. Only `uzbekistan.pmtiles` is public. Without the variable, the directory or
+   the file the server starts, and every path below `/maps` is a 404. `CADDY=/path/to/caddy sh tests/caddy.sh` checks this.
 4. Check that `curl -s -r 0-6 https://HOST/maps/uzbekistan.pmtiles` prints `PMTiles` and that an unknown file gets 404.
 
 For an update, copy the new file beside the old one and rename it. The reader notices the new ETag and starts again.
@@ -92,6 +94,7 @@ The own server needs 338 MB of disk and no more memory or processor time than fo
 - Nothing leaves the page before the order. The order has the latitude, the longitude, the source and, for an unmoved position, the accuracy.
   Altitude, course and speed never leave the phone.
 - A changed address needs a new confirmation. More details at the end of the same address keep the point.
+- The point of a saved recipient belongs to the name and the phone. After a change of one of them it does not go into the order.
 - The point changes neither the zone nor the fee. There is no reverse geocoding.
 
 The server checks the range, refuses 0,0, keeps six decimals and sets the time. It cannot prove that the person is there.
