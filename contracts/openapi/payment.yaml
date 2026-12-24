@@ -40,7 +40,7 @@ paths:
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/payment-receipts:
     get:
-      description: finance.record; oldest 50 pending transfer receipts in authorized branches and total pending count. No media URLs.
+      description: finance.record; up to 50 pending transfer receipts in authorized branches, overdue first then oldest, and total pending count. No media URLs.
       parameters:
         - {$ref: '#/components/parameters/Store'}
       responses:
@@ -333,6 +333,8 @@ components:
         amount_minor: {type: string}
         currency: {type: string}
         submitted_at: {type: string, format: date-time}
+        review_due_at: {type: [string, 'null'], format: date-time}
+        review_overdue_at: {type: [string, 'null'], format: date-time, description: Review escalation; never evidence of payment}
         total_minor: {type: string}
         advance_minor: {type: string}
         due_minor: {type: string}

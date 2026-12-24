@@ -551,4 +551,99 @@ func checkReceipts(t *testing.T, dsn string) {
 		t.Fatalf("quote for the warehouse: %s", body)
 	}
 	call(seller, "GET", storeA+"quotes/"+quoted, "", "", 200, "+998901112299")
+	// B21 D06 and D07: new ordinary transfer requirements use the immutable
+	// default 15m and first proof uses immutable 24h. Only synthetic time is
+	// advanced; actual API upload/review, worker sweep and row locks are used.
+	fresh := enter("7203")
+	expired := place(fresh, "d06-transfer", "transfer")
+	expAttempt := start(fresh, expired, "d06-attempt", 201)
+	var duration bool
+	must(admin.QueryRow(ctx, `SELECT abs(extract(epoch FROM o.hold_expires_at-h.created_at)-900)<30 FROM tezroq.orders o JOIN tezroq.order_history h ON h.order_id=o.id AND h.version=1 WHERE o.id=$1`, expired).Scan(&duration))
+	if !duration {
+		t.Fatal("D06 original transfer deadline is not 15 minutes")
+	}
+	exec(`UPDATE tezroq.reservations SET expires_at=now()-interval '1 second' WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, expired)
+	call(fresh, "GET", history+"/"+expired, "", "", 200, `"payment_expired":true`)
+	check(upload(fresh, receipt(expired, expAttempt), receiptImage(111)), 409, "ATTEMPT_CLOSED")
+	call(fresh, "POST", history+"/"+expired+"/payment-attempts", "d06-second", "{}", 409)
+	wu := *u
+	wu.User = url.User(Worker)
+	wp, err := Open(ctx, wu.String(), Worker, "2", 5*time.Second)
+	must(err)
+	defer wp.Close()
+	if _, err = wp.Exec(ctx, `SELECT receipt_hash,amount_minor FROM tezroq.payment_attempts LIMIT 1`); err == nil {
+		t.Fatal("receipt sweep worker can read private proof or amount")
+	} else {
+		var denied *pgconn.PgError
+		if !errors.As(err, &denied) || denied.Code != "42501" {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		must(inventory.Sweep(ctx, wp))
+	}
+	var once bool
+	must(admin.QueryRow(ctx, `SELECT o.status='cancelled' AND r.status='released'
+ AND (SELECT status='cancelled' FROM tezroq.payment_attempts WHERE id=$2)
+ AND (SELECT count(*) FROM tezroq.payments WHERE order_id=o.id)=0
+ AND (SELECT count(*) FROM tezroq.order_history WHERE order_id=o.id AND reason='system_transfer_hold_expired')=1
+ AND (SELECT count(*) FROM tezroq.stock_movements m JOIN tezroq.reservation_items ri ON m.request_key='expiry/'||ri.movement_id::text AND (m.organization_id,m.store_id)=(ri.organization_id,ri.store_id) WHERE ri.reservation_id=r.id AND m.kind='release')=1
+ FROM tezroq.orders o JOIN tezroq.reservations r ON r.id=o.reservation_id WHERE o.id=$1`, expired, expAttempt).Scan(&once))
+	if !once {
+		t.Fatal("D06 expiry did not cancel/release exactly once")
+	}
+
+	protected := place(fresh, "d07-transfer", "transfer")
+	proofAttempt := start(fresh, protected, "d07-attempt", 201)
+	proofPath := receipt(protected, proofAttempt)
+	exec(`UPDATE tezroq.reservations SET expires_at=now()+interval '1 minute' WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, protected)
+	check(upload(fresh, proofPath, receiptImage(112)), 201, `"review_due_at":`, `"status":"pending_review"`)
+	var submitted, due time.Time
+	must(admin.QueryRow(ctx, `SELECT submitted_at,review_due_at FROM tezroq.payment_attempts WHERE id=$1`, proofAttempt).Scan(&submitted, &due))
+	if due.Sub(submitted) != 24*time.Hour {
+		t.Fatal("D07 review deadline not 24h")
+	}
+	exec(`UPDATE tezroq.reservations SET expires_at=now()-interval '1 second' WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, protected)
+	check(upload(fresh, proofPath, receiptImage(112)), 200, `"review_due_at":`)
+	var again time.Time
+	must(admin.QueryRow(ctx, `SELECT review_due_at FROM tezroq.payment_attempts WHERE id=$1`, proofAttempt).Scan(&again))
+	if !again.Equal(due) {
+		t.Fatal("D07 replay moved review deadline")
+	}
+	must(inventory.Sweep(ctx, wp))
+	must(admin.QueryRow(ctx, `SELECT o.status='pending' AND r.status='active' FROM tezroq.orders o JOIN tezroq.reservations r ON r.id=o.reservation_id WHERE o.id=$1`, protected).Scan(&once))
+	if !once {
+		t.Fatal("D07 evidence failed to protect reservation")
+	}
+	exec(`UPDATE tezroq.payment_attempts SET submitted_at=now()-interval '25 hours',review_due_at=now()-interval '1 hour' WHERE id=$1`, proofAttempt)
+	must(payment.SweepReceiptReviews(ctx, wp))
+	var escalation time.Time
+	must(admin.QueryRow(ctx, `SELECT review_overdue_at FROM tezroq.payment_attempts WHERE id=$1`, proofAttempt).Scan(&escalation))
+	must(payment.SweepReceiptReviews(ctx, wp))
+	must(inventory.Sweep(ctx, wp))
+	must(admin.QueryRow(ctx, `SELECT review_overdue_at FROM tezroq.payment_attempts WHERE id=$1`, proofAttempt).Scan(&again))
+	if !again.Equal(escalation) {
+		t.Fatal("D07 escalation replay changed evidence")
+	}
+	call(seller, "GET", reviewPath, "", "", 200, proofAttempt, `"review_overdue_at":`)
+	call(fresh, "GET", history+"/"+protected, "", "", 200, `"status":"pending_review"`, `"review_overdue_at":`, `"paid_minor":"0"`)
+	for _, operator := range []caller{seller, seller2} {
+		go func() {
+			replies <- send(operator, "POST", reviewPath+"/"+proofAttempt+"/review", "", "application/json", origin, `{"decision":"accepted","reference":"D07-BANK"}`)
+		}()
+	}
+	var acceptedID string
+	for range 2 {
+		out := check(<-replies, 200, `"status":"accepted"`)
+		id := out["payment_id"].(string)
+		if acceptedID != "" && acceptedID != id {
+			t.Fatal("A10 duplicate payment")
+		}
+		acceptedID = id
+	}
+	must(admin.QueryRow(ctx, `SELECT (SELECT count(*) FROM tezroq.payments WHERE order_id=$1)=1 AND (SELECT count(*) FROM tezroq.receipt_reviews WHERE attempt_id=$2)=1 AND (SELECT status='active' FROM tezroq.reservations WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1))`, protected, proofAttempt).Scan(&once))
+	if !once {
+		t.Fatal("A09/A10/D07 evidence and stock do not match")
+	}
+
 }

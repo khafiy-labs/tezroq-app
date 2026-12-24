@@ -14,6 +14,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/database"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/events"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/operator"
 )
@@ -119,6 +120,9 @@ func main() {
 			case <-ticker.C:
 				if err := inventory.Sweep(ctx, pool); err != nil {
 					log.Print("reservation sweep failed: ", events.Cause(err))
+				}
+				if err := payment.SweepReceiptReviews(ctx, pool); err != nil {
+					log.Print("receipt review sweep failed: ", events.Cause(err))
 				}
 				if err := cart.SweepPickups(ctx, pool); err != nil {
 					log.Print("pickup sweep failed: ", events.Cause(err))

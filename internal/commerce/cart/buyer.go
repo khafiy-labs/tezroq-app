@@ -617,7 +617,7 @@ func (s Service) buyerAttempt(ctx context.Context, t pgx.Tx, telegram, id, key s
 		return nil, err
 	}
 	attempt, fresh, err := payment.StartAttempt(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, buyer.UserID, id, key)
-	out := result{"attempt_id": attempt.ID, "status": attempt.Status, "amount_minor": minorText(attempt.Minor), "currency": attempt.Currency}
+	out := receiptResult(attempt)
 	if fresh {
 		return created(out), err
 	}
