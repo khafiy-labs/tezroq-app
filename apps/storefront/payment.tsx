@@ -76,7 +76,8 @@ export function MethodPicker({
 	onChange,
 }: {
 	methods: PaymentOption[];
-	value: PaymentOption;
+	/** Undefined until the buyer selects one of several methods. */
+	value?: PaymentOption;
 	total: bigint;
 	/** The order may exist already, so its content must not change. */
 	locked: boolean;
@@ -84,7 +85,7 @@ export function MethodPicker({
 	onChange: (option: string) => void;
 }) {
 	const title = useId();
-	const due = BigInt(value.due_minor);
+	const due = BigInt(value?.due_minor ?? "0");
 	const name = (choice: PaymentOption) => {
 		const Icon = choice.type === "cash" ? Banknote : CreditCard;
 		return (
@@ -103,7 +104,7 @@ export function MethodPicker({
 			</h2>
 			{methods.length === 1 ? (
 				<div className="flex min-h-(--size-tap) items-center gap-3">
-					{name(value)}
+					{name(methods[0])}
 				</div>
 			) : (
 				<div role="radiogroup" aria-labelledby={title} className="grid">
@@ -116,7 +117,7 @@ export function MethodPicker({
 								type="radio"
 								name="payment"
 								value={choice.option_id}
-								checked={choice.option_id === value.option_id}
+								checked={choice.option_id === value?.option_id}
 								disabled={locked}
 								className="peer sr-only"
 								onChange={() => onChange(choice.option_id)}
@@ -130,35 +131,37 @@ export function MethodPicker({
 					))}
 				</div>
 			)}
-			{value.type === "transfer" && value.details && (
+			{value?.type === "transfer" && value.details && (
 				<Details details={value.details} ru={ru} />
 			)}
-			{value.instruction && (
+			{value?.instruction && (
 				<p className="m-0 whitespace-pre-wrap">{value.instruction}</p>
 			)}
-			<div className="grid gap-2 border-t border-divider pt-3">
-				<div className={row + " font-semibold"}>
-					{value.type === "transfer"
-						? ru
-							? "Перевести после заказа"
-							: "Buyurtmadan keyin o‘tkazasiz"
-						: due > 0n
+			{value && (
+				<div className="grid gap-2 border-t border-divider pt-3">
+					<div className={row + " font-semibold"}>
+						{value.type === "transfer"
 							? ru
-								? "Аванс"
-								: "Avans"
-							: ru
-								? "К оплате при получении"
-								: "Olganda to‘laysiz"}
-					<span className={amount}>{money(due > 0n ? due : total, ru)}</span>
-				</div>
-				{due > 0n && due < total && (
-					<div className={row + " text-muted"}>
-						{ru ? "Останется" : "Keyin qoladi"}
-						<span className={amount}>{money(total - due, ru)}</span>
+								? "Перевести после заказа"
+								: "Buyurtmadan keyin o‘tkazasiz"
+							: due > 0n
+								? ru
+									? "Аванс"
+									: "Avans"
+								: ru
+									? "К оплате при получении"
+									: "Olganda to‘laysiz"}
+						<span className={amount}>{money(due > 0n ? due : total, ru)}</span>
 					</div>
-				)}
-			</div>
-			{value.type === "transfer" && (
+					{due > 0n && due < total && (
+						<div className={row + " text-muted"}>
+							{ru ? "Останется" : "Keyin qoladi"}
+							<span className={amount}>{money(total - due, ru)}</span>
+						</div>
+					)}
+				</div>
+			)}
+			{value?.type === "transfer" && (
 				<p className={note}>
 					{ru
 						? "Полный номер откроется после заказа. Затем вы отправите фото чека."

@@ -29,6 +29,8 @@ type Order struct {
 	// JSON of its terms and is set together with it.
 	PaymentMethod   string
 	PaymentSnapshot []byte
+	// PickupPoint is the JSON of where and when the buyer takes the order, or nil.
+	PickupPoint []byte
 	// Reason and Address belong to the first history entry.
 	Reason  string
 	Address *string
@@ -44,7 +46,7 @@ func Place(ctx context.Context, tx pgx.Tx, org, shop string, o Order) (string, e
 		OrganizationID: org, StoreID: shop, ID: o.ID, ActorID: o.Actor, RequestKey: o.Key, RequestHash: o.Hash, Contact: o.Contact, Currency: o.Currency,
 		Total: o.Total, ReservationID: o.Reservation, MediaIDs: o.Media, Source: &o.Source, PolicyVersion: &o.PolicyVersion, PricingRevision: &o.PricingRevision,
 		BranchID: o.Branch, RecipientPhone: o.Phone, DeliveryZone: o.Zone, DeliveryMinor: o.Delivery, RequiredAdvance: o.Advance,
-		RecipientName: o.Recipient, BuyerComment: o.Comment, PaymentMethod: o.PaymentMethod, PaymentSnapshot: o.PaymentSnapshot,
+		RecipientName: o.Recipient, BuyerComment: o.Comment, PaymentMethod: o.PaymentMethod, PaymentSnapshot: o.PaymentSnapshot, PickupPoint: o.PickupPoint,
 	})
 	if err != nil {
 		return "", err

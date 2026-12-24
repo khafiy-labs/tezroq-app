@@ -63,5 +63,6 @@ export const offered = (
 	payment_options: object[] = [cash],
 ) => ({
 	fulfillment_option_id: (body.delivery ? delivery({}) : pickup).option_id,
+	fulfillment_options: [pickup, delivery({})],
 	payment_options,
 });

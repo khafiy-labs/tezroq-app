@@ -7,14 +7,21 @@ import {
 	type BuyerError,
 	buyerRequest,
 	canOrder,
+	type FulfillmentOption,
 	finishCheckout,
 	type PaymentOption,
 	placeOrder,
 	testOrder,
 } from "./buyer";
-import { delivers, deliveryFee, pickupPoint, wayOf } from "./checkout";
+import {
+	delivers,
+	deliveryFee,
+	pickupPoint,
+	pointText,
+	wayOf,
+} from "./checkout";
 import type { Product } from "./main";
-import { MethodPicker } from "./payment";
+import { MethodPicker, methodName } from "./payment";
 import { orderPin, pinFits } from "./point";
 import { problemText } from "./problems";
 import {
@@ -41,6 +48,7 @@ type Quote = {
 	total_minor: string;
 	/** How the store gives this order. */
 	fulfillment_option_id: string;
+	fulfillment_options?: FulfillmentOption[];
 	/** Ways to pay that the store takes for this order. */
 	payment_options: PaymentOption[];
 };
@@ -50,7 +58,81 @@ type Alert = {
 	danger?: boolean;
 	button?: string;
 	act?: () => void;
+	/** What is different now. */
+	rows?: Row[];
 };
+type Row = { key: string; name: string; from: string; to: string };
+
+/** The only method, or the one that the buyer selected of several. */
+const chosen = ({ payment_options: all }: Quote, method?: string) =>
+	all.length === 1 ? all[0] : all.find((m) => m.option_id === method);
+const pointOf = (quote: Quote) =>
+	pointText(
+		quote.fulfillment_options?.find(
+			(o) => o.option_id === quote.fulfillment_option_id,
+		)?.pickup_point,
+	);
+const detailsOf = ({ details: d }: PaymentOption) =>
+	d ? [d.bank, d.account_mask, d.holder].filter(Boolean).join(", ") : "";
+
+/** The terms of `next` that differ from the terms that the buyer saw before. */
+function changesOf(
+	last: Quote,
+	next: Quote,
+	method: string | undefined,
+	ru: boolean,
+) {
+	const rows: Row[] = [];
+	const add = (key: string, name: string, from: string, to: string) => {
+		if (from !== to) rows.push({ key, name, from, to });
+	};
+	const sum = (minor: string) => money(BigInt(minor), ru);
+	const none = ru ? "нет" : "yo‘q";
+	add(
+		"total",
+		ru ? "Итого" : "Jami",
+		sum(last.total_minor),
+		sum(next.total_minor),
+	);
+	const before = chosen(last, method);
+	const now =
+		next.payment_options.find((m) => m.option_id === before?.option_id) ??
+		chosen(next, method);
+	if (before && next.payment_options.length) {
+		add(
+			"method",
+			ru ? "Способ оплаты" : "To‘lov usuli",
+			methodName(before.type, ru),
+			now
+				? methodName(now.type, ru)
+				: ru
+					? "выберите другой"
+					: "boshqasini tanlang",
+		);
+		if (now) {
+			add(
+				"due",
+				ru ? "Предоплата" : "Oldindan to‘lov",
+				sum(before.due_minor),
+				sum(now.due_minor),
+			);
+			if (now.option_id === before.option_id)
+				add(
+					"details",
+					ru ? "Реквизиты" : "Rekvizitlar",
+					detailsOf(before) || none,
+					detailsOf(now) || none,
+				);
+		}
+	}
+	add(
+		"point",
+		ru ? "Где и когда забрать" : "Qayerdan va qachon olasiz",
+		pointOf(last) || none,
+		pointOf(next) || none,
+	);
+	return rows;
+}
 
 /** Reads every product again and returns the lines whose price is different now. */
 async function compare(slug: string, lines: Line[], signal: AbortSignal) {
@@ -69,7 +151,7 @@ async function compare(slug: string, lines: Line[], signal: AbortSignal) {
 }
 
 /** Checks the prices, shows the server total and sends the order. Without a Telegram account it keeps a draft. */
-export function Confirm({ basket, slug, ru, go, store }: Props) {
+export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 	const { lines, form } = basket;
 	const [changes, setChanges] = useState<Change[]>();
 	const [quote, setQuote] = useState<Quote>();
@@ -78,6 +160,8 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 	const [busy, setBusy] = useState(false);
 	const [passed, setPassed] = useState(false);
 	const [method, setMethod] = useState<string>();
+	/** The first terms that this order showed, or the last that the buyer accepted. */
+	const [agreed, setAgreed] = useState<{ order: object; quote: Quote }>();
 	const sending = useRef(false);
 	const delivery = delivers(form, store);
 	const zoned = wayOf(store, "delivery")?.zones.length !== 0;
@@ -122,22 +206,35 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 				"shop/" + slug + "/checkout/preview",
 				{ body: JSON.stringify(order) },
 			);
-			if (!signal.aborted) setQuote(priced);
+			if (signal.aborted) return;
+			setQuote(priced);
+			setAgreed((old) =>
+				old?.order === order ? old : { order, quote: priced },
+			);
 		}
 		check().catch((e) => {
-			if (!signal.aborted) setError(asError(e));
+			if (!signal.aborted) refuse(asError(e));
 		});
 		return () => controller.abort();
 	}, [order, slug, attempt]);
 	const methods = quote?.payment_options;
-	const choice = methods?.find((m) => m.option_id === method) ?? methods?.[0];
+	const choice = quote && chosen(quote, method);
+	const moved =
+		quote && agreed?.order === order
+			? changesOf(agreed.quote, quote, method, ru)
+			: [];
 	const ready = canOrder ? !!quote : changes?.length === 0;
 	const checking = !ready && !error && !changes?.length;
 	const again = () => setAttempt((n) => n + 1);
 
+	function refuse(problem: BuyerError) {
+		setError(problem);
+		// The server knows newer rules than this page.
+		if (problem.status === 409) reloadStore();
+	}
 	async function submit() {
 		// A second tap can come before the button is disabled.
-		if (!quote || !choice || sending.current) return;
+		if (!quote || !choice || moved.length || sending.current) return;
 		sending.current = true;
 		setBusy(true);
 		setError(undefined);
@@ -160,7 +257,7 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 			go("/status");
 		} catch (e) {
 			haptic.error();
-			setError(asError(e));
+			refuse(asError(e));
 			// Only a lost answer may be repeated as it is.
 			if (asError(e).status !== 0) setQuote(undefined);
 		} finally {
@@ -178,6 +275,14 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 		basket.setChecked(true);
 	}
 
+	/** The basket with the current prices and without the lines off sale. */
+	const updated = () =>
+		lines.flatMap((line) => {
+			const change = changes?.find((c) => c.line === line);
+			if (!change) return [line];
+			return change.price ? [{ ...line, price: change.price }] : [];
+		});
+
 	function alertOf(): Alert | undefined {
 		if (changes?.length)
 			return {
@@ -189,27 +294,48 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 					: ru
 						? "Некоторых товаров больше нет в продаже. Они исчезнут из корзины."
 						: "Ayrim mahsulotlar endi sotuvda yo‘q. Ular savatchadan olinadi.",
+				rows: [
+					...changes.map(({ line, price }) => ({
+						key: line.variant,
+						name: [line.name, line.option].filter(Boolean).join(", "),
+						from: money(BigInt(line.price), ru),
+						to: price
+							? money(BigInt(price), ru)
+							: ru
+								? "нет в продаже"
+								: "sotuvda yo‘q",
+					})),
+					{
+						key: "total",
+						name: ru ? "Итого за товары" : "Mahsulotlar jami",
+						from: money(total(lines), ru),
+						to: money(total(updated()), ru),
+					},
+				],
 				button: ru ? "Обновить корзину" : "Savatchani yangilash",
-				act: () =>
-					correct(
-						lines.flatMap((line) => {
-							const change = changes.find((c) => c.line === line);
-							if (!change) return [line];
-							return change.price ? [{ ...line, price: change.price }] : [];
-						}),
-					),
+				act: () => correct(updated()),
 			};
-		if (!error)
-			return methods?.length === 0
+		if (!error && methods?.length !== 0)
+			return moved.length
 				? {
-						title: ru ? "Оплата недоступна" : "To‘lov usuli yo‘q",
+						title: ru ? "Условия обновились" : "Shartlar yangilandi",
 						text: ru
-							? "Магазин сейчас не принимает оплату. Корзина сохранится."
-							: "Do‘kon hozir to‘lov qabul qilmayapti. Savatcha saqlanib turadi.",
-						button: ru ? "Проверить снова" : "Qayta tekshirish",
-						act: again,
+							? "Проверьте новые условия. Заказ отправится только после вашего согласия."
+							: "Yangi shartlarni tekshiring. Buyurtma faqat siz rozi bo‘lsangiz yuboriladi.",
+						rows: moved,
+						button: ru ? "Согласиться с условиями" : "Yangi shartlarga roziman",
+						act: () => quote && setAgreed({ order, quote }),
 					}
 				: undefined;
+		if (!error)
+			return {
+				title: ru ? "Оплата недоступна" : "To‘lov usuli yo‘q",
+				text: ru
+					? "Магазин сейчас не принимает оплату. Корзина сохранится."
+					: "Do‘kon hozir to‘lov qabul qilmayapti. Savatcha saqlanib turadi.",
+				button: ru ? "Проверить снова" : "Qayta tekshirish",
+				act: again,
+			};
 		if (error.code === "PREVIOUS_ORDER_FOUND")
 			return {
 				title: ru ? "Предыдущий заказ найден" : "Avvalgi buyurtma topildi",
@@ -357,7 +483,10 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 				]
 			: [
 					ru ? "Способ получения" : "Olish usuli",
-					[ru ? "Самовывоз" : "Olib ketish", pickupPoint(store)]
+					[
+						ru ? "Самовывоз" : "Olib ketish",
+						(quote && pointOf(quote)) || pickupPoint(store),
+					]
 						.filter(Boolean)
 						.join("\n"),
 				],
@@ -389,18 +518,11 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 				>
 					<strong className="font-bold">{alert.title}</strong>
 					<p className="m-0 text-[15px]/5.5">{alert.text}</p>
-					{changes?.map(({ line, price }) => (
-						<div key={line.variant} className="text-[15px]/5.5">
-							<div>{[line.name, line.option].filter(Boolean).join(", ")}</div>
-							<div className="tabular-nums">
-								<s>{money(BigInt(line.price), ru)}</s> →{" "}
-								<b>
-									{price
-										? money(BigInt(price), ru)
-										: ru
-											? "нет в продаже"
-											: "sotuvda yo‘q"}
-								</b>
+					{alert.rows?.map(({ key, name, from, to }) => (
+						<div key={key} className="text-[15px]/5.5">
+							<div>{name}</div>
+							<div className="tabular-nums wrap-anywhere">
+								<s>{from}</s> → <b>{to}</b>
 							</div>
 						</div>
 					))}
@@ -493,7 +615,7 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 					</span>
 				</div>
 			</section>
-			{quote && methods && choice && (
+			{quote && !!methods?.length && (
 				<MethodPicker
 					methods={methods}
 					value={choice}
@@ -519,7 +641,7 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 				) : (
 					<Action
 						busy={checking || busy}
-						disabled={!ready || !!alert}
+						disabled={!ready || !!alert || (canOrder && !choice)}
 						onClick={canOrder ? () => void submit() : save}
 					>
 						{checking
@@ -538,13 +660,17 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 										: ru
 											? "Отправить тестовый заказ"
 											: "Sinov buyurtmasini yuborish"
-									: canOrder
+									: canOrder && quote && !choice && methods?.length
 										? ru
-											? "Оформить заказ"
-											: "Buyurtma berish"
-										: ru
-											? "Сохранить черновик"
-											: "Qoralamani saqlash"}
+											? "Выберите способ оплаты"
+											: "To‘lov usulini tanlang"
+										: canOrder
+											? ru
+												? "Оформить заказ"
+												: "Buyurtma berish"
+											: ru
+												? "Сохранить черновик"
+												: "Qoralamani saqlash"}
 					</Action>
 				)}
 			</BottomBar>

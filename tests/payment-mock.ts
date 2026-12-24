@@ -38,6 +38,14 @@ export async function payShop(
 	});
 	const state = {
 		offered,
+		/** Ways to receive the order. The preview reads the same point. */
+		ways: [pickup] as object[],
+		/** Answers that refuse the next checkouts. */
+		refusals: [] as string[],
+		price: "26500000" as string | null,
+		point: undefined as { address: string; hours: string } | undefined,
+		/** The point in the order. Undefined for an order without a copy. */
+		kept: undefined as { address: string; hours: string } | undefined,
 		checkouts: [] as { key: string; body: Record<string, unknown> }[],
 		starts: [] as string[],
 		receipts: [] as { type: string; bytes: number }[],
@@ -81,7 +89,7 @@ export async function payShop(
 					id: product,
 					name: "Atlas ko‘ylak",
 					variants: [
-						{ id: "v1", combination: ["size", "XL"], price_minor: "26500000" },
+						{ id: "v1", combination: ["size", "XL"], price_minor: state.price },
 					],
 				},
 			});
@@ -95,7 +103,7 @@ export async function payShop(
 					require_name: true,
 					require_phone: true,
 					comment: false,
-					...sells(pickup),
+					...sells(...state.ways),
 				},
 			});
 		if (path.endsWith("/checkout/preview"))
@@ -106,6 +114,9 @@ export async function payShop(
 					delivery_minor: "0",
 					total_minor: state.total,
 					...options(request.postDataJSON(), state.offered),
+					...(state.point && {
+						fulfillment_options: [{ ...pickup, pickup_point: state.point }],
+					}),
 				},
 			});
 		if (path.endsWith("/checkout")) {
@@ -114,6 +125,8 @@ export async function payShop(
 				key: request.headers()["idempotency-key"] ?? "",
 				body,
 			});
+			const refusal = state.refusals.shift();
+			if (refusal) return refuse(409, refusal);
 			state.method =
 				body.payment_option_id === transfer.option_id ? "transfer" : "cash";
 			if (state.method === "cash") state.due = state.total;
@@ -196,6 +209,7 @@ export async function payShop(
 				delivery_minor: "0",
 				advance_minor: paying ? state.due : "0",
 				address: null,
+				pickup_point: state.kept ?? null,
 				comment: null,
 				history: [{ status: state.order, at: "2026-12-23T10:00:00Z" }],
 				payment: {

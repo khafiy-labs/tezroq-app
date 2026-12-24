@@ -45,16 +45,28 @@ payment, the server reads the policy and the methods again.
 | the payment option is off, unknown or from another store | 409 `PAYMENT_METHOD_UNAVAILABLE` |
 | the same for the way to receive the order | 409 `FULFILLMENT_UNAVAILABLE` |
 | the price changed | 409 `PRICE_CHANGED` |
-| the policy, a method or its terms changed after the preview | 409 `SALES_TERMS_CHANGED` |
+| the policy, a method, its terms or the pickup point changed after the preview | 409 `SALES_TERMS_CHANGED` |
 | the store sells by a quote | 409 `QUOTE_REQUIRED` |
 
-A refused checkout writes no order, reservation, attempt or event. In the seller
+A refused checkout writes no order, reservation, attempt or event. A cart and a
+preview write nothing either, so they hold no stock.
+
+After a refusal the Mini App reads the terms again. It shows the old and the new
+total, prepayment, method, details and pickup point, and it sends the order only
+after the buyer accepts them. One method is selected for the buyer. Of two or
+more, the buyer selects one. Without a method or a way to receive the order, the
+confirmation stays closed.
+
+In the seller
 panel both options are optional, because staff can sell first and record any
 receipt.
 
 The order keeps `payment_method` and `payment_snapshot`. The API role cannot
 update them. A later change or switch-off of the method changes no order. Only
 the buyer of the order reads the full account, and only while a payment is due.
+`pickup_point` is the same kind of copy: the address and the hours that the buyer
+confirmed. It is NULL for a delivery, for an order from before migration 080 and
+for a store that had no point. The Mini App then shows the current point.
 
 ## Sales policy
 
@@ -206,6 +218,10 @@ a product, because the seller and the buyer agree the price later. An order
 cannot contain a product with the price zero. A seller who gives a product for
 free uses a discount.
 
+Buyers never see the price zero as a sum. The public catalogue sends it as null,
+and the Mini App shows that the price is agreed and does not add the variant to
+the cart.
+
 ### Variants off sale
 
 A variant with stock or an order cannot be deleted. The panel then sends `active:
@@ -217,6 +233,13 @@ orders stay. `active: true` returns it to the sale.
 Go back to the previous images and keep the migration. The previous API ignores
 `active`, so it shows the variants that are off sale again. Before the rollback,
 set the stock of these variants to zero. Down of 078 deletes the column.
+
+### Rollback of migration 080
+
+Go back to the previous images and keep the migration. The previous API ignores
+`orders.pickup_point`, so its new orders have no copy, and it does not refuse an
+order after a change of the pickup point. A cart that is open during a release or
+a rollback gets `SALES_TERMS_CHANGED` once. Down of 080 deletes the copies.
 
 ## Attempts
 

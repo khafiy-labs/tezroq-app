@@ -255,6 +255,13 @@ func Register(router chi.Router, h store.Handler) {
 			var currency string
 			err = a.tx.QueryRow(r.Context(), "SELECT currency FROM tezroq.stores WHERE id=$1", a.shop).Scan(&currency)
 			v["currency"] = currency
+			// The price zero is agreed later, so a buyer never sees it as a sum.
+			variants, _ := v["variants"].([]any)
+			for _, variant := range variants {
+				if shown, ok := variant.(map[string]any); ok && shown["price_minor"] == "0" {
+					shown["price_minor"] = nil
+				}
+			}
 		}
 		return out, err
 	})

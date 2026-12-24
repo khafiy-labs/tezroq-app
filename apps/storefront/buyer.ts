@@ -1,6 +1,6 @@
 // Buyer session and order requests. Only a Mini App opened by Telegram has them.
 import { webApp } from "@tezroq/ui/telegram";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 const launch = new URLSearchParams(webApp()?.initData ?? "");
 const proof = launch.get("hash");
@@ -212,6 +212,8 @@ type Option = {
 	/** Null when the option does not expire. */
 	expires_at: string | null;
 };
+/** Where and when the buyer takes an order. */
+export type PickupPoint = { address: string; hours: string };
 export type FulfillmentOption = Option & {
 	type: "pickup" | "delivery";
 	/** Fee. Null when the zone decides it. */
@@ -220,7 +222,7 @@ export type FulfillmentOption = Option & {
 	free_from_minor: string;
 	zones: { zone: string; fee_minor: string }[];
 	/** Null for a delivery. The texts are empty until the store saves them. */
-	pickup_point?: { address: string; hours: string } | null;
+	pickup_point?: PickupPoint | null;
 };
 export type Shop = {
 	open: boolean;
@@ -241,9 +243,15 @@ export type Shop = {
 	comment?: boolean;
 	logo_url?: string;
 };
-/** Public store settings. Undefined until they load, null when they do not. */
+/**
+ * Public store settings and a function that reads them again. Undefined until
+ * they load, null when they do not.
+ */
 export function useShop(slug: string) {
 	const [shop, setShop] = useState<Shop | null>();
+	const [reads, setReads] = useState(0);
+	const reload = useCallback(() => setReads((n) => n + 1), []);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new number reads the settings again
 	useEffect(() => {
 		if (!slug) return;
 		let live = true;
@@ -257,13 +265,14 @@ export function useShop(slug: string) {
 				if (live) setShop(found);
 			})
 			.catch(() => {
-				if (live) setShop(null);
+				// A failed repeat keeps the settings that are known.
+				if (live) setShop((old) => old ?? null);
 			});
 		return () => {
 			live = false;
 		};
-	}, [slug]);
-	return shop;
+	}, [slug, reads]);
+	return [shop, reload] as const;
 }
 
 // One durable identifier for a basket, including across a changed form,

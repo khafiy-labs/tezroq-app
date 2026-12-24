@@ -302,6 +302,28 @@ func checkStore(t *testing.T, p *pgxpool.Pool, url string) {
 		if price := c["price"].(map[string]any); price["amount_minor"] != "300" || price["currency"] != "UZS" || c["price_varies"] != true || c["image_url"] != key+".png" {
 			t.Fatal(c)
 		}
+		// The price zero is agreed later, so a buyer never sees it as a sum.
+		exec("UPDATE tezroq.variants SET price_minor=0 WHERE sku='shirt-xl'")
+		c = card()
+		if price := c["price"].(map[string]any); price["amount_minor"] != "300" || c["price_varies"] != false {
+			t.Fatal(c)
+		}
+		for _, shown := range []map[string]any{c, call("GET", "/api/v1/shop/alpha/"+item, "", "", "", 200)} {
+			unpriced := 0
+			for _, x := range shown["variants"].([]any) {
+				switch x.(map[string]any)["price_minor"] {
+				case nil:
+					unpriced++
+				case "0":
+					t.Fatal(shown)
+				}
+			}
+			if unpriced != 1 {
+				t.Fatal(shown)
+			}
+		}
+		exec("UPDATE tezroq.variants SET price_minor=500 WHERE sku='shirt-xl'")
+		c = card()
 		pub = call("GET", "/api/v1/shop/alpha/"+item, "", "", "", 200)
 		if urls := pub["image_urls"].([]any); len(urls) != 1 || urls[0] != key || pub["currency"] != "UZS" {
 			t.Fatal(pub)

@@ -310,6 +310,27 @@ func checkSalesPolicy(t *testing.T, dsn string) {
 	expect(owner, "GET", read, "", "", 200, `"active":{"version":2`, `"draft":{"version":3`)
 	place("still-active", cash)
 
+	// A cart holds nothing. Only the confirmation of the buyer writes.
+	empty := rows()
+	quote(cash)
+	old, _ = quote(cash, `"pickup_point":{"address":"Chilonzor 5","hours":"10:00–19:00"}`)
+	if n := rows(); n != empty {
+		t.Fatalf("a cart wrote %d rows", n-empty)
+	}
+
+	// A new pickup point or price needs a new confirmation. The order that
+	// exists keeps the point and the total that the buyer confirmed.
+	expect(owner, "PATCH", seat+"/settings", "", point(1, "Yunusobod 7"), 200)
+	refused("old-point", cash, old, "SALES_TERMS_CHANGED")
+	old, _ = quote(cash, `"address":"Yunusobod 7"`)
+	exec(`UPDATE tezroq.variants SET price_minor=46000000 WHERE id=$1`, variant)
+	refused("old-price", cash, old, "PRICE_CHANGED")
+	quote(cash, `"total_minor":"46000000"`)
+	moved := place("new-terms", cash)
+	exec(`UPDATE tezroq.variants SET price_minor=45000000 WHERE id=$1`, variant)
+	expect(buyer, "GET", "shop/shart/me/orders/"+moved, "", "", 200, `"address":"Yunusobod 7"`, `"total_minor":"46000000"`)
+	absent(expect(buyer, "GET", "shop/shart/me/orders/"+id, "", "", 200, `"pickup_point":{"hours":"10:00–19:00","address":"Chilonzor 5"}`, `"total_minor":"45000000"`, `"delivery":false`, `"delivery_minor":"0"`, `"location":null`), "Yunusobod")
+
 	// A variant that is not active cannot be sold, and it keeps its orders.
 	old, _ = quote(cash)
 	exec(`UPDATE tezroq.variants SET active=false WHERE id=$1`, variant)
@@ -335,6 +356,8 @@ func checkSalesPolicy(t *testing.T, dsn string) {
 	absent(text, `"type":"cash"`)
 	revision, _ = quote(options(shop, "transfer", "delivery") + delivery)
 	refused("cash-delivery", options(shop, "cash", "delivery")+delivery, revision, "PAYMENT_METHOD_UNAVAILABLE")
+	sent := place("delivered", options(shop, "transfer", "delivery")+delivery)
+	expect(buyer, "GET", "shop/shart/me/orders/"+sent, "", "", 200, `"delivery":true`, `"pickup_point":null`)
 	id = place("advance", options(shop, "transfer", "pickup"))
 	must(admin.QueryRow(ctx, `SELECT required_advance FROM tezroq.orders WHERE id=$1`, id).Scan(&advance))
 	if advance != 13500000 {
@@ -377,7 +400,7 @@ func checkSalesPolicy(t *testing.T, dsn string) {
 
 	// The database keeps activated terms, and no other tenant sees them.
 	var denied *pgconn.PgError
-	for _, sql := range []string{`UPDATE tezroq.sales_policies SET terms='{}'`, `DELETE FROM tezroq.sales_policies`,
+	for _, sql := range []string{`UPDATE tezroq.sales_policies SET terms='{}'`, `DELETE FROM tezroq.sales_policies`, `UPDATE tezroq.orders SET pickup_point=NULL`,
 		`INSERT INTO tezroq.sales_policies(organization_id,store_id,version,terms,actor_id,activated_at) VALUES ('` + org + `','` + shop + `',9,'{}','` + users["owner"] + `',now())`} {
 		if _, err = pool.Exec(ctx, sql); !errors.As(err, &denied) || denied.Code != "42501" {
 			t.Fatalf("%s: %v", sql, err)

@@ -199,9 +199,13 @@ func (o offer) payments(way string, e pricing.Estimate) []paymentOption {
 }
 
 // revision identifies everything that the preview showed. The part before the
-// dot is the price. The part after it is the policy and the payment terms.
-func (o offer) revision(e pricing.Estimate, options []paymentOption) string {
-	terms := []any{o.policy.Version}
+// dot is the price. The part after it is the policy, the way to receive the
+// order with its pickup point, and the payment terms.
+func (o offer) revision(way string, e pricing.Estimate, options []paymentOption) string {
+	terms := []any{o.policy.Version, way}
+	if way == policy.Pickup {
+		terms = append(terms, o.pickup)
+	}
 	for _, p := range options {
 		terms = append(terms, p.ID, p.method.Version, p.timing, p.Due)
 	}
@@ -227,7 +231,7 @@ func (o offer) choose(r CheckoutRequest, e pricing.Estimate) (*paymentOption, er
 	if i < 0 && (r.buyer || r.PaymentOption != "") {
 		return nil, errPaymentOption
 	}
-	if o.revision(e, options) != r.PricingRevision {
+	if o.revision(r.way(), e, options) != r.PricingRevision {
 		return nil, errOfferChanged
 	}
 	if i < 0 {

@@ -295,7 +295,7 @@ func (s Service) basket(r *http.Request, t pgx.Tx, user, route string, b basket)
 			return nil, err
 		}
 		payments := current.payments(req.way(), quote)
-		return result{"settings_version": version, "pricing_revision": current.revision(quote, payments), "currency": s.Scope.Currency,
+		return result{"settings_version": version, "pricing_revision": current.revision(req.way(), quote, payments), "currency": s.Scope.Currency,
 			"delivery_minor": strconv.FormatInt(quote.Delivery, 10), "total_minor": strconv.FormatInt(quote.Total, 10),
 			"payment_options": payments, "fulfillment_options": current.fulfillments()}, nil
 	}

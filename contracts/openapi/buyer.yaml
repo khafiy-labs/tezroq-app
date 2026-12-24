@@ -164,6 +164,15 @@ paths:
                   location:
                     description: Null for pickup
                     oneOf: [{$ref: '#/components/schemas/DeliveryLocation'}, {type: 'null'}]
+                  pickup_point:
+                    type: [object, 'null']
+                    description: >
+                      Pickup point that the buyer confirmed. A later edit of the store does not change it. Null for a delivery,
+                      for an older order and for a store that had no point
+                    required: [address, hours]
+                    properties:
+                      address: {type: string, example: 'Toshkent, Chilonzor 9, 12-uy'}
+                      hours: {type: string, example: 'Har kuni 9:00–20:00'}
                   comment: {type: [string, 'null']}
                   history:
                     type: array
@@ -499,7 +508,7 @@ components:
         comment: {type: string, description: Optional wish of the buyer. At most 1000 bytes}
         fulfillment_option_id: {type: string, format: uuid, description: From fulfillment_options. Required at checkout. It must agree with the presence of delivery}
         payment_option_id: {type: string, format: uuid, description: From payment_options of the preview. Required at checkout}
-        pricing_revision: {type: string, description: From the preview. Required at checkout. A changed price gets PRICE_CHANGED. Changed sales terms get SALES_TERMS_CHANGED}
+        pricing_revision: {type: string, description: From the preview. Required at checkout. A changed price gets PRICE_CHANGED. Changed sales terms or a changed pickup point get SALES_TERMS_CHANGED}
         save:
           type: boolean
           default: false

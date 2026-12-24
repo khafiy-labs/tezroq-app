@@ -15,9 +15,11 @@ import {
 	type OrderPayment,
 	openedOrder,
 	openOrder,
+	type PickupPoint,
 } from "./buyer";
-import { paymentChip, TransferPayment } from "./payment";
 import { ChatLink } from "./chat";
+import { pointText } from "./checkout";
+import { paymentChip, TransferPayment } from "./payment";
 import { problemText } from "./problems";
 import {
 	amount,
@@ -54,6 +56,8 @@ type Detail = Omit<Order, "created_at" | "payment"> & {
 	address: string | null;
 	/** Null for a pickup. An older server sends none. */
 	location?: { status: string } | null;
+	/** The point that the buyer confirmed. Null for a delivery or an older order. */
+	pickup_point?: PickupPoint | null;
 	comment?: string | null;
 	history: { status: string; at: string }[] | null;
 };
@@ -359,7 +363,7 @@ export function OrderStatus({
 	point,
 }: Common & {
 	shopName?: string;
-	/** Address and hours of a pickup. */
+	/** Current pickup point of the store, for an order without its own copy. */
 	point?: string;
 }) {
 	const [id] = useState(openedOrder);
@@ -425,7 +429,9 @@ export function OrderStatus({
 		);
 	const transfer =
 		order.payment?.method === "transfer" ? order.payment : undefined;
-	const place = order.delivery ? order.address : point || shopName;
+	const place = order.delivery
+		? order.address
+		: pointText(order.pickup_point) || point || shopName;
 	return (
 		<>
 			{error && (

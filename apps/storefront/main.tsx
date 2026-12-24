@@ -1082,7 +1082,7 @@ function Buyer({
 	};
 	const basket = useBasket(slug ?? "");
 	const inCart = basket.lines.reduce((n, l) => n + l.qty, 0);
-	const shop = useShop(valid ? slug : "");
+	const [shop, reloadShop] = useShop(valid ? slug : "");
 	const scheme = useDocumentScheme();
 	// Undefined until the store of a first visit answers.
 	const color = shop
@@ -1143,6 +1143,7 @@ function Buyer({
 				slug={slug ?? ""}
 				// Without a Telegram account there are only drafts, so the rules of the store do not apply.
 				store={(canOrder && shop) || undefined}
+				reloadStore={reloadShop}
 				shopName={shop?.name}
 			/>
 		);
