@@ -23,6 +23,7 @@ func (h handler) registerOwner(r chi.Router) {
 	r.Get(path+"/test", h.trial)
 	r.Post(path+"/test", h.startTrial)
 	r.Delete(path+"/test", h.endTrial)
+	h.registerManaged(r, path)
 }
 
 // owner authorizes the owner of the store and runs fn in its tenant context.

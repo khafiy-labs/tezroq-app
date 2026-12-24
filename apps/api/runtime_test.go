@@ -223,3 +223,31 @@ func TestAppPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestManagedBotsOptIn(t *testing.T) {
+	for _, key := range strings.Fields("LOGIN_ORIGIN ADMIN_PATH PLATFORM_PATH STOREFRONT_PATH TRUSTED_PROXIES GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET TELEGRAM_CLIENT_ID TELEGRAM_CLIENT_SECRET TELEGRAM_BOT_ID TELEGRAM_WEBHOOK_SECRET BUYER_CHAT CHAT_RETENTION_DAYS MANAGED_BOTS PAYMENT_SANDBOX CLICK_SANDBOX MEDIA_ENDPOINT MEDIA_BUCKET MEDIA_ACCESS_KEY MEDIA_SECRET_KEY") {
+		t.Setenv(key, "")
+	}
+	cfg := startup.Config{Env: "test"}
+	off, err := loadAPI(t.Context(), cfg)
+	if err != nil || off.managed {
+		t.Fatal("managed creation must be off by default", err)
+	}
+	t.Setenv("MANAGED_BOTS", "on")
+	if _, err := loadAPI(t.Context(), cfg); err == nil || err.Error() != "incomplete MANAGED_BOTS configuration" {
+		t.Fatal("incomplete managed configuration accepted", err)
+	}
+	t.Setenv("LOGIN_ORIGIN", "https://app.example.org")
+	t.Setenv("TELEGRAM_BOT_ID", "9400")
+	t.Setenv("TELEGRAM_WEBHOOK_SECRET", "fixture-secret")
+	cfg.Token = "9401:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	cfg.BotKey = make([]byte, 32)
+	if _, err := loadAPI(t.Context(), cfg); err == nil {
+		t.Fatal("manager token of another bot accepted")
+	}
+	cfg.Token = "9400:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	a, err := loadAPI(t.Context(), cfg)
+	if err != nil || !a.managed {
+		t.Fatal("explicit mock configuration unavailable", err)
+	}
+}

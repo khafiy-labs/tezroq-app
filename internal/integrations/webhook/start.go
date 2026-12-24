@@ -16,7 +16,17 @@ import (
 )
 
 type message struct {
-	ID      int64  `json:"message_id"`
+	ID             int64 `json:"message_id"`
+	Date           int64 `json:"date"`
+	ManagedCreated *struct {
+		Bot struct {
+			ID       int64  `json:"id"`
+			IsBot    bool   `json:"is_bot"`
+			Username string `json:"username"`
+		} `json:"bot"`
+		// Not currently documented in ManagedBotCreated; validate if supplied.
+		RequestID int32 `json:"request_id"`
+	} `json:"managed_bot_created"`
 	Text    string `json:"text"`
 	Caption string `json:"caption"`
 	// Photo lists the sizes of one photo.
@@ -35,6 +45,7 @@ type message struct {
 	} `json:"chat"`
 	From struct {
 		ID       int64  `json:"id"`
+		IsBot    bool   `json:"is_bot"`
 		Language string `json:"language_code"`
 		First    string `json:"first_name"`
 		Last     string `json:"last_name"`
@@ -71,6 +82,12 @@ func welcome(bots *bot.Service, chats *chat.Service, limit *flood, w http.Respon
 	u, ok := read(w, r)
 	if !ok {
 		w.WriteHeader(400)
+		return
+	}
+	// The management proof is not a buyer message even if it is pasted
+	// into the wrong store bot.
+	if u.managedMessage() {
+		w.WriteHeader(http.StatusOK)
 		return
 	}
 	if u.shares() {

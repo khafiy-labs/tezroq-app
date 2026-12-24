@@ -143,6 +143,9 @@ func main() {
 		})
 	}
 	bots := &bot.Service{DB: pool, Key: cfg.BotKey, Origin: origin, AppPath: api.storefront, Shared: sharedBot(cfg.Token), Media: stores.Media, Chat: api.chat}
+	if api.managed {
+		bots.ManagedToken = cfg.Token
+	}
 	svc.BotBuyer = func(ctx context.Context, id, raw string, now time.Time) (login.Account, []byte, error) {
 		return bots.Buyer(ctx, bot.ParseID(id), raw, now)
 	}
@@ -219,7 +222,8 @@ type apiConfig struct {
 	// payments are the sandbox connections of payment providers.
 	payments []payment.Connection
 	// chat turns on the buyer chats of the bots.
-	chat bool
+	chat    bool
+	managed bool
 	// keep is how many days the chat messages are kept.
 	keep int
 }
@@ -286,6 +290,16 @@ func loadAPI(ctx context.Context, c startup.Config) (apiConfig, error) {
 		a.chat = true
 	default:
 		return a, errors.New("invalid BUYER_CHAT")
+	}
+	switch os.Getenv("MANAGED_BOTS") {
+	case "":
+	case "on":
+		if a.bot == "" || botID != sharedBot(c.Token) || len(c.BotKey) != bot.KeySize || !strings.HasPrefix(a.origin, "https://") {
+			return a, errors.New("incomplete MANAGED_BOTS configuration")
+		}
+		a.managed = true
+	default:
+		return a, errors.New("invalid MANAGED_BOTS")
 	}
 	if raw := os.Getenv("CHAT_RETENTION_DAYS"); raw != "" {
 		if a.keep, e = strconv.Atoi(raw); e != nil || a.keep < 30 || a.keep > 3650 {

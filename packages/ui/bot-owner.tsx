@@ -1,12 +1,17 @@
 // What only the owner of the store does with its bot: connect, replace, disconnect and test.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
-import { type BotPreview, NewBotSteps, TokenForm } from "./bot-connect";
+import { type ReactNode, useEffect, useState } from "react";
+import {
+	type BotPreview,
+	NewBotSteps,
+	Outside,
+	TokenForm,
+} from "./bot-connect";
 import { Button } from "./button";
-import { ConfirmDialog } from "./components";
+import { ConfirmDialog, controlClass, FormField } from "./components";
 import { formatMoney } from "./format";
 import { Card } from "./product-form";
-import { request, type Store } from "./session";
+import { ApiError, request, type Store } from "./session";
 import { LinkActions } from "./settings";
 import { Notice } from "./states";
 import {
@@ -69,12 +74,15 @@ export function ConnectBot({
 	store,
 	cleaned,
 	ru,
+	managed = false,
 }: {
 	store: Store;
 	cleaned?: boolean;
 	ru: boolean;
+	managed?: boolean;
 }) {
 	const t = translate(ru);
+	const [manual, setManual] = useState(!managed);
 	return (
 		<Card
 			title={t("Botingizni ulang", "Подключите своего бота")}
@@ -100,10 +108,319 @@ export function ConnectBot({
 						</span>
 					</Notice>
 				)}
-				<NewBotSteps ru={ru} />
-				<Token store={store} ru={ru} submit={t("Ulash", "Подключить")} />
+				{managed && (
+					<div className="flex flex-wrap gap-2">
+						<Button
+							variant={manual ? "secondary" : "primary"}
+							onClick={() => setManual(false)}
+						>
+							{t("Yangi bot yaratish", "Создать нового бота")}
+						</Button>
+						<Button
+							variant={manual ? "primary" : "secondary"}
+							onClick={() => setManual(true)}
+						>
+							{t("Mavjud botni ulash", "Подключить существующего")}
+						</Button>
+					</div>
+				)}
+				{managed && !manual ? (
+					<ManagedCreate store={store} ru={ru} />
+				) : (
+					<>
+						<NewBotSteps ru={ru} />
+						<Token store={store} ru={ru} submit={t("Ulash", "Подключить")} />
+					</>
+				)}
 			</div>
 		</Card>
+	);
+}
+
+type ManagedRequest = {
+	id: string;
+	state:
+		| "awaiting"
+		| "ready"
+		| "candidate"
+		| "connected"
+		| "cancelled"
+		| "expired";
+	suggested_username: string;
+	candidate_id?: string;
+	candidate_username?: string;
+	expires_at: string;
+	link?: string;
+	command?: string;
+};
+type ManagedAnswer = { enabled: boolean; request: ManagedRequest | null };
+
+function ManagedCreate({ store, ru }: { store: Store; ru: boolean }) {
+	const t = translate(ru);
+	const client = useQueryClient();
+	const path = `${botPath(store)}/managed`;
+	const queryKey = ["managed-bot", store.store_id];
+	const [name, setName] = useState(store.name.slice(0, 64));
+	const [username, setUsername] = useState("");
+	// The short-lived link and proof stay in this component, not storage or
+	// a mutation cache. A reload can cancel and create a fresh request.
+	const [proof, setProof] = useState<ManagedRequest>();
+	const [busy, setBusy] = useState(false);
+	const [problem, setProblem] = useState("");
+	const [copied, setCopied] = useState(false);
+	const stateQuery = useQuery({
+		queryKey,
+		queryFn: ({ signal }) => request<ManagedAnswer>(path, { signal }),
+		refetchInterval: (query) => {
+			const current = query.state.data?.request?.state;
+			return current === "awaiting" ||
+				current === "ready" ||
+				current === "candidate"
+				? 3000
+				: false;
+		},
+	});
+	const current = stateQuery.data?.request;
+	useEffect(() => {
+		if (current?.state && current.state !== "awaiting") setProof(undefined);
+	}, [current?.state]);
+	const active =
+		current && ["awaiting", "ready", "candidate"].includes(current.state);
+	const errorText = (err: unknown) => {
+		if (err instanceof ApiError) {
+			switch (err.code) {
+				case "MANAGED_PENDING":
+					return t(
+						"Avvalgi so‘rov hali faol. Uni tekshiring yoki bekor qiling.",
+						"Предыдущий запрос ещё активен. Проверьте или отмените его.",
+					);
+				case "MANAGED_EXPIRED":
+					return t(
+						"So‘rov eskirgan yoki bot mos kelmadi. Yangi so‘rov boshlang.",
+						"Запрос устарел или бот не совпал. Создайте новый запрос.",
+					);
+				case "MANAGED_UNAVAILABLE":
+					return t(
+						"Avtomatik yaratish hozir mavjud emas. Mavjud botni token orqali ulang.",
+						"Автоматическое создание недоступно. Подключите существующего бота по токену.",
+					);
+				case "BOT_IN_USE":
+					return t(
+						"Bot yoki do‘kon sozlamasi o‘zgargan. Mavjud ulanish almashtirilmadi.",
+						"Настройки бота или магазина изменились. Существующее подключение не заменено.",
+					);
+			}
+		}
+		return t(
+			"Amal bajarilmadi. Holatni yangilang va qayta urining.",
+			"Действие не выполнено. Обновите состояние и повторите попытку.",
+		);
+	};
+	async function action(kind: "start" | "cancel" | "confirm") {
+		if (busy) return;
+		setBusy(true);
+		setProblem("");
+		try {
+			if (kind === "start") {
+				const result = await send<ManagedAnswer>(path, "POST", {
+					name: name.trim(),
+					username: username.trim(),
+				});
+				setProof(result.request ?? undefined);
+				setCopied(false);
+				// The cached status contains no proof or link.
+				const safe = result.request
+					? { ...result.request, link: undefined, command: undefined }
+					: null;
+				client.setQueryData(queryKey, {
+					enabled: result.enabled,
+					request: safe,
+				});
+			} else if (kind === "cancel") {
+				await send<ManagedAnswer>(path, "DELETE");
+				setProof(undefined);
+				client.setQueryData(queryKey, { enabled: true, request: null });
+			} else if (current?.candidate_id) {
+				const result = await send<Answer>(`${path}/confirm`, "POST", {
+					id: current.id,
+					bot_id: current.candidate_id,
+				});
+				setProof(undefined);
+				client.setQueryData(botKey(store), result);
+			}
+			void client.invalidateQueries({ queryKey });
+		} catch (err) {
+			setProblem(errorText(err));
+			void client.invalidateQueries({ queryKey });
+		} finally {
+			setBusy(false);
+		}
+	}
+	if (stateQuery.isPending)
+		return (
+			<p className="m-0 type-small text-muted">
+				{t("Holat tekshirilmoqda…", "Проверяем состояние…")}
+			</p>
+		);
+	if (!stateQuery.data?.enabled)
+		return (
+			<p className="m-0 type-small text-muted">
+				{t(
+					"Avtomatik yaratish hozir mavjud emas. Mavjud botni token orqali ulang.",
+					"Автоматическое создание недоступно. Подключите существующего бота по токену.",
+				)}
+			</p>
+		);
+	return (
+		<div className="grid gap-3">
+			{!active ? (
+				<>
+					<p className="m-0 type-small text-muted">
+						{t(
+							"Botni Telegram’da yaratasiz. Tokenni nusxalash shart emas.",
+							"Создайте бота в Telegram. Копировать токен не нужно.",
+						)}
+					</p>
+					<FormField label={t("Bot nomi", "Имя бота")}>
+						{(props) => (
+							<input
+								{...props}
+								className={controlClass}
+								value={name}
+								maxLength={64}
+								onChange={(e) => setName(e.target.value)}
+							/>
+						)}
+					</FormField>
+					<FormField label="Username">
+						{(props) => (
+							<input
+								{...props}
+								className={controlClass}
+								value={username}
+								maxLength={33}
+								placeholder="atlas_bot"
+								onChange={(e) => setUsername(e.target.value)}
+							/>
+						)}
+					</FormField>
+					<p className="m-0 type-small text-muted">
+						{t(
+							"Username lotin harflari, raqam yoki _ bilan yozilib, bot bilan tugasin.",
+							"Username: латинские буквы, цифры или _, в конце bot.",
+						)}
+					</p>
+					<Button
+						disabled={
+							busy ||
+							!name.trim() ||
+							!/^@?[A-Za-z0-9_]{2,29}bot$/i.test(username.trim())
+						}
+						onClick={() => void action("start")}
+					>
+						{t("Telegram’da yaratishni boshlash", "Начать создание в Telegram")}
+					</Button>
+				</>
+			) : (
+				<>
+					<p className="m-0 font-semibold">@{current.suggested_username}</p>
+					{current.state === "awaiting" && (
+						<>
+							{proof?.id === current.id && proof.link && proof.command ? (
+								<>
+									<p className="m-0 type-small text-muted">
+										{t(
+											"1. Buyruqni nusxalang. Boshqalarga bermang.",
+											"1. Скопируйте команду. Не передавайте её другим.",
+										)}
+									</p>
+									<code className="block break-all rounded-sm bg-surface p-2 type-code">
+										{proof.command}
+									</code>
+									<Button
+										variant="secondary"
+										onClick={() => {
+											void navigator.clipboard
+												?.writeText(proof.command ?? "")
+												.then(
+													() => setCopied(true),
+													() => setCopied(false),
+												);
+										}}
+									>
+										{copied
+											? t("Nusxalandi", "Скопировано")
+											: t("Buyruqni nusxalash", "Скопировать команду")}
+									</Button>
+									<p className="m-0 type-small text-muted">
+										{t(
+											"2. Telegram’ni ochib, buyruqni yuboring.",
+											"2. Откройте Telegram и отправьте команду.",
+										)}
+									</p>
+									<Outside href={proof.link}>
+										{t("Telegram botini ochish", "Открыть Telegram-бота")}
+									</Outside>
+								</>
+							) : (
+								<p className="m-0 type-small text-muted">
+									{t(
+										"Bir martalik kod shu sahifada avval berilgan. Kod yo‘q bo‘lsa, so‘rovni bekor qilib yangisini yarating.",
+										"Одноразовый код уже был показан. Если его нет, отмените запрос и создайте новый.",
+									)}
+								</p>
+							)}
+						</>
+					)}
+					{current.state === "ready" && (
+						<p className="m-0 type-small text-muted">
+							{t(
+								"Telegram’da yaratish tugmasini bosing. Username aynan yuqoridagidek bo‘lsin.",
+								"Нажмите кнопку создания в Telegram. Username должен совпадать с указанным выше.",
+							)}
+						</p>
+					)}
+					{current.state === "candidate" && (
+						<>
+							<p className="m-0">
+								{t(
+									"Telegram bot yaratildi. Aynan shu botni do‘konga ulaysizmi?",
+									"Бот создан в Telegram. Подключить именно его к магазину?",
+								)}
+							</p>
+							<p className="m-0 font-semibold">@{current.candidate_username}</p>
+							<p className="m-0 type-small text-muted">
+								{t(
+									"Do‘kon nomi, tavsifi va rasmi qo‘llanadi. Savdo avtomatik ochilmaydi.",
+									"Будут применены имя, описание и фото магазина. Продажи автоматически не откроются.",
+								)}
+							</p>
+							<Button disabled={busy} onClick={() => void action("confirm")}>
+								{t("Shu botni ulash", "Подключить этого бота")}
+							</Button>
+						</>
+					)}
+					<Button
+						variant="secondary"
+						disabled={busy}
+						onClick={() => void action("cancel")}
+					>
+						{t("So‘rovni bekor qilish", "Отменить запрос")}
+					</Button>
+					<p className="m-0 type-small text-muted">
+						{t(
+							"Bekor qilish Telegram’da yaratilgan botni o‘chirmaydi. Do‘kon ma’lumotlari saqlanadi.",
+							"Отмена не удалит уже созданного бота в Telegram. Данные магазина сохранятся.",
+						)}
+					</p>
+				</>
+			)}
+			{problem && (
+				<p role="alert" className="m-0 type-small text-danger">
+					{problem}
+				</p>
+			)}
+		</div>
 	);
 }
 
