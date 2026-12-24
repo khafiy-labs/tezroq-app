@@ -113,9 +113,9 @@ for (const width of [360, 390, 768, 1440]) {
 			"href",
 			"/site.webmanifest",
 		);
-		const language = page.getByRole("combobox", { name: "Til" });
+		const language = page.getByRole("button", { name: "Русский" });
 		await expect(language).toBeVisible();
-		await expect(language).toHaveCSS("padding-right", "36px");
+		await expect(language).toHaveText("RU");
 		await expect(page.locator("header svg[aria-hidden=true]")).toHaveCount(4);
 		await expect(nav.locator("a svg.lucide")).toHaveCount(12);
 		const press = (key: string) => page.keyboard.press(key);
@@ -129,7 +129,11 @@ for (const width of [360, 390, 768, 1440]) {
 			).toBeFocused();
 			await press("Tab");
 		}
-		await press("ArrowDown");
+		await expect(language).toBeFocused();
+		await press("Space");
+		await expect(page.getByRole("button", { name: "O‘zbekcha" })).toHaveText(
+			"UZ",
+		);
 		await expect(page.locator("html")).toHaveAttribute("lang", "ru");
 		await press("Tab");
 		const light = await main.evaluate(

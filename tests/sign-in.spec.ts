@@ -554,7 +554,7 @@ test("the admin keeps the language and theme after a reload", async ({
 		if (path === "stores") return owned;
 	});
 	await page.goto(`${origin}/admin`);
-	await page.getByRole("combobox", { name: "Til" }).selectOption("ru");
+	await page.getByRole("button", { name: "Русский" }).click();
 	await page.getByRole("button", { name: "Тёмный режим" }).click();
 	await page.reload();
 	const html = page.locator("html");
@@ -563,6 +563,11 @@ test("the admin keeps the language and theme after a reload", async ({
 	await page.goto(`${origin}/admin/sign-in`);
 	await expect(html).toHaveAttribute("lang", "ru");
 	await expect(html).toHaveAttribute("data-theme", "dark");
+	await page.getByRole("button", { name: "O‘zbekcha" }).click();
+	await expect(html).toHaveAttribute("lang", "uz-Latn");
+	await page.reload();
+	await expect(html).toHaveAttribute("lang", "uz-Latn");
+	await expect(page.getByRole("button", { name: "Русский" })).toHaveText("RU");
 });
 
 test("the menus hide screens without a working API", async ({ page }) => {

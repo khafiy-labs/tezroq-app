@@ -457,7 +457,7 @@ test("a language change keeps the form and the unit code", async ({ page }) => {
 	const { products } = await serve(page);
 	await open(page);
 	await fillRequired(page);
-	await page.getByRole("combobox", { name: "Til" }).selectOption("ru");
+	await page.getByRole("button", { name: "Русский" }).click();
 	await expect(field(page, "Название*")).toHaveValue("Paxta ko‘ylak");
 	await expect(field(page, "Единица измерения*")).toHaveValue("штука");
 	await expect(page.getByText("За 1 штуку")).toBeVisible();

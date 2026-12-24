@@ -591,7 +591,7 @@ test("an employee without catalog.write only sees the product", async ({
 
 test("the edit page and its conflict are in Russian too", async ({ page }) => {
 	const { products } = await edit(page, { categories: [men, shirts] }, 1440);
-	await page.getByRole("combobox", { name: "Til" }).selectOption("ru");
+	await page.getByRole("button", { name: "Русский" }).click();
 	await page.getByLabel("Название").fill("Рубашка");
 	Object.assign(products[0], { version: 2, name: "Сорочка" });
 	await button(page, "Сохранить изменения").click();

@@ -60,7 +60,7 @@ for (const width of [360, 390, 768, 1440]) {
 		const phone = width < 768;
 		if (phone) await page.getByRole("link", { name: "Menyu" }).click();
 		const pending = page.waitForRequest("**/dashboard");
-		await page.getByRole("combobox", { name: "Til" }).selectOption("ru");
+		await page.getByRole("button", { name: "Русский" }).click();
 		if (phone) await page.getByRole("link", { name: "Главная" }).last().click();
 		const old = await pending;
 		expect(old.url()).toContain("/stores/a/");
