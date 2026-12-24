@@ -114,6 +114,7 @@ func checkBots(t *testing.T, p *pgxpool.Pool, url string) {
 	}}
 	service.Register(router)
 	cart.Register(router, stores)
+	stores.Register(router)
 	operator.Register(router, stores, "/admin/", bots)
 	bot.Register(router, stores, bots)
 	router.Post("/api/v1/webhooks/telegram/{bot_ref}", webhook.Telegram(p, "9100", "shared-secret", bots, nil))
@@ -195,6 +196,59 @@ func checkBots(t *testing.T, p *pgxpool.Pool, url string) {
 		"BOT_RATE_LIMITED", `"pending":["name_uz"]`, `"version":2`)
 	delete(telegram.fail, "setMyName")
 	call(seller, "PATCH", edit, `{"expected_version":2}`, 200, `"pending":[]`, `"version":2`, `"sync_error":""`)
+
+	// D02: an owner enters the store of another owner as a seller. The own
+	// store stays, and the owner role does not reach the other store.
+	const (
+		guest     = "bots-guest"
+		guestOrg  = "10000000-0000-4000-8000-0000000000e9"
+		guestShop = "20000000-0000-4000-8000-0000000000e9"
+		guestUser = "30000000-0000-4000-8000-0000000000ea"
+	)
+	exec("INSERT INTO tezroq.users(id,email) VALUES ($1,'bots-guest@example.org')", guestUser)
+	exec("INSERT INTO tezroq.organizations(id,name) VALUES ($1,'Guest')", guestOrg)
+	exec("INSERT INTO tezroq.stores(organization_id,id,name,slug) VALUES ($1,$2,'Guest','bots-guest')", guestOrg, guestShop)
+	exec("INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role) VALUES ($1,$2,$3,'owner')", guestOrg, guestShop, guestUser)
+	guestHash := sha256.Sum256([]byte(guest))
+	exec("INSERT INTO tezroq.sessions(digest,provider,external_id,organization_id,store_id) VALUES ($1,'email','bots-guest@example.org',$2,$3)", guestHash[:], guestOrg, guestShop)
+	home := `{"organization_id":"` + guestOrg + `","store_id":"` + guestShop + `"}`
+	work := `{"organization_id":"` + platOrg + `","store_id":"` + platShop + `"}`
+	call(guest, "POST", "session/store", work, 404, "STORE_NOT_FOUND")
+	var invited struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal([]byte(call(seller, "POST", "staff/invitations", `{"email":"bots-guest@example.org","role":"seller","branch_ids":["`+platBranch+`"]}`, 200)), &invited); err != nil || invited.Token == "" {
+		t.Fatal("no invitation", err)
+	}
+	call(guest, "POST", "invitations/accept", `{"token":"`+invited.Token+`"}`, 200, `"role":"seller"`)
+	var both struct {
+		Stores []store.Summary `json:"stores"`
+	}
+	if err := json.Unmarshal([]byte(call(guest, "GET", "stores", "", 200)), &both); err != nil || len(both.Stores) != 2 {
+		t.Fatalf("stores of the guest %+v: %v", both.Stores, err)
+	}
+	for _, x := range both.Stores {
+		if own := x.StoreID == guestShop; own && x.Role != "owner" || !own && (x.StoreID != platShop || x.Role != "seller" || !x.Active) {
+			t.Fatalf("store of the guest %+v", x)
+		}
+	}
+	call(guest, "GET", "branches", "", 200, platBranch)
+	call(guest, "GET", "staff", "", 403, "FORBIDDEN")
+	call(guest, "PATCH", "store", `{"name":"Mine"}`, 403, "FORBIDDEN")
+	call(guest, "PATCH", edit, `{"expected_version":2,"name_uz":"Mine"}`, 403)
+	for _, shop := range []string{platShop, guestShop} {
+		call(guest, "PUT", "platform/stores/"+shop+"/bot", `{"token":"`+tokenA+`"}`, 404)
+		call(guest, "DELETE", "platform/stores/"+shop+"/bot", "", 404)
+	}
+	call(root, "PUT", "platform/stores/"+guestShop+"/bot", `{"token":"`+tokenA+`"}`, 409, "BOT_TAKEN")
+	call(guest, "GET", "stores/"+guestShop+"/bot", "", 404)
+	call(guest, "POST", "session/store", home, 200, guestShop)
+	call(guest, "GET", "staff", "", 200, guestUser)
+	call(guest, "GET", edit, "", 404)
+	call(seller, "DELETE", "staff/"+guestUser, "", 200, "removed")
+	call(guest, "POST", "session/store", work, 404, "STORE_NOT_FOUND")
+	call(guest, "GET", "store", "", 200, guestShop)
+	call(seller, "GET", edit, "", 200, `"username":"bot_9101"`, `"name_uz":"Atlas"`)
 
 	// The webhook answers /start once.
 	hook := func(id, secret, update, text string) *httptest.ResponseRecorder {

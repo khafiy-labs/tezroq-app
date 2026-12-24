@@ -32,7 +32,7 @@ components:
         id: {type: string, format: uuid}
         status: {type: string, enum: [requested, quoted, accepted, converted, rejected, expired]}
         version: {type: integer}
-        contact: {type: string}
+        contact: {type: string, description: Empty without customer.read}
         request: {type: string}
         order_id: {type: [string, "null"], format: uuid}
         total_minor: {type: [integer, "null"]}

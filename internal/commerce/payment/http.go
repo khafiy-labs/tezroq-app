@@ -120,26 +120,27 @@ func Register(router chi.Router, h store.Handler, s Sandbox, providers ...Connec
 			json.NewEncoder(w).Encode(map[string]string{"id": id})
 		}))
 	}
-	for _, path := range []string{manual, reserve, cancelHold, confirm, expense, reverse, "journal"} {
-		method, status := "POST", 201
-		if path == "journal" {
-			method, status = "GET", 200
-		}
-		router.MethodFunc(method, "/api/v1/stores/{store_id}/"+path, limited(func(w http.ResponseWriter, r *http.Request) {
-			h.SellerStatus(w, r, method == "POST", status, func(tx pgx.Tx, user string, seller *login.Seller) (any, error) {
+	const root = "/api/v1/stores/{store_id}/"
+	for path, operation := range operations {
+		router.Post(root+path, limited(func(w http.ResponseWriter, r *http.Request) {
+			moneyAction(w, r, h, 201, operation, func(tx pgx.Tx, user string, seller *login.Seller) (any, error) {
 				if seller.StoreID != chi.URLParam(r, "store_id") {
 					return nil, failure(r, pgx.ErrNoRows)
 				}
-				rec := Recorder{seller.OrganizationID, seller.StoreID, user}
-				if path == "journal" {
-					out, err := rec.journal(r, tx)
-					return out, failure(r, err)
-				}
-				id, err := rec.write(w, r, tx, path)
+				id, err := Recorder{seller.OrganizationID, seller.StoreID, user}.write(w, r, tx, path)
 				return map[string]string{"id": id}, failure(r, err)
 			})
 		}))
 	}
+	router.Get(root+"journal", limited(func(w http.ResponseWriter, r *http.Request) {
+		h.SellerStatus(w, r, false, 200, func(tx pgx.Tx, user string, seller *login.Seller) (any, error) {
+			if seller.StoreID != chi.URLParam(r, "store_id") {
+				return nil, failure(r, pgx.ErrNoRows)
+			}
+			out, err := Recorder{seller.OrganizationID, seller.StoreID, user}.journal(r, tx)
+			return out, failure(r, err)
+		})
+	}))
 }
 
 func (rec Recorder) write(w http.ResponseWriter, r *http.Request, tx pgx.Tx, path string) (string, error) {
