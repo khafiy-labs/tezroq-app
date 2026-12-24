@@ -425,6 +425,8 @@ components:
         remaining_minor: {type: string, description: Total remaining debt independently of immediate required amount}
         received_minor: {type: string, description: Gross verified incoming funds}
         stock_review: {type: boolean, description: Stock reconciliation required after late receipt}
+        provider_pending: {type: boolean, description: Provider payment unresolved; do not request a second payment}
+        provider_refund_pending: {type: boolean, description: Provider refund reserved but not verified and recorded}
     OrderPayment:
       type: object
       description: Independent of the order status. The terms are those of the checkout, also after the store changes its settings
@@ -449,6 +451,8 @@ components:
         remaining_minor: {type: string, description: Total remaining debt independently of immediate required amount}
         received_minor: {type: string, description: Gross verified incoming funds}
         stock_review: {type: boolean, description: Stock reconciliation required after late receipt}
+        provider_pending: {type: boolean, description: Provider payment unresolved; do not request a second payment}
+        provider_refund_pending: {type: boolean, description: Provider refund reserved but not verified and recorded}
         instruction: {type: string}
         details: {$ref: '#/components/schemas/PaymentDetails'}
         attempt:

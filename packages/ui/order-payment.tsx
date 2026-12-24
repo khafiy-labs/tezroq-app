@@ -20,6 +20,8 @@ type Balance = {
 		refunded_minor?: string;
 		due_minor?: string;
 		stock_review?: boolean;
+		provider_pending?: boolean;
+		provider_refund_pending?: boolean;
 		return_approved_minor?: string;
 	};
 };
@@ -199,6 +201,20 @@ export function OrderPayment({
 					</div>
 				)}
 			</dl>
+			{order.payment?.provider_pending && (
+				<output className="m-0 text-warning type-small">
+					{ru
+						? "Статус оплаты CLICK пока не подтверждён. Не просите клиента платить повторно."
+						: "CLICK to‘lovi hali tasdiqlanmadi. Mijozdan qayta to‘lov so‘ramang."}
+				</output>
+			)}
+			{order.payment?.provider_refund_pending && (
+				<output className="m-0 text-warning type-small">
+					{ru
+						? "Возврат через CLICK проверяется. Не отправляйте деньги повторно."
+						: "CLICK orqali pul qaytarilishi tekshirilmoqda. Pulni qayta yubormang."}
+				</output>
+			)}
 			{order.payment?.stock_review && (
 				<p className="m-0 text-warning type-small">
 					{ru
@@ -214,6 +230,7 @@ export function OrderPayment({
 				</p>
 			)}
 			{editable &&
+				!order.payment?.provider_pending &&
 				order.payment?.status !== "pending_review" &&
 				(!closed.includes(order.status) || actual || !open) &&
 				order.status !== "draft" &&

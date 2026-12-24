@@ -402,6 +402,8 @@ export type OrderPayment = {
 	remaining_minor?: string;
 	received_minor?: string;
 	stock_review?: boolean;
+	provider_pending?: boolean;
+	provider_refund_pending?: boolean;
 	payment_deadline?: string | null;
 	payment_expired?: boolean;
 	retry_blocked?: boolean;

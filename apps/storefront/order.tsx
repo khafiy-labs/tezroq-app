@@ -481,7 +481,9 @@ export function OrderStatus({
 			<Loading ru={ru} count={2} />
 		);
 	const transfer =
-		order.payment?.method === "transfer" ? order.payment : undefined;
+		order.payment?.method === "transfer" && !order.payment.provider_pending
+			? order.payment
+			: undefined;
 	const courierStatus = order.delivery_status
 		? deliveryStates[order.delivery_status]
 		: undefined;
@@ -572,7 +574,22 @@ export function OrderStatus({
 					)}
 				<Timeline order={order} ru={ru} />
 				<ChatLink slug={slug} order={order.order_id} ru={ru} />
+				{order.payment?.provider_pending && (
+					<output className="m-0 rounded-[14px] bg-warning-soft px-3.5 py-3 text-warning">
+						{ru
+							? "Проверяем оплату. Пока не платите повторно. Если есть вопрос, напишите магазину."
+							: "To‘lov tekshirilmoqda. Hozircha qayta to‘lamang. Savolingiz bo‘lsa, do‘konga yozing."}
+					</output>
+				)}
+				{order.payment?.provider_refund_pending && (
+					<output className="m-0 rounded-[14px] bg-warning-soft px-3.5 py-3 text-warning">
+						{ru
+							? "Возврат денег проверяется. Напишите магазину, если есть вопрос."
+							: "Pul qaytarilishi tekshirilmoqda. Savolingiz bo‘lsa, do‘konga yozing."}
+					</output>
+				)}
 				{!transfer &&
+					!order.payment?.provider_pending &&
 					order.status === "pending" &&
 					order.advance_minor !== "0" && (
 						<p className="m-0 rounded-[14px] bg-warning-soft px-3.5 py-3 text-[15px]/5.5 text-warning">

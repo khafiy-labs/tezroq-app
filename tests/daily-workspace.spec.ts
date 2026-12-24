@@ -1056,3 +1056,88 @@ for (const width of [360, 390, 1440])
 			);
 		},
 	);
+
+test("CLICK refund needs separate review, cannot be manually confirmed on mobile", async ({
+	page,
+}, info) => {
+	await open(page, "/orders", 390);
+	await page.route("**/orders/" + id(1), (route) =>
+		route.fulfill({
+			json: {
+				...(answers["/orders/" + id(1)](new URLSearchParams()) as Record<
+					string,
+					unknown
+				>),
+				status: "completed",
+				total_minor: "32000000",
+				paid_minor: "32000000",
+				can_refund_returns: true,
+				payment: {
+					status: "paid",
+					method: "click",
+					payable_minor: "25000000",
+					refund_due_minor: "7000000",
+				},
+				receipts: [
+					{ id: id(71), method: "click", amount_minor: "32000000", at: at(23) },
+				],
+			},
+		}),
+	);
+	await page.getByRole("button", { name: "#00000001", exact: true }).click();
+	const drawer = page.getByRole("dialog");
+	await expect(
+		drawer.getByText(/CLICK orqali qaytarish alohida tekshiruvni talab qiladi/),
+	).toBeVisible();
+	await expect(
+		drawer.getByRole("button", { name: "Pul qaytarish", exact: true }),
+	).toHaveCount(0);
+	await expect(
+		drawer.getByRole("button", { name: "Pul qaytarildi", exact: true }),
+	).toHaveCount(0);
+	await drawer
+		.getByText(/CLICK orqali qaytarish alohida/)
+		.scrollIntoViewIfNeeded();
+	await drawer.screenshot({ path: info.outputPath("click-refund-review.png") });
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+		390,
+	);
+});
+
+test("unconfirmed CLICK payment hides ordinary receipt action (RU desktop)", async ({
+	page,
+}) => {
+	await page.addInitScript(() => localStorage.setItem("tezroq:lang", "ru"));
+	await open(page, "/orders", 1440, ["finance.record"]);
+	await page.route("**/orders/" + id(1), (route) =>
+		route.fulfill({
+			json: {
+				...(answers["/orders/" + id(1)](new URLSearchParams()) as Record<
+					string,
+					unknown
+				>),
+				status: "pending",
+				total_minor: "32000000",
+				paid_minor: "0",
+				payment: {
+					status: "unpaid",
+					method: "click",
+					payable_minor: "32000000",
+					provider_pending: true,
+				},
+				receipts: [],
+			},
+		}),
+	);
+	await page.getByRole("button", { name: "#00000001", exact: true }).click();
+	const drawer = page.getByRole("dialog");
+	await expect(
+		drawer.getByText(/Статус оплаты CLICK пока не подтверждён/),
+	).toBeVisible();
+	await expect(
+		drawer.getByRole("button", { name: "Записать фактическое поступление" }),
+	).toHaveCount(0);
+	await expect(
+		drawer.getByRole("button", { name: "Записать оплату" }),
+	).toHaveCount(0);
+});

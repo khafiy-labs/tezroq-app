@@ -188,6 +188,20 @@ func (r Recorder) saveScoped(ctx context.Context, t pgx.Tx, key, method, source 
 	if actualReason == "" && (status == "cancelled" || status == "completed") {
 		return "", ErrClosed
 	}
+	// Do not accept a normal second method while a provider payment is
+	// uncertain. RecordActual documents independently verified money, never
+	// initiates a charge, and remains the explicit reconciliation escape hatch.
+	if method != Click && actualReason == "" {
+		var unknown bool
+		if err = t.QueryRow(ctx, `SELECT EXISTS(SELECT FROM tezroq.provider_transactions p JOIN tezroq.payment_attempts a
+ ON (p.organization_id,p.store_id,p.attempt_id)=(a.organization_id,a.store_id,a.id)
+ WHERE a.organization_id=$1 AND a.store_id=$2 AND a.order_id=$3 AND p.state='prepared')`, org, shop, a.Order).Scan(&unknown); err != nil {
+			return "", err
+		}
+		if unknown {
+			return "", ErrConflict
+		}
+	}
 	if !receiptReview && method != "fake" {
 		var pending bool
 		if err = t.QueryRow(ctx, `SELECT EXISTS(SELECT FROM tezroq.payment_attempts WHERE organization_id=$1 AND store_id=$2 AND order_id=$3 AND method='transfer' AND status='pending_review')`, org, shop, a.Order).Scan(&pending); err != nil {

@@ -103,6 +103,8 @@ type OrderDetail = {
 		received_minor?: string;
 		due_minor?: string;
 		stock_review?: boolean;
+		provider_pending?: boolean;
+		provider_refund_pending?: boolean;
 	};
 	returns?: {
 		id: string;
@@ -1681,6 +1683,16 @@ export function OrderDrawer({
 								/>
 								<Part title={ru ? "Оплата" : "To‘lov"}>
 									<Payments order={order} ru={ru} />
+									{order.can_refund_returns &&
+										BigInt(order.payment?.refund_due_minor ?? "0") > 0n &&
+										order.receipts?.some((r) => r.method === "click") &&
+										!order.payment?.provider_refund_pending && (
+											<p className="m-0 type-small text-warning">
+												{ru
+													? "Возврат по CLICK требует отдельной проверки. Не подтверждайте его как наличный или банковский возврат."
+													: "CLICK orqali qaytarish alohida tekshiruvni talab qiladi. Uni naqd yoki bank qaytarishi sifatida tasdiqlamang."}
+											</p>
+										)}
 									<RefundPanel
 										order={order}
 										path={address}

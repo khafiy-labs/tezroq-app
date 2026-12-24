@@ -314,11 +314,11 @@ func loadAPI(ctx context.Context, c startup.Config) (apiConfig, error) {
 		log.Print("sandbox webhook disabled")
 	}
 	if raw := os.Getenv("CLICK_SANDBOX"); raw != "" {
-		click, err := payment.ParseClickSandbox(raw)
+		click, err := payment.ParseClickSandboxes(raw)
 		if c.Env == "production" || c.Env == "" || err != nil {
 			return a, errors.New("invalid or prohibited CLICK_SANDBOX")
 		}
-		a.payments = append(a.payments, click)
+		a.payments = append(a.payments, click...)
 	}
 	endpoint, name, key, secret := os.Getenv("MEDIA_ENDPOINT"), os.Getenv("MEDIA_BUCKET"), os.Getenv("MEDIA_ACCESS_KEY"), os.Getenv("MEDIA_SECRET_KEY")
 	if endpoint == "" && name == "" && key == "" && secret == "" {
