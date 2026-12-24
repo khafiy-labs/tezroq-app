@@ -8,7 +8,9 @@ SELECT tezroq.store_frozen(@organization_id::uuid,@store_id::uuid)::bool AS froz
 -- name: ListUserStores :many
 SELECT s.organization_id::text AS organization_id,s.id::text AS store_id,s.name,s.slug,m.role,
  array(SELECT p.permission FROM tezroq.role_permissions p WHERE p.role=m.role ORDER BY p.permission)::text[] AS permissions,
- coalesce(s.suspended_reason,'')::text AS suspended_reason
+ coalesce(s.suspended_reason,'')::text AS suspended_reason,
+ coalesce((SELECT CASE WHEN u.completed_at IS NULL THEN 'pending' ELSE 'done' END FROM tezroq.store_setups u
+  WHERE u.organization_id=s.organization_id AND u.store_id=s.id),'')::text AS setup
 FROM tezroq.memberships m JOIN tezroq.stores s ON s.organization_id=m.organization_id AND s.id=m.store_id
 WHERE m.user_id= @user_id AND m.blocked_at IS NULL ORDER BY s.name,s.id LIMIT 200;
 

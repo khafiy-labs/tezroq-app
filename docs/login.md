@@ -36,6 +36,38 @@ A retry with the same `Idempotency-Key` and name returns the first store with 20
 An owner invitation or a role change over the limit also answers 409 `STORE_LIMIT`. The invitation stays open.
 An account that had more stores before this limit keeps them and can switch between them in the header.
 
+
+## Store setup
+
+The seller panel asks a new owner three short questions. The first screen creates
+the store. The store is the draft, so each device of the owner continues from it.
+
+| Screen | Answers in `tezroq.store_setups` |
+|---|---|
+| 1 | The name of the store and `industry` |
+| 2 | `preparation`, and the optional `variants` and `date` |
+| 3 | `purchase` |
+
+- An answer is present only after the owner selects it. The panel shows a
+  recommendation for the industry, but it selects nothing.
+- A new industry changes no other answer.
+- Each save sends the version of the last answer. A repeated request changes
+  nothing. An old version gets 409 `STALE_SETUP`.
+- `POST /api/v1/stores/{store_id}/setup/finish` saves the first sales policy. The
+  answer `self` is a direct order, and `both` is a direct order with questions.
+  `quote` is a price agreement, and this policy is active at once. An existing
+  policy does not change.
+- A new store is closed. The owner opens it with the switch in the store design.
+- `GET /api/v1/stores` returns `setup` with `pending` or `done`. A store that is
+  older than migration 077 has no `setup`, and its owner gets no questions.
+
+An employee does not see the questions of the store. An employee without an own
+store can open one from the menu.
+
+To go back, use the previous images and keep migration 077. The previous API
+ignores the table. Down of 077 deletes the answers, but the stores and their
+sales policies stay.
+
 ## Buyer session
 
 The Mini App posts the raw `WebApp.initData` string in the `initData` field to

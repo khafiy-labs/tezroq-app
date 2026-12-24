@@ -121,6 +121,32 @@ func (e editor) view(ctx context.Context) (any, error) {
 	return out, nil
 }
 
+// Start saves the first terms of a new store. It activates terms without an
+// issue and keeps the policy that the store already has.
+func Start(ctx context.Context, tx pgx.Tx, org, shop, user string, t Terms) error {
+	_, latest, err := load(ctx, tx, org, shop)
+	if err != nil || latest.Version > 0 {
+		return err
+	}
+	if t.Payments == nil {
+		t.Payments = []Rule{}
+	}
+	terms, err := json.Marshal(t)
+	if err != nil {
+		return err
+	}
+	q := dbsql.New(tx)
+	if _, err = q.AddSalesPolicy(ctx, dbsql.AddSalesPolicyParams{OrganizationID: org, StoreID: shop, Version: 1, Terms: terms, ActorID: user}); err != nil {
+		return err
+	}
+	p := Policy{Terms: t}
+	if err = (editor{tx: tx, org: org, shop: shop}).check(ctx, &p); err != nil || len(p.Issues) > 0 {
+		return err
+	}
+	_, err = q.ActivateSalesPolicy(ctx, dbsql.ActivateSalesPolicyParams{OrganizationID: org, StoreID: shop, Version: 1})
+	return err
+}
+
 func (e editor) save(ctx context.Context, expected int64, t Terms) (any, error) {
 	if path := t.invalid(); path != "" {
 		return nil, e.invalid(path)

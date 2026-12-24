@@ -99,6 +99,7 @@ func checkRegression(t *testing.T, url, shop string, run func(*testing.T, string
 			t.Run("chat messages", func(t *testing.T) { checkChatMessages(t, runtime, u.String()) })
 			t.Run("chat stores", func(t *testing.T) { checkChatStores(t, runtime, u.String()) })
 			t.Run("ownership", func(t *testing.T) { checkOwnership(t, runtime, u.String()) })
+			t.Run("setup", func(t *testing.T) { checkSetup(t, runtime, u.String()) })
 		}
 		if role == Worker {
 			u.User = urlpkg.User("postgres")

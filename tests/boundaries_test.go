@@ -51,18 +51,20 @@ func TestIndustryRule(t *testing.T) {
 // call the owner's Go functions. Subpackages belong to their module.
 var tableOwners = map[string]string{
 	"platform/login":        "users identities sessions login_links",
-	"platform/organization": "organizations stores branches warehouses memberships store_creations",
+	"platform/organization": "organizations stores branches warehouses memberships store_creations store_setups settings_versions",
 	// The store package manages what the organization package provisions.
-	"platform/store":       "stores memberships member_scopes invitations settings_versions quota_usage media sales_exports",
-	"platform/bot":         "store_bots bot_test_links bot_testers bot_test_orders",
-	"platform/events":      "outbox inbox deliveries_log",
-	"commerce/catalog":     "categories products variants attributes option_values product_media",
-	"commerce/inventory":   "stock_balances stock_movements reservations reservation_items calendar_slots",
-	"commerce/customer":    "customers customer_channels customer_orders addresses recipients consents buyers contact_requests",
-	"commerce/cart":        "carts orders order_items order_history",
-	"commerce/chat":        "buyer_chats chat_links chat_conversations chat_messages chat_photos",
-	"commerce/payment":     "payments refund_holds disbursements payment_methods payment_attempts receipt_reviews provider_transactions",
-	"commerce/policy":      "sales_policies",
+	"platform/store":     "stores memberships member_scopes invitations settings_versions quota_usage media sales_exports",
+	"platform/bot":       "store_bots bot_test_links bot_testers bot_test_orders",
+	"platform/events":    "outbox inbox deliveries_log",
+	"commerce/catalog":   "categories products variants attributes option_values product_media",
+	"commerce/inventory": "stock_balances stock_movements reservations reservation_items calendar_slots",
+	"commerce/customer":  "customers customer_channels customer_orders addresses recipients consents buyers contact_requests",
+	"commerce/cart":      "carts orders order_items order_history",
+	"commerce/chat":      "buyer_chats chat_links chat_conversations chat_messages chat_photos",
+	"commerce/payment":   "payments refund_holds disbursements payment_methods payment_attempts receipt_reviews provider_transactions",
+	"commerce/policy":    "sales_policies",
+	// The organization package adds the row together with the store.
+	"commerce/setup":       "store_setups",
 	"modules/quote":        "quotes quote_versions production_tasks",
 	"integrations/webhook": "telegram_updates",
 }
@@ -123,7 +125,7 @@ func text(e ast.Expr) string {
 
 // generated lists the packages without SQL in Go. Their queries are in
 // database/queries. Add a package here after its conversion.
-var generated = []string{"platform/login", "platform/access", "platform/organization", "platform/store", "commerce/cart", "commerce/policy"}
+var generated = []string{"platform/login", "platform/access", "platform/organization", "platform/store", "commerce/cart", "commerce/policy", "commerce/setup"}
 
 const dbsqlPath = "github.com/khafiy-labs/tezroq-app/database/dbsql"
 

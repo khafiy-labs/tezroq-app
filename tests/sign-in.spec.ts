@@ -379,18 +379,21 @@ for (const width of [360, 1440])
 			}
 		});
 		await page.goto(`${origin}/admin`);
-		await page.getByLabel("Nomi").fill(" Atlas ");
-		const create = page.getByRole("button", { name: "Do‘kon yaratish" });
+		await page.getByLabel("Do‘kon nomi").fill(" Atlas ");
+		await page.getByRole("radio", { name: "Kiyim" }).check();
+		const create = page.getByRole("button", {
+			name: /Davom etish|Qayta urinish/,
+		});
 		await create.click();
-		await expect(page.getByRole("alert")).toContainText("yaratilmadi");
+		await expect(page.getByRole("alert")).toContainText("Saqlanmadi");
 		await create.click();
 		const header = page.getByRole("banner");
 		await expect(header).toContainText("Atlas");
-		expect(sent[0].body).toEqual({ name: "Atlas" });
+		expect(sent[0].body).toEqual({ name: "Atlas", industry: "clothing" });
 		expect(sent[0].key).toBeTruthy();
 		expect(sent[1]).toEqual(sent[0]);
 		// One store gives nothing to switch and nothing to add.
-		await expect(create).toHaveCount(0);
+		await expect(page.getByLabel("Do‘kon nomi")).toHaveCount(0);
 		await expect(header.locator("#active-store")).toHaveCount(0);
 		expect(
 			await page.evaluate(() => document.documentElement.scrollWidth),
@@ -405,15 +408,18 @@ test("a second store is refused", async ({ page }) => {
 			return { status: 409, json: { error: { code: "STORE_LIMIT" } } };
 	});
 	await page.goto(`${origin}/admin`);
-	await page.getByLabel("Nomi").fill("Ikkinchi");
-	const create = page.getByRole("button", { name: "Do‘kon yaratish" });
+	await page.getByLabel("Do‘kon nomi").fill("Ikkinchi");
+	await page.getByRole("radio", { name: "Kiyim" }).check();
+	const create = page.getByRole("button", {
+		name: /Davom etish|Qayta urinish/,
+	});
 	await create.click();
 	await expect(page.getByRole("alert")).toContainText("faqat bitta do‘kon");
 	// Another tab has opened the store.
 	stores = [atlas];
 	await create.click();
 	await expect(page.getByRole("banner")).toContainText("Atlas");
-	await expect(create).toHaveCount(0);
+	await expect(page.getByLabel("Do‘kon nomi")).toHaveCount(0);
 });
 
 for (const width of [360, 1440])
@@ -446,8 +452,9 @@ for (const width of [360, 1440])
 		await page.goto(`${origin}/admin/menu`);
 		const open = page.getByRole("button", { name: "O‘z do‘konimni ochish" });
 		await open.click();
-		await page.getByLabel("Nomi").fill("Bahor");
-		await page.getByRole("button", { name: "Do‘kon yaratish" }).click();
+		await page.getByLabel("Do‘kon nomi").fill("Bahor");
+		await page.getByRole("radio", { name: "Kiyim" }).check();
+		await page.getByRole("button", { name: "Davom etish" }).click();
 		// The account now switches between the own store and the job.
 		const active = page.getByRole("banner").locator("#active-store");
 		await expect(active).toHaveValue("b");
@@ -455,9 +462,9 @@ for (const width of [360, 1440])
 			"Atlas",
 			"Bahor",
 		]);
-		expect(body).toEqual({ name: "Bahor" });
+		expect(body).toEqual({ name: "Bahor", industry: "clothing" });
 		await expect(open).toHaveCount(0);
-		await expect(page.getByLabel("Nomi")).toHaveCount(0);
+		await expect(page.getByLabel("Do‘kon nomi")).toHaveCount(0);
 		expect(
 			await page.evaluate(() => document.documentElement.scrollWidth),
 		).toBe(width);

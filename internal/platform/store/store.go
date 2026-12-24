@@ -81,6 +81,9 @@ type Summary struct {
 	Permissions []string `json:"permissions"`
 	// SuspendedReason is set while a platform admin keeps the store suspended.
 	SuspendedReason string `json:"suspended_reason,omitempty"`
+	// Setup is "pending" until the owner answers the first questions, then
+	// "done". A store that is older than the setup has none.
+	Setup string `json:"setup,omitempty"`
 	// SupportUntil is the end of the temporary access of a platform admin.
 	SupportUntil *time.Time `json:"support_until,omitempty"`
 }
@@ -215,7 +218,7 @@ func (h Handler) list(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, x := range rows {
 			stores = append(stores, Summary{OrganizationID: x.OrganizationID, StoreID: x.StoreID, Name: x.Name, Slug: x.Slug, Role: x.Role,
-				Active: x.OrganizationID == s.OrganizationID && x.StoreID == s.StoreID, Permissions: x.Permissions, SuspendedReason: x.SuspendedReason})
+				Active: x.OrganizationID == s.OrganizationID && x.StoreID == s.StoreID, Permissions: x.Permissions, SuspendedReason: x.SuspendedReason, Setup: x.Setup})
 		}
 		out := map[string]any{"stores": stores}
 		if platform, err := q.IsPlatformActor(ctx); err != nil || !platform {

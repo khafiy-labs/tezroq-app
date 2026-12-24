@@ -18,6 +18,8 @@ export type Store = {
 	permissions?: string[];
 	/** Set while a platform admin keeps the store suspended. */
 	suspended_reason?: string;
+	/** State of the first questions. An older store has none. */
+	setup?: "pending" | "done";
 	/** Set only for the store that a platform admin opened for a limited time. */
 	support_until?: string;
 };

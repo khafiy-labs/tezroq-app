@@ -159,6 +159,7 @@ paths:
                         active: {type: boolean}
                         permissions: {type: array, items: {type: string}, description: Actions of the role. The API still checks every request., example: [store.read]}
                         suspended_reason: {type: string, description: Present while the store is suspended. Changes then return 403 STORE_SUSPENDED}
+                        setup: {type: string, enum: [pending, done], description: State of the first questions. Absent for a store that is older than them. See setup.yaml}
                         support_until: {type: string, format: date-time, description: End of the temporary access of a platform admin}
                   platform_path: {type: string, description: Path of the platform panel. Only a platform admin gets it, example: /platform/}
         '401': {$ref: '#/components/responses/Unauthorized'}
