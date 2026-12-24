@@ -433,7 +433,7 @@ func TestProfileMigration(t *testing.T) {
 	must(err)
 	p, err := goose.NewProvider(goose.DialectPostgres, db, files)
 	must(err)
-	_, err = p.UpTo(ctx, 63)
+	_, err = p.UpTo(ctx, 64)
 	must(err)
 	exec := func(sql string, args ...any) {
 		t.Helper()
@@ -454,7 +454,7 @@ func TestProfileMigration(t *testing.T) {
 		exec("INSERT INTO tezroq.order_history(organization_id,store_id,order_id,version,actor_id,status,reason,created_at) VALUES ($1,$2,$2,1,$3,'pending','x',now()+$4*interval '1 second')", org, shop, user, i)
 		exec("INSERT INTO tezroq.customer_orders(organization_id,store_id,order_id,customer_id) SELECT $1,$2,$2,customer_id FROM tezroq.buyers", org, shop)
 	}
-	_, err = p.UpTo(ctx, 64)
+	_, err = p.UpTo(ctx, 65)
 	must(err)
 	state := func() string {
 		t.Helper()
@@ -478,7 +478,7 @@ func TestProfileMigration(t *testing.T) {
 		return execOK(tx.Exec(ctx, `WITH s AS (SELECT set_config('app.store_id',$2,true) v), c AS (INSERT INTO tezroq.customers(organization_id,display_name,source) SELECT $1::uuid,'old','telegram' FROM s WHERE v<>'' RETURNING id)
  INSERT INTO tezroq.buyers(organization_id,telegram_id,user_id,customer_id) SELECT $1::uuid,'43',$2::uuid,id FROM c`, org, shopA))
 	}))
-	_, err = p.DownTo(ctx, 63)
+	_, err = p.DownTo(ctx, 64)
 	must(err)
 	if got := state(); got != "Ali:+998901112233" {
 		t.Fatalf("after Down: %s", got)
