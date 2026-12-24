@@ -247,8 +247,7 @@ func reserveWithTTL(ctx context.Context, tx pgx.Tx, actor, org, shop string, lin
 			err = t.QueryRow(ctx, `SELECT sum(r.slot_units)<=s.capacity
  FROM tezroq.calendar_slots s JOIN tezroq.reservations r
  ON (r.organization_id,r.store_id,r.slot_id)=(s.organization_id,s.store_id,s.id)
- WHERE s.organization_id=$1 AND s.store_id=$2 AND s.id=$3 AND r.status<>'released'
- AND (r.status<>'active' OR r.expires_at>clock_timestamp())
+ WHERE s.organization_id=$1 AND s.store_id=$2 AND s.id=$3 AND `+slotOccupies+`
  GROUP BY s.capacity`, org, shop, slot.ID).Scan(&fits)
 			if err != nil {
 				return err

@@ -26,7 +26,7 @@ var ErrNothingDue = errors.New("nothing is due")
 
 // facts is everything that decides the payment status of one order.
 type facts struct {
-	Order, Method, Currency                           string
+	Order, Method, Currency, Timing, Source           string
 	Total, Advance                                    int64
 	Received, Refunded, Returned                      int64
 	Terms                                             *terms
@@ -49,7 +49,8 @@ func (f facts) payable() int64 {
 	return max(0, f.Total-f.Returned)
 }
 func (f facts) transferExpired() bool {
-	return f.Method == Transfer && f.Order == "pending" && f.PaymentDeadline != nil && f.DeadlineElapsed && f.AttemptStatus != PendingReview && f.Received == 0
+	initial := f.Method == Transfer || (f.Source == "quote" && f.Method == Click && f.AttemptStatus == "")
+	return initial && f.Order == "pending" && f.PaymentDeadline != nil && f.DeadlineElapsed && f.AttemptStatus != PendingReview && f.Received == 0
 }
 func (f facts) retryBlocked() bool {
 	return f.Method == Transfer && !f.closed() && f.SnapshotDeadlines && f.LatestRejection && (f.AttemptStatus == Rejected || f.AttemptStatus == "open") && (f.RetryUntil == nil || f.RetryElapsed)
@@ -81,6 +82,16 @@ func (f facts) due() int64 {
 		return 0
 	}
 	net := f.Received - f.Refunded
+	if f.Order == "pending" && f.Source == "quote" && f.Timing != "" {
+		switch f.Timing {
+		case "advance":
+			return max(0, min(f.Advance, f.payable())-net)
+		case "full":
+			return max(0, f.payable()-net)
+		case "receipt":
+			return 0
+		}
+	}
 	if f.Order == "pending" && net < min(f.Advance, f.payable()) {
 		return min(f.Advance, f.payable()) - net
 	}
@@ -102,14 +113,14 @@ func load(ctx context.Context, tx pgx.Tx, org, shop, order string) (facts, error
 
 // loadAll reads the facts of several orders by order ID.
 func loadAll(ctx context.Context, tx pgx.Tx, org, shop string, orders []string) (map[string]facts, error) {
-	rows, err := tx.Query(ctx, `SELECT o.id::text,o.status,coalesce(o.payment_method,''),o.currency,o.total,o.required_advance,o.payment_snapshot,
+	rows, err := tx.Query(ctx, `SELECT o.id::text,o.status,coalesce(o.payment_method,''),o.currency,o.total,o.required_advance,o.payment_snapshot,coalesce(o.payment_snapshot->>'timing',''),coalesce(o.source,''),
  coalesce((SELECT sum(p.amount_minor) FROM tezroq.payments p WHERE (p.organization_id,p.store_id,p.order_id)=(o.organization_id,o.store_id,o.id)),0)::bigint,
  coalesce((SELECT sum(CASE d.kind WHEN 'refund' THEN d.amount_minor WHEN 'reversal' THEN -d.amount_minor ELSE 0 END)
  FROM tezroq.disbursements d JOIN tezroq.payments p ON (p.organization_id,p.store_id,p.id)=(d.organization_id,d.store_id,d.payment_id)
  WHERE (p.organization_id,p.store_id,p.order_id)=(o.organization_id,o.store_id,o.id)),0)::bigint,
  coalesce((SELECT sum(r.amount_minor) FROM tezroq.order_returns r WHERE (r.organization_id,r.store_id,r.order_id)=(o.organization_id,o.store_id,o.id)),0)::bigint,
  coalesce(a.id::text,''),coalesce(a.status,''),coalesce(a.amount_minor,0),coalesce(a.reason,''),a.submitted_at,a.review_due_at,a.review_overdue_at,
- CASE WHEN o.payment_method='transfer' AND o.payment_snapshot ? 'deadlines' THEN h.expires_at END,coalesce(h.expires_at<=clock_timestamp(),false),g.deadline,coalesce(g.deadline<=clock_timestamp(),false),coalesce(o.payment_snapshot ? 'deadlines',false),coalesce(terminal.status='rejected',false),(coalesce(rv.no_money_confirmed,false) OR g.deadline IS NOT NULL),o.stock_review_at IS NOT NULL
+ CASE WHEN (o.payment_method='transfer' OR (o.source='quote' AND o.payment_method='click')) AND o.payment_snapshot ? 'deadlines' THEN h.expires_at END,coalesce(h.expires_at<=clock_timestamp(),false),g.deadline,coalesce(g.deadline<=clock_timestamp(),false),coalesce(o.payment_snapshot ? 'deadlines',false),coalesce(terminal.status='rejected',false),(coalesce(rv.no_money_confirmed,false) OR g.deadline IS NOT NULL),o.stock_review_at IS NOT NULL
  FROM tezroq.orders o LEFT JOIN LATERAL (SELECT id,status,amount_minor,reason,submitted_at,review_due_at,review_overdue_at FROM tezroq.payment_attempts x
  WHERE (x.organization_id,x.store_id,x.order_id)=(o.organization_id,o.store_id,o.id) AND x.status<>'cancelled' ORDER BY x.created_at DESC LIMIT 1) a ON true
  LEFT JOIN LATERAL (SELECT id,status FROM tezroq.payment_attempts x WHERE (x.organization_id,x.store_id,x.order_id)=(o.organization_id,o.store_id,o.id) AND x.status IN ('accepted','rejected') ORDER BY x.created_at DESC,x.id DESC LIMIT 1) terminal ON true
@@ -126,7 +137,7 @@ func loadAll(ctx context.Context, tx pgx.Tx, org, shop string, orders []string) 
 		var id string
 		var f facts
 		var snapshot []byte
-		if err = rows.Scan(&id, &f.Order, &f.Method, &f.Currency, &f.Total, &f.Advance, &snapshot, &f.Received, &f.Refunded, &f.Returned, &f.AttemptID, &f.AttemptStatus, &f.AttemptMinor, &f.AttemptReason, &f.Submitted, &f.ReviewDue, &f.ReviewOverdue, &f.PaymentDeadline, &f.DeadlineElapsed, &f.RetryUntil, &f.RetryElapsed, &f.SnapshotDeadlines, &f.LatestRejection, &f.RetryVerified, &f.StockReview); err != nil {
+		if err = rows.Scan(&id, &f.Order, &f.Method, &f.Currency, &f.Total, &f.Advance, &snapshot, &f.Timing, &f.Source, &f.Received, &f.Refunded, &f.Returned, &f.AttemptID, &f.AttemptStatus, &f.AttemptMinor, &f.AttemptReason, &f.Submitted, &f.ReviewDue, &f.ReviewOverdue, &f.PaymentDeadline, &f.DeadlineElapsed, &f.RetryUntil, &f.RetryElapsed, &f.SnapshotDeadlines, &f.LatestRejection, &f.RetryVerified, &f.StockReview); err != nil {
 			return nil, err
 		}
 		if snapshot != nil {

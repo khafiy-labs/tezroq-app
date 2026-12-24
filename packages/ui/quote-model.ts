@@ -27,6 +27,9 @@ export type PriceOffer = {
 		method: string;
 		timing: "receipt" | "advance" | "full";
 		advance_percent: number;
+		advance_basis?: "total" | "merchandise";
+		advance_fixed_minor?: string;
+		deadlines?: { individual_payment_minutes: number };
 		total_minor: string;
 		due_minor: string;
 		currency: string;

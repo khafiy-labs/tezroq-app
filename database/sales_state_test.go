@@ -581,6 +581,116 @@ func checkSalesState(t *testing.T, dsn string) {
 		t.Fatal("cancelled capacity-only quote did not release slot")
 	}
 
+	// KHA-156 D09/D24/D16: individual transfer, not the ordinary 15-minute
+	// timer, and protected capacity when only part of the advance arrived.
+	methods("transfer", transfer+3, true)
+	wu, err := url.Parse(dsn)
+	must(err)
+	wu.User = url.User(Worker)
+	wp, err := Open(ctx, wu.String(), Worker, "2", 5*time.Second)
+	must(err)
+	defer wp.Close()
+	draftIndividual := func(key, timing, advance string) string {
+		iq := call(buyer, "POST", qpath, key, `{"text":"Individual avans","lines":[]}`, 200)["id"].(string)
+		draft := fmt.Sprintf(`{"expected_version":0,"lines":[{"name":"Tort","quantity":1,"unit_minor":"30000000","discount_minor":"0"}],"fulfillment":"delivery","address":"Navoiy 2","phone":"+998901112233","delivery_minor":"2000000","ready_at":%q,"slot_id":%q,"slot_units":1,"payment_method":"transfer","timing":%q,%s}`, slotTime.UTC().Format(time.RFC3339Nano), slotID, timing, advance)
+		return call(owner, "POST", seat+"/quote-inquiries/"+iq+"/offer", "", draft, 200)["offer"].(map[string]any)["id"].(string)
+	}
+	acceptIndividual := func(id string) string {
+		order := call(buyer, "POST", "shop/holat/me/quotes/"+id+"/accept", "", `{"version":1}`, 200)["order_id"].(string)
+		var valid bool
+		must(admin.QueryRow(ctx, `SELECT abs(extract(epoch FROM(r.expires_at-h.created_at))-86400)<1 FROM tezroq.orders o JOIN tezroq.reservations r ON r.id=o.reservation_id JOIN tezroq.order_history h ON h.order_id=o.id AND h.version=1 WHERE o.id=$1`, order).Scan(&valid))
+		if !valid {
+			t.Fatal("D09/D24 individual does not have a 24h payment deadline")
+		}
+		return order
+	}
+	expireHold := func(id string) {
+		exec(`UPDATE tezroq.reservations SET expires_at=now()-interval '1 second' WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, id)
+		must(inventory.Sweep(ctx, wp))
+	}
+	for _, timing := range []string{"advance", "full"} {
+		extra := `"advance_percent":30,"advance_basis":"total"`
+		if timing == "full" {
+			extra = `"advance_percent":100`
+		}
+		order := acceptIndividual(draftIndividual("unpaid-"+timing, timing, extra))
+		// Simulate 16 minutes elapsed; the 24-hour deadline is still ahead.
+		exec(`UPDATE tezroq.reservations SET expires_at=now()+interval '23 hours 44 minutes' WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, order)
+		must(inventory.Sweep(ctx, wp))
+		call(buyer, "GET", history+order, "", "", 200, `"status":"pending"`)
+		call(buyer, "POST", history+order+"/payment-attempts", "attempt-"+timing, `{}`, 201)
+		expireHold(order)
+		var released bool
+		must(admin.QueryRow(ctx, `SELECT o.status='cancelled' AND r.status='released' FROM tezroq.orders o JOIN tezroq.reservations r ON r.id=o.reservation_id WHERE o.id=$1`, order).Scan(&released))
+		if !released {
+			t.Fatal("unpaid individual hold was not released after its own deadline")
+		}
+	}
+	// D23: both the original 24-hour hold and an expired one use the same
+	// one-time retry grant, without introducing an ordinary transfer timer.
+	for i, elapsed := range []bool{false, true} {
+		key := fmt.Sprintf("individual-retry-%d", i)
+		extra := `"advance_percent":30,"advance_basis":"merchandise"`
+		if elapsed {
+			extra = `"advance_percent":0,"advance_basis":"total","advance_fixed_minor":"9000000"`
+		}
+		q := draftIndividual(key, "advance", extra)
+		order := acceptIndividual(q)
+		call(buyer, "GET", history+order, "", "", 200, `"due_minor":"9000000"`)
+		a := call(buyer, "POST", history+order+"/payment-attempts", key, `{}`, 201)["attempt_id"].(string)
+		check(send(buyer, "POST", history+order+"/payment-attempts/"+a+"/receipt", "", "image/png", receiptImage(uint8(175+i))), 201)
+		if elapsed {
+			expireHold(order)
+		}
+		var before time.Time
+		must(admin.QueryRow(ctx, `SELECT expires_at FROM tezroq.reservations WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, order).Scan(&before))
+		call(owner, "POST", seat+"/payment-receipts/"+a+"/review", "", `{"decision":"rejected","reason":"Bankda tushum yo‘q","no_money_confirmed":true}`, 200, `"retry_until":`)
+		var correct bool
+		must(admin.QueryRow(ctx, `SELECT r.status='active' AND g.automatic AND g.previous_deadline=$2 AND r.expires_at=g.deadline
+ AND (CASE WHEN $3::bool THEN abs(extract(epoch FROM(g.deadline-g.granted_at))-3600)<1 ELSE g.deadline=$2 END)
+ FROM tezroq.transfer_retry_grants g JOIN tezroq.orders o ON o.id=g.order_id JOIN tezroq.reservations r ON r.id=o.reservation_id WHERE o.id=$1`, order, before, elapsed).Scan(&correct))
+		if !correct {
+			t.Fatal("D23 retry shortened the original individual hold or failed to extend expired one")
+		}
+		call(buyer, "POST", history+order+"/payment-attempts", key+"-retry", `{}`, 201, `"amount_minor":"9000000"`)
+		expireHold(order)
+	}
+	// D16 uses the full 320 000 base, with 96 000 required in two receipts.
+	under := acceptIndividual(draftIndividual("partial-individual", "advance", `"advance_percent":30,"advance_basis":"total"`))
+	call(buyer, "GET", history+under, "", "", 200, `"due_minor":"9600000"`, `"remaining_minor":"32000000"`)
+	call(owner, "POST", seat+"/orders/"+under+"/transitions", "early-individual", `{"expected_version":1,"status":"confirmed","reason":"early"}`, 409)
+	actualProof := func(key, amount string, pixel uint8) {
+		at := call(buyer, "POST", history+under+"/payment-attempts", key, `{}`, 201)["attempt_id"].(string)
+		check(send(buyer, "POST", history+under+"/payment-attempts/"+at+"/receipt", "", "image/png", receiptImage(pixel)), 201)
+		call(owner, "POST", seat+"/payment-receipts/"+at+"/review", "", fmt.Sprintf(`{"decision":"accepted","reference":%q,"received_minor":%q}`, key, amount), 200)
+	}
+	actualProof("D16-IND-90", "9000000", 190)
+	expireHold(under)
+	call(buyer, "GET", history+under, "", "", 200, `"due_minor":"600000"`, `"paid_minor":"9000000"`, `"remaining_minor":"23000000"`)
+	var preserved bool
+	must(admin.QueryRow(ctx, `SELECT o.status='pending' AND r.status='active' AND NOT EXISTS(SELECT FROM tezroq.production_tasks WHERE order_id=o.id) FROM tezroq.orders o JOIN tezroq.reservations r ON r.id=o.reservation_id WHERE o.id=$1`, under).Scan(&preserved))
+	if !preserved {
+		t.Fatal("D16 partial credit lost capacity or opened production too early")
+	}
+	// An expired-but-protected order must still occupy its capacity in the
+	// seller calendar and in a second attempted offer, not only on confirmation.
+	var protectedInquiry string
+	must(admin.QueryRow(ctx, `SELECT inquiry_id::text FROM tezroq.quotes WHERE order_id=$1`, under).Scan(&protectedInquiry))
+	call(owner, "GET", seat+"/quote-inquiries/"+protectedInquiry+"/offer", "", "", 200, `"available":0`)
+	competing := call(otherBuyer, "POST", qpath, "protected-slot-inquiry", `{"text":"Boshqa buyurtma","lines":[]}`, 200)["id"].(string)
+	competingDraft := fmt.Sprintf(`{"expected_version":0,"lines":[{"name":"Tort","quantity":1,"unit_minor":"30000000","discount_minor":"0"}],"fulfillment":"delivery","address":"Navoiy 2","phone":"+998901112233","delivery_minor":"2000000","ready_at":%q,"slot_id":%q,"slot_units":1,"payment_method":"transfer","timing":"advance","advance_percent":30}`, slotTime.UTC().Format(time.RFC3339Nano), slotID)
+	call(owner, "POST", seat+"/quote-inquiries/"+competing+"/offer", "", competingDraft, 409, "CAPACITY_UNAVAILABLE")
+	actualProof("D16-IND-6", "600000", 191)
+	call(buyer, "GET", history+under, "", "", 200, `"due_minor":"0"`, `"paid_minor":"9600000"`, `"remaining_minor":"22400000"`)
+	var v int
+	must(admin.QueryRow(ctx, `SELECT max(version) FROM tezroq.order_history WHERE order_id=$1`, under).Scan(&v))
+	move(under, "confirmed", v)
+	must(admin.QueryRow(ctx, `SELECT o.status='confirmed' AND r.status='confirmed' AND (SELECT count(*)=1 FROM tezroq.production_tasks WHERE order_id=o.id) FROM tezroq.orders o JOIN tezroq.reservations r ON r.id=o.reservation_id WHERE o.id=$1`, under).Scan(&preserved))
+	if !preserved {
+		t.Fatal("D16 full advance did not open precisely one production task")
+	}
+	methods("transfer", transfer+4, false)
+
 	// Back on direct orders the older API sees an open store again. When it
 	// closes the store, the store is paused here too.
 	call(owner, "PATCH", seat+"/settings", "", fmt.Sprintf(`{"expected_version":%d,"schema_version":1,"layers":{"storefront":{"color":"#b83a14","open":false,"require_name":true,"require_phone":true,"pickup_address":"Navoiy 1","pickup_hours":"09:00"}}}`,

@@ -240,6 +240,28 @@ export function BuyerQuoteInbox({
 								{say("To‘lov", "Оплата")}: {quoteMethod(a.method, ru)}
 								{a.phone ? ` · ${a.phone}` : ""}
 							</p>
+							{a.timing === "advance" && (
+								<p className="m-0 text-muted">
+									{a.advance_fixed_minor
+										? say("Aniq avans summasi", "Фиксированный аванс")
+										: say(
+												`Avans: ${a.advance_percent}% · ${a.advance_basis === "merchandise" ? "faqat mahsulotlardan" : "jami summadan"}`,
+												`Аванс: ${a.advance_percent}% · ${a.advance_basis === "merchandise" ? "от стоимости товаров" : "от общей суммы"}`,
+											)}
+								</p>
+							)}
+							{a.timing !== "receipt" &&
+								a.deadlines?.individual_payment_minutes && (
+									<p className="m-0 text-muted">
+										{say(
+											"To‘lov muddati taklif qabul qilingach boshlanadi:",
+											"Срок оплаты начинается после принятия:",
+										)}{" "}
+										{a.deadlines.individual_payment_minutes % 60 === 0
+											? `${a.deadlines.individual_payment_minutes / 60} ${say("soat", "ч")}`
+											: `${a.deadlines.individual_payment_minutes} ${say("daqiqa", "мин")}`}
+									</p>
+								)}
 							<p className="m-0 text-muted">
 								{say("Taklif amal qiladi", "Действует до")}:{" "}
 								{date(o.valid_until)}

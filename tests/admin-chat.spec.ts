@@ -756,3 +756,51 @@ test("seller selects an available calendar time, not a full slot", async ({
 		lines: [{ unit_minor: "25000050" }],
 	});
 });
+
+test("individual advance preview has exact whole-som amounts and fixed choice on mobile", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 360, height: 800 });
+	const api = await admin(page, [...all, "order.create"]);
+	api.offerMode = true;
+	api.messages.push(
+		message(4, {
+			text: "Narx taklifi",
+			inquiry_cart: [
+				{ variant_id: "v1", quantity: "1", name: "Atlas", options: [] },
+			],
+		}),
+	);
+	await open(page);
+	await page.getByRole("button", { name: "Narx taklifi", exact: true }).click();
+	const section = page.getByRole("region", {
+		name: "Narx taklifini tayyorlash",
+	});
+	await section.getByLabel("Bir dona narxi, so‘m").fill("100005");
+	await section.getByLabel("Manzil", { exact: true }).fill("Navoiy 1");
+	await section.getByLabel("To‘lov usuli").selectOption("transfer");
+	await section.getByLabel("To‘lov tartibi").selectOption("advance");
+	await expect(section.getByText(/30\s002/)).toBeVisible();
+	await expect(section.getByText(/70\s003/)).toBeVisible();
+	await section.getByLabel("Avans turi").selectOption("fixed");
+	await section.getByLabel("Avans, so‘m").fill("40000.50");
+	await expect(
+		section.getByRole("button", { name: "Taklif yuborish" }),
+	).toBeDisabled();
+	await section.getByLabel("Avans, so‘m").fill("40000");
+	await expect(section.getByText(/40\s000/)).toBeVisible();
+	await expect(section.getByText(/60\s005/)).toBeVisible();
+	await section.getByRole("button", { name: "Taklif yuborish" }).click();
+	await expect(section.getByRole("status")).toContainText("Taklif saqlandi");
+	const post = api.sent.find(
+		(s) => s.method === "POST" && s.path.includes("quote-inquiries"),
+	);
+	expect(JSON.parse(post!.body)).toMatchObject({
+		advance_percent: 0,
+		advance_basis: "total",
+		advance_fixed_minor: "4000000",
+	});
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+		360,
+	);
+});

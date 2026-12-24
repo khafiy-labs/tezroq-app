@@ -345,7 +345,9 @@ export function TransferPayment({
 		Math.ceil(((deadline ? new Date(deadline).getTime() : now) - now) / 1000),
 	);
 	const countdown =
-		Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+		seconds >= 3600
+			? `${Math.floor(seconds / 3600)} ${ru ? "ч" : "soat"} ${Math.floor((seconds % 3600) / 60)} ${ru ? "мин" : "daq"}`
+			: Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
 	const open =
 		due > 0n &&
 		!!payment.details?.account &&
@@ -552,6 +554,17 @@ export function TransferPayment({
 						</div>
 					)
 				)}
+				{status === "pending" &&
+					paid > 0n &&
+					due === 0n &&
+					payment.status !== "pending_review" &&
+					!expired && (
+						<p className="m-0 text-muted">
+							{ru
+								? "Предоплата получена. Магазин подтвердит заказ. Сейчас платить больше не нужно."
+								: "Oldindan to‘lov olindi. Do‘kon buyurtmani tasdiqlashini kuting. Hozir boshqa to‘lov kerak emas."}
+						</p>
+					)}
 				{failed}
 				{receiptButton}
 				{viewer}

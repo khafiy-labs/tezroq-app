@@ -83,7 +83,10 @@ export function SellerQuote({
 		),
 		[method, setMethod] = useState("cash"),
 		[timing, setTiming] = useState("receipt"),
-		[percent, setPercent] = useState("30");
+		[percent, setPercent] = useState("30"),
+		[advanceKind, setAdvanceKind] = useState("percent"),
+		[basis, setBasis] = useState("total"),
+		[fixed, setFixed] = useState("");
 	const total = lines.reduce(
 		(a, l) =>
 			a +
@@ -91,6 +94,33 @@ export function SellerQuote({
 			minor(l.discount),
 		fulfillment === "delivery" ? minor(delivery) : 0n,
 	);
+	const base =
+		total -
+		(basis === "merchandise" && fulfillment === "delivery"
+			? minor(delivery)
+			: 0n);
+	const pct = /^\d{1,2}$/.test(percent) ? BigInt(percent) : 0n;
+	const due =
+		timing === "full"
+			? total
+			: timing !== "advance"
+				? 0n
+				: advanceKind === "fixed"
+					? minor(fixed)
+					: ((base * pct + 5000n) / 10000n) * 100n;
+	const advanceValid =
+		timing !== "advance" ||
+		(due > 0n &&
+			due < total &&
+			due <= base &&
+			(advanceKind === "fixed"
+				? /^\d{1,12}$/.test(fixed)
+				: pct > 0n && pct < 100n));
+	const displayAmount = (amount: bigint) =>
+		formatMoney(
+			{ amount_minor: String(amount), currency: "UZS" },
+			ru ? "ru" : "uz",
+		);
 	const formatted = formatMoney(
 		{ amount_minor: String(total), currency: "UZS" },
 		ru ? "ru" : "uz",
@@ -118,6 +148,9 @@ export function SellerQuote({
 		setMethod(a.method);
 		setTiming(a.timing);
 		setPercent(String(a.advance_percent || 30));
+		setAdvanceKind(a.advance_fixed_minor ? "fixed" : "percent");
+		setBasis(a.advance_basis ?? "total");
+		setFixed(a.advance_fixed_minor ? sum(a.advance_fixed_minor) : "");
 	}
 	async function load() {
 		setOpen(true);
@@ -187,7 +220,7 @@ export function SellerQuote({
 		fromLocal(ready).getTime() > Date.now() &&
 		methods.includes(method) &&
 		(fulfillment === "pickup" || (phone.trim() && priceForm.test(delivery))) &&
-		(timing !== "advance" || (Number(percent) > 0 && Number(percent) < 100));
+		advanceValid;
 	async function send() {
 		if (!valid || busy) return;
 		setBusy(true);
@@ -216,7 +249,16 @@ export function SellerQuote({
 				payment_method: method,
 				timing,
 				advance_percent:
-					timing === "advance" ? Number(percent) : timing === "full" ? 100 : 0,
+					timing === "advance" && advanceKind === "percent"
+						? Number(percent)
+						: timing === "full"
+							? 100
+							: 0,
+				advance_basis: timing === "advance" ? basis : undefined,
+				advance_fixed_minor:
+					timing === "advance" && advanceKind === "fixed"
+						? String(minor(fixed))
+						: undefined,
 			};
 			const r = await request<{ offer: PriceOffer; share_url?: string }>(path, {
 				method: "POST",
@@ -699,17 +741,78 @@ export function SellerQuote({
 										)}
 									</FormField>
 									{timing === "advance" && (
-										<FormField label={say("Avans, %", "Аванс, %")}>
-											{(field) => (
-												<input
-													{...field}
-													className={controlClass}
-													inputMode="numeric"
-													value={percent}
-													onChange={(e) => setPercent(e.target.value)}
-												/>
+										<div className="grid gap-2">
+											<FormField label={say("Avans turi", "Тип аванса")}>
+												{(field) => (
+													<select
+														{...field}
+														className={controlClass}
+														value={advanceKind}
+														onChange={(e) => setAdvanceKind(e.target.value)}
+													>
+														<option value="percent">
+															{say("Foiz", "Процент")}
+														</option>
+														<option value="fixed">
+															{say("Aniq summa", "Фиксированная сумма")}
+														</option>
+													</select>
+												)}
+											</FormField>
+											<FormField label={say("Hisoblash asosi", "База расчёта")}>
+												{(field) => (
+													<select
+														{...field}
+														className={controlClass}
+														value={basis}
+														onChange={(e) => setBasis(e.target.value)}
+													>
+														<option value="total">
+															{say(
+																"Jami, yetkazish bilan",
+																"Итого с доставкой",
+															)}
+														</option>
+														<option value="merchandise">
+															{say("Faqat mahsulotlar", "Только товары")}
+														</option>
+													</select>
+												)}
+											</FormField>
+											{advanceKind === "percent" ? (
+												<FormField label={say("Avans, %", "Аванс, %")}>
+													{(field) => (
+														<input
+															{...field}
+															className={controlClass}
+															inputMode="numeric"
+															value={percent}
+															onChange={(e) => setPercent(e.target.value)}
+														/>
+													)}
+												</FormField>
+											) : (
+												<FormField label={say("Avans, so‘m", "Аванс, сум")}>
+													{(field) => (
+														<input
+															{...field}
+															className={controlClass}
+															inputMode="numeric"
+															value={fixed}
+															onChange={(e) => setFixed(e.target.value)}
+														/>
+													)}
+												</FormField>
 											)}
-										</FormField>
+											{!advanceValid && (
+												<p className="text-muted-foreground text-xs">
+													{say(
+														"Avans musbat, jamidan kichik va butun so‘mda bo‘lsin.",
+														"Аванс должен быть больше нуля, меньше итога и в целых сумах.",
+													)}
+												</p>
+											)}
+										</div>
 									)}
 								</>
 							)}
@@ -717,6 +820,18 @@ export function SellerQuote({
 								<span>{say("Jami", "Итого")}</span>
 								<span>{formatted}</span>
 							</div>
+							{timing !== "receipt" && advanceValid && (
+								<div className="grid gap-1 text-sm">
+									<div className="flex justify-between">
+										<span>{say("Hozir to‘lanadi", "К оплате сейчас")}</span>
+										<strong>{displayAmount(due)}</strong>
+									</div>
+									<div className="flex justify-between">
+										<span>{say("Keyingi to‘lov", "Остаток")}</span>
+										<span>{displayAmount(total - due)}</span>
+									</div>
+								</div>
+							)}
 							<Button disabled={!valid || busy} onClick={() => void send()}>
 								{say("Taklif yuborish", "Отправить предложение")}
 							</Button>
