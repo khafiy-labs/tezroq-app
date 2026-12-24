@@ -73,7 +73,7 @@ type StatusHook func(ctx context.Context, tx pgx.Tx, org, shop, user, order, sta
 func Register(router chi.Router, h store.Handler, changed ...StatusHook) {
 	registerBuyer(router, h)
 	slots := api.NewLimiter(64)
-	for _, route := range append(customerRoutes, "POST carts", "GET carts/{id}", "PUT carts/{id}/items/{line_id}", "POST checkout/preview", "POST checkout", "POST orders", "GET orders", "GET orders/{id}", "POST orders/{id}/transitions", "PATCH orders/{id}/address", "PATCH orders/{id}/deadline", "PATCH orders/{id}/pickup-time") {
+	for _, route := range append(customerRoutes, "POST carts", "GET carts/{id}", "PUT carts/{id}/items/{line_id}", "POST checkout/preview", "POST checkout", "POST orders", "GET orders", "GET orders/{id}", "POST orders/{id}/transitions", "PATCH orders/{id}/address", "PATCH orders/{id}/deadline", "PATCH orders/{id}/pickup-time", "POST orders/{id}/returns", "POST orders/{id}/returns/{return_id}/receive") {
 		method, path, _ := strings.Cut(route, " ")
 		router.MethodFunc(method, "/api/v1/stores/{store_id}/"+path, slots.Wrap("cart", "", func(w http.ResponseWriter, r *http.Request) {
 			h.SellerStatus(w, r, method != "GET", 200, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
@@ -106,6 +106,20 @@ func Register(router chi.Router, h store.Handler, changed ...StatusHook) {
 						signLines(item, func(media string) string { return h.Preview(ctx, s.OrganizationID, s.StoreID, media) })
 					}
 					return out, failure(r, 0, err)
+				case "POST orders/{id}/returns":
+					var b ReturnApproval
+					if !decode(&b) {
+						return nil, failure(r, 422, nil)
+					}
+					out, status, err := svc.ApproveReturn(ctx, tx, user, key, id, b)
+					return out, failure(r, status, err)
+				case "POST orders/{id}/returns/{return_id}/receive":
+					var b ReturnReceipt
+					if !decode(&b) {
+						return nil, failure(r, 422, nil)
+					}
+					status, err := svc.ReceiveReturn(ctx, tx, user, key, id, chi.URLParam(r, "return_id"), b)
+					return result{"order_id": id}, failure(r, status, err)
 				case "PATCH orders/{id}/pickup-time":
 					var b PickupTimeEdit
 					if !decode(&b) {
@@ -391,6 +405,7 @@ func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id strin
 		return nil, err
 	}
 	item["paid_minor"] = strconv.FormatInt(paid, 10)
+	item["can_refund_returns"] = m.Can(access.OrderRefund, access.Target{BranchID: o.BranchID})
 	item["address"] = o.Address
 	return item, s.orderDetails(ctx, t, m, id, item)
 }

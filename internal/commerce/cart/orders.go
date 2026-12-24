@@ -135,6 +135,12 @@ func (s Service) orderDetails(ctx context.Context, t pgx.Tx, m access.Member, id
 		return err
 	}
 	item["pickup"] = pickup
+	returns, err := dbsql.New(t).ListOrderReturns(ctx, dbsql.ListOrderReturnsParams{OrganizationID: s.Scope.OrganizationID, StoreID: s.Scope.StoreID, OrderID: id})
+	if err != nil {
+		return err
+	}
+	item["returns"] = returns
+	item["can_receive_returns"] = m.Allows(access.InventoryAdjust)
 	if m.Allows(access.CustomerRead) {
 		item["customer_id"], item["customer_name"] = more.CustomerID, more.CustomerName
 	}

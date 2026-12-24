@@ -97,7 +97,50 @@ paths:
       - {name: id, in: path, required: true, schema: {type: string}}
     get:
       responses:
-        '200': {description: 'Order with frozen lines, current address, required_advance_minor and paid_minor (receipts without refunds). payment has method, status (unpaid, pending_review, partial, paid, rejected, refunded), due_minor, paid_minor and refunded_minor, without the account. location is the delivery point (status confirmed, approximate or unconfirmed, then lat, lng, source, accuracy and confirmed_at), null for pickup, and needs customer.read or the own delivery assignment. Contact, recipient_name, recipient_phone, comment, customer_id and customer_name need customer.read. history has the status changes with their time. receipts has the received payments with method, amount_minor and at. A line also has options, product_id, total_minor and image_url'}
+        '200': {description: 'Order with frozen lines, current address, required_advance_minor and paid_minor (receipts without refunds). payment has method, status (unpaid, pending_review, partial, paid, rejected, refunded), due_minor, paid_minor, refunded_minor, payable_minor, return_approved_minor and refund_due_minor, without the account. location is the delivery point (status confirmed, approximate or unconfirmed, then lat, lng, source, accuracy and confirmed_at), null for pickup, and needs customer.read or the own delivery assignment. Contact, recipient_name, recipient_phone, comment, customer_id and customer_name need customer.read. history has the status changes with their time. receipts has the received payments with method, amount_minor and at. A line also has line_no, options, product_id, total_minor and image_url. returns lists approved line returns and physical receipt evidence'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/orders/{id}/returns:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Approve an immutable return of a physically handed-over line (order.update)
+      description: Allocates the original discounted line value cumulatively. Does not refund cash, restock, or reopen the order.
+      parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [line_no, quantity, reason]
+              properties:
+                line_no: {type: integer, minimum: 1}
+                quantity: {type: string}
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200': {description: Return ID and allocated amount_minor; same response on exact replay}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/orders/{id}/returns/{return_id}/receive:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {name: return_id, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Accept physical return, restock only resellable units (order.read and inventory.adjust)
+      parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [warehouse_id, good_quantity]
+              properties:
+                warehouse_id: {type: string, format: uuid}
+                good_quantity: {type: string, description: Zero if all goods are damaged; cannot exceed approved quantity}
+      responses:
+        '200': {description: Order ID; exact replay never adds stock again}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/orders/{id}/address:
     parameters:

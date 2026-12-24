@@ -394,6 +394,9 @@ export type OrderPayment = {
 	due_minor: string;
 	paid_minor: string;
 	refunded_minor: string;
+ payable_minor?:string;
+ return_approved_minor?:string;
+ refund_due_minor?:string;
 	instruction: string;
 	details: PaymentDetails | null;
 	attempt: PaymentAttempt | null;

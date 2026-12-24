@@ -526,12 +526,26 @@ export function OrderStatus({
 						</p>
 					)}
 			</section>
+			{BigInt(order.payment?.return_approved_minor ?? "0") > 0n && (
+				<section className={panel}>
+					<p className="m-0">
+						{ru ? "Одобрено к возврату: " : "Tasdiqlangan qaytarish: "}
+						{money(BigInt(order.payment?.return_approved_minor ?? "0"), ru)}
+					</p>
+				</section>
+			)}
+			{BigInt(order.payment?.refund_due_minor ?? "0") > 0n && (
+				<p className="m-0 rounded-[14px] bg-warning-soft px-3.5 py-3 text-warning">
+					{ru ? "Ожидается возврат: " : "Pul qaytarilishi kutilmoqda: "}
+					{money(BigInt(order.payment?.refund_due_minor ?? "0"), ru)}
+				</p>
+			)}
 			{transfer && (
 				<TransferPayment
 					slug={slug}
 					order={order.order_id}
 					status={order.status}
-					total={BigInt(order.total_minor)}
+					total={BigInt(order.payment?.payable_minor ?? order.total_minor)}
 					payment={transfer}
 					ru={ru}
 					reload={() => refresh.current()}

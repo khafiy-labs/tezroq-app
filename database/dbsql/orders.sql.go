@@ -538,12 +538,12 @@ SELECT (SELECT h.created_at FROM tezroq.order_history h WHERE (h.organization_id
  coalesce(o.source='buyer' AND o.payment_snapshot ? 'deadlines' AND NOT EXISTS(SELECT FROM tezroq.reservations r WHERE (r.organization_id,r.store_id,r.id)=(o.organization_id,o.store_id,o.reservation_id) AND r.slot_id IS NOT NULL),false)::bool AS quick_ready,
  (SELECT json_agg(json_build_object('status',a.status,'at',a.created_at) ORDER BY a.version) FROM tezroq.order_history a
  WHERE (a.organization_id,a.store_id,a.order_id)=(o.organization_id,o.store_id,o.id) AND a.status IS DISTINCT FROM a.previous_status AND a.edit_key IS NULL)::json AS history,
- (SELECT coalesce(json_agg(json_build_object('method',p.method,'amount_minor',p.amount_minor::text,'at',p.created_at) ORDER BY p.created_at,p.id),'[]') FROM tezroq.payments p
+ (SELECT coalesce(json_agg(json_build_object('id',p.id,'method',p.method,'amount_minor',p.amount_minor::text,'at',p.created_at) ORDER BY p.created_at,p.id),'[]') FROM tezroq.payments p
  WHERE (p.organization_id,p.store_id,p.order_id)=(o.organization_id,o.store_id,o.id))::json AS receipts,
  (SELECT coalesce(json_agg(json_build_object('name',i.name,'sku',i.sku,'quantity',i.quantity::text,'unit',i.unit,'unit_price',i.unit_price::text,
  'total_minor',(i.gross-i.discount)::text,'product_id',v.product_id,
  'options',ARRAY(SELECT u.value FROM unnest(i.combination) WITH ORDINALITY u(value,n) WHERE u.n%2=0 ORDER BY u.n),
- 'media_id',(SELECT x.media_id FROM tezroq.product_media x WHERE (x.organization_id,x.store_id,x.product_id)=(v.organization_id,v.store_id,v.product_id) ORDER BY x.id LIMIT 1)) ORDER BY i.line_no),'[]')
+ 'line_no',i.line_no,'media_id',(SELECT x.media_id FROM tezroq.product_media x WHERE (x.organization_id,x.store_id,x.product_id)=(v.organization_id,v.store_id,v.product_id) ORDER BY x.id LIMIT 1)) ORDER BY i.line_no),'[]')
  FROM tezroq.order_items i LEFT JOIN tezroq.variants v ON (v.organization_id,v.store_id,v.id)=(i.organization_id,i.store_id,i.variant_id)
  WHERE (i.organization_id,i.store_id,i.order_id)=(o.organization_id,o.store_id,o.id))::json AS lines,
  l.customer_id,c.display_name AS customer_name

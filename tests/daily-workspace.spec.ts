@@ -633,3 +633,132 @@ test("physical pickup is separate from payment and completion", async ({
 	).toHaveCount(0);
 	expect(body).toMatchObject({ expected_version: 3, status: "handed_over" });
 });
+
+test("return approval, physical receipt and confirmed money are separate on mobile", async ({
+	page,
+}) => {
+	await open(page, "/orders", 390);
+	let approved = false,
+		received = false,
+		refunded = false;
+	const requests: {
+		path: string;
+		key: string;
+		body: Record<string, unknown>;
+	}[] = [];
+	await page.route("**/orders/" + id(1), (route) =>
+		route.fulfill({
+			json: {
+				...(answers["/orders/" + id(1)](new URLSearchParams()) as Record<
+					string,
+					unknown
+				>),
+				status: "completed",
+				total_minor: "32000000",
+				paid_minor: refunded ? "25000000" : "32000000",
+				payment: {
+					status: "paid",
+					method: "cash",
+					payable_minor: approved ? "25000000" : "32000000",
+					refund_due_minor: approved && !refunded ? "7000000" : "0",
+				},
+				can_receive_returns: true,
+				can_refund_returns: true,
+				lines: [
+					{
+						line_no: 1,
+						sku: "R",
+						name: "Atlas",
+						quantity: "1",
+						unit: "dona",
+						total_minor: "7000000",
+					},
+				],
+				receipts: [
+					{ id: id(71), method: "cash", amount_minor: "32000000", at: at(23) },
+				],
+				returns: approved
+					? [
+							{
+								id: id(72),
+								line_no: 1,
+								name: "Atlas",
+								unit: "dona",
+								quantity: "1",
+								amount_minor: "7000000",
+								reason: "Sinov",
+								received_at: received ? at(24) : null,
+								good_quantity: received ? "1" : "",
+							},
+						]
+					: [],
+			},
+		}),
+	);
+	for (const suffix of [
+		"/orders/" + id(1) + "/returns",
+		"/orders/" + id(1) + "/returns/" + id(72) + "/receive",
+		"/payments/" + id(71) + "/refunds",
+		"/payments/" + id(71) + "/refunds/confirm",
+	]) {
+		await page.route("**" + suffix, (route) => {
+			requests.push({
+				path: suffix,
+				key: route.request().headers()["idempotency-key"],
+				body: route.request().postDataJSON(),
+			});
+			if (suffix.endsWith("/returns")) approved = true;
+			if (suffix.endsWith("/receive")) received = true;
+			if (suffix.endsWith("/confirm")) refunded = true;
+			return route.fulfill({ json: { id: id(72), return_id: id(72) } });
+		});
+	}
+	await page.getByRole("button", { name: "#00000001", exact: true }).click();
+	const drawer = page.getByRole("dialog");
+	await drawer
+		.getByRole("button", { name: "Qaytarishni rasmiylashtirish" })
+		.click();
+	await drawer.getByLabel("Sabab", { exact: true }).fill("Sinov");
+	await drawer.getByRole("button", { name: "Qaytarishni tasdiqlash" }).click();
+	await expect(
+		drawer.getByText("Jismoniy qaytarilishi kutilmoqda"),
+	).toBeVisible();
+	await expect(drawer.getByText("Qaytarilishi kerak")).toBeVisible();
+	await drawer
+		.getByRole("button", { name: "Qabul qilish", exact: true })
+		.click();
+	await drawer
+		.getByRole("combobox", { name: "Ombor", exact: true })
+		.selectOption(id(70));
+	await drawer
+		.getByRole("button", { name: "Haqiqiy qabulni tasdiqlash" })
+		.click();
+	await expect(drawer.getByText("Omborga qabul qilindi: 1")).toBeVisible();
+	await drawer
+		.getByRole("button", { name: "Pul qaytarish", exact: true })
+		.click();
+	await drawer
+		.getByRole("combobox", { name: "Asl to‘lov", exact: true })
+		.selectOption(id(71));
+	await drawer.getByLabel("Summa (so‘m)").fill("70000");
+	await drawer.getByLabel("Sabab", { exact: true }).fill("Sinov");
+	await drawer
+		.getByRole("button", { name: "Qaytarish summasini band qilish" })
+		.click();
+	await expect(
+		drawer.getByRole("button", { name: "Pul qaytarildi", exact: true }),
+	).toBeVisible();
+	expect(refunded).toBe(false);
+	await drawer
+		.getByRole("button", { name: "Pul qaytarildi", exact: true })
+		.click();
+	await expect(drawer.getByText("Qaytarilishi kerak")).toHaveCount(0);
+	expect(requests).toHaveLength(4);
+	expect(requests[0].body).toMatchObject({ line_no: 1, quantity: "1" });
+	expect(requests[1].body).toMatchObject({
+		warehouse_id: id(70),
+		good_quantity: "1",
+	});
+	expect(requests[2].body).toMatchObject({ amount_minor: "7000000" });
+	expect(requests[3].key).toBe(requests[2].key);
+});

@@ -26,16 +26,22 @@ var ErrNothingDue = errors.New("nothing is due")
 
 // facts is everything that decides the payment status of one order.
 type facts struct {
-	Order, Method, Currency  string
-	Total, Advance           int64
-	Received, Refunded       int64
-	Terms                    *terms
-	AttemptID, AttemptStatus string
-	AttemptMinor             int64
-	AttemptReason            string
-	Submitted                *time.Time
+	Order, Method, Currency      string
+	Total, Advance               int64
+	Received, Refunded, Returned int64
+	Terms                        *terms
+	AttemptID, AttemptStatus     string
+	AttemptMinor                 int64
+	AttemptReason                string
+	Submitted                    *time.Time
 }
 
+func (f facts) payable() int64 {
+	if f.Order == "cancelled" {
+		return 0
+	}
+	return max(0, f.Total-f.Returned)
+}
 func (f facts) closed() bool { return f.Order == "completed" || f.Order == "cancelled" }
 
 func (f facts) status() string {
@@ -45,7 +51,7 @@ func (f facts) status() string {
 		return Refunded
 	// An order completes only after the full payment. A later partial refund
 	// does not make it unpaid.
-	case net >= f.Total || f.Order == "completed":
+	case net >= f.Total || (f.Order != "cancelled" && net >= f.payable()) || f.Order == "completed":
 		return Paid
 	case f.AttemptStatus == PendingReview:
 		return PendingReview
@@ -63,10 +69,10 @@ func (f facts) due() int64 {
 		return 0
 	}
 	net := f.Received - f.Refunded
-	if f.Order == "pending" && net < f.Advance {
-		return f.Advance - net
+	if f.Order == "pending" && net < min(f.Advance, f.payable()) {
+		return min(f.Advance, f.payable()) - net
 	}
-	return max(0, f.Total-net)
+	return max(0, f.payable()-net)
 }
 
 // load reads the facts. The caller has the tenant context and has checked that
@@ -89,6 +95,7 @@ func loadAll(ctx context.Context, tx pgx.Tx, org, shop string, orders []string) 
  coalesce((SELECT sum(CASE d.kind WHEN 'refund' THEN d.amount_minor WHEN 'reversal' THEN -d.amount_minor ELSE 0 END)
  FROM tezroq.disbursements d JOIN tezroq.payments p ON (p.organization_id,p.store_id,p.id)=(d.organization_id,d.store_id,d.payment_id)
  WHERE (p.organization_id,p.store_id,p.order_id)=(o.organization_id,o.store_id,o.id)),0)::bigint,
+ coalesce((SELECT sum(r.amount_minor) FROM tezroq.order_returns r WHERE (r.organization_id,r.store_id,r.order_id)=(o.organization_id,o.store_id,o.id)),0)::bigint,
  coalesce(a.id::text,''),coalesce(a.status,''),coalesce(a.amount_minor,0),coalesce(a.reason,''),a.submitted_at
  FROM tezroq.orders o LEFT JOIN LATERAL (SELECT id,status,amount_minor,reason,submitted_at FROM tezroq.payment_attempts x
  WHERE (x.organization_id,x.store_id,x.order_id)=(o.organization_id,o.store_id,o.id) AND x.status<>'cancelled' ORDER BY x.created_at DESC LIMIT 1) a ON true
@@ -102,7 +109,7 @@ func loadAll(ctx context.Context, tx pgx.Tx, org, shop string, orders []string) 
 		var id string
 		var f facts
 		var snapshot []byte
-		if err = rows.Scan(&id, &f.Order, &f.Method, &f.Currency, &f.Total, &f.Advance, &snapshot, &f.Received, &f.Refunded, &f.AttemptID, &f.AttemptStatus, &f.AttemptMinor, &f.AttemptReason, &f.Submitted); err != nil {
+		if err = rows.Scan(&id, &f.Order, &f.Method, &f.Currency, &f.Total, &f.Advance, &snapshot, &f.Received, &f.Refunded, &f.Returned, &f.AttemptID, &f.AttemptStatus, &f.AttemptMinor, &f.AttemptReason, &f.Submitted); err != nil {
 			return nil, err
 		}
 		if snapshot != nil {
@@ -121,15 +128,18 @@ func (f facts) attempt() Attempt {
 
 // Summary is the payment state of an order. It has no account number.
 type Summary struct {
-	Method   *string `json:"method"`
-	Status   string  `json:"status"`
-	Due      int64   `json:"due_minor,string"`
-	Paid     int64   `json:"paid_minor,string"`
-	Refunded int64   `json:"refunded_minor,string"`
+	Method    *string `json:"method"`
+	Status    string  `json:"status"`
+	Due       int64   `json:"due_minor,string"`
+	Paid      int64   `json:"paid_minor,string"`
+	Refunded  int64   `json:"refunded_minor,string"`
+	Payable   int64   `json:"payable_minor,string"`
+	Returned  int64   `json:"return_approved_minor,string"`
+	RefundDue int64   `json:"refund_due_minor,string"`
 }
 
 func (f facts) summary() Summary {
-	s := Summary{Status: f.status(), Due: f.due(), Paid: f.Received - f.Refunded, Refunded: f.Refunded}
+	s := Summary{Status: f.status(), Due: f.due(), Paid: f.Received - f.Refunded, Refunded: f.Refunded, Payable: f.payable(), Returned: f.Returned, RefundDue: max(0, f.Received-f.Refunded-f.payable())}
 	if f.Method != "" {
 		s.Method = &f.Method
 	}
