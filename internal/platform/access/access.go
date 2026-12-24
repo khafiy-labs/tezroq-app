@@ -17,6 +17,7 @@ type Action string
 const (
 	StoreRead           Action = "store.read"
 	StoreSettingsUpdate Action = "store.settings_update"
+	StoreBotManage      Action = "store.bot_manage"
 	BranchRead          Action = "branch.read"
 	CatalogRead         Action = "catalog.read"
 	CatalogWrite        Action = "catalog.write"

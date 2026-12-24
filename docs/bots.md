@@ -5,6 +5,7 @@ The shared Tezroq bot continues to work. A store with its own bot is available i
 
 | Person | Rights |
 | --- | --- |
+| Owner of the store (`store.bot_manage`) | Connects, replaces, disconnects and tests the bot. |
 | Platform admin | Connects, replaces, syncs and disconnects the bot. |
 | Owner or admin of the store (`store.settings_update`) | Changes the names, the descriptions, the `/start` text, the menu button and the photo. |
 | Other employees | Read the bot data. |
@@ -15,6 +16,7 @@ No page and no API response shows the token. BotFather controls the username.
 
 `BOT_TOKEN_KEY` encrypts the tokens. Without this variable, the store bots are off and the API returns 503 `BOTS_DISABLED`.
 `LOGIN_ORIGIN` must be an HTTPS origin.
+The admin page then hides the connection, and the API sends nothing to Telegram.
 
 1. Run `openssl rand -base64 32`.
 2. Put the result in `BOT_TOKEN_KEY` in the environment of the API.
@@ -22,26 +24,60 @@ No page and no API response shows the token. BotFather controls the username.
 4. Restart the API.
 
 Do not lose or change the key. The API cannot read the saved tokens with a different key.
-After a key change, a platform admin must enter every token again.
+After a key change, the owner or a platform admin must enter every token again.
 
 ## Connect a bot
 
 1. Create the bot in @BotFather and copy the token.
-2. Open the store in the [platform panel](platform.md).
-3. Paste the token in the **Telegram bot** card and press **Botni tekshirish**. This step changes nothing.
+2. As the owner, open **Telegram bot** in the admin. As a platform admin, open the store in the [platform panel](platform.md).
+3. Paste the token and press **Botni tekshirish**. This step changes nothing.
 4. Compare the current data of the bot with the data of the store.
 5. Select what the bot takes from the store and press **Ulash**.
-6. Copy the Mini App address from the card.
+6. Copy the Mini App address from the page.
 7. In @BotFather, set this address as the Main Mini App of the bot.
 8. Open the bot on a phone and press the menu button.
 
-A bot that has a webhook, a menu button, a description or a photo is in use. Its data stays unless the admin selects it.
-For such a bot, the admin must also accept the new webhook and menu button. Otherwise the API returns 409 `BOT_IN_USE`.
+A bot that has a webhook, a menu button, a description or a photo is in use. Its data stays unless the person selects it.
+For such a bot, the person must also accept the new webhook and menu button. Otherwise the API returns 409 `BOT_IN_USE`.
 A new token of the same bot changes no text and no photo.
 
 The connection replaces the webhook of the bot. Another service that uses the same bot stops.
 One bot belongs to one store. The API refuses a bot of another store with 409 `BOT_TAKEN`.
+Only a platform admin sees the name of the other store.
 Step 7 is necessary only for product links with `startapp`. The menu button works without it.
+
+## Protection of the webhook
+
+- The preview returns `revision`, which names the state of the bot in Telegram. The connection sends it back.
+  If the bot changed after the preview, the API returns 409 `BOT_IN_USE` and changes nothing.
+- A new token of the connected bot also needs the confirmation when another service has the webhook.
+- **Qayta yuborish** and the sync of the platform panel never replace a foreign webhook. The bot then has `foreign_webhook` and the `sync_error` `BOT_REJECTED`.
+- The owner takes the webhook back with **Webhook’ni qaytarish**.
+- The preview shows only the host of the foreign webhook, because the full address can hold a secret.
+
+## Disconnect and connect again
+
+The owner presses **Botni uzish**. The store, its settings, its products and its orders stay.
+The API deletes only its own webhook and menu button. It does not change the settings of another service.
+A late update of the bot gets 401, and the Mini App sessions of the bot end.
+After a new connection, the buyers must open the Mini App again.
+
+## Closed test
+
+The owner checks the store as a buyer before the buyers come.
+
+1. Press **Sinov havolasini olish** on the page **Telegram bot**.
+2. Open the link in Telegram and press the start button. The link works once and for ten minutes.
+3. Open the store with the button of the bot and send an order.
+4. Look for the result on the page **Telegram bot**.
+5. Press **Sinovni tugatish**.
+
+The Telegram account of step 2 is a tester for 24 hours, only in this store.
+A tester can send an order in a closed store, but not in a suspended store. Other buyers still see a closed store.
+The API runs the real checkout in a transaction and rolls it back. It then saves only the total, the currency and the delivery type in `tezroq.bot_test_orders`.
+The orders, the money, the stock, the deliveries, the customers and the reports never contain a test.
+A tester cannot create a real order. The API returns 409 `TEST_MODE` for it.
+The page shows only passed tests. A disconnection deletes the testers and the results.
 
 ## Store data as defaults
 
@@ -73,8 +109,9 @@ The API saves a change first and then sends it to Telegram. The column `pending`
 
 | `sync_error` | Action |
 | --- | --- |
-| `BOT_TOKEN_REVOKED` | Get a new token from @BotFather and enter it in the platform panel. |
+| `BOT_TOKEN_REVOKED` | Get a new token from @BotFather and enter it on the page **Telegram bot** or in the platform panel. |
 | `BOT_RATE_LIMITED` | Wait until `retry_at` and send the items again. |
+| `BOT_REJECTED` with `foreign_webhook` | Another service has the webhook. The owner decides if the bot returns to this store. |
 | `BOT_REJECTED` | Change the text or the photo. |
 | `BOT_UNAVAILABLE` | Send the items again later. |
 
@@ -221,7 +258,7 @@ The API never tries a second token for the same data.
 The token is encrypted with AES-256-GCM and bound to the store and the bot. The audit log does not contain it.
 The API derives the webhook secret of each bot from `BOT_TOKEN_KEY`.
 
-If a token leaks, revoke it in @BotFather. Then enter the new token in the platform panel.
+If a token leaks, revoke it in @BotFather. Then enter the new token on the page **Telegram bot** or in the platform panel.
 
 ## Rollout and rollback
 
@@ -233,6 +270,11 @@ If a token leaks, revoke it in @BotFather. Then enter the new token in the platf
 For the defaults, apply migration 072, update the API and then publish `apps/platform` and `apps/admin`.
 The previous `apps/platform` cannot connect a bot that is in use. The previous API runs on the new schema.
 To roll back only the defaults, publish the previous interfaces and then the previous API. Keep the column.
+
+For the connection by the owner and the closed test, apply migration 076, update the API and then publish `apps/storefront`, `apps/admin` and `apps/platform`.
+To roll back only this part, publish the previous interfaces and then the previous API. The previous API runs on the new schema.
+The previous API ignores the testers, so an order of a tester is then real. End the tests before the rollback.
+Down of 076 deletes the testers, the test results and the permission `store.bot_manage`. The connected bots stay.
 
 To roll back the store bots, do these steps in this order:
 

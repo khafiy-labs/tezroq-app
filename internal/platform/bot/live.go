@@ -2,8 +2,11 @@ package bot
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
+	"net/url"
 	"slices"
+	"strconv"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
@@ -62,26 +65,49 @@ func readLive(ctx context.Context, c integrations.Bot, id int64) (Live, error) {
 	return l, err
 }
 
-// Preview shows a platform admin what Connect replaces and what the store data
-// gives. The caller must have set the tenant context of the store.
+// revision names the state that Telegram has. The key hides the address of a
+// foreign webhook, because it can hold a secret.
+func (s *Service) revision(f Found) string {
+	l := f.live
+	return hex.EncodeToString(derive(s.Key, "live", strconv.FormatInt(f.info.ID, 10), l.webhook, l.menu, strconv.FormatBool(l.HasPhoto),
+		l.Menu, l.NameUz, l.NameRu, l.ShortUz, l.ShortRu, l.DescriptionUz, l.DescriptionRu))
+}
+
+func host(address string) string {
+	u, err := url.Parse(address)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
+}
+
+// Preview shows what Connect replaces and what the store data gives. The
+// caller must have set the tenant context of the store.
 func (s *Service) Preview(ctx context.Context, tx pgx.Tx, org, shop string, f Found) (*Preview, error) {
-	connected, err := holder(ctx, tx, f.info.ID, shop)
+	connected, err := holder(ctx, tx, f.info.ID)
 	if err != nil {
 		return nil, err
 	}
 	d, err := s.readDefaults(ctx, tx, org, shop)
 	return &Preview{Username: f.info.Username, Connected: connected, InUse: f.live.used(), HasWebhook: f.live.webhook != "",
+		ForeignWebhook: s.foreign(f.live.webhook, strconv.FormatInt(f.info.ID, 10)), WebhookHost: host(f.live.webhook), Revision: s.revision(f),
 		Current: f.live, Defaults: d, org: org, shop: shop}, err
 }
 
 type Preview struct {
 	Username string `json:"username"`
 	// Connected means that this store already has the bot.
-	Connected  bool     `json:"connected"`
-	InUse      bool     `json:"in_use"`
-	HasWebhook bool     `json:"has_webhook"`
-	Current    Live     `json:"current"`
-	Defaults   Defaults `json:"defaults"`
+	Connected  bool `json:"connected"`
+	InUse      bool `json:"in_use"`
+	HasWebhook bool `json:"has_webhook"`
+	// ForeignWebhook means that another service gets the updates of the bot.
+	ForeignWebhook bool `json:"foreign_webhook"`
+	// WebhookHost is only the host, because the full address can hold a secret.
+	WebhookHost string `json:"webhook_host"`
+	// Revision goes back in Choice.
+	Revision string   `json:"revision"`
+	Current  Live     `json:"current"`
+	Defaults Defaults `json:"defaults"`
 
 	org, shop string
 }

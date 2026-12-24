@@ -142,6 +142,8 @@ type buyerOrder struct {
 	Save bool `json:"save,omitempty"`
 	// point is the checked location with the time of the server.
 	point *location.Point
+	// trial marks the checkout that testCheckout rolls back.
+	trial bool
 }
 
 // check trims the input and normalizes phones.
@@ -238,7 +240,7 @@ func registerBuyer(router chi.Router, h store.Handler) {
 		return out, nil
 	}))
 	slots := api.NewLimiter(64)
-	for _, route := range []string{"POST checkout/preview", "POST checkout", "GET me/orders", "GET me/orders/{id}", "POST me/orders/{id}/payment-attempts",
+	for _, route := range []string{"POST checkout/preview", "POST checkout", "POST checkout/test", "GET me/orders", "GET me/orders/{id}", "POST me/orders/{id}/payment-attempts",
 		"GET me/profile", "DELETE me/profile", "POST me/contact"} {
 		method, path, _ := strings.Cut(route, " ")
 		router.MethodFunc(method, "/api/v1/shop/{slug}/"+path, limited(slots, func(r *http.Request) (any, error) {
@@ -304,6 +306,8 @@ func buyerRequest(r *http.Request, h store.Handler, route string, b buyerOrder) 
 			out, err = s.forgetProfile(ctx, tx, session)
 		case "POST me/contact":
 			out, err = s.askContact(ctx, tx, session, h.Bot)
+		case "POST checkout/test":
+			out, err = s.testCheckout(ctx, tx, session, r.Header.Get("Idempotency-Key"), shop, b)
 		default:
 			out, err = s.buyerCheckout(ctx, tx, session, r.Header.Get("Idempotency-Key"), route == "POST checkout", shop, b)
 		}
@@ -374,7 +378,15 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, session login.Buye
 			return nil, err
 		}
 	}
-	if !shop.Open {
+	tester, err := bot.IsTester(ctx, t, org, shopID, session.Telegram)
+	if err != nil {
+		return nil, err
+	}
+	if sale && tester && !b.trial {
+		return nil, buyerError{status: 409, code: "TEST_MODE"}
+	}
+	// A tester checks a closed store before buyers can order in it.
+	if !shop.Open && (!tester || shop.Suspended) {
 		return nil, buyerError{status: 409, code: "STORE_CLOSED"}
 	}
 	current, err := shopOffer(ctx, t, shop)
@@ -446,7 +458,7 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, session login.Buye
 			return nil, err
 		}
 		payments := current.payments(way.Type, quote)
-		return result{"payment_options": payments, "fulfillment_options": current.fulfillments(), "fulfillment_option_id": way.ID,
+		return result{"test": tester, "payment_options": payments, "fulfillment_options": current.fulfillments(), "fulfillment_option_id": way.ID,
 			"pricing_revision": current.revision(quote, payments), "currency": s.Scope.Currency, "merchandise_minor": strconv.FormatInt(quote.Merchandise.Total, 10),
 			"delivery_minor": strconv.FormatInt(quote.Delivery, 10), "total_minor": strconv.FormatInt(quote.Total, 10)}, nil
 	}

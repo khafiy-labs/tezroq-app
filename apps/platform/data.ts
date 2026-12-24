@@ -67,33 +67,11 @@ export type Bot = {
 	has_main_app: boolean;
 	synced_at: string | null;
 	sync_error: string;
+	/** Another service has the webhook. An older API does not send it. */
+	foreign_webhook?: boolean;
 	retry_at: string | null;
 	/** Items that Telegram does not have yet. */
 	pending: string[];
-};
-type BotTexts = Record<
-	| "name_uz"
-	| "name_ru"
-	| "short_uz"
-	| "short_ru"
-	| "description_uz"
-	| "description_ru"
-	| "menu_text",
-	string
->;
-/** A bot that is not connected yet, and what the store data gives it. */
-export type BotPreview = {
-	username: string;
-	/** This store already has the bot, so only the token changes. */
-	connected: boolean;
-	/** The bot worked before. The API then needs a confirmation. */
-	in_use: boolean;
-	has_webhook: boolean;
-	current: BotTexts & { has_photo: boolean };
-	defaults: BotTexts & {
-		photo: "logo" | "initials" | "";
-		photo_url: string;
-	};
 };
 export type BotAnswer = {
 	bot: Bot | null;

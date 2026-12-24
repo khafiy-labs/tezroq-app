@@ -405,3 +405,47 @@ test("the card is in Russian too", async ({ page }) => {
 		"Общий бот продолжит работать",
 	);
 });
+
+test("a new token does not replace a foreign webhook without a confirmation", async ({
+	page,
+}) => {
+	const { server, card } = await open(page, {
+		...bot,
+		sync_error: "BOT_REJECTED",
+		foreign_webhook: true,
+		pending: ["webhook"],
+	});
+	await expect(card.getByRole("alert")).toContainText(
+		"webhook’ini boshqa xizmat egallagan",
+	);
+	await card.getByRole("button", { name: "Tokenni almashtirish" }).click();
+	server.answers.push({
+		status: 200,
+		json: {
+			...preview,
+			connected: true,
+			in_use: true,
+			has_webhook: true,
+			foreign_webhook: true,
+			webhook_host: "old.example.org",
+			revision: "r1",
+		},
+	});
+	await card.getByLabel("Bot tokeni").fill(token);
+	await card.getByRole("button", { name: "Botni tekshirish" }).click();
+	await expect(card.getByText(/old\.example\.org/)).toBeVisible();
+	await expect(card.getByLabel(/Nom va tavsiflarni/)).toHaveCount(0);
+	const replace = card.getByRole("button", {
+		name: "Almashtirish",
+		exact: true,
+	});
+	await expect(replace).toBeDisabled();
+	await card.getByLabel(/roziman/).check();
+	server.answers.push({ json: { bot } });
+	await replace.click();
+	await expect(card.getByText("Ishlayapti")).toBeVisible();
+	expect(server.writes.at(-1)).toEqual({
+		call: "PUT /bot",
+		body: { token, texts: false, photo: false, confirm: true, revision: "r1" },
+	});
+});

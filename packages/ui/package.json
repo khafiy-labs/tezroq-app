@@ -4,6 +4,7 @@
 	"private": true,
 	"type": "module",
 	"exports": {
+		"./bot-connect": "./bot-connect.tsx",
 		"./buyer-controls": "./buyer-controls.tsx",
 		"./brand": "./brand.tsx",
 		"./button": "./button.tsx",

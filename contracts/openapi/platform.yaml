@@ -149,6 +149,7 @@ components:
         photo_url: {type: string}
         synced_at: {type: [string, 'null'], format: date-time}
         sync_error: {type: string, enum: ['', BOT_TOKEN_REVOKED, BOT_RATE_LIMITED, BOT_REJECTED, BOT_UNAVAILABLE]}
+        foreign_webhook: {type: boolean, description: Another service has the webhook. The sync_error is then BOT_REJECTED}
         retry_at: {type: [string, 'null'], format: date-time}
         pending: {type: array, items: {type: string}, description: Items that Telegram does not have yet}
         default_fields: {type: array, items: {type: string, enum: [name_uz, name_ru, short_uz, short_ru, description_uz, description_ru, menu_text, photo]}, description: Fields with a value from the store data. The others are custom}
@@ -342,12 +343,13 @@ paths:
       summary: Connect a bot or replace the current one
       description: >
         It replaces the webhook and the menu button of the bot. A bot that worked before needs confirm.
-        Without texts or photo, the bot keeps its own. A new token of the same bot ignores these three fields.
+        Without texts or photo, the bot keeps its own. A new token of the same bot ignores texts and photo. It needs confirm
+        when another service has the webhook.
         If Telegram refuses a part, the response is 200 with pending and sync_error.
       parameters: [{$ref: '#/components/parameters/Origin'}]
       requestBody:
         required: true
-        content: {application/json: {schema: {type: object, additionalProperties: false, required: [token], properties: {token: {type: string, writeOnly: true}, texts: {type: boolean, default: false, description: Take the names and descriptions from the store data}, photo: {type: boolean, default: false, description: Take the photo from the store data}, confirm: {type: boolean, default: false, description: Replace the settings of a bot that worked before}}}}}
+        content: {application/json: {schema: {type: object, additionalProperties: false, required: [token], properties: {token: {type: string, writeOnly: true}, texts: {type: boolean, default: false, description: Take the names and descriptions from the store data}, photo: {type: boolean, default: false, description: Take the photo from the store data}, confirm: {type: boolean, default: false, description: Replace the settings of a bot that worked before}, revision: {type: string, description: The revision of the preview. A change after the preview gives BOT_IN_USE}}}}}
       responses:
         '200': {$ref: '#/components/responses/Bot'}
         '400': {description: INVALID_JSON}
@@ -404,6 +406,9 @@ paths:
                   connected: {type: boolean, description: This store already has the bot}
                   in_use: {type: boolean, description: 'The bot has a webhook, a menu button, a description or a photo'}
                   has_webhook: {type: boolean}
+                  foreign_webhook: {type: boolean, description: Another service gets the updates of the bot}
+                  webhook_host: {type: string, description: Only the host. The full address can hold a secret}
+                  revision: {type: string, description: Name of this state for the connection}
                   current: {$ref: '#/components/schemas/Live'}
                   defaults: {$ref: '#/components/schemas/Defaults'}
         '400': {description: INVALID_JSON}
@@ -418,6 +423,7 @@ paths:
     post:
       operationId: syncStoreBot
       summary: Send the webhook, the menu button and all pending items again
+      description: It keeps a webhook of another service. The bot then has foreign_webhook.
       parameters: [{$ref: '#/components/parameters/ID'}, {$ref: '#/components/parameters/Origin'}]
       responses:
         '200': {$ref: '#/components/responses/Bot'}

@@ -27,7 +27,9 @@ import (
 type fakeTelegram struct {
 	mu      sync.Mutex
 	secrets map[string]string
-	fail    map[string]int
+	// hooks and menus hold the addresses by the ID of the bot.
+	hooks, menus map[string]string
+	fail         map[string]int
 	// profile holds the answer of a getter by method and language.
 	profile map[string]string
 	calls   []string
@@ -43,8 +45,19 @@ func (f *fakeTelegram) RoundTrip(r *http.Request) (*http.Response, error) {
 	f.calls = append(f.calls, method)
 	var in struct {
 		Language string `json:"language_code"`
+		URL      string `json:"url"`
+		Secret   string `json:"secret_token"`
+		Menu     struct {
+			Text string `json:"text"`
+			App  struct {
+				URL string `json:"url"`
+			} `json:"web_app"`
+		} `json:"menu_button"`
 	}
 	_ = json.Unmarshal(raw, &in)
+	if f.hooks == nil {
+		f.hooks, f.menus = map[string]string{}, map[string]string{}
+	}
 	if answer := f.profile[method+in.Language]; answer != "" {
 		body = `{"ok":true,"result":` + answer + `}`
 	}
@@ -53,12 +66,20 @@ func (f *fakeTelegram) RoundTrip(r *http.Request) (*http.Response, error) {
 		status, body = f.fail[method], `{"ok":false}`
 	case method == "getMe":
 		body = `{"ok":true,"result":{"id":` + id + `,"is_bot":true,"username":"bot_` + id + `"}}`
+	case method == "getWebhookInfo":
+		body = `{"ok":true,"result":{"url":"` + f.hooks[id] + `"}}`
 	case method == "setWebhook":
-		var in struct {
-			Secret string `json:"secret_token"`
+		f.secrets[id], f.hooks[id] = in.Secret, in.URL
+	case method == "deleteWebhook":
+		delete(f.hooks, id)
+	case method == "getChatMenuButton" && f.menus[id] != "":
+		body = `{"ok":true,"result":` + f.menus[id] + `}`
+	case method == "setChatMenuButton":
+		delete(f.menus, id)
+		if in.Menu.App.URL != "" {
+			text, _ := json.Marshal(in.Menu.Text)
+			f.menus[id] = `{"text":` + string(text) + `,"web_app":{"url":"` + in.Menu.App.URL + `"}}`
 		}
-		_ = json.Unmarshal(raw, &in)
-		f.secrets[id] = in.Secret
 	}
 	return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
 }
@@ -361,7 +382,8 @@ func checkBotDefaults(t *testing.T, call func(cookie, method, path, body string,
 	}
 
 	// A bot in use keeps its settings without a confirmation.
-	telegram.profile = map[string]string{"getWebhookInfo": `{"url":"https://old.example.org/hook"}`, "getMyName": `{"name":"Eski bot"}`,
+	telegram.hooks["9104"] = "https://old.example.org/hook"
+	telegram.profile = map[string]string{"getMyName": `{"name":"Eski bot"}`,
 		"getMyDescription": `{"description":"Eski tavsif"}`, "getUserProfilePhotos": `{"total_count":1}`}
 	call(root, "POST", platform+"/preview", token+`}`, 200, `"in_use":true`, `"has_webhook":true`, `"has_photo":true`, "Eski tavsif")
 	call(root, "PUT", platform, token+`,"texts":true,"photo":true}`, 409, "BOT_IN_USE")
@@ -403,7 +425,7 @@ func checkBotDefaults(t *testing.T, call func(cookie, method, path, body string,
 	telegram.profile = map[string]string{"getMyName": `{"name":"BotFather nomi"}`}
 	call(staff, "GET", edit+"/telegram", "", 403)
 	call(seller, "GET", "stores/"+platOther+"/bot/telegram", "", 404)
-	call(seller, "GET", edit+"/telegram", "", 200, `"BotFather nomi"`, `"differs":["webhook","menu","name_uz"`)
+	call(seller, "GET", edit+"/telegram", "", 200, `"BotFather nomi"`, `"differs":["name_uz"`)
 	call(seller, "PATCH", edit, `{"expected_version":4,"apply":["photo_media"]}`, 422, "INVALID_BOT", "apply")
 	names = count("setMyName")
 	call(seller, "PATCH", edit, `{"expected_version":4,"apply":["name_uz"]}`, 200, `"version":4`, `"pending":[]`)

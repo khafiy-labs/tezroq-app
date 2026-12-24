@@ -69,6 +69,7 @@ async function shop(
 	const state = {
 		auth: [] as string[],
 		orders: [] as { key: string; body: Record<string, unknown> }[],
+		tests: [] as { key: string; body: Record<string, unknown> }[],
 		status: "pending",
 		open: true,
 		comment: false,
@@ -146,6 +147,18 @@ async function shop(
 					},
 				},
 			);
+		if (path.endsWith("/checkout/test")) {
+			state.tests.push({
+				key: request.headers()["idempotency-key"] ?? "",
+				body: request.postDataJSON(),
+			});
+			return answer(
+				state.replies.shift() ?? {
+					status: 200,
+					json: { test: true, total_minor: "26500000" },
+				},
+			);
+		}
 		if (path.endsWith("/checkout")) {
 			state.orders.push({
 				key: request.headers()["idempotency-key"] ?? "",
@@ -743,4 +756,57 @@ test("a rejected buyer session refreshes once before retrying checkout", async (
 	await expect(page).toHaveURL(`${origin}/status`);
 	expect(state.auth.filter((x) => x === "refresh")).toHaveLength(1);
 	expect(state.orders).toHaveLength(1);
+});
+
+test("a tester checks the order, and no order appears", async ({
+	page,
+}, info) => {
+	await page.setViewportSize({ width: 390, height: 800 });
+	const state = await shop(page);
+	state.open = false;
+	const priced = {
+		pricing_revision: "rev",
+		merchandise_minor: "25000000",
+		delivery_minor: "1500000",
+		total_minor: "26500000",
+		...offered({ delivery: {} }),
+	};
+	state.preview = { status: 200, json: { ...priced, test: true } };
+	await review(page);
+	await expect(page.getByText("Sinov rejimi", { exact: true })).toBeVisible();
+	await expect(send(page)).toHaveCount(0);
+	const submit = page.getByRole("button", {
+		name: "Sinov buyurtmasini yuborish",
+	});
+	await submit.click();
+	await expect(page.getByText("Haqiqiy buyurtma yaratilmadi")).toBeVisible();
+	await page.screenshot({ path: info.outputPath("test.png"), fullPage: true });
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+		390,
+	);
+	await page.getByRole("button", { name: "Yana sinash" }).click();
+	await expect.poll(() => state.tests.length).toBe(2);
+	expect(state.tests[0].key).not.toBe(state.tests[1].key);
+	expect(state.tests[0].body).toMatchObject({ pricing_revision: "rev" });
+	expect(state.orders).toEqual([]);
+	await expect(page).toHaveURL(`${origin}/confirm`);
+	await expect(page.getByText("XL × 2")).toBeVisible();
+
+	// The owner ended the test. The buyer sees it before a real order.
+	state.replies = [
+		{ status: 409, json: { error: { code: "TEST_ENDED", fields: [] } } },
+	];
+	await page.getByRole("button", { name: "Yana sinash" }).click();
+	await expect(page.getByRole("alert")).toContainText("Sinov rejimi tugagan");
+	state.preview = { status: 200, json: { ...priced, test: false } };
+	await page.getByRole("button", { name: "Qayta tekshirish" }).click();
+	await expect(send(page)).toBeEnabled();
+	await expect(page.getByText("Sinov rejimi", { exact: true })).toHaveCount(0);
+	// A test that starts after the check never sends a real order.
+	state.replies = [
+		{ status: 409, json: { error: { code: "TEST_MODE", fields: [] } } },
+	];
+	await send(page).click();
+	await expect(page.getByRole("alert")).toContainText("sinov rejimi yoqilgan");
+	expect(state.tests).toHaveLength(3);
 });

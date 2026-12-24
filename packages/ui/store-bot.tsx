@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot as BotIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { connectProblems } from "./bot-connect";
+import { ConnectBot, ManageBot } from "./bot-owner";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { controlClass, FormField, StatusBadge } from "./components";
@@ -37,6 +39,8 @@ export type Bot = Values & {
 	/** The last successful contact with Telegram. */
 	synced_at: string | null;
 	sync_error: string;
+	/** Another service has the webhook. An older API does not send it. */
+	foreign_webhook?: boolean;
 	retry_at: string | null;
 	/** Items that Telegram does not have yet. */
 	pending: string[];
@@ -45,7 +49,13 @@ export type Bot = Values & {
 	/** What the store data gives now. An older API does not send it. */
 	defaults?: Values & { photo: "logo" | "initials" | ""; photo_url: string };
 };
-type Answer = { bot?: Bot | null };
+export type Answer = {
+	bot?: Bot | null;
+	/** The API can connect a bot. An older API does not send it. */
+	enabled?: boolean;
+	/** Only after a disconnection. False when Telegram did not confirm the cleanup. */
+	cleaned?: boolean;
+};
 type Change = Partial<Values> & { default_photo?: true; apply?: string[] };
 type Comparison = {
 	current: Omit<Values, "photo_media" | "welcome_uz" | "welcome_ru">;
@@ -53,9 +63,9 @@ type Comparison = {
 	differs: string[];
 };
 
-const botPath = (store: Store) =>
+export const botPath = (store: Store) =>
 	`stores/${encodeURIComponent(store.store_id)}/bot`;
-const botKey = (store: Store) => ["store-bot", store.store_id];
+export const botKey = (store: Store) => ["store-bot", store.store_id];
 
 export function useStoreBot(store: Store, enabled = true) {
 	return useQuery({
@@ -139,9 +149,23 @@ const reasons: Record<string, [string, string]> = {
 		"Telegram bu ma’lumotlarni qabul qilmadi. Ularni o‘zgartirib, qayta saqlang.",
 		"Telegram не принял эти данные. Измените их и сохраните снова.",
 	],
+	BOT_WEBHOOK_FOREIGN: [
+		"Botning webhook’ini boshqa xizmat egallagan, shuning uchun xabarlar bu yerga kelmaydi. Uni faqat do‘kon egasi qaytaradi.",
+		"Webhook бота занял другой сервис, поэтому сообщения сюда не приходят. Вернуть его может только владелец магазина.",
+	],
 	BOT_UNAVAILABLE: [
 		"Telegram javob bermadi. Birozdan keyin qayta yuboring.",
 		"Telegram не ответил. Отправьте ещё раз немного позже.",
+	],
+};
+const ownerReasons: Record<string, [string, string] | undefined> = {
+	BOT_TOKEN_REVOKED: [
+		"Bot tokeni ishlamayapti. BotFather’dan yangisini oling va pastda «Tokenni almashtirish»ni bosing.",
+		"Токен бота не работает. Получите новый в BotFather и нажмите ниже «Заменить токен».",
+	],
+	BOT_WEBHOOK_FOREIGN: [
+		"Botning webhook’ini boshqa xizmat egallagan. Uni qaytarsangiz, o‘sha xizmat xabar olmay qoladi.",
+		"Webhook бота занял другой сервис. Если вернуть его, тот сервис перестанет получать сообщения.",
 	],
 };
 const refusals: Record<string, [string, string]> = {
@@ -160,7 +184,24 @@ const refusals: Record<string, [string, string]> = {
 		"Botlar hozircha o‘chirilgan. Keyinroq urinib ko‘ring",
 		"Боты временно отключены. Попробуйте позже",
 	],
+	BOT_NOT_READY: [
+		"Bot hali Telegramga to‘liq ulanmagan. Avval qolgan ma’lumotlarni qayta yuboring",
+		"Бот ещё не полностью подключён к Telegram. Сначала отправьте оставшиеся данные",
+	],
+	FORBIDDEN: [
+		"Bu amal faqat do‘kon egasiga ruxsat etilgan",
+		"Это действие доступно только владельцу магазина",
+	],
 };
+
+export function refusalText(error: Error, ru: boolean) {
+	const code = (error instanceof ApiError && error.code) || "";
+	const known = connectProblems[code] ?? refusals[code];
+	if (known) return known[ru ? 1 : 0];
+	if (error instanceof ApiError && error.status === 0)
+		return ru ? "Проверьте соединение" : "Tarmoq ulanishini tekshiring";
+	return ru ? "Произошла ошибка" : "Xato yuz berdi";
+}
 
 /** A request without new values sends saved items to Telegram again. */
 const sendsAgain = (body: Change) =>
@@ -176,8 +217,14 @@ const moment = (value: string, ru: boolean) =>
 
 /** Mount it with the store ID as the key. */
 export function StoreBotPage({ store, ru }: { store: Store; ru: boolean }) {
+	const client = useQueryClient();
 	const editable = canEditStore(store.permissions);
 	const query = useStoreBot(store, editable);
+	const [cleaned, setCleaned] = useState<boolean>();
+	// Without its settings the API refuses a connection, so the action is hidden.
+	const enabled = query.data?.enabled ?? false;
+	const owner =
+		enabled && (store.permissions?.includes("store.bot_manage") ?? false);
 	useLoading(editable && query.isPending);
 	if (!editable)
 		return (
@@ -189,14 +236,29 @@ export function StoreBotPage({ store, ru }: { store: Store; ru: boolean }) {
 		);
 	if (query.data?.bot)
 		return (
-			<Fields
-				// A new bot starts with its own texts.
-				key={query.data.bot.bot_id}
-				store={store}
-				bot={query.data.bot}
-				reload={async () => (await query.refetch()).isSuccess}
-				ru={ru}
-			/>
+			<div className="grid min-w-0 max-w-4xl gap-4">
+				<Fields
+					// A new bot starts with its own texts.
+					key={query.data.bot.bot_id}
+					store={store}
+					bot={query.data.bot}
+					reload={async () => (await query.refetch()).isSuccess}
+					owner={owner}
+					ru={ru}
+				/>
+				{owner && (
+					<ManageBot
+						key={`manage-${query.data.bot.bot_id}`}
+						store={store}
+						bot={query.data.bot}
+						onRemoved={(answer) => {
+							setCleaned(answer.cleaned);
+							client.setQueryData(botKey(store), answer);
+						}}
+						ru={ru}
+					/>
+				)}
+			</div>
 		);
 	if (query.error)
 		return (
@@ -207,6 +269,7 @@ export function StoreBotPage({ store, ru }: { store: Store; ru: boolean }) {
 			/>
 		);
 	if (!query.data) return null;
+	if (owner) return <ConnectBot store={store} cleaned={cleaned} ru={ru} />;
 	return (
 		<Card title="Telegram bot">
 			<EmptyState
@@ -217,9 +280,13 @@ export function StoreBotPage({ store, ru }: { store: Store; ru: boolean }) {
 						: "Do‘koningizga bot ulanmagan"
 				}
 				text={
-					ru
-						? "Чтобы подключить его, свяжитесь с Tezroq."
-						: "Ulash uchun Tezroq bilan bog‘laning."
+					enabled
+						? ru
+							? "Его подключает владелец магазина."
+							: "Uni do‘kon egasi ulaydi."
+						: ru
+							? "Чтобы подключить его, свяжитесь с Tezroq."
+							: "Ulash uchun Tezroq bilan bog‘laning."
 				}
 			/>
 		</Card>
@@ -230,12 +297,15 @@ function Fields({
 	store,
 	bot,
 	reload,
+	owner,
 	ru,
 }: {
 	store: Store;
 	bot: Bot;
 	/** Reads the bot again. False means that the request failed. */
 	reload: () => Promise<boolean>;
+	/** Can take the webhook back and enter a new token. */
+	owner: boolean;
 	ru: boolean;
 }) {
 	const i = ru ? 1 : 0;
@@ -416,6 +486,10 @@ function Fields({
 	const photo =
 		picture?.preview ?? (plain ? bot.defaults?.photo_url : bot.photo_url);
 	const live = compare.data;
+	const applied = live?.differs.filter((item) => owner || item !== "webhook");
+	const foreign = bot.foreign_webhook;
+	const code = foreign ? "BOT_WEBHOOK_FOREIGN" : bot.sync_error;
+	const reason = (owner && ownerReasons[code]) || reasons[code];
 	return (
 		<form
 			noValidate
@@ -474,13 +548,22 @@ function Fields({
 							}
 							action={
 								bot.pending.length > 0 &&
-								bot.sync_error !== "BOT_TOKEN_REVOKED" && (
+								bot.sync_error !== "BOT_TOKEN_REVOKED" &&
+								(!foreign || owner) && (
 									<Button
 										variant="secondary"
 										size="sm"
-										onClick={() => save.mutate({})}
+										onClick={() =>
+											save.mutate(foreign ? { apply: ["webhook"] } : {})
+										}
 									>
-										{ru ? "Отправить ещё раз" : "Qayta yuborish"}
+										{foreign
+											? ru
+												? "Вернуть webhook"
+												: "Webhook’ni qaytarish"
+											: ru
+												? "Отправить ещё раз"
+												: "Qayta yuborish"}
 									</Button>
 								)
 							}
@@ -492,9 +575,7 @@ function Fields({
 									))}
 								</ul>
 							)}
-							{reasons[bot.sync_error] && (
-								<span>{reasons[bot.sync_error][i]}</span>
-							)}
+							{reason && <span>{reason[i]}</span>}
 							{bot.retry_at && (
 								<span>
 									{ru
@@ -713,13 +794,23 @@ function Fields({
 									{ru
 										? "Telegram получит сохранённые здесь данные. Значения из Telegram заменятся."
 										: "Telegram shu yerda saqlangan ma’lumotlarni oladi. Telegramdagi qiymatlar almashadi."}
+									{live.differs.includes("webhook") &&
+										(owner
+											? ru
+												? " Другой сервис, который сейчас принимает сообщения бота, перестанет их получать."
+												: " Hozir bot xabarlarini olayotgan boshqa xizmat ularni olmay qoladi."
+											: ru
+												? " Ответ на /start может вернуть только владелец магазина."
+												: " /start javobini faqat do‘kon egasi qaytaradi.")}
 								</p>
-								<Button
-									className="justify-self-start"
-									onClick={() => save.mutate({ apply: live.differs })}
-								>
-									{ru ? "Применить в Telegram" : "Telegram’da qo‘llash"}
-								</Button>
+								{!!applied?.length && (
+									<Button
+										className="justify-self-start"
+										onClick={() => save.mutate({ apply: applied })}
+									>
+										{ru ? "Применить в Telegram" : "Telegram’da qo‘llash"}
+									</Button>
+								)}
 								{resent && save.error && !troubled && (
 									<p role="alert" className="m-0 type-small text-danger">
 										{typeof failure === "string"

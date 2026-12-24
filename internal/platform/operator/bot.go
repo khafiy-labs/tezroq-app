@@ -105,11 +105,11 @@ func (h handler) connect(w http.ResponseWriter, r *http.Request) {
 	if old != nil {
 		h.bots.Release(r.Context(), old)
 	}
-	h.push(w, r, org)
+	h.push(w, r, org, true)
 }
 
-func (h handler) push(w http.ResponseWriter, r *http.Request, org string) {
-	b, err := h.bots.Push(r.Context(), org, chi.URLParam(r, "id"))
+func (h handler) push(w http.ResponseWriter, r *http.Request, org string, confirmed bool) {
+	b, err := h.bots.Push(r.Context(), org, chi.URLParam(r, "id"), confirmed)
 	if err != nil {
 		store.Fail(w, err)
 		return
@@ -128,7 +128,7 @@ func (h handler) sync(w http.ResponseWriter, r *http.Request) {
 		store.Fail(w, err)
 		return
 	}
-	h.push(w, r, org)
+	h.push(w, r, org, false)
 }
 
 func (h handler) disconnect(w http.ResponseWriter, r *http.Request) {
