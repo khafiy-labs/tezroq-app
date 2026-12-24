@@ -477,6 +477,11 @@ func checkAtomicOrder(t *testing.T, dsn string) {
 		return
 	}
 	oldDeadline, _ := deadline(first)
+	var defaultDay bool
+	must(admin.QueryRow(ctx, `SELECT abs(extract(epoch FROM o.hold_expires_at-h.created_at)-86400)<60 FROM tezroq.orders o JOIN tezroq.order_history h ON (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id) AND h.version=1 WHERE o.id=$1`, first).Scan(&defaultDay))
+	if !defaultDay {
+		t.Fatal("D05 default cash hold is not 24h")
+	}
 	policyBody := `{"expected_version":1,"terms":{"path":"direct","consultation":false,"pickup":true,"delivery":false,"payments":[{"method":"cash","timing":"receipt","fulfillments":["pickup"]}],"deadlines":{"cash_hold_minutes":60,"transfer_minutes":15,"receipt_review_minutes":1440,"quote_minutes":4320,"individual_payment_minutes":1440,"pickup_minutes":2880}}}`
 	expect(seller, "PUT", seat+"/sales-policy/draft", "", strings.Replace(policyBody, `"cash_hold_minutes":60`, `"cash_hold_minutes":0`, 1), 422)
 	expect(seller, "PUT", seat+"/sales-policy/draft", "", policyBody, 200, `"cash_hold_minutes":60`)
