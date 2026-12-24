@@ -5,6 +5,8 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/database/transaction"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
 
 // QueueNextNotice turns a committed sale fact into a normal private message.
@@ -14,20 +16,26 @@ func (s *Service) QueueNextNotice(ctx context.Context) (bool, error) {
 	if !s.Enabled() {
 		return false, nil
 	}
-	var org, shop, id string
-	err := s.Bots.DB.QueryRow(ctx, "SELECT org::text,shop::text,event_id::text FROM tezroq.next_buyer_notice()").Scan(&org, &shop, &id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
 	worked := false
-	err = s.scoped(ctx, org, shop, func(tx pgx.Tx) error {
+	err := transaction.WithinRetryableTx(ctx, s.Bots.DB, func(tx pgx.Tx) error {
+		worked = false
+		var org, shop, id string
+		// The SECURITY DEFINER selects and locks only identifiers; read and
+		// write content with the exact tenant scope in this same transaction.
+		err := tx.QueryRow(ctx, "SELECT org::text,shop::text,event_id::text FROM tezroq.next_buyer_notice()").Scan(&org, &shop, &id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := tenant.Scope(ctx, tx, org, shop); err != nil {
+			return err
+		}
 		var kind, key, order, quote, telegram, actor, title string
 		var version int
 		var fresh bool
-		err := tx.QueryRow(ctx, `SELECT e.kind,e.event_key,coalesce(e.order_id::text,''),coalesce(e.quote_id::text,''),coalesce(e.quote_version,0),
+		err = tx.QueryRow(ctx, `SELECT e.kind,e.event_key,coalesce(e.order_id::text,''),coalesce(e.quote_id::text,''),coalesce(e.quote_version,0),
  e.telegram_id,e.actor_id::text,s.name,e.created_at>clock_timestamp()-interval '24 hours'
  FROM tezroq.buyer_notice_events e JOIN tezroq.stores s ON (s.organization_id,s.id)=(e.organization_id,e.store_id)
  WHERE e.organization_id=$1 AND e.store_id=$2 AND e.id=$3 AND e.handled_at IS NULL AND e.next_attempt_at<=clock_timestamp() FOR UPDATE OF e SKIP LOCKED`, org, shop, id).Scan(&kind, &key, &order, &quote, &version, &telegram, &actor, &title, &fresh)

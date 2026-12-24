@@ -239,6 +239,27 @@ func checkTwoStores(t *testing.T, p, admin *pgxpool.Pool, run int) {
 	}
 	// Disconnect the second store before materializing; no wrong-store send.
 	exec("DELETE FROM tezroq.buyer_chats WHERE organization_id=$1 AND store_id=$2", org, shops[1])
+	// Hold the first due event in another transaction. The worker must
+	// claim a different event rather than repeatedly inspecting the locked
+	// head and falsely reporting that there is no work.
+	locked, err := admin.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer locked.Rollback(ctx)
+	var heldEvent string
+	if err := locked.QueryRow(ctx, `SELECT id::text FROM tezroq.buyer_notice_events WHERE organization_id=$1 AND handled_at IS NULL ORDER BY next_attempt_at,created_at,id LIMIT 1 FOR UPDATE`, org).Scan(&heldEvent); err != nil {
+		t.Fatal(err)
+	}
+	if more, err := chats.QueueNextNotice(ctx); err != nil || !more {
+		t.Fatalf("queue behind locked head: %v %v", more, err)
+	}
+	if n := count("SELECT count(*) FROM tezroq.buyer_notice_events WHERE organization_id=$1 AND handled_at IS NOT NULL AND id<>$2", org, heldEvent); n != 1 {
+		t.Fatalf("queue behind locked head processed %d other events", n)
+	}
+	if err := locked.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
 	var wg sync.WaitGroup
 	for range 3 {
 		wg.Go(func() {

@@ -671,6 +671,49 @@ func checkSalesPolicy(t *testing.T, dsn string) {
 	exec(`INSERT INTO tezroq.branches(organization_id,store_id,id,name) VALUES($1,$2,$3,'Second branch fixture')`, org, shop, secondBranch)
 	exec(`UPDATE tezroq.orders SET branch_id=$2 WHERE id=$1`, ids[2], secondBranch)
 	exec(`UPDATE tezroq.reservations SET expires_at=clock_timestamp()-interval '1 minute' WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, ids[1])
+	// C14: settings release and restore are new versions, not a rewind of
+	// business facts. The actual receipts, completed handovers, partial
+	// returns, open obligations and active reservations above are nonempty.
+	var activeHolds, actualReceipts, handovers, returns int
+	must(admin.QueryRow(ctx, `SELECT
+ (SELECT count(*) FROM tezroq.reservations WHERE store_id=$1 AND status='active'),
+ (SELECT count(*) FROM tezroq.payments WHERE store_id=$1 AND method<>'fake'),
+ (SELECT count(*) FROM tezroq.order_handovers WHERE store_id=$1),
+ (SELECT count(*) FROM tezroq.order_returns WHERE store_id=$1)`, shop).Scan(&activeHolds, &actualReceipts, &handovers, &returns))
+	if activeHolds == 0 || actualReceipts == 0 || handovers == 0 || returns == 0 {
+		t.Fatal("C14 fixture must contain active holds, receipts, handovers and returns")
+	}
+	facts := func() map[string]string {
+		t.Helper()
+		out := map[string]string{}
+		for _, table := range []string{"orders", "order_history", "reservations", "reservation_items", "stock_balances", "stock_movements", "payment_attempts", "payments", "journal_entries", "refund_holds", "disbursements", "order_handovers", "order_returns", "pickup_fulfillments", "courier_fulfillments", "courier_cash", "production_tasks", "transfer_retry_grants", "buyer_notice_events", "sales_policies"} {
+			var hash string
+			// Static allowlist of synthetic, tenant-owned tables only.
+			must(admin.QueryRow(ctx, fmt.Sprintf(`SELECT md5(coalesce(jsonb_agg(to_jsonb(x) ORDER BY to_jsonb(x)::text)::text,'[]')) FROM tezroq.%s x WHERE store_id IN ($1,$2)`, table), shop, foreign).Scan(&hash))
+			out[table] = hash
+		}
+		return out
+	}
+	beforeRestore := facts()
+	var settingsVersion int64
+	must(admin.QueryRow(ctx, `SELECT max(version) FROM tezroq.settings_versions WHERE store_id=$1`, shop).Scan(&settingsVersion))
+	var settingsBefore string
+	must(admin.QueryRow(ctx, `SELECT layers::text FROM tezroq.settings_versions WHERE store_id=$1 AND version=$2`, shop, settingsVersion).Scan(&settingsBefore))
+	expect(owner, "PATCH", seat+"/settings", "", point(int(settingsVersion), "C14 temporary pickup"), 200, "C14 temporary pickup")
+	expect(owner, "PATCH", seat+"/settings", "", fmt.Sprintf(`{"expected_version":%d,"schema_version":1,"restore_version":%d}`, settingsVersion+1, settingsVersion), 200)
+	var restoredVersion int64
+	var settingsRestored string
+	must(admin.QueryRow(ctx, `SELECT version,layers::text FROM tezroq.settings_versions WHERE store_id=$1 ORDER BY version DESC LIMIT 1`, shop).Scan(&restoredVersion, &settingsRestored))
+	if restoredVersion != settingsVersion+2 || settingsRestored != settingsBefore {
+		t.Fatal("C14 restoration did not append the original settings as a new version")
+	}
+	for table, hash := range facts() {
+		if hash != beforeRestore[table] {
+			t.Fatalf("C14 config restore rewrote business facts in %s", table)
+		}
+	}
+	t.Logf("C14: restored configuration version %d as %d, %d active holds, %d actual synthetic receipts, %d handovers and %d returns; 20 fact tables unchanged", settingsVersion, restoredVersion, activeHolds, actualReceipts, handovers, returns)
+
 	// D21/B11: no new sales and no active transfer method must not hide
 	// open duties. Existing payment method and order snapshots are untouched.
 	exec(`UPDATE tezroq.payment_methods SET enabled=false WHERE store_id=$1 AND method='transfer'`, shop)
