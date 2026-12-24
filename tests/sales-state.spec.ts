@@ -161,6 +161,7 @@ for (const width of [360, 1440])
 		await expect(dialog(page)).toContainText(
 			"Sotuvchi ma’lumotlari va oferta ilovada tekshirilmagan",
 		);
+		await expect(dialog(page)).toContainText("Fiskal chek va to‘lov hisobini");
 		await dialog(page).getByRole("button", { name: "Ochish" }).click();
 		await expect(now).toContainText("Buyurtmalar ochiq");
 		expect(store.calls[1]).toEqual([
@@ -187,6 +188,10 @@ test("B05: a store opens only inquiries while money is not ready", async ({
 	await expect(dialog(page)).toContainText(
 		"Yangi buyurtma, taklif va uning to‘lovi yopiq bo‘ladi",
 	);
+	await expect(dialog(page)).toContainText(
+		"maxfiylik shartlari tekshirilmagan",
+	);
+	await expect(dialog(page)).not.toContainText("Fiskal chek");
 	await dialog(page).getByRole("button", { name: "Ochish" }).click();
 	await expect(now).toContainText("So‘rovlar ochiq");
 	await expect(now.getByRole("listitem")).toHaveText([
@@ -196,6 +201,32 @@ test("B05: a store opens only inquiries while money is not ready", async ({
 	expect(store.calls).toEqual([
 		["state", { expected_version: 1, state: "inquiries_only" }],
 	]);
+});
+
+test("P7 pilot readiness remains unverified in Russian on mobile", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.addInitScript(() => localStorage.setItem("tezroq:lang", "ru"));
+	const store = await open(page, { state: "draft" });
+	const list = card(page, "Готовность");
+	const legal = list
+		.getByRole("listitem")
+		.filter({ hasText: "Продавец и оферта" });
+	await expect(legal).toContainText("Не проверено");
+	await expect(legal).toContainText("фискальный чек и счёт для оплаты");
+	await button(page, "Открыть заказы").click();
+	await expect(dialog(page)).toContainText(
+		"Данные продавца и оферта в приложении не проверены",
+	);
+	await expect(dialog(page)).toContainText("фискальный чек и счёт для оплаты");
+	await expect(
+		dialog(page).getByRole("button", { name: "Отмена" }),
+	).toBeVisible();
+	expect(await overflow(page)).toBe(0);
+	await shot(page, "pilot-readiness-ru-390");
+	await dialog(page).getByRole("button", { name: "Отмена" }).click();
+	expect(store.calls).toEqual([]);
 });
 
 test("B11: a service that does not work is not ready in an open store", async ({

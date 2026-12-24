@@ -151,16 +151,16 @@ const steps: Record<StepKey, { name: Text; text: Text }> = {
 const sellerTerms: Record<"name" | "text" | "reason" | "warning", Text> = {
 	name: ["Sotuvchi va oferta", "Продавец и оферта"],
 	text: [
-		"Sotuvchi ma’lumotlari, oferta va xaridor uchun shartlar",
-		"Данные продавца, оферта и условия для покупателя",
+		"Sotuvchi maqomi, oferta, maxfiylik, fiskal chek va to‘lov hisobi",
+		"Статус продавца, оферта, конфиденциальность, фискальный чек и счёт для оплаты",
 	],
 	reason: [
-		"Ilova buni hozircha tekshirmaydi. Savdoni ochishdan oldin o‘zingiz tekshiring",
-		"Приложение пока это не проверяет. Проверьте сами до открытия продаж",
+		"Ilova buni hozircha tekshirmaydi. Faqat faol savdo yo‘liga tegishli talablarni ochishdan oldin tekshiring.",
+		"Приложение пока это не проверяет. До открытия проверьте требования для выбранного способа продажи.",
 	],
 	warning: [
-		"Sotuvchi ma’lumotlari va oferta ilovada tekshirilmagan. Ularni o‘zingiz tekshiring.",
-		"Данные продавца и оферта в приложении не проверены. Проверьте их сами.",
+		"Sotuvchi ma’lumotlari va oferta ilovada tekshirilmagan. Fiskal chek va to‘lov hisobini ham ochishdan oldin tekshiring.",
+		"Данные продавца и оферта в приложении не проверены. Проверьте также фискальный чек и счёт для оплаты до открытия.",
 	],
 };
 const firstProduct: Partial<Record<Industry, Text>> = {
@@ -507,6 +507,11 @@ function Control({
 				: `Javobsiz ${work.offers} ta taklifni qabul qilib bo‘lmaydi, muddati ham uzaymaydi.`
 			: "";
 	const unsure = data.unchecked?.length ? " " + sellerTerms.warning[i] : "";
+	const inquiryWarning = data.unchecked?.length
+		? ru
+			? " Данные продавца и условия конфиденциальности не проверены. Проверьте их до открытия."
+			: " Sotuvchi ma’lumotlari va maxfiylik shartlari tekshirilmagan. Ochishdan oldin tekshiring."
+		: "";
 	const effects: Record<Target, string> = {
 		live:
 			(quote
@@ -521,7 +526,8 @@ function Control({
 				? "Покупатель сможет только задать вопрос. Новые заказы, предложения и оплата новых заказов закрыты. "
 				: "Xaridor faqat savol yoza oladi. Yangi buyurtma, taklif va uning to‘lovi yopiq bo‘ladi. ") +
 			keeps +
-			offers,
+			offers +
+			inquiryWarning,
 		paused:
 			(ru
 				? "Новые заказы, вопросы и предложения не принимаются. "
