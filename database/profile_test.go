@@ -454,7 +454,7 @@ func TestProfileMigration(t *testing.T) {
 		exec("INSERT INTO tezroq.order_history(organization_id,store_id,order_id,version,actor_id,status,reason,created_at) VALUES ($1,$2,$2,1,$3,'pending','x',now()+$4*interval '1 second')", org, shop, user, i)
 		exec("INSERT INTO tezroq.customer_orders(organization_id,store_id,order_id,customer_id) SELECT $1,$2,$2,customer_id FROM tezroq.buyers", org, shop)
 	}
-	_, err = p.UpTo(ctx, 65)
+	_, err = p.UpTo(ctx, 66)
 	must(err)
 	state := func() string {
 		t.Helper()

@@ -105,12 +105,12 @@ This works without `BUYER_CHAT`, but the bot needs its webhook. Otherwise the bu
 - An order keeps its own copy of the contact, so a deletion does not change it.
 - The audit log records that a profile was saved or deleted. It contains no values.
 
-To turn this on, apply migration 065, update the API and then publish `apps/storefront` and `apps/admin`.
-Migration 065 gives each store its own customer when stores of one company shared one.
+To turn this on, apply migration 066, update the API and then publish `apps/storefront` and `apps/admin`.
+Migration 066 gives each store its own customer when stores of one company shared one.
 A customer with a phone from an earlier order counts as saved until the data is deleted.
 
 To roll back, publish the previous interfaces and then the previous API. It runs on the new schema.
-Down of 065 deletes the saved recipients, the contact requests and the links of the other stores. Do not run it for a normal rollback.
+Down of 066 deletes the saved recipients, the contact requests and the links of the other stores. Do not run it for a normal rollback.
 
 ## Security
 
