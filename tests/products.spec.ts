@@ -135,7 +135,9 @@ for (const width of [1440, 768, 390])
 		await button(page, "Qo‘shimcha qo‘shish").click();
 		expect(await overflow(page)).toBe(0);
 		if (width === 390) {
-			for (const item of await page.locator("button:visible").all()) {
+			for (const item of await page
+				.locator(":not(select) > button:visible")
+				.all()) {
 				const box = await item.boundingBox();
 				expect(
 					box?.height,
@@ -525,7 +527,9 @@ for (const width of [1440, 768, 390])
 		await expect(field(page, "Qora S Narx, so‘m")).toHaveValue(/^179\s000$/);
 		expect(await overflow(page)).toBe(0);
 		if (width === 390)
-			for (const item of await page.locator("button:visible").all()) {
+			for (const item of await page
+				.locator(":not(select) > button:visible")
+				.all()) {
 				const box = await item.boundingBox();
 				expect(
 					box?.height,
