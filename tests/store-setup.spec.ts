@@ -165,7 +165,7 @@ for (const width of [360, 390, 1440])
 		await page.getByRole("button", { name: "Panelga o‘tish" }).click();
 
 		const first = page.getByRole("region", { name: "Nimadan boshlaysiz" });
-		await expect(first).toContainText("Do‘kon hozircha yopiq");
+		await expect(first).toContainText("faqat sizga va sinovchilarga ko‘rinadi");
 		await expect(first.getByRole("link")).toHaveText([
 			"Mahsulot qo‘shish",
 			"Hamma shartlar",
