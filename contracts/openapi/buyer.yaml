@@ -52,6 +52,7 @@ paths:
                 type: object
                 required: [pricing_revision, currency, merchandise_minor, delivery_minor, total_minor, fulfillment_option_id, fulfillment_options, payment_options]
                 properties:
+                  test: {type: boolean, description: 'This account is a tester of the store. Send the order to checkout/test'}
                   pricing_revision: {type: string, description: 'Covers the prices, the sales policy and the payment options. The value is opaque'}
                   currency: {type: string, example: UZS}
                   merchandise_minor: {type: string, example: '24900000'}
@@ -76,7 +77,33 @@ paths:
       responses:
         '200': {description: Same order_id for a repeated key and body, content: {application/json: {schema: {$ref: '#/components/schemas/OrderID'}}}}
         '201': {description: Order created, content: {application/json: {schema: {$ref: '#/components/schemas/OrderID'}}}}
-        '409': {description: 'If the same idempotency key has an existing order with a different request, IDEMPOTENCY_KEY_REUSED includes its order_id in error.fields for this authenticated buyer and store only.'}
+        '409': {description: 'If the same idempotency key has an existing order with a different request, IDEMPOTENCY_KEY_REUSED includes its order_id in error.fields for this authenticated buyer and store only. A tester gets TEST_MODE.'}
+        default: {$ref: '#/components/responses/Error'}
+  /shop/{slug}/checkout/test:
+    parameters:
+      - {$ref: '#/components/parameters/Slug'}
+      - {$ref: '#/components/parameters/TelegramUser'}
+      - {$ref: '#/components/parameters/Origin'}
+    post:
+      summary: Run the checkout of a tester. It creates no order and changes no money, stock, delivery or report
+      description: >
+        Only an account that opened the test link of the owner can use it. It works in a closed store, but not in a suspended one.
+        It has the same refusals as the checkout. Another account gets 409 TEST_ENDED.
+      parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 128}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Order'}}}}
+      responses:
+        '200':
+          description: The checkout works
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [test, total_minor, currency, delivery]
+                properties:
+                  test: {type: boolean, enum: [true]}
+                  total_minor: {type: string, example: '26400000'}
+                  currency: {type: string, example: UZS}
+                  delivery: {type: boolean}
         default: {$ref: '#/components/responses/Error'}
   /shop/{slug}/me/orders:
     parameters:

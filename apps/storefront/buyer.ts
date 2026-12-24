@@ -291,6 +291,13 @@ export async function placeOrder(slug: string, body: string) {
 	}
 }
 
+/** Runs the checkout of a tester. The server creates no order. */
+export const testOrder = (slug: string, body: string) =>
+	buyerRequest<{ total_minor: string }>("shop/" + slug + "/checkout/test", {
+		body,
+		key: crypto.randomUUID(),
+	});
+
 /** Where a transfer goes. */
 export type PaymentDetails = {
 	kind: "card" | "bank";

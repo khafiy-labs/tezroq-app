@@ -10,6 +10,14 @@ const problems: Record<string, [string, string]> = {
 		"Do‘kon hozir buyurtma qabul qilmayapti.",
 		"Магазин сейчас не принимает заказы.",
 	],
+	TEST_MODE: [
+		"Bu akkauntda sinov rejimi yoqilgan, shuning uchun haqiqiy buyurtma yuborilmaydi. Shartlarni qayta tekshiring.",
+		"Для этого аккаунта включён тестовый режим, поэтому настоящий заказ не отправлен. Проверьте условия снова.",
+	],
+	TEST_ENDED: [
+		"Sinov rejimi tugagan. Endi buyurtma haqiqiy bo‘ladi. Shartlarni qayta tekshiring.",
+		"Тестовый режим завершён. Теперь заказ будет настоящим. Проверьте условия снова.",
+	],
 	PRICE_CHANGED: [
 		"Narx yoki do‘kon shartlari o‘zgardi. Yangi summani tekshiring.",
 		"Цена или условия магазина изменились. Проверьте новую сумму.",

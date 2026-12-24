@@ -10,6 +10,7 @@ import {
 	finishCheckout,
 	type PaymentOption,
 	placeOrder,
+	testOrder,
 } from "./buyer";
 import { delivers, deliveryFee, wayOf } from "./checkout";
 import type { Product } from "./main";
@@ -32,6 +33,8 @@ import {
 
 type Change = { line: Line; price?: string };
 type Quote = {
+	/** The owner made this account a tester. The order is then not real. */
+	test?: boolean;
 	pricing_revision: string;
 	merchandise_minor: string;
 	delivery_minor: string;
@@ -73,6 +76,7 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 	const [error, setError] = useState<BuyerError>();
 	const [attempt, setAttempt] = useState(0);
 	const [busy, setBusy] = useState(false);
+	const [passed, setPassed] = useState(false);
 	const [method, setMethod] = useState<string>();
 	const sending = useRef(false);
 	const delivery = delivers(form, store);
@@ -108,6 +112,7 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 		setChanges(undefined);
 		setQuote(undefined);
 		setError(undefined);
+		setPassed(false);
 		async function check() {
 			const found = await compare(slug, lines, signal);
 			if (signal.aborted) return;
@@ -137,15 +142,19 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 		setBusy(true);
 		setError(undefined);
 		try {
-			await placeOrder(
-				slug,
-				JSON.stringify({
-					...order,
-					fulfillment_option_id: quote.fulfillment_option_id,
-					payment_option_id: choice.option_id,
-					pricing_revision: quote.pricing_revision,
-				}),
-			);
+			const body = JSON.stringify({
+				...order,
+				fulfillment_option_id: quote.fulfillment_option_id,
+				payment_option_id: choice.option_id,
+				pricing_revision: quote.pricing_revision,
+			});
+			if (quote.test) {
+				await testOrder(slug, body);
+				haptic.success();
+				setPassed(true);
+				return;
+			}
+			await placeOrder(slug, body);
 			haptic.success();
 			finishCheckout(slug, basket.clear(true));
 			go("/status");
@@ -273,6 +282,8 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 				"PRICE_CHANGED",
 				"SALES_TERMS_CHANGED",
 				"PAYMENT_METHOD_UNAVAILABLE",
+				"TEST_MODE",
+				"TEST_ENDED",
 			].includes(error.code)
 		)
 			return {
@@ -402,6 +413,28 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 					)}
 				</div>
 			)}
+			{quote?.test && !alert && (
+				<output className="grid gap-1 rounded-lg bg-warning-soft p-4 text-warning">
+					<strong className="font-bold">
+						{passed
+							? ru
+								? "Проверка пройдена"
+								: "Sinov muvaffaqiyatli o‘tdi"
+							: ru
+								? "Тестовый режим"
+								: "Sinov rejimi"}
+					</strong>
+					<span className="text-[15px]/5.5">
+						{passed
+							? ru
+								? "Настоящий заказ не создан, деньги и остатки не изменились. Корзина сохранилась."
+								: "Haqiqiy buyurtma yaratilmadi, pul va qoldiq o‘zgarmadi. Savatcha saqlanib turibdi."
+							: ru
+								? "Заказ проверится как настоящий, но не создастся. Ничего не оплачивайте."
+								: "Buyurtma haqiqiydek tekshiriladi, lekin yaratilmaydi. Hech narsa to‘lamang."}
+					</span>
+				</output>
+			)}
 			<LineList lines={lines} images={basket.images} ru={ru} />
 			<section className={panel + " gap-2.5"}>
 				<div className="flex items-center justify-between gap-4">
@@ -495,13 +528,21 @@ export function Confirm({ basket, slug, ru, go, store }: Props) {
 								? ru
 									? "Отправляем…"
 									: "Yuborilmoqda…"
-								: canOrder
-									? ru
-										? "Оформить заказ"
-										: "Buyurtma berish"
-									: ru
-										? "Сохранить черновик"
-										: "Qoralamani saqlash"}
+								: quote?.test
+									? passed
+										? ru
+											? "Проверить ещё раз"
+											: "Yana sinash"
+										: ru
+											? "Отправить тестовый заказ"
+											: "Sinov buyurtmasini yuborish"
+									: canOrder
+										? ru
+											? "Оформить заказ"
+											: "Buyurtma berish"
+										: ru
+											? "Сохранить черновик"
+											: "Qoralamani saqlash"}
 					</Action>
 				)}
 			</BottomBar>

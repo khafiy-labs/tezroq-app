@@ -138,7 +138,7 @@ func checkRoles(t *testing.T, p *pgxpool.Pool, url string) {
 			unknown = append(unknown, code)
 		}
 	}
-	if len(codes) != 28 || len(unknown) > 0 {
+	if len(codes) != 29 || len(unknown) > 0 {
 		t.Fatalf("owner lacks %v of %d permissions", unknown, len(codes))
 	}
 

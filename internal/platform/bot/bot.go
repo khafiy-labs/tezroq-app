@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
@@ -93,8 +94,11 @@ type Bot struct {
 	PhotoURL  string     `json:"photo_url"`
 	SyncedAt  *time.Time `json:"synced_at"`
 	SyncError string     `json:"sync_error"`
-	RetryAt   *time.Time `json:"retry_at"`
-	Pending   []string   `json:"pending"`
+	// Foreign means that another service has the webhook. SyncError is then
+	// BOT_REJECTED, because older clients do not know this case.
+	Foreign bool       `json:"foreign_webhook"`
+	RetryAt *time.Time `json:"retry_at"`
+	Pending []string   `json:"pending"`
 	// DefaultFields hold a value from the store data. The others are custom.
 	DefaultFields []string  `json:"default_fields"`
 	Defaults      *Defaults `json:"defaults,omitempty"`
@@ -161,6 +165,9 @@ func scan(row pgx.Row) (*Bot, error) {
 		return nil, err
 	}
 	b.ID = strconv.FormatInt(b.number, 10)
+	if b.SyncError == codeForeign {
+		b.Foreign, b.SyncError = true, codeRejected
+	}
 	return &b, nil
 }
 
@@ -216,7 +223,7 @@ func (s *Service) Webhook(b *Bot, secret string) bool {
 // it after the transaction.
 func (s *Service) View(ctx context.Context, b *Bot) map[string]any {
 	if b == nil {
-		return map[string]any{"bot": nil}
+		return map[string]any{"bot": nil, "enabled": s.Enabled()}
 	}
 	b.AppURL = s.AppURL(b.number)
 	if b.Pending == nil {
@@ -231,7 +238,7 @@ func (s *Service) View(ctx context.Context, b *Bot) map[string]any {
 	if b.Defaults != nil {
 		b.Defaults.sign(ctx, s.Media, b.org, b.shop)
 	}
-	return map[string]any{"bot": b}
+	return map[string]any{"bot": b, "enabled": s.Enabled()}
 }
 
 // Found is a bot that Telegram confirmed.
@@ -291,36 +298,43 @@ type Choice struct {
 	// Confirm accepts that a bot in use loses its webhook, its menu button and
 	// the chosen parts.
 	Confirm bool `json:"confirm"`
+	// Revision names the state of the bot that the preview showed. A change
+	// after the preview needs a new confirmation.
+	Revision string `json:"revision"`
 }
 
 // holder refuses a bot of another store. It reports whether this store has it.
-func holder(ctx context.Context, tx pgx.Tx, id int64, shop string) (bool, error) {
-	var owner, name *string
-	if err := tx.QueryRow(ctx, "SELECT shop::text,name FROM tezroq.platform_bot_store($1)", id).Scan(&owner, &name); err != nil {
-		return false, err
+func holder(ctx context.Context, tx pgx.Tx, id int64) (bool, error) {
+	h, err := dbsql.New(tx).GetBotHolder(ctx, id)
+	if err == nil && h.Taken {
+		err = Taken{h.Name}
 	}
-	if owner != nil && *owner != shop {
-		return false, Taken{*name}
-	}
-	return owner != nil, nil
+	return h.Connected, err
 }
 
 // Connect saves the bot of the store and returns the bot that it replaced, if
-// any. A new token of the same bot changes no texts, so it ignores choice. The caller must be an authenticated platform admin with the tenant
-// context of the store. Call Push and Release after the commit.
+// any. A new token of the same bot changes no texts, so it uses only the
+// confirmation. The caller must have authorized a platform admin or the owner
+// and set the tenant context of the store. Call Push and Release after the commit.
 func (s *Service) Connect(ctx context.Context, tx pgx.Tx, org, shop string, f Found, choice Choice) (*Bot, error) {
 	sealed, err := seal(s.Key, org, shop, f.info.ID, f.token)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := holder(ctx, tx, f.info.ID, shop); err != nil {
+	if _, err := holder(ctx, tx, f.info.ID); err != nil {
 		return nil, err
+	}
+	if choice.Revision != "" && choice.Revision != s.revision(f) {
+		return nil, errInUse
 	}
 	old, err := lock(ctx, tx, org, shop)
 	if err != nil {
 		return nil, err
 	}
 	if old != nil && old.number == f.info.ID {
+		if s.foreign(f.live.webhook, old.ID) && !choice.Confirm {
+			return nil, errInUse
+		}
 		pending := union(old.Pending, itemWebhook, itemMenu)
 		_, err := tx.Exec(ctx, `UPDATE tezroq.store_bots SET token_cipher=$3,token_changed_at=now(),username=$4,has_main_app=$5,
  pending=$6,sync_error='',retry_at=NULL,version=version+1 WHERE organization_id=$1 AND store_id=$2`,
@@ -381,6 +395,7 @@ func Disconnect(ctx context.Context, tx pgx.Tx, org, shop string) (*Bot, error) 
 }
 
 // Release removes our webhook and menu button from a bot that no store uses.
+// It keeps the settings of another service that took the bot in the meantime.
 func (s *Service) Release(ctx context.Context, b *Bot) bool {
 	token, err := s.Token(b)
 	if err != nil {
@@ -389,7 +404,15 @@ func (s *Service) Release(ctx context.Context, b *Bot) bool {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTime)
 	defer cancel()
 	c := s.client(token)
-	return errors.Join(c.DeleteWebhook(ctx), c.SetMenu(ctx, "", "")) == nil
+	hook, err := c.Webhook(ctx)
+	if err == nil && hook == s.hookURL(b.ID) {
+		err = c.DeleteWebhook(ctx)
+	}
+	_, menu, menuErr := c.Menu(ctx)
+	if menuErr == nil && menu == s.AppURL(b.number) {
+		menuErr = c.SetMenu(ctx, "", "")
+	}
+	return errors.Join(err, menuErr) == nil
 }
 
 func union(list []string, more ...string) []string {
@@ -425,8 +448,9 @@ func (s *Service) scoped(ctx context.Context, org, shop string, fn func(pgx.Tx) 
 }
 
 // Push delivers the pending items of an authorized store and records the
-// result. It returns nil without a bot. Call it outside a transaction.
-func (s *Service) Push(ctx context.Context, org, shop string) (*Bot, error) {
+// result. It returns nil without a bot. Without a confirmation it keeps the
+// webhook of another service. Call it outside a transaction.
+func (s *Service) Push(ctx context.Context, org, shop string, confirmed bool) (*Bot, error) {
 	// The change is already saved, so record the result even if the client is gone.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pushTime)
 	defer cancel()
@@ -437,7 +461,7 @@ func (s *Service) Push(ctx context.Context, org, shop string) (*Bot, error) {
 	}); err != nil || b == nil {
 		return nil, err
 	}
-	sent, code, retry := s.deliver(ctx, b)
+	sent, code, retry := s.deliver(ctx, b, confirmed)
 	var out *Bot
 	err := s.scoped(ctx, org, shop, func(tx pgx.Tx) error {
 		now, err := lock(ctx, tx, org, shop)
@@ -469,11 +493,16 @@ const (
 	codeLimited     = "BOT_RATE_LIMITED"
 	codeRejected    = "BOT_REJECTED"
 	codeUnavailable = "BOT_UNAVAILABLE"
+	codeForeign     = "BOT_WEBHOOK_FOREIGN"
 )
+
+var errForeign = errors.New("another service has the webhook")
+
+func (s *Service) foreign(webhook, id string) bool { return webhook != "" && webhook != s.hookURL(id) }
 
 // deliver returns the delivered items, the code of the last failure and the
 // seconds until a retry. It updates the facts of b that Telegram owns.
-func (s *Service) deliver(ctx context.Context, b *Bot) (sent []string, code string, retry *int) {
+func (s *Service) deliver(ctx context.Context, b *Bot, confirmed bool) (sent []string, code string, retry *int) {
 	// The recording transaction needs a part of the time.
 	ctx, cancel := context.WithTimeout(ctx, pushTime-recordTime)
 	defer cancel()
@@ -489,6 +518,12 @@ func (s *Service) deliver(ctx context.Context, b *Bot) (sent []string, code stri
 	}
 	// stop reports a failure that every other item would also have.
 	failed := func(err error) (stop bool) {
+		if errors.Is(err, errForeign) {
+			if code == "" {
+				code = codeForeign
+			}
+			return false
+		}
 		var e *integrations.BotError
 		if !errors.As(err, &e) {
 			e = &integrations.BotError{Kind: integrations.BotRejected}
@@ -516,7 +551,7 @@ func (s *Service) deliver(ctx context.Context, b *Bot) (sent []string, code stri
 		return
 	}
 	for _, item := range b.Pending {
-		if err := s.deliverItem(ctx, c, b, item); err == nil {
+		if err := s.deliverItem(ctx, c, b, item, confirmed); err == nil {
 			sent = append(sent, item)
 		} else if failed(err) {
 			break
@@ -528,9 +563,19 @@ func (s *Service) deliver(ctx context.Context, b *Bot) (sent []string, code stri
 	return
 }
 
-func (s *Service) deliverItem(ctx context.Context, c integrations.Bot, b *Bot, item string) error {
+func (s *Service) deliverItem(ctx context.Context, c integrations.Bot, b *Bot, item string, confirmed bool) error {
 	switch item {
 	case itemWebhook:
+		// Before the first contact the owner has just confirmed the connection.
+		if !confirmed && b.SyncedAt != nil {
+			hook, err := c.Webhook(ctx)
+			if err != nil {
+				return err
+			}
+			if s.foreign(hook, b.ID) {
+				return errForeign
+			}
+		}
 		// Updates from before the first contact belong to the previous service.
 		return c.SetWebhook(ctx, s.hookURL(b.ID), webhookSecret(s.Key, b.org, b.shop, b.number), b.SyncedAt == nil)
 	case itemMenu:

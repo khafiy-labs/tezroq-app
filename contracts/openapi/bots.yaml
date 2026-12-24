@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Tezroq store bots
   description: >
-    Each store can have its own Telegram bot. A platform admin connects it with platform.yaml.
+    Each store can have its own Telegram bot. The owner connects it here, and a platform admin with platform.yaml.
     A seller edits its public texts here. No response contains the token.
   version: 1.0.0
 servers: [{url: /api/v1}]
@@ -69,7 +69,7 @@ paths:
                 default_photo: {type: boolean, description: Take the logo of the store or an avatar with initials. Not together with photo_media}
                 apply:
                   type: array
-                  description: Saved items that Telegram must get again. They do not change the version
+                  description: Saved items that Telegram must get again. They do not change the version. The item webhook needs store.bot_manage, because it can take the bot from another service
                   items: {type: string, enum: [webhook, menu, name_uz, name_ru, short_uz, short_ru, description_uz, description_ru, photo]}
       responses:
         '200': {$ref: '#/components/responses/Bot'}
@@ -85,6 +85,198 @@ paths:
           content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
         '503':
           description: BOTS_DISABLED (the API has no BOT_TOKEN_KEY)
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    put:
+      operationId: connectOwnBot
+      summary: Connect a bot, replace it or enter a new token (store.bot_manage, the owner only)
+      description: >
+        The API asks Telegram for the bot and its webhook again. A bot that worked before, or a foreign webhook, needs the
+        revision of the preview. A change after the preview gives BOT_IN_USE. A new token of the same bot ignores texts and photo.
+        If Telegram refuses a part, the response is 200 with pending and sync_error.
+      parameters:
+        - {name: Origin, in: header, required: true, description: Must equal LOGIN_ORIGIN (CSRF check for writes), schema: {type: string, format: uri}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: {type: string, writeOnly: true}
+                texts: {type: boolean, default: false, description: Take the names and descriptions from the store data}
+                photo: {type: boolean, default: false, description: Take the photo from the store data}
+                revision: {type: string, description: The revision of the preview that the owner confirmed}
+      responses:
+        '200': {$ref: '#/components/responses/Bot'}
+        '400':
+          description: INVALID_JSON
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: BOT_TAKEN without the name of the other store, BOT_IN_USE, CONFLICT or STORE_NOT_SELECTED
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '422':
+          description: BOT_TOKEN_INVALID
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '429':
+          description: BOT_RATE_LIMITED
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '503':
+          description: BOTS_DISABLED, BOTS_BUSY or BOT_UNAVAILABLE
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    delete:
+      operationId: disconnectOwnBot
+      summary: Disconnect the bot (store.bot_manage, the owner only). The store, its settings and its products stay
+      parameters:
+        - {name: Origin, in: header, required: true, description: Must equal LOGIN_ORIGIN (CSRF check for writes), schema: {type: string, format: uri}}
+      responses:
+        '200':
+          description: The store has no bot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [bot, cleaned]
+                properties:
+                  bot: {type: 'null'}
+                  enabled: {type: boolean}
+                  cleaned: {type: boolean, description: False if Telegram did not confirm the removal of our webhook and menu button}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: STORE_NOT_SELECTED
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+  /stores/{store_id}/bot/preview:
+    parameters:
+      - {name: store_id, in: path, required: true, description: The active store of the session, schema: {type: string, format: uuid}}
+    post:
+      operationId: previewOwnBot
+      summary: Show what a connection replaces and what the store data gives (store.bot_manage, the owner only). It changes nothing
+      parameters:
+        - {name: Origin, in: header, required: true, description: Must equal LOGIN_ORIGIN (CSRF check for writes), schema: {type: string, format: uri}}
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, additionalProperties: false, required: [token], properties: {token: {type: string, writeOnly: true}}}}}
+      responses:
+        '200':
+          description: The bot of the token
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [username, connected, in_use, has_webhook, foreign_webhook, webhook_host, revision, current, defaults]
+                properties:
+                  username: {type: string, example: atlas_bot}
+                  connected: {type: boolean, description: This store already has the bot}
+                  in_use: {type: boolean, description: 'The bot has a webhook, a menu button, a description or a photo'}
+                  has_webhook: {type: boolean}
+                  foreign_webhook: {type: boolean, description: Another service gets the updates of the bot}
+                  webhook_host: {type: string, description: Only the host. The full address can hold a secret, example: old.example.org}
+                  revision: {type: string, description: Name of this state. Send it back to confirm the replacement}
+                  current: {$ref: '#/components/schemas/Live'}
+                  defaults: {$ref: '#/components/schemas/Defaults'}
+        '400':
+          description: INVALID_JSON
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: BOT_TAKEN without the name of the other store, or STORE_NOT_SELECTED
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '422':
+          description: BOT_TOKEN_INVALID
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '429':
+          description: BOT_RATE_LIMITED
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '503':
+          description: BOTS_DISABLED, BOTS_BUSY or BOT_UNAVAILABLE
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+  /stores/{store_id}/bot/test:
+    parameters:
+      - {name: store_id, in: path, required: true, description: The active store of the session, schema: {type: string, format: uuid}}
+    get:
+      operationId: getBotTest
+      summary: Testers and the last five passed tests (store.bot_manage, the owner only, no pagination)
+      responses:
+        '200':
+          description: State of the closed test
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [testers, orders]
+                properties:
+                  testers:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, expires_at]
+                      properties:
+                        name: {type: string, description: Name in Telegram. It can be empty}
+                        expires_at: {type: string, format: date-time}
+                  orders:
+                    type: array
+                    items:
+                      type: object
+                      required: [total_minor, currency, delivery, created_at]
+                      properties:
+                        total_minor: {type: string, example: '26400000'}
+                        currency: {type: string, example: UZS}
+                        delivery: {type: boolean}
+                        created_at: {type: string, format: date-time}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: STORE_NOT_SELECTED
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    post:
+      operationId: startBotTest
+      summary: Create a test link (store.bot_manage, the owner only). It replaces the previous link
+      description: The first Telegram account that opens the link in the bot becomes a tester for one day.
+      parameters:
+        - {name: Origin, in: header, required: true, description: Must equal LOGIN_ORIGIN (CSRF check for writes), schema: {type: string, format: uri}}
+      responses:
+        '200':
+          description: The link works once and for ten minutes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, expires_at]
+                properties:
+                  url: {type: string, format: uri}
+                  expires_at: {type: string, format: date-time}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: BOT_NOT_READY (Telegram does not have the webhook yet) or STORE_NOT_SELECTED
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '503':
+          description: BOTS_DISABLED
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    delete:
+      operationId: endBotTest
+      summary: End the test (store.bot_manage, the owner only). The testers become normal buyers. The results stay
+      parameters:
+        - {name: Origin, in: header, required: true, description: Must equal LOGIN_ORIGIN (CSRF check for writes), schema: {type: string, format: uri}}
+      responses:
+        '200':
+          description: The store has no testers
+          content: {application/json: {schema: {type: object, required: [testers], properties: {testers: {type: array, maxItems: 0, items: {}}}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: STORE_NOT_SELECTED
           content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
   /stores/{store_id}/bot/telegram:
     get:
@@ -151,6 +343,7 @@ components:
         photo_url: {type: string, description: Valid for five minutes. Empty without a photo}
         synced_at: {type: [string, 'null'], format: date-time}
         sync_error: {type: string, enum: ['', BOT_TOKEN_REVOKED, BOT_RATE_LIMITED, BOT_REJECTED, BOT_UNAVAILABLE]}
+        foreign_webhook: {type: boolean, description: Another service has the webhook. The sync_error is then BOT_REJECTED}
         retry_at: {type: [string, 'null'], format: date-time}
         pending: {type: array, items: {type: string}, description: Items that Telegram does not have yet}
         default_fields: {type: array, items: {type: string, enum: [name_uz, name_ru, short_uz, short_ru, description_uz, description_ru, menu_text, photo]}, description: Fields with a value from the store data. The others are custom}
@@ -198,6 +391,7 @@ components:
             required: [bot]
             properties:
               bot: {oneOf: [{$ref: '#/components/schemas/Bot'}, {type: 'null'}]}
+              enabled: {type: boolean, description: False when the API has no BOT_TOKEN_KEY. The connect action is then hidden}
     Unauthorized:
       description: UNAUTHORIZED (active seller session required)
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}

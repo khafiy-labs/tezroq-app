@@ -1,19 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button } from "@tezroq/ui/button";
 import {
-	ConfirmDialog,
-	controlClass,
-	FormField,
-	StatusBadge,
-} from "@tezroq/ui/components";
-import { initials } from "@tezroq/ui/format";
+	type BotPreview,
+	connectProblems,
+	NewBotSteps,
+	Outside,
+	TokenForm,
+} from "@tezroq/ui/bot-connect";
+import { Button } from "@tezroq/ui/button";
+import { ConfirmDialog, StatusBadge } from "@tezroq/ui/components";
 import { ApiError, request } from "@tezroq/ui/session";
 import { Notice, Skeleton } from "@tezroq/ui/states";
-import { type ReactNode, useRef, useState } from "react";
+import { useState } from "react";
 import {
 	type Bot,
 	type BotAnswer,
-	type BotPreview,
 	dateTime,
 	failure,
 	send,
@@ -23,36 +23,14 @@ import {
 import { Card } from "./parts";
 
 function botFailure(error: Error, t: Text) {
-	switch (error instanceof ApiError ? error.code : undefined) {
-		case "BOT_TOKEN_INVALID":
-			return t(
-				"Telegram bu tokenni tanimadi. Uni BotFather’dan to‘liq nusxalab, qayta kiriting",
-				"Telegram не принял этот токен. Скопируйте его из BotFather целиком и вставьте ещё раз",
-			);
-		case "BOT_TAKEN":
-			return t(
-				"Bu bot band: u boshqa do‘konga ulangan yoki Tezroqning umumiy boti. Boshqa bot yarating",
-				"Этот бот занят: он подключён к другому магазину или это общий бот Tezroq. Создайте другого бота",
-			);
+	const code = error instanceof ApiError ? error.code : undefined;
+	const known = connectProblems[code ?? ""];
+	if (known) return t(...known);
+	switch (code) {
 		case "BOTS_DISABLED":
 			return t(
 				"Serverda do‘kon botlari yoqilmagan. Avval serverda bot kaliti va HTTPS manzilini sozlang",
 				"На сервере боты магазинов не включены. Сначала настройте на сервере ключ ботов и HTTPS-адрес",
-			);
-		case "BOT_UNAVAILABLE":
-			return t(
-				"Telegram javob bermadi. Birozdan keyin qayta urining",
-				"Telegram не ответил. Повторите попытку чуть позже",
-			);
-		case "BOT_RATE_LIMITED":
-			return t(
-				"Telegram so‘rovlarni vaqtincha chekladi. Bir necha daqiqadan keyin qayta urining",
-				"Telegram временно ограничил запросы. Повторите через несколько минут",
-			);
-		case "BOT_IN_USE":
-			return t(
-				"Bot sozlamalari shu orada o‘zgardi. Tokenni qayta kiriting va yana tekshiring",
-				"Настройки бота за это время изменились. Введите токен снова и проверьте ещё раз",
 			);
 		case "BOT_NOT_FOUND":
 			return t("Bot allaqachon uzilgan", "Бот уже отключён");
@@ -61,7 +39,7 @@ function botFailure(error: Error, t: Text) {
 }
 
 function syncProblem(bot: Bot, t: Text) {
-	switch (bot.sync_error) {
+	switch (bot.foreign_webhook ? "BOT_WEBHOOK_FOREIGN" : bot.sync_error) {
 		case "":
 			return "";
 		case "BOT_TOKEN_REVOKED":
@@ -79,6 +57,11 @@ function syncProblem(bot: Bot, t: Text) {
 						"Telegram so‘rovlarni vaqtincha chekladi. Birozdan keyin qayta tekshiring.",
 						"Telegram временно ограничил запросы. Проверьте снова чуть позже.",
 					);
+		case "BOT_WEBHOOK_FOREIGN":
+			return t(
+				"Botning webhook’ini boshqa xizmat egallagan. Uni qaytarish uchun tokenni qayta kiriting va almashtirishni tasdiqlang.",
+				"Webhook бота занял другой сервис. Чтобы вернуть его, введите токен снова и подтвердите замену.",
+			);
 		case "BOT_REJECTED":
 			return t(
 				"Telegram ayrim ma’lumotlarni qabul qilmadi.",
@@ -133,7 +116,7 @@ function useBotChange(id: string, run: () => Promise<BotAnswer>) {
 }
 
 export function BotCard({ id }: { id: string }) {
-	const { t } = useText();
+	const { ru, t } = useText();
 	const query = useQuery({
 		queryKey: ["platform-bot", id],
 		queryFn: ({ signal }) =>
@@ -188,330 +171,43 @@ export function BotCard({ id }: { id: string }) {
 							"У магазина нет своего бота. Покупатели пользуются общим.",
 						)}
 					</p>
-					<ol className="m-0 grid gap-1 ps-5">
-						<li>
-							{t("Telegram’da oching:", "Откройте в Telegram:")}{" "}
-							<Outside href="https://t.me/BotFather">@BotFather</Outside>
-						</li>
-						<li>
-							<code className="type-code">/newbot</code>{" "}
-							{t(
-								"buyrug‘ini yuboring, bot nomi va username’ini kiriting",
-								"— отправьте эту команду, введите имя и username бота",
-							)}
-						</li>
-						<li>
-							{t(
-								"Berilgan tokenni nusxalab, shu yerga qo‘ying",
-								"Скопируйте полученный токен и вставьте сюда",
-							)}
-						</li>
-					</ol>
-					<TokenForm id={id} submit={t("Ulash", "Подключить")} />
+					<NewBotSteps ru={ru} />
+					<Token id={id} submit={t("Ulash", "Подключить")} />
 				</div>
 			)}
 		</Card>
 	);
 }
 
-function Outside({ href, children }: { href: string; children: ReactNode }) {
-	return (
-		<a
-			href={href}
-			target="_blank"
-			rel="noreferrer"
-			className="font-semibold text-link"
-		>
-			{children}
-		</a>
-	);
-}
-
-function TokenForm({
+function Token({
 	id,
-	submit,
-	onDone,
-	onCancel,
+	...props
 }: {
 	id: string;
-	/** The button that connects the bot after the preview. */
 	submit: string;
 	onDone?: () => void;
 	onCancel?: () => void;
 }) {
-	const { t } = useText();
-	const [token, setToken] = useState("");
-	// The mutation cache keeps the variables of a mutation, so the token must not be one.
-	const secret = useRef("");
-	const forget = () => {
-		secret.current = "";
-	};
-	const [choice, setChoice] = useState({
-		texts: false,
-		photo: false,
-		confirm: false,
-	});
-	const connect = useBotChange(id, () =>
-		send(`stores/${id}/bot`, "PUT", { token: secret.current, ...choice }),
-	);
-	const check = useMutation({
-		networkMode: "always",
-		mutationFn: () =>
-			request<BotPreview>(
-				`platform/stores/${encodeURIComponent(id)}/bot/preview`,
-				{
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ token: secret.current }),
-				},
-			),
-		onSuccess: (found) => {
-			if (found.connected) {
-				save();
-				return;
+	const { ru, t } = useText();
+	const client = useQueryClient();
+	const queryKey = ["platform-bot", id];
+	return (
+		<TokenForm<BotAnswer>
+			{...props}
+			ru={ru}
+			explain={(error) => botFailure(error, t)}
+			preview={(token) =>
+				send<BotPreview>(`stores/${id}/bot/preview`, "POST", { token })
 			}
-			setChoice({
-				texts: !found.in_use,
-				photo: !found.in_use && !!found.defaults.photo,
-				confirm: false,
-			});
-		},
-		onError: forget,
-	});
-	const save = () =>
-		connect.mutate(undefined, {
-			onSuccess: onDone,
-			onError: () => check.reset(),
-			onSettled: forget,
-		});
-	const busy = check.isPending || connect.isPending;
-	const failed = check.error ?? connect.error;
-	const wrongToken =
-		failed instanceof ApiError &&
-		["BOT_TOKEN_INVALID", "BOT_TAKEN"].includes(failed.code ?? "");
-	if (check.data && !check.data.connected)
-		return (
-			<Review
-				found={check.data}
-				choice={choice}
-				onChoice={setChoice}
-				submit={submit}
-				busy={busy}
-				onConfirm={save}
-				onCancel={() => {
-					forget();
-					check.reset();
-				}}
-			/>
-		);
-	return (
-		<form
-			noValidate
-			className="grid gap-3"
-			onSubmit={(e) => {
-				e.preventDefault();
-				if (!token.trim() || busy) return;
-				secret.current = token.trim();
-				setToken("");
-				connect.reset();
-				check.mutate();
+			connect={(token, choice, revision) =>
+				send(`stores/${id}/bot`, "PUT", { token, ...choice, revision })
+			}
+			onConnected={async ({ bot }) => {
+				await client.cancelQueries({ queryKey });
+				client.setQueryData<BotAnswer>(queryKey, { bot });
 			}}
-		>
-			<FormField
-				label={t("Bot tokeni", "Токен бота")}
-				hint={t(
-					"Bot boshqa xizmatda ishlatilayotgan bo‘lsa, ulash u yerdagi webhook’ni almashtiradi va u xizmat xabar olmay qoladi.",
-					"Если бот уже работает в другом сервисе, подключение заменит его webhook, и тот сервис перестанет получать сообщения.",
-				)}
-			>
-				{(props) => (
-					<input
-						{...props}
-						aria-invalid={wrongToken}
-						type="password"
-						autoComplete="off"
-						value={token}
-						onChange={(e) => setToken(e.target.value)}
-						className={controlClass}
-					/>
-				)}
-			</FormField>
-			{failed && (
-				<p role="alert" className="m-0 type-small text-danger">
-					{botFailure(failed, t)}
-				</p>
-			)}
-			<div className="flex flex-wrap gap-2">
-				<Button type="submit" disabled={!token.trim() || busy}>
-					{busy
-						? t("Tekshirilmoqda…", "Проверка…")
-						: t("Botni tekshirish", "Проверить бота")}
-				</Button>
-				{onCancel && (
-					<Button variant="secondary" disabled={busy} onClick={onCancel}>
-						{t("Bekor qilish", "Отмена")}
-					</Button>
-				)}
-			</div>
-		</form>
-	);
-}
-
-type Choice = { texts: boolean; photo: boolean; confirm: boolean };
-
-/** Shows what Telegram has now and what the store data gives, before anything changes. */
-function Review({
-	found,
-	choice,
-	onChoice,
-	submit,
-	busy,
-	onConfirm,
-	onCancel,
-}: {
-	found: BotPreview;
-	choice: Choice;
-	onChoice: (choice: Choice) => void;
-	submit: string;
-	busy: boolean;
-	onConfirm: () => void;
-	onCancel: () => void;
-}) {
-	const { t } = useText();
-	const { current, defaults } = found;
-	const rows = [
-		[t("Nomi", "Имя"), "name_uz"],
-		[t("Nomi (ruscha)", "Имя (русское)"), "name_ru"],
-		[t("Qisqa tavsif", "Краткое описание"), "short_uz"],
-		[t("Qisqa tavsif (ruscha)", "Краткое описание (русское)"), "short_ru"],
-		[t("Tavsif", "Описание"), "description_uz"],
-		[t("Tavsif (ruscha)", "Описание (русское)"), "description_ru"],
-	] as const;
-	const option = (key: keyof Choice, text: string) => (
-		<label className="flex items-start gap-3">
-			<input
-				type="checkbox"
-				className="mt-0.5 size-5 shrink-0 accent-accent"
-				checked={choice[key]}
-				disabled={busy}
-				onChange={(e) => onChoice({ ...choice, [key]: e.target.checked })}
-			/>
-			<span>{text}</span>
-		</label>
-	);
-	return (
-		<div className="grid gap-4">
-			<strong className="type-body-strong">@{found.username}</strong>
-			{found.in_use && (
-				<Notice
-					tone="warning"
-					title={t("Bu bot oldin ishlatilgan", "Этот бот уже использовался")}
-				>
-					<span>
-						{found.has_webhook
-							? t(
-									"Bot hozir boshqa xizmatga ulangan. Ulash u yerdagi webhook’ni almashtiradi va u xizmat xabar olmay qoladi.",
-									"Бот сейчас подключён к другому сервису. Подключение заменит его webhook, и тот сервис перестанет получать сообщения.",
-								)
-							: t(
-									"Botda eski sozlamalar bor. Belgilanmagan matn va rasm o‘zgarmaydi.",
-									"У бота есть старые настройки. Тексты и фото без отметки не изменятся.",
-								)}
-					</span>
-				</Notice>
-			)}
-			<dl className="m-0 grid gap-3">
-				{rows
-					.filter(([, key]) => current[key] || defaults[key])
-					.map(([label, key]) => (
-						<div key={key} className="grid min-w-0 gap-0.5">
-							<dt className="type-small text-muted">{label}</dt>
-							<dd className="m-0 type-small wrap-anywhere">
-								{t("Hozir: ", "Сейчас: ")}
-								{current[key] || "—"}
-							</dd>
-							<dd className="m-0 wrap-anywhere">
-								{t("Do‘kondan: ", "Из магазина: ")}
-								{defaults[key] || "—"}
-							</dd>
-						</div>
-					))}
-				<div className="grid min-w-0 gap-1">
-					<dt className="type-small text-muted">{t("Rasm", "Фото")}</dt>
-					<dd className="m-0 type-small">
-						{current.has_photo
-							? t("Hozir: rasm bor", "Сейчас: фото есть")
-							: t("Hozir: rasm yo‘q", "Сейчас: фото нет")}
-					</dd>
-					<dd className="m-0 flex items-center gap-3">
-						{t("Do‘kondan: ", "Из магазина: ")}
-						{defaults.photo ? (
-							<span
-								aria-hidden="true"
-								className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-full bg-accent-soft font-semibold text-link"
-							>
-								{defaults.photo_url ? (
-									<img
-										src={defaults.photo_url}
-										alt=""
-										referrerPolicy="no-referrer"
-										className="size-full object-cover"
-									/>
-								) : (
-									initials(defaults.name_uz)
-								)}
-							</span>
-						) : (
-							"—"
-						)}
-						{defaults.photo === "logo" && t("logotip", "логотип")}
-						{defaults.photo === "initials" && t("bosh harflar", "инициалы")}
-					</dd>
-				</div>
-				<div className="grid min-w-0 gap-0.5">
-					<dt className="type-small text-muted">
-						{t("Menyu tugmasi", "Кнопка меню")}
-					</dt>
-					<dd className="m-0">{defaults.menu_text}</dd>
-				</div>
-			</dl>
-			<div className="grid gap-3">
-				{option(
-					"texts",
-					t(
-						"Nom va tavsiflarni do‘kon ma’lumotidan qo‘yish",
-						"Взять имя и описания из данных магазина",
-					),
-				)}
-				{defaults.photo &&
-					option(
-						"photo",
-						t(
-							"Rasmni do‘kon ma’lumotidan qo‘yish",
-							"Взять фото из данных магазина",
-						),
-					)}
-				{found.in_use &&
-					option(
-						"confirm",
-						t(
-							"Webhook, menyu tugmasi va belgilangan ma’lumotlar almashishiga roziman",
-							"Согласен, что webhook, кнопка меню и отмеченные данные заменятся",
-						),
-					)}
-			</div>
-			<div className="flex flex-wrap gap-2">
-				<Button
-					disabled={busy || (found.in_use && !choice.confirm)}
-					onClick={onConfirm}
-				>
-					{busy ? t("Ulanmoqda…", "Подключение…") : submit}
-				</Button>
-				<Button variant="secondary" disabled={busy} onClick={onCancel}>
-					{t("Orqaga", "Назад")}
-				</Button>
-			</div>
-		</div>
+			onRefused={() => void client.invalidateQueries({ queryKey })}
+		/>
 	);
 }
 
@@ -583,7 +279,7 @@ function Connected({
 			)}
 			{!bot.has_main_app && <MainApp url={bot.app_url} />}
 			{replacing ? (
-				<TokenForm
+				<Token
 					id={id}
 					submit={t("Almashtirish", "Заменить")}
 					onDone={() => setReplacing(false)}

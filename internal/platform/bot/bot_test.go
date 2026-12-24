@@ -11,8 +11,10 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 const testToken = "77:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
@@ -97,10 +99,11 @@ func TestDeliver(t *testing.T) {
 	}
 	answers := map[string]int{}
 	var calls []string
+	hook, drop := "", true
 	s := Service{Key: key, Origin: "https://app.example.org", Transport: transport(func(r *http.Request) (int, string) {
 		calls = append(calls, method(r))
 		body, _ := io.ReadAll(r.Body)
-		if method(r) == "setWebhook" && (!strings.Contains(string(body), `"url":"https://app.example.org/api/v1/webhooks/telegram/77"`) || !strings.Contains(string(body), webhookSecret(key, "org", "shop", 77)) || !strings.Contains(string(body), `"drop_pending_updates":true`)) {
+		if method(r) == "setWebhook" && (!strings.Contains(string(body), `"url":"https://app.example.org/api/v1/webhooks/telegram/77"`) || !strings.Contains(string(body), webhookSecret(key, "org", "shop", 77)) || !strings.Contains(string(body), `"drop_pending_updates":`+strconv.FormatBool(drop))) {
 			t.Error("webhook", string(body))
 		}
 		if method(r) == "setChatMenuButton" && !strings.Contains(string(body), `"url":"https://app.example.org/?bot=77"`) {
@@ -109,31 +112,43 @@ func TestDeliver(t *testing.T) {
 		if status := answers[method(r)]; status != 0 {
 			return status, `{"ok":false,"parameters":{"retry_after":9}}`
 		}
-		return 200, `{"ok":true,"result":{"username":"new_name"}}`
+		return 200, `{"ok":true,"result":{"username":"new_name","url":"` + hook + `"}}`
 	})}
 	b := func() *Bot {
 		return &Bot{ID: "77", number: 77, org: "org", shop: "shop", sealed: sealed, Texts: Texts{Photo: "m"}, Pending: []string{"webhook", "menu", "name_uz", "photo"}}
 	}
 	got := b()
-	sent, code, retry := s.deliver(t.Context(), got)
+	sent, code, retry := s.deliver(t.Context(), got, true)
 	if !slices.Equal(sent, []string{"webhook", "menu", "name_uz"}) || code != codeRejected || retry != nil || got.Username != "new_name" {
 		t.Fatal(sent, code, retry, got.Username)
 	}
 	answers["setMyName"] = 429
-	if sent, code, retry = s.deliver(t.Context(), b()); len(sent) != 2 || code != codeLimited || retry == nil || *retry != 9 {
+	if sent, code, retry = s.deliver(t.Context(), b(), true); len(sent) != 2 || code != codeLimited || retry == nil || *retry != 9 {
 		t.Fatal(sent, code, retry)
 	}
 	answers["setWebhook"] = 502
 	calls = nil
-	if sent, code, _ = s.deliver(t.Context(), b()); len(sent) != 0 || code != codeUnavailable || len(calls) != 2 {
+	if sent, code, _ = s.deliver(t.Context(), b(), true); len(sent) != 0 || code != codeUnavailable || len(calls) != 2 {
 		t.Fatal(sent, code, calls)
 	}
 	answers["getMe"] = 401
-	if sent, code, _ = s.deliver(t.Context(), b()); len(sent) != 0 || code != codeRevoked {
+	if sent, code, _ = s.deliver(t.Context(), b(), true); len(sent) != 0 || code != codeRevoked {
+		t.Fatal(sent, code)
+	}
+	delete(answers, "getMe")
+	delete(answers, "setWebhook")
+	foreign := b()
+	foreign.SyncedAt, foreign.Pending, hook = new(time.Time), []string{"webhook", "menu"}, "https://old.example.org/secret"
+	calls = nil
+	if sent, code, _ = s.deliver(t.Context(), foreign, false); !slices.Equal(sent, []string{"menu"}) || code != codeForeign || slices.Contains(calls, "setWebhook") {
+		t.Fatal(sent, code, calls)
+	}
+	drop = false
+	if sent, code, _ = s.deliver(t.Context(), foreign, true); len(sent) != 2 || code != "" {
 		t.Fatal(sent, code)
 	}
 	s.Key = NewKey()
-	if _, code, _ = s.deliver(t.Context(), b()); code != codeRevoked {
+	if _, code, _ = s.deliver(t.Context(), b(), true); code != codeRevoked {
 		t.Fatal(code)
 	}
 }

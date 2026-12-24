@@ -38,9 +38,11 @@ const saved = {
 		photo_url: "https://cdn.test/logo.png",
 	},
 };
-type Bot = typeof saved;
+type Bot = typeof saved & { foreign_webhook?: boolean };
+type Answer = { bot: Bot | null };
 type Refusal = { status: number; error: object };
-const owner = ["store.read", "store.settings_update", "media.write"];
+const admin = ["store.read", "store.settings_update", "media.write"];
+const owner = [...admin, "store.bot_manage"];
 const oldLink = "https://t.me/demo_bot/shop?startapp=atlas";
 
 async function open(
@@ -48,7 +50,8 @@ async function open(
 	{
 		path = "/bot",
 		bot = saved,
-		permissions = owner,
+		permissions = admin,
+		enabled,
 		status,
 		settle = () => ({}),
 		live,
@@ -56,6 +59,8 @@ async function open(
 		path?: string;
 		bot?: Bot | null;
 		permissions?: string[];
+		/** The API can connect a bot. */
+		enabled?: boolean;
 		/** Refuses to read the bot. */
 		status?: number;
 		/** What Telegram did with a write: a change of the bot, or a refusal. */
@@ -64,7 +69,15 @@ async function open(
 		live?: { current: object; differs: string[] } | Refusal;
 	} = {},
 ) {
-	const state = { bot, reads: 0, status };
+	const state = {
+		bot,
+		reads: 0,
+		status,
+		/** Answers for the next requests of the owner, and those requests. */
+		answers: [] as { status?: number; json: unknown }[],
+		calls: [] as { call: string; body: unknown }[],
+		trial: { testers: [] as object[], orders: [] as object[] },
+	};
 	const bodies: Record<string, unknown>[] = [];
 	const settings: unknown[] = [];
 	const errors: string[] = [];
@@ -109,7 +122,21 @@ async function open(
 			return live && "error" in live
 				? route.fulfill({ status: live.status, json: { error: live.error } })
 				: route.fulfill({ json: live });
-		if (pathname !== "/api/v1/stores/a/bot") return route.fulfill({ json: {} });
+		const action = pathname.split("/api/v1/stores/a/bot")[1];
+		if (request.method() === "GET" && action === "/test")
+			return route.fulfill({ json: state.trial });
+		if (action !== undefined && !["GET", "PATCH"].includes(request.method())) {
+			state.calls.push({
+				call: `${request.method()} ${action}`.trim(),
+				body: request.postDataJSON(),
+			});
+			const answer = state.answers.shift();
+			if (!answer) return route.abort();
+			const next = answer.json as Answer;
+			if (!action && !answer.status) state.bot = next.bot;
+			return route.fulfill(answer);
+		}
+		if (action !== "") return route.fulfill({ json: {} });
 		if (request.method() === "GET") {
 			state.reads++;
 			if (state.status)
@@ -117,7 +144,7 @@ async function open(
 					status: state.status,
 					json: { error: { code: "NOT_FOUND" } },
 				});
-			return route.fulfill({ json: { bot: state.bot } });
+			return route.fulfill({ json: { bot: state.bot, enabled } });
 		}
 		const body = request.postDataJSON();
 		bodies.push(body);
@@ -134,7 +161,7 @@ async function open(
 			version: (state.bot?.version ?? 0) + 1,
 			...result,
 		};
-		return route.fulfill({ json: { bot: state.bot } });
+		return route.fulfill({ json: { bot: state.bot, enabled } });
 	});
 	await page.goto(`${origin}${path}`);
 	return { state, bodies, settings, errors };
@@ -439,6 +466,8 @@ test("the seller compares the bot with Telegram and applies the saved data", asy
 	page,
 }, info) => {
 	const { bodies } = await open(page, {
+		permissions: owner,
+		enabled: true,
 		live: {
 			current: { name_uz: "BotFather nomi", menu_text: "Do‘kon" },
 			differs: ["webhook", "name_uz"],
@@ -526,3 +555,235 @@ for (const { name, bot, link } of cases) {
 		);
 	});
 }
+
+const token = "7123456789:AAExampleExampleExampleExample";
+const texts = {
+	name_uz: "Eski bot",
+	name_ru: "",
+	short_uz: "",
+	short_ru: "",
+	description_uz: "",
+	description_ru: "",
+	menu_text: "",
+};
+const preview = {
+	username: "atlas_bot",
+	connected: false,
+	in_use: true,
+	has_webhook: true,
+	foreign_webhook: true,
+	webhook_host: "old.example.org",
+	revision: "r1",
+	current: { ...texts, has_photo: true },
+	defaults: { ...texts, name_uz: "Atlas", photo: "initials", photo_url: "" },
+};
+const problem = (status: number, code: string) => ({
+	status,
+	json: { error: { code } },
+});
+
+for (const size of [390, 1440])
+	test(`the owner connects, replaces and disconnects a bot ${size}`, async ({
+		page,
+	}, info) => {
+		await page.setViewportSize({ width: size, height: 900 });
+		const { state, errors } = await open(page, {
+			bot: null,
+			permissions: owner,
+			enabled: true,
+		});
+		const main = page.locator("main");
+		const field = page.getByLabel("Bot tokeni");
+		const shot = async (name: string) => {
+			expect(await width(page)).toBe(size);
+			await page.screenshot({
+				path: info.outputPath(`${name}.png`),
+				fullPage: true,
+			});
+		};
+		await expect(main).toContainText("Botingizni ulang");
+		await expect(field).toHaveAttribute("type", "password");
+		await shot("empty");
+
+		// Another service has the bot, so nothing changes before the owner agrees.
+		state.answers.push({ status: 200, json: preview });
+		await field.fill(token);
+		await button(page, "Botni tekshirish").click();
+		await expect(page.getByRole("alert")).toContainText(
+			"boshqa xizmatga ulangan (old.example.org)",
+		);
+		const connect = page.getByRole("button", { name: "Ulash", exact: true });
+		await expect(connect).toBeDisabled();
+		await page.getByLabel(/roziman/).check();
+		await shot("preview");
+		// The bot changed after the preview, so the owner must look again.
+		state.answers.push(problem(409, "BOT_IN_USE"));
+		await connect.click();
+		await expect(page.getByRole("alert")).toContainText("shu orada o‘zgardi");
+		await expect(field).toHaveValue("");
+		state.answers.push(
+			{ status: 200, json: { ...preview, revision: "r2" } },
+			{ json: { bot: saved, enabled: true } },
+		);
+		await field.fill(token);
+		await button(page, "Botni tekshirish").click();
+		await page.getByLabel(/roziman/).check();
+		await connect.click();
+		await expect(main).toContainText("@atlas_bot");
+		await shot("connected");
+
+		// A new token of the same bot changes nothing else, so it needs no question.
+		state.answers.push(
+			{
+				status: 200,
+				json: { ...preview, connected: true, foreign_webhook: false },
+			},
+			{ json: { bot: saved, enabled: true } },
+		);
+		await button(page, "Tokenni almashtirish").click();
+		await field.fill(token);
+		await button(page, "Botni tekshirish").click();
+		await expect(button(page, "Tokenni almashtirish")).toBeVisible();
+
+		const dialog = page.getByRole("alertdialog");
+		await button(page, "Botni uzish").click();
+		await expect(dialog).toContainText(
+			"Do‘kon, mahsulotlar va buyurtmalar saqlanadi",
+		);
+		state.answers.push({ json: { bot: null, enabled: true, cleaned: false } });
+		await dialog.getByRole("button", { name: "Uzish" }).click();
+		await expect(dialog).toBeHidden();
+		await expect(page.getByRole("alert")).toContainText(
+			"Telegram tozalashni tasdiqlamadi",
+		);
+		await expect(field).toBeVisible();
+		const choice = { token, texts: false, photo: false };
+		expect(state.calls).toEqual([
+			{ call: "POST /preview", body: { token } },
+			{ call: "PUT", body: { ...choice, revision: "r1" } },
+			{ call: "POST /preview", body: { token } },
+			{ call: "PUT", body: { ...choice, revision: "r2" } },
+			{ call: "POST /preview", body: { token } },
+			{ call: "PUT", body: { ...choice, revision: "r1" } },
+			{ call: "DELETE", body: null },
+		]);
+		expect(
+			await page.evaluate(
+				(text) =>
+					document.documentElement.outerHTML.includes(text) ||
+					JSON.stringify([{ ...localStorage }, { ...sessionStorage }]).includes(
+						text,
+					),
+				token,
+			),
+		).toBe(false);
+		expect(errors).toEqual([]);
+	});
+
+test("only the owner sees the connection, and only when the API can do it", async ({
+	page,
+}) => {
+	for (const [permissions, enabled, text] of [
+		[admin, true, "Uni do‘kon egasi ulaydi."],
+		[owner, false, "Ulash uchun Tezroq bilan bog‘laning."],
+	] as const) {
+		await open(page, { bot: null, permissions: [...permissions], enabled });
+		await expect(page.locator("main")).toContainText(text);
+		await expect(page.getByLabel("Bot tokeni")).toHaveCount(0);
+		await page.unrouteAll();
+	}
+	await open(page, { permissions: admin, enabled: true });
+	await expect(page.getByText("@atlas_bot")).toBeVisible();
+	await expect(button(page, "Botni uzish")).toHaveCount(0);
+	await expect(button(page, "Sinov havolasini olish")).toHaveCount(0);
+});
+
+test("only the owner takes the webhook back", async ({ page }) => {
+	const lost = {
+		...saved,
+		sync_error: "BOT_REJECTED",
+		foreign_webhook: true,
+		pending: ["webhook"],
+	};
+	const live = { current: {}, differs: ["webhook"] };
+	await open(page, { bot: lost, live, permissions: admin, enabled: true });
+	const alert = page.getByRole("alert");
+	await expect(alert).toContainText("faqat do‘kon egasi qaytaradi");
+	await expect(alert.getByRole("button")).toHaveCount(0);
+	await button(page, "Telegram bilan solishtirish").click();
+	await expect(page.locator("main")).toContainText(
+		"/start javobini faqat do‘kon egasi qaytaradi",
+	);
+	await expect(button(page, "Telegram’da qo‘llash")).toHaveCount(0);
+	await page.unrouteAll();
+	const { bodies } = await open(page, {
+		bot: lost,
+		permissions: owner,
+		enabled: true,
+		settle: () => ({ sync_error: "", foreign_webhook: false, pending: [] }),
+	});
+	await expect(alert).toContainText("o‘sha xizmat xabar olmay qoladi");
+	await button(page, "Webhook’ni qaytarish").click();
+	await expect(alert).toHaveCount(0);
+	expect(bodies).toEqual([{ expected_version: 3, apply: ["webhook"] }]);
+});
+
+for (const [size, ru] of [
+	[390, false],
+	[1440, true],
+] as const)
+	test(`the owner tests the store as a buyer ${size}`, async ({
+		page,
+	}, info) => {
+		await page.setViewportSize({ width: size, height: 900 });
+		if (ru)
+			await page.addInitScript(() => localStorage.setItem("tezroq:lang", "ru"));
+		const { state } = await open(page, { permissions: owner, enabled: true });
+		const main = page.locator("main");
+		const start = button(
+			page,
+			ru ? "Получить ссылку для проверки" : "Sinov havolasini olish",
+		);
+		state.answers.push(problem(409, "BOT_NOT_READY"));
+		await start.click();
+		await expect(page.getByRole("alert")).toContainText(
+			ru ? "ещё не полностью подключён" : "hali Telegramga to‘liq ulanmagan",
+		);
+		const url = "https://t.me/atlas_bot?start=test_CODE";
+		state.answers.push({
+			status: 200,
+			json: { url, expires_at: "2026-12-24T10:10:00Z" },
+		});
+		await start.click();
+		await expect(
+			page.getByRole("link", { name: ru ? "Открыть в боте" : "Botda ochish" }),
+		).toHaveAttribute("href", url);
+		state.trial = {
+			testers: [{ name: "Ali Valiyev", expires_at: "2026-12-25T10:00:00Z" }],
+			orders: [
+				{
+					total_minor: "26400000",
+					currency: "UZS",
+					delivery: true,
+					created_at: "2026-12-24T10:05:00Z",
+				},
+			],
+		};
+		await expect(main).toContainText("Ali Valiyev", { timeout: 10_000 });
+		await expect(main).toContainText(/264\s000/);
+		expect(await width(page)).toBe(size);
+		await page.screenshot({
+			path: info.outputPath("trial.png"),
+			fullPage: true,
+		});
+		state.trial = { ...state.trial, testers: [] };
+		state.answers.push({ status: 200, json: { testers: [] } });
+		await button(page, ru ? "Завершить проверку" : "Sinovni tugatish").click();
+		await expect(main).not.toContainText("Ali Valiyev");
+		await expect(start).toBeVisible();
+		expect(state.calls.map((x) => x.call)).toEqual([
+			"POST /test",
+			"POST /test",
+			"DELETE /test",
+		]);
+	});

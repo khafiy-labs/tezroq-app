@@ -15,6 +15,8 @@ type Shop struct {
 	// Settings is the current settings version.
 	Settings                        int64
 	Open, RequireName, RequirePhone bool
+	// Suspended means that the platform stopped the store. It is then also closed.
+	Suspended bool
 	// Warehouse is where buyer orders reserve stock.
 	Warehouse string
 	// Color is empty until the seller saves the storefront settings.
@@ -57,6 +59,7 @@ func OpenShop(ctx context.Context, tx pgx.Tx, slug string) (Shop, error) {
 		s.Color, s.Description, s.Comment, s.look = v.Color, v.Description, v.Comment, *v
 		s.Layout = v.layout()
 	}
+	s.Suspended = row.Suspended
 	s.Open = s.Open && !row.Suspended
 	effective, err := data.resolve()
 	if err != nil {

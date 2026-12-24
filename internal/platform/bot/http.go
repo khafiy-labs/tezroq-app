@@ -32,6 +32,7 @@ func Register(r chi.Router, stores store.Handler, bots *Service) {
 	r.Get("/api/v1/shop-bots/{bot_id}", api.NewLimiter(64).Wrap("bot", "BOTS_BUSY", h.lookup))
 	r.Get("/api/v1/stores/{store_id}/bot", h.get)
 	r.Patch("/api/v1/stores/{store_id}/bot", h.edit)
+	h.registerOwner(r)
 	r.Get("/api/v1/stores/{store_id}/bot/telegram", api.NewLimiter(8).Wrap("bot-compare", "BOTS_BUSY", h.compare))
 }
 
@@ -205,7 +206,12 @@ func (h handler) edit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var org, shop string
-	err := h.seller(r, true, access.StoreSettingsUpdate, func(tx pgx.Tx, user string, s *login.Seller) error {
+	// Sending the webhook again can take the bot from another service.
+	confirmed, action := slices.Contains(input.Apply, itemWebhook), access.StoreSettingsUpdate
+	if confirmed {
+		action = access.StoreBotManage
+	}
+	err := h.seller(r, true, action, func(tx pgx.Tx, user string, s *login.Seller) error {
 		org, shop = s.OrganizationID, s.StoreID
 		if !h.Enabled() {
 			return ErrDisabled
@@ -214,7 +220,7 @@ func (h handler) edit(w http.ResponseWriter, r *http.Request) {
 	})
 	var b *Bot
 	if err == nil {
-		b, err = h.Push(r.Context(), org, shop)
+		b, err = h.Push(r.Context(), org, shop, confirmed)
 	}
 	if err != nil {
 		store.Fail(w, err)
