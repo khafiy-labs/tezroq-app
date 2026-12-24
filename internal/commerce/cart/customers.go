@@ -1,6 +1,8 @@
 package cart
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,7 +15,7 @@ import (
 
 var customerRoutes = []string{
 	"GET customers", "GET customers/export", "GET customers/{id}", "GET customers/{id}/orders",
-	"POST customers/{id}/merge", "POST customers/{id}/consent",
+	"POST customers/{id}/merge", "POST customers/{id}/consent", "DELETE customers/{id}/profile",
 	"GET deliveries", "GET deliveries/{id}/contact",
 }
 
@@ -25,6 +27,28 @@ const purchases = `(SELECT count(*) FROM tezroq.customer_orders h JOIN tezroq.or
  (SELECT max(h.created_at) FROM tezroq.customer_orders h WHERE h.organization_id=c.organization_id AND h.store_id=$2 AND h.customer_id=c.id) AS last_order_at`
 const channels = `ARRAY(SELECT value FROM tezroq.customer_channels WHERE organization_id=c.organization_id AND customer_id=c.id ORDER BY kind,value)`
 const marketing = `(SELECT granted FROM tezroq.consents WHERE organization_id=c.organization_id AND customer_id=c.id AND purpose='marketing' ORDER BY recorded_at DESC LIMIT 1)`
+
+// card is the profile of a buyer from Telegram. It never contains the Telegram
+// ID or the other people who receive the orders.
+const card = `coalesce((SELECT json_agg(json_build_object('phone',value,'verified',verified_at IS NOT NULL) ORDER BY value) FROM tezroq.customer_channels
+ WHERE organization_id=c.organization_id AND customer_id=c.id AND kind='phone'),'[]') AS phones,
+ coalesce((SELECT json_agg(json_build_object('address',address,'zone',zone) ORDER BY used_at DESC,id) FROM tezroq.addresses
+ WHERE organization_id=c.organization_id AND customer_id=c.id),'[]') AS addresses,
+ (SELECT json_build_object('username',username) FROM tezroq.buyers WHERE organization_id=c.organization_id AND store_id=$2 AND customer_id=c.id) AS telegram,
+ (EXISTS (SELECT FROM tezroq.buyers WHERE organization_id=c.organization_id AND store_id=$2 AND customer_id=c.id) AND ` + customer.Held + `) AS saved`
+
+// lockSaved waits for a checkout of the buyer, which could save the data again.
+func lockSaved(ctx context.Context, t pgx.Tx, org, shop, id string) error {
+	var telegram string
+	err := t.QueryRow(ctx, "SELECT telegram_id FROM tezroq.buyers WHERE organization_id=$1 AND store_id=$2 AND customer_id=$3", org, shop, id).Scan(&telegram)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrConflict
+	}
+	if err != nil {
+		return err
+	}
+	return lockBuyer(ctx, t, org, telegram)
+}
 
 func (s Service) customerHTTP(r *http.Request, t pgx.Tx, m access.Member, path, id string, decode func(any) bool) (any, error) {
 	ctx := r.Context()
@@ -49,7 +73,7 @@ func (s Service) customerHTTP(r *http.Request, t pgx.Tx, m access.Member, path, 
  WHERE o.organization_id=$1 AND o.store_id=$2 AND o.recipient_phone IS NOT NULL AND o.status NOT IN ('completed','cancelled')
  AND ($5 OR h.assignee=$3) AND ($4::uuid[] IS NULL OR o.branch_id=ANY($4))`, "o.id", org, shop, m.UserID, m.BranchList(), all)
 	}
-	if !m.Can(access.CustomerRead, access.Target{}) || (r.Method == "POST" || path == "customers/export") && m.Role != "owner" {
+	if !m.Can(access.CustomerRead, access.Target{}) || (r.Method != "GET" || path == "customers/export") && m.Role != "owner" {
 		return nil, ErrForbidden
 	}
 	visible := func(key string) error {
@@ -81,8 +105,14 @@ func (s Service) customerHTTP(r *http.Request, t pgx.Tx, m access.Member, path, 
 		}
 		err := customer.Consent(ctx, t, org, id, "marketing", *b.Granted)
 		return created{"granted": *b.Granted}, err
+	case "customers/{id}/profile":
+		// Only a buyer from Telegram has saved checkout data.
+		if err := lockSaved(ctx, t, org, shop, id); err != nil {
+			return nil, err
+		}
+		return result{"saved": false}, customer.Forget(ctx, t, org, id)
 	case "customers/{id}":
-		rows, err := t.Query(ctx, "SELECT c.id::text AS id,c.display_name,c.source,c.tags,"+channels+" AS contacts,coalesce("+marketing+",false) AS marketing"+purchasers+" AND c.id=$3", org, shop, id)
+		rows, err := t.Query(ctx, "SELECT c.id::text AS id,c.display_name,c.source,c.tags,"+channels+" AS contacts,coalesce("+marketing+",false) AS marketing,"+card+purchasers+" AND c.id=$3", org, shop, id)
 		if err != nil {
 			return nil, err
 		}
@@ -91,7 +121,7 @@ func (s Service) customerHTTP(r *http.Request, t pgx.Tx, m access.Member, path, 
 		if !m.Allows(access.OrderRead) {
 			return nil, ErrForbidden
 		}
-		return page(r, t, `SELECT o.id::text AS id,o.status,o.currency,o.total::text AS amount_minor FROM tezroq.customer_orders h
+		return page(r, t, `SELECT o.id::text AS id,o.status,o.currency,o.total::text AS amount_minor,h.created_at FROM tezroq.customer_orders h
  JOIN tezroq.orders o ON (o.organization_id,o.store_id,o.id)=(h.organization_id,h.store_id,h.order_id)
  WHERE h.organization_id=$1 AND h.store_id=$2 AND h.customer_id=$3 AND ($4::uuid[] IS NULL OR o.branch_id=ANY($4))`, "o.id", org, shop, id, m.BranchList())
 	case "customers/export":

@@ -28,9 +28,9 @@ type Service struct {
 	DB      DB
 	Send    func(string, string) error
 	Address func(string) bool
-	Buyer   func(string, time.Time) (string, []byte)
+	Buyer   func(string, time.Time) (Account, []byte)
 	// BotBuyer is Buyer for the bot of a store.
-	BotBuyer func(context.Context, string, string, time.Time) (string, []byte, error)
+	BotBuyer func(context.Context, string, string, time.Time) (Account, []byte, error)
 	Origin   string
 	// Admin is the path of the admin panel on Origin.
 	Admin string
@@ -204,24 +204,24 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request, path string) in
 	case "telegram":
 		// Never try a second token. The owner of a store bot can sign data for
 		// any Telegram user, so the session must keep the bot that signed it.
-		var id string
+		var account Account
 		var proof []byte
 		switch {
 		case input.Bot != "" && s.BotBuyer != nil:
-			if id, proof, err = s.BotBuyer(ctx, input.Bot, input.InitData, time.Now()); err != nil {
+			if account, proof, err = s.BotBuyer(ctx, input.Bot, input.InitData, time.Now()); err != nil {
 				return 503
 			}
 		case input.Bot == "" && s.Buyer != nil:
-			id, proof = s.Buyer(input.InitData, time.Now())
+			account, proof = s.Buyer(input.InitData, time.Now())
 		}
-		if id == "" || len(proof) != sha256.Size {
+		if account.ID == "" || len(proof) != sha256.Size {
 			return 401
 		}
-		if !s.allow("telegram:"+input.Bot+":"+id, 10) {
+		if !s.allow("telegram:"+input.Bot+":"+account.ID, 10) {
 			return 429
 		}
-		tag, err = s.DB.Exec(ctx, `INSERT INTO tezroq.sessions(digest,provider,external_id,telegram_proof,bot_id)
- VALUES ($1,'telegram',$2,$3,nullif($4,'')::bigint) ON CONFLICT(telegram_proof) DO NOTHING`, digest(secret), id, proof, input.Bot)
+		tag, err = s.DB.Exec(ctx, `INSERT INTO tezroq.sessions(digest,provider,external_id,telegram_proof,bot_id,telegram_name,telegram_username)
+ VALUES ($1,'telegram',$2,$3,nullif($4,'')::bigint,$5,$6) ON CONFLICT(telegram_proof) DO NOTHING`, digest(secret), account.ID, proof, input.Bot, account.Name, account.Username)
 	}
 	if err != nil {
 		return 503

@@ -147,7 +147,7 @@ func checkClick(t *testing.T, dsn string) {
 	adapter := payment.ClickAdapter{Merchant: "12", Service: "34", Key: key, Pay: "https://pay.example.test/pay", Remote: mock}
 	click := payment.ClickConnection(rec, adapter)
 	router := chi.NewRouter()
-	service := login.Service{DB: pool, Origin: origin, Buyer: func(raw string, now time.Time) (string, []byte) { return integrations.Telegram(token, raw, now) }}
+	service := login.Service{DB: pool, Origin: origin, Buyer: func(raw string, now time.Time) (login.Account, []byte) { return integrations.Telegram(token, raw, now) }}
 	service.Register(router)
 	stores := store.Handler{DB: pool, Origin: origin}
 	cart.Register(router, stores)

@@ -45,10 +45,10 @@ func Visit(r *http.Request, tx pgx.Tx, slug string) (store.Shop, login.Buyer, er
 }
 
 // Buyer checks Mini App data against the token of one connected bot. It
-// returns an empty ID for an unknown bot or a wrong signature.
-func (s *Service) Buyer(ctx context.Context, id int64, raw string, now time.Time) (string, []byte, error) {
+// returns an empty account for an unknown bot or a wrong signature.
+func (s *Service) Buyer(ctx context.Context, id int64, raw string, now time.Time) (login.Account, []byte, error) {
 	if !s.Enabled() {
-		return "", nil, nil
+		return login.Account{}, nil, nil
 	}
 	var b *Bot
 	err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) (err error) {
@@ -56,11 +56,11 @@ func (s *Service) Buyer(ctx context.Context, id int64, raw string, now time.Time
 		return err
 	})
 	if b == nil || err != nil {
-		return "", nil, err
+		return login.Account{}, nil, err
 	}
 	token, err := s.Token(b)
 	if err != nil {
-		return "", nil, err
+		return login.Account{}, nil, err
 	}
 	user, proof := integrations.Telegram(token, raw, now)
 	return user, proof, nil

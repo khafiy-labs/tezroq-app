@@ -49,6 +49,13 @@ paths:
                   properties:
                     message_id: { type: integer }
                     text: { type: string, example: /start }
+                    contact:
+                      type: object
+                      description: Phone from requestContact. Used only when user_id is the sender and a checkout asked for it
+                      properties:
+                        phone_number: { type: string, example: '998901234567' }
+                        user_id: { type: integer }
+                    forward_origin: { type: object, description: A forwarded contact is ignored }
                     caption: { type: string, description: Text of a photo }
                     photo:
                       type: array
@@ -64,6 +71,7 @@ paths:
                       type: object
                       properties:
                         message_id: { type: integer, description: An answer to a message of a store goes to that store }
+
                     chat:
                       type: object
                       properties:
@@ -100,10 +108,11 @@ paths:
         store has its own secret. It answers /start in a private chat with
         sendMessage and a button that opens the store. With BUYER_CHAT, a
         private message or a chat button selects a store and an order of the
-        sender. The API then stores its text or photo in the conversation of the
-        store. A repeated update stores nothing. Without a certain destination,
-        the bot asks the buyer. Above 20 updates of one sender in a minute, the
-        bot says once that the messages are not sent, and stores none.
+        sender. The API stores text or photos in the conversation of the store.
+        A repeated update stores nothing. A shared contact is accepted only for
+        one unambiguous pending checkout; it gets no answer. Without a certain
+        destination, the bot asks the buyer. Above 20 updates of one sender in a
+        minute, the bot says once that messages are not sent, and stores none.
       responses:
         '200':
           description: Handled, ignored or previously processed for this bot

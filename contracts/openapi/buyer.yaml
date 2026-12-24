@@ -194,6 +194,40 @@ paths:
                   url: {type: string, format: uri}
                   preview_url: {type: string, format: uri}
         default: {$ref: '#/components/responses/Error'}
+  /shop/{slug}/me/profile:
+    parameters:
+      - {$ref: '#/components/parameters/Slug'}
+      - {$ref: '#/components/parameters/TelegramUser'}
+    get:
+      summary: Values for the checkout form in this store only (no pagination)
+      responses:
+        '200':
+          description: Saved values come before the values from Telegram
+          content: {application/json: {schema: {$ref: '#/components/schemas/Profile'}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      summary: Delete the saved contact, addresses and recipients. The orders keep their own copy
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      responses:
+        '200':
+          description: Nothing is saved in this store
+          content: {application/json: {schema: {type: object, required: [saved], properties: {saved: {type: boolean, const: false}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /shop/{slug}/me/contact:
+    parameters:
+      - {$ref: '#/components/parameters/Slug'}
+      - {$ref: '#/components/parameters/TelegramUser'}
+      - {$ref: '#/components/parameters/Origin'}
+    post:
+      summary: Accept the phone that the buyer shares with requestContact in the next ten minutes
+      description: >
+        Call it before Telegram.WebApp.requestContact. Telegram sends the contact to the webhook of the bot. The API takes
+        it only when contact.user_id is the sender. Then telegram_phone of the profile has the phone for one hour or until
+        the order. The API ignores a phone from the client.
+      requestBody: {required: true, content: {application/json: {schema: {type: object, additionalProperties: false}, example: {}}}}
+      responses:
+        '200': {description: The API waits for the contact, content: {application/json: {schema: {type: object, required: [requested], properties: {requested: {type: boolean}}}}}}
+        default: {$ref: '#/components/responses/Error'}
 components:
   securitySchemes:
     session: {type: apiKey, in: cookie, name: __Host-session, description: Cookie from /auth/telegram. A seller session is refused}
@@ -210,7 +244,7 @@ components:
     Error:
       description: >
         INVALID_JSON (400), UNAUTHORIZED (401), INVALID_ORIGIN (403), NOT_FOUND (404), PRICE_CHANGED, INSUFFICIENT_STOCK,
-        PRODUCT_UNAVAILABLE, STORE_CLOSED, PAYMENT_METHOD_UNAVAILABLE, PAYMENT_METHOD_CHANGED, ORDER_CLOSED, NOTHING_DUE,
+        PRODUCT_UNAVAILABLE, STORE_CLOSED, CONTACT_UNAVAILABLE, PAYMENT_METHOD_UNAVAILABLE, PAYMENT_METHOD_CHANGED, ORDER_CLOSED, NOTHING_DUE,
         RECEIPT_ALREADY_SENT, ATTEMPT_CLOSED, AMOUNT_CHANGED,
         IDEMPOTENCY_KEY_REUSED or REQUEST_IN_PROGRESS (409), INVALID_FIELD, INVALID_IMAGE or
         INVALID_REQUEST (422), TOO_MANY_ORDERS, UPLOAD_LIMIT or RATE_LIMITED (429), MEDIA_UNAVAILABLE (503)
@@ -289,6 +323,39 @@ components:
         attempt:
           description: Last attempt that is not cancelled
           oneOf: [{$ref: '#/components/schemas/PaymentAttempt'}, {type: 'null'}]
+    Address:
+      type: object
+      required: [address, zone]
+      properties:
+        address: {type: string, example: Chilonzor 9}
+        zone: {type: string, description: Empty when the store had no zones. The zone can be gone now}
+    Profile:
+      type: object
+      required: [saved, name, phone, phone_verified, username, telegram_phone, can_request_contact, addresses, recipients]
+      properties:
+        saved: {type: boolean, description: The buyer saved the checkout data in this store}
+        name: {type: string, description: 'Saved name. Otherwise the display name in Telegram, which is only a suggestion', example: Ali Valiyev}
+        phone: {type: string, description: Saved phone or empty, example: '+998901234567'}
+        phone_verified: {type: boolean, description: Telegram confirmed the saved phone. False for a typed phone}
+        username: {type: string, description: Telegram username without @. Empty when the account has none}
+        telegram_phone: {type: string, description: Phone that the buyer just shared with the bot. Empty otherwise}
+        can_request_contact: {type: boolean, description: False when no bot can receive the contact. Then the buyer types the phone}
+        addresses:
+          type: array
+          maxItems: 5
+          description: The last used address comes first
+          items: {$ref: '#/components/schemas/Address'}
+        recipients:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            required: [name, phone, address, zone]
+            properties:
+              name: {type: string}
+              phone: {type: string}
+              address: {type: string, description: Empty when the person only had pickup orders}
+              zone: {type: string}
     OrderID: {type: object, required: [order_id], properties: {order_id: {type: string, format: uuid}}}
     Lines:
       type: array
@@ -340,3 +407,9 @@ components:
         payment_method: {type: string, enum: [cash, transfer, click], description: From payment_methods of the preview. Cash when omitted}
         payment_version: {type: integer, description: Version of the method in the preview. A newer version gets PAYMENT_METHOD_CHANGED}
         pricing_revision: {type: string, description: From the preview. Required at checkout}
+        save:
+          type: boolean
+          default: false
+          description: >
+            Keep the name, the phone and the address for the next order in this store. With a recipient, the address belongs
+            to that person. Send true only when the buyer selected it. It is no marketing consent

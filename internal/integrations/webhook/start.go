@@ -38,6 +38,11 @@ type message struct {
 		First    string `json:"first_name"`
 		Last     string `json:"last_name"`
 	} `json:"from"`
+	Contact *struct {
+		Phone string `json:"phone_number"`
+		User  int64  `json:"user_id"`
+	} `json:"contact"`
+	Forwarded json.RawMessage `json:"forward_origin"`
 }
 
 var start = regexp.MustCompile(`^/start(@\w+)?(\s|$)`)
@@ -65,6 +70,17 @@ func welcome(bots *bot.Service, chats *chat.Service, limit *flood, w http.Respon
 	u, ok := read(w, r)
 	if !ok {
 		w.WriteHeader(400)
+		return
+	}
+	if u.shares() {
+		finish(w, share(ctx, bots.DB, limit, u, id, func(tx pgx.Tx) error {
+			// The bot can change between the first check and this transaction.
+			b, err := bot.Find(ctx, tx, id)
+			if err == nil && (b == nil || !bots.Webhook(b, secret)) {
+				err = errSecret
+			}
+			return err
+		}))
 		return
 	}
 	if chats.Enabled() {

@@ -133,6 +133,8 @@ type Handler struct {
 	DB     *pgxpool.Pool
 	Media  Objects
 	Origin string
+	// Bot is the shared bot whose webhook this API receives. Zero means none.
+	Bot int64
 	// Invite emails an invitation token. Nil means that email is disabled.
 	Invite func(to, token string) error
 	// EventInterval is how often the dashboard stream polls; zero means 1s.

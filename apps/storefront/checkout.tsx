@@ -4,6 +4,16 @@ import { Action } from "@tezroq/ui/storefront";
 import { type ReactNode, useRef, useState } from "react";
 import { canOrder, type Shop } from "./buyer";
 import {
+	confirmed,
+	Forget,
+	PhoneFromTelegram,
+	SavedAddresses,
+	SavedRecipients,
+	switchRecipient,
+	unsaved,
+	useProfile,
+} from "./profile";
+import {
 	amount,
 	type Form,
 	heading,
@@ -41,8 +51,9 @@ const label = "text-[15px]/5 font-semibold";
 const control =
 	"block w-full min-w-0 rounded-md border-[1.5px] border-border bg-panel px-4 text-base text-ink outline-none scroll-mb-48 placeholder:text-muted focus:border-ink focus:ring-1 focus:ring-ink aria-invalid:border-danger";
 
-export function Checkout({ basket, ru, go, store }: Props) {
-	const { lines, form } = basket;
+export function Checkout({ basket, slug, ru, go, store }: Props) {
+	const { lines, form, profile } = basket;
+	const { loading, failed, retry } = useProfile(basket, slug);
 	const [tried, setTried] = useState(false);
 	const element = useRef<HTMLFormElement>(null);
 	const zones = store?.delivery?.zones ?? [];
@@ -114,6 +125,27 @@ export function Checkout({ basket, ru, go, store }: Props) {
 			</div>
 		);
 	}
+	const tick = (
+		text: string,
+		checked: boolean,
+		onChange: (checked: boolean) => void,
+	) => (
+		<label className="flex min-h-(--size-tap) cursor-pointer items-center gap-3 font-medium">
+			<input
+				type="checkbox"
+				className="peer sr-only"
+				checked={checked}
+				onChange={(e) => onChange(e.target.checked)}
+			/>
+			<span
+				aria-hidden="true"
+				className="grid size-6.5 shrink-0 place-items-center rounded-[8px] border-2 border-border text-transparent peer-checked:border-accent peer-checked:bg-accent peer-checked:text-on-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus"
+			>
+				<Check size={16} strokeWidth={3.5} />
+			</span>
+			{text}
+		</label>
+	);
 	const way = (value: boolean, icon: ReactNode, text: string) => (
 		<button
 			type="button"
@@ -165,30 +197,61 @@ export function Checkout({ basket, ru, go, store }: Props) {
 			)}
 			<section className={panel + " gap-3.5"}>
 				<h2 className={heading}>{ru ? "Контактные данные" : "Kontakt"}</h2>
+				{loading && (
+					<output className="text-sm text-muted">
+						{ru ? "Загружаем ваши данные…" : "Ma’lumotlaringiz yuklanmoqda…"}
+					</output>
+				)}
+				{failed && (
+					<p role="alert" className="m-0 text-sm text-muted">
+						{ru
+							? "Ваши данные не загрузились. Введите их вручную или "
+							: "Ma’lumotlaringiz yuklanmadi. Qo‘lda yozing yoki "}
+						<button
+							type="button"
+							className="cursor-pointer font-semibold text-ink underline underline-offset-3"
+							onClick={retry}
+						>
+							{ru ? "повторите" : "qayta urining"}
+						</button>
+						.
+					</p>
+				)}
 				{field("name", ru ? "Ваше имя" : "Ismingiz", {
 					complete: "name",
 					optional: !needName,
 				})}
+				{profile?.username && (
+					<p className="m-0 -mt-2 truncate text-sm text-muted">
+						Telegram: @{profile.username}
+					</p>
+				)}
 				{field("phone", ru ? "Телефон" : "Telefon", {
 					tel: true,
 					complete: "tel",
 					optional: !needPhone,
 				})}
-				<label className="flex min-h-(--size-tap) cursor-pointer items-center gap-3 font-medium">
-					<input
-						type="checkbox"
-						className="peer sr-only"
-						checked={form.other}
-						onChange={(e) => change({ other: e.target.checked })}
+				{confirmed(form, profile) && (
+					<p className="m-0 -mt-2 text-sm text-muted">
+						{ru
+							? "Номер подтверждён Telegram."
+							: "Raqamni Telegram tasdiqlagan."}
+					</p>
+				)}
+				<PhoneFromTelegram basket={basket} slug={slug} ru={ru} />
+				{tick(
+					ru ? "Заказ получит другой человек" : "Boshqa odam qabul qiladi",
+					form.other,
+					(other) => change(switchRecipient(form, other, profile)),
+				)}
+				{form.other && profile && (
+					<SavedRecipients
+						form={form}
+						profile={profile}
+						ru={ru}
+						onPick={change}
 					/>
-					<span
-						aria-hidden="true"
-						className="grid size-6.5 shrink-0 place-items-center rounded-[8px] border-2 border-border text-transparent peer-checked:border-accent peer-checked:bg-accent peer-checked:text-on-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus"
-					>
-						<Check size={16} strokeWidth={3.5} />
-					</span>
-					{ru ? "Заказ получит другой человек" : "Boshqa odam qabul qiladi"}
-				</label>
+				)}
 				{form.other && (
 					<>
 						{field(
@@ -225,6 +288,14 @@ export function Checkout({ basket, ru, go, store }: Props) {
 							? "Магазин сейчас не доставляет заказы. Забрать заказ нужно самостоятельно."
 							: "Do‘kon hozir yetkazib bermaydi. Buyurtmani o‘zingiz olib ketasiz."}
 					</p>
+				)}
+				{delivery && !form.other && profile && (
+					<SavedAddresses
+						form={form}
+						profile={profile}
+						ru={ru}
+						onPick={change}
+					/>
 				)}
 				{delivery && zones.length > 0 && (
 					<div
@@ -300,6 +371,23 @@ export function Checkout({ basket, ru, go, store }: Props) {
 					/>
 				</section>
 			)}
+			{canOrder && !loading && unsaved(form, delivery, profile) && (
+				<section className={panel + " gap-1"}>
+					{tick(
+						ru
+							? "Сохранить для следующего заказа"
+							: "Keyingi buyurtma uchun saqlash",
+						form.save,
+						(save) => change({ save }),
+					)}
+					<p className="m-0 text-sm text-muted">
+						{ru
+							? "Имя, телефон и адрес сохранятся только в этом магазине. Их можно удалить."
+							: "Ism, telefon va manzil faqat shu do‘konda saqlanadi. Ularni o‘chirish mumkin."}
+					</p>
+				</section>
+			)}
+			{canOrder && <Forget basket={basket} slug={slug} ru={ru} />}
 			<p className="m-0 px-1 text-[15px]/5.5 text-muted">
 				{canOrder
 					? ru
