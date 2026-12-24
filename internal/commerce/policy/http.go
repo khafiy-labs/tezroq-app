@@ -126,7 +126,7 @@ func (e editor) facts(ctx context.Context) ([]payment.Method, facts, error) {
 		return nil, facts{}, err
 	}
 	unpriced, err := q.LacksPrice(ctx, dbsql.LacksPriceParams{OrganizationID: e.org, StoreID: e.shop})
-	return methods, facts{delivers: settings.Delivers, point: settings.PickupAddress != "" && settings.PickupHours != "", unpriced: unpriced}, err
+	return methods, facts{delivers: DeliveryRatesAvailable(settings.DeliveryRates), point: settings.PickupAddress != "" && settings.PickupHours != "", unpriced: unpriced}, err
 }
 
 // An accepted order keeps its terms; only still-open, not expired offers

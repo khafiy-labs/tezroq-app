@@ -228,7 +228,7 @@ func (s Service) basket(r *http.Request, t pgx.Tx, user, route string, b basket)
 	}
 	settings, err := q.GetCheckoutStore(ctx, dbsql.GetCheckoutStoreParams{OrganizationID: org, ID: shop})
 	if err == nil {
-		err = json.Unmarshal(settings.DeliveryRates, &s.Rates)
+		s.Rates = decodeDeliveryRates(settings.DeliveryRates)
 	}
 	if err != nil {
 		return nil, err

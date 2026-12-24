@@ -92,10 +92,9 @@ var optionNames = map[string]string{
 // already has the tenant context of the store.
 func loadOffer(ctx context.Context, t pgx.Tx, scope Scope, settings dbsql.GetCheckoutStoreRow) (offer, error) {
 	o := offer{scope: scope, delivers: settings.Delivers, pickup: pickupPoint{settings.PickupAddress, settings.PickupHours}}
-	err := json.Unmarshal(settings.DeliveryRates, &o.rates)
-	if err != nil {
-		return o, err
-	}
+	o.rates = decodeDeliveryRates(settings.DeliveryRates)
+	o.delivers = o.rates.known
+	var err error
 	if o.policy, err = policy.Active(ctx, t, scope.OrganizationID, scope.StoreID); err != nil {
 		return o, err
 	}

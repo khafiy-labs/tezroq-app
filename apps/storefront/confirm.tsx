@@ -98,6 +98,12 @@ function changesOf(
 		sum(last.total_minor),
 		sum(next.total_minor),
 	);
+	add(
+		"delivery",
+		ru ? "Стоимость доставки" : "Yetkazish narxi",
+		sum(last.delivery_minor),
+		sum(next.delivery_minor),
+	);
 	const before = chosen(last, method);
 	const now =
 		next.payment_options.find((m) => m.option_id === before?.option_id) ??
@@ -646,15 +652,15 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 							? ru
 								? "Самовывоз"
 								: "Olib ketish"
-							: store
-								? fee
+							: fee === null
+								? ru
+									? "Стоимость не определена"
+									: "Narxi aniqlanmagan"
+								: fee > 0n
 									? money(fee, ru)
 									: ru
 										? "Бесплатно"
-										: "Bepul"
-								: ru
-									? "Стоимость не включена"
-									: "Narxi kiritilmagan"}
+										: "Bepul"}
 					</span>
 				</div>
 				<div
@@ -664,7 +670,13 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 				>
 					{ru ? "Итого" : "Jami"}
 					<span className={amount}>
-						{money(quote ? BigInt(quote.total_minor) : goods + fee, ru)}
+						{quote
+							? money(BigInt(quote.total_minor), ru)
+							: fee === null
+								? ru
+									? "Уточняется"
+									: "Aniqlanmoqda"
+								: money(goods + fee, ru)}
 					</span>
 				</div>
 			</section>

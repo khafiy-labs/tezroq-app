@@ -42,14 +42,20 @@ export const delivers = (form: Form, store?: Shop) =>
 		? !!wayOf(store, "delivery") && (form.delivery || !wayOf(store, "pickup"))
 		: form.delivery;
 /** Expected fee. The server gives the final one on the last step. */
-export function deliveryFee(form: Form, lines: Line[], store?: Shop) {
+export function deliveryFee(
+	form: Form,
+	lines: Line[],
+	store?: Shop,
+): bigint | null {
+	if (!delivers(form, store)) return 0n;
 	const rates = wayOf(store, "delivery");
-	if (!rates || !delivers(form, store)) return 0n;
+	if (!rates) return null;
+	const zone = rates.zones.find((z) => z.zone === form.zone);
+	const minor = rates.zones.length ? zone?.fee_minor : rates.price_minor;
+	if (minor == null) return null;
 	const free = BigInt(rates.free_from_minor);
 	if (free > 0n && total(lines) >= free) return 0n;
-	const zone = rates.zones.find((z) => z.zone === form.zone);
-	if (rates.zones.length) return BigInt(zone?.fee_minor ?? "0");
-	return BigInt(rates.price_minor ?? "0");
+	return BigInt(minor);
 }
 
 type TextKey = "name" | "phone" | "recipient" | "recipientPhone" | "address";
@@ -66,6 +72,7 @@ export function Checkout({ basket, slug, ru, go, store }: Props) {
 	const pickup = !store || !!wayOf(store, "pickup");
 	const delivered = !store || !!wayOf(store, "delivery");
 	const delivery = delivers(form, store);
+	const fee = deliveryFee(form, lines, store);
 	/** The store gives orders in no way now, so nothing can be confirmed. */
 	const closed = !!store && !pickup && !delivered;
 	const needName = store?.require_name ?? true;
@@ -461,7 +468,11 @@ export function Checkout({ basket, slug, ru, go, store }: Props) {
 					<span>
 						{ru ? "Продолжить" : "Davom etish"} ·{" "}
 						<span className={amount}>
-							{money(total(lines) + deliveryFee(form, lines, store), ru)}
+							{fee === null
+								? ru
+									? "Выберите зону доставки"
+									: "Hududni tanlang"
+								: money(total(lines) + fee, ru)}
 						</span>
 					</span>
 				</Action>

@@ -357,6 +357,23 @@ func checkSalesPolicy(t *testing.T, dsn string) {
 	absent(text, `"type":"cash"`)
 	revision, _ = quote(options(shop, "transfer", "delivery") + delivery)
 	refused("cash-delivery", options(shop, "cash", "delivery")+delivery, revision, "PAYMENT_METHOD_UNAVAILABLE")
+	// C04: a changed tariff must reprice the same basket before consent.
+	oldTariff := revision
+	exec(`UPDATE tezroq.stores SET delivery_rates='{"Flat":2500000}' WHERE id=$1`, shop)
+	refused("expired-delivery-tariff", options(shop, "transfer", "delivery")+delivery, oldTariff, "PRICE_CHANGED")
+	newTariff, _ := quote(options(shop, "transfer", "delivery")+delivery, `"total_minor":"47500000"`, `"due_minor":"47500000"`)
+	if newTariff == oldTariff {
+		t.Fatal("changed delivery tariff did not change pricing revision")
+	}
+	// Changing an address to a different priced zone is also a different price.
+	exec(`UPDATE tezroq.stores SET delivery_rates='{"Flat":0,"Zones":{"Samarqand":1500000,"Buxoro":3000000}}' WHERE id=$1`, shop)
+	sam := options(shop, "transfer", "delivery") + `,"delivery":{"address":"Samarqand 9","zone":"Samarqand"}`
+	bux := options(shop, "transfer", "delivery") + `,"delivery":{"address":"Buxoro 12","zone":"Buxoro"}`
+	samRev, _ := quote(sam, `"total_minor":"46500000"`)
+	refused("changed-delivery-zone", bux, samRev, "PRICE_CHANGED")
+	quote(bux, `"total_minor":"48000000"`, `"due_minor":"48000000"`)
+	expect(buyer, "POST", preview, "", order(options(shop, "transfer", "delivery")+`,"delivery":{"address":"Noma’lum","zone":"No zone"}`, ""), 422)
+	exec(`UPDATE tezroq.stores SET delivery_rates='{"Flat":1500000}' WHERE id=$1`, shop)
 	sent := place("delivered", options(shop, "transfer", "delivery")+delivery)
 	expect(buyer, "GET", "shop/shart/me/orders/"+sent, "", "", 200, `"delivery":true`, `"pickup_point":null`)
 	id = place("advance", options(shop, "transfer", "pickup"))
@@ -428,6 +445,23 @@ func checkSalesPolicy(t *testing.T, dsn string) {
 	if visible != 0 || trail != 7+3 {
 		t.Fatalf("another tenant sees %d versions, the audit log has %d entries", visible, trail)
 	}
+	// A01/B08: only delivery enabled, no pickup or GPS requirements.
+	deliveryOnly := `{"path":"direct","consultation":false,"pickup":false,"delivery":true,"payments":[{"method":"transfer","timing":"full","fulfillments":["delivery"]}]}`
+	expect(owner, "PUT", draft, "", terms(7, deliveryOnly), 200, `"issues":[]`)
+	expect(owner, "POST", activate, "", version(8), 200)
+	absent(expect(caller{}, "GET", "shop/shart", "", "", 200, `"type":"delivery"`), `"type":"pickup"`)
+	deliveryRev, _ := quote(options(shop, "transfer", "delivery")+delivery, `"total_minor":"46500000"`)
+	refused("forced-pickup", options(shop, "transfer", "pickup"), deliveryRev, "FULFILLMENT_UNAVAILABLE")
+	// Missing flat price or empty zones are not a free delivery promise.
+	for i, raw := range []string{`{"FreeFrom":10000000}`, `{"Flat":null}`, `{"Zones":{}}`} {
+		exec(`UPDATE tezroq.stores SET delivery_rates=$2::jsonb WHERE id=$1`, shop, raw)
+		expect(caller{}, "GET", "shop/shart", "", "", 200, `"fulfillment_options":[]`)
+		refused(fmt.Sprintf("unknown-tariff-%d", i), options(shop, "transfer", "delivery")+delivery, deliveryRev, "FULFILLMENT_UNAVAILABLE")
+	}
+	exec(`UPDATE tezroq.stores SET delivery_rates='{"Flat":0}' WHERE id=$1`, shop)
+	expect(caller{}, "GET", "shop/shart", "", "", 200, `"type":"delivery"`, `"price_minor":"0"`)
+	quote(options(shop, "transfer", "delivery")+delivery, `"total_minor":"45000000"`)
+
 }
 
 func TestSalesPolicyRollback(t *testing.T) {
