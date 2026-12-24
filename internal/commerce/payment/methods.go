@@ -82,7 +82,8 @@ func (s setting) issue() string {
 	case s.Method == Cash:
 		return ""
 	case s.Method == Click:
-		// No adapter can take a CLICK payment yet.
+		// ClickAdapter works only with a mock. The contract of the store and the
+		// test credentials of CLICK come first.
 		return "PROVIDER_UNAVAILABLE"
 	case s.Details == nil:
 		return "INCOMPLETE_DETAILS"

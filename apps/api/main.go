@@ -180,7 +180,7 @@ func routes(r chi.Router, svc *login.Service, stores store.Handler, bots *bot.Se
 	chat.Register(r, stores, chats)
 	quote.Register(r, stores)
 	inventory.Register(r, stores)
-	payment.Register(r, stores, api.sandbox)
+	payment.Register(r, stores, api.sandbox, api.payments...)
 	operator.Register(r, stores, api.admin, bots)
 }
 
@@ -203,6 +203,8 @@ type apiConfig struct {
 	providers                                        map[string]login.Provider
 	bucket                                           *integrations.Bucket
 	sandbox                                          payment.Sandbox
+	// payments are the sandbox connections of payment providers.
+	payments []payment.Connection
 	// chat turns on the buyer chats of the bots.
 	chat bool
 }
@@ -276,6 +278,13 @@ func loadAPI(ctx context.Context, c startup.Config) (apiConfig, error) {
 		}
 	} else {
 		log.Print("sandbox webhook disabled")
+	}
+	if raw := os.Getenv("CLICK_SANDBOX"); raw != "" {
+		click, err := payment.ParseClickSandbox(raw)
+		if c.Env == "production" || c.Env == "" || err != nil {
+			return a, errors.New("invalid or prohibited CLICK_SANDBOX")
+		}
+		a.payments = append(a.payments, click)
 	}
 	endpoint, name, key, secret := os.Getenv("MEDIA_ENDPOINT"), os.Getenv("MEDIA_BUCKET"), os.Getenv("MEDIA_ACCESS_KEY"), os.Getenv("MEDIA_SECRET_KEY")
 	if endpoint == "" && name == "" && key == "" && secret == "" {

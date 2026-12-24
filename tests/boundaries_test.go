@@ -61,7 +61,7 @@ var tableOwners = map[string]string{
 	"commerce/customer":    "customers customer_channels customer_orders addresses consents buyers",
 	"commerce/cart":        "carts orders order_items order_history",
 	"commerce/chat":        "buyer_chats chat_links",
-	"commerce/payment":     "payments refund_holds disbursements payment_methods payment_attempts receipt_reviews",
+	"commerce/payment":     "payments refund_holds disbursements payment_methods payment_attempts receipt_reviews provider_transactions",
 	"modules/quote":        "quotes quote_versions production_tasks",
 	"integrations/webhook": "telegram_updates",
 }
