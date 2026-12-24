@@ -79,3 +79,13 @@ func TestFits(t *testing.T) {
 		}
 	}
 }
+
+// The connection budget of the API has no place for a loop without work.
+func TestLoops(t *testing.T) {
+	if n := len((&Service{}).Loops()); n != 0 {
+		t.Errorf("%d loops without chats and storage", n)
+	}
+	if n := len((&Service{On: true}).Loops()); n != senders+1 {
+		t.Errorf("%d loops without storage", n)
+	}
+}

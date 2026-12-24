@@ -126,7 +126,7 @@ To turn the chats on, do these steps:
    Its webhook must allow `message`, `callback_query` and `my_chat_member`.
 
 To roll back, remove `BUYER_CHAT` and restart the API. Then the previous API can also run on the new schema.
-The queue then stops, but retention continues. The previous API does not know the messages.
+The queue then stops, but retention continues while the API has `MEDIA_*`. The previous API does not know the messages.
 Down of 065 refuses to run while messages or photos exist. Do not delete them for a rollback.
 Down of 063 deletes the links and the chats. The buyers must then open the bot again.
 

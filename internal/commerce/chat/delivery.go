@@ -91,7 +91,12 @@ func result(err error, attempt int) outcome {
 }
 
 // Loops returns the background work of the chats. Each runs until ctx ends.
+// Retention continues after the chats are turned off. An API without chats and
+// storage has no such work and must not hold a database connection for it.
 func (s *Service) Loops() []func(context.Context) {
+	if !s.Enabled() && !s.Photos() {
+		return nil
+	}
 	out := []func(context.Context){func(ctx context.Context) { repeat(ctx, "chat cleanup", time.Minute, s.Clean) }}
 	if !s.Enabled() {
 		return out
