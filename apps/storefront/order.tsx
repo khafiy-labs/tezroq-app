@@ -58,6 +58,8 @@ type Detail = Omit<Order, "created_at" | "payment"> & {
 	location?: { status: string } | null;
 	/** The point that the buyer confirmed. Null for a delivery or an older order. */
 	pickup_point?: PickupPoint | null;
+	current_hold_expires_at?: string | null;
+	hold_time_zone?: string;
 	comment?: string | null;
 	history: { status: string; at: string }[] | null;
 };
@@ -462,6 +464,22 @@ export function OrderStatus({
 								: hints[order.status]?.[ru ? 1 : 0]}
 					</p>
 				</div>
+				{order.status === "pending" && order.current_hold_expires_at && (
+					<p className="m-0 text-muted">
+						{ru ? "Резерв до: " : "Bron muddati: "}
+						{new Date(order.current_hold_expires_at).toLocaleString(
+							ru ? "ru-RU" : "uz-UZ",
+							{
+								timeZone: order.hold_time_zone || "Asia/Tashkent",
+								day: "2-digit",
+								month: "2-digit",
+								year: "numeric",
+								hour: "2-digit",
+								minute: "2-digit",
+							},
+						)}
+					</p>
+				)}
 				<Timeline order={order} ru={ru} />
 				<ChatLink slug={slug} order={order.order_id} ru={ru} />
 				{!transfer &&

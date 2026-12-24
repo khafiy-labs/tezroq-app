@@ -40,11 +40,12 @@ const maxRules = 20
 
 // Terms can be incomplete in a draft. An empty Path is not selected yet.
 type Terms struct {
-	Path         string `json:"path"`
-	Consultation bool   `json:"consultation"`
-	Pickup       bool   `json:"pickup"`
-	Delivery     bool   `json:"delivery"`
-	Payments     []Rule `json:"payments"`
+	Path         string     `json:"path"`
+	Consultation bool       `json:"consultation"`
+	Pickup       bool       `json:"pickup"`
+	Delivery     bool       `json:"delivery"`
+	Payments     []Rule     `json:"payments"`
+	Deadlines    *Deadlines `json:"deadlines,omitempty"`
 }
 
 // Rule is when a payment method takes money for these ways to receive an order.
@@ -96,6 +97,9 @@ func (p Policy) Offers(fulfillment string) bool {
 
 // invalid returns the path of the first value that no draft can have.
 func (t *Terms) invalid() string {
+	if t.Deadlines != nil && !t.Deadlines.Valid() {
+		return "terms.deadlines"
+	}
 	if t.Path != "" && t.Path != Direct && t.Path != Quote {
 		return "terms.path"
 	}

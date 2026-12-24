@@ -260,6 +260,18 @@ components:
         pickup: {type: boolean}
         delivery: {type: boolean, description: Needs delivery rates}
         payments: {type: array, maxItems: 20, items: {$ref: '#/components/schemas/Rule'}}
+        deadlines:
+          type: object
+          additionalProperties: false
+          description: Six positive durations in whole minutes. Omitted values use the previously saved policy or defaults.
+          required: [cash_hold_minutes, transfer_minutes, receipt_review_minutes, quote_minutes, individual_payment_minutes, pickup_minutes]
+          properties:
+            cash_hold_minutes: {type: integer, minimum: 1, maximum: 525600, default: 1440}
+            transfer_minutes: {type: integer, minimum: 1, maximum: 525600, default: 15}
+            receipt_review_minutes: {type: integer, minimum: 1, maximum: 525600, default: 1440}
+            quote_minutes: {type: integer, minimum: 1, maximum: 525600, default: 4320}
+            individual_payment_minutes: {type: integer, minimum: 1, maximum: 525600, default: 1440}
+            pickup_minutes: {type: integer, minimum: 1, maximum: 525600, default: 2880}
     Rule:
       type: object
       additionalProperties: false

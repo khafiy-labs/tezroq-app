@@ -133,6 +133,8 @@ GROUP BY o.status;
 -- name: GetOrderDetails :one
 SELECT (SELECT h.created_at FROM tezroq.order_history h WHERE (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id) AND h.version=1)::timestamptz AS created_at,
  (o.recipient_phone IS NOT NULL)::bool AS delivery,
+ o.hold_expires_at,
+ current_hold.expires_at AS current_hold_expires_at,hold_store.time_zone AS hold_time_zone,
  (SELECT json_agg(json_build_object('status',a.status,'at',a.created_at) ORDER BY a.version) FROM tezroq.order_history a
  WHERE (a.organization_id,a.store_id,a.order_id)=(o.organization_id,o.store_id,o.id) AND a.status IS DISTINCT FROM a.previous_status AND a.edit_key IS NULL)::json AS history,
  (SELECT coalesce(json_agg(json_build_object('method',p.method,'amount_minor',p.amount_minor::text,'at',p.created_at) ORDER BY p.created_at,p.id),'[]') FROM tezroq.payments p
@@ -145,6 +147,8 @@ SELECT (SELECT h.created_at FROM tezroq.order_history h WHERE (h.organization_id
  WHERE (i.organization_id,i.store_id,i.order_id)=(o.organization_id,o.store_id,o.id))::json AS lines,
  l.customer_id,c.display_name AS customer_name
 FROM tezroq.orders o
+JOIN tezroq.stores hold_store ON (hold_store.organization_id,hold_store.id)=(o.organization_id,o.store_id)
+LEFT JOIN tezroq.reservations current_hold ON (current_hold.organization_id,current_hold.store_id,current_hold.id)=(o.organization_id,o.store_id,o.reservation_id) AND current_hold.status='active' AND o.payment_method='cash'
 LEFT JOIN tezroq.customer_orders l ON (l.organization_id,l.store_id,l.order_id)=(o.organization_id,o.store_id,o.id)
 LEFT JOIN tezroq.customers c ON (c.organization_id,c.id)=(l.organization_id,l.customer_id)
 WHERE o.organization_id= @organization_id AND o.store_id= @store_id AND o.id= @id;
@@ -163,6 +167,7 @@ ORDER BY h.created_at DESC,o.id DESC LIMIT @page_size;
 -- name: GetBuyerOrder :one
 SELECT o.id::text AS order_id,o.status,o.currency,o.total::text AS total_minor,o.delivery_minor::text AS delivery_minor,
  o.required_advance::text AS advance_minor,(o.recipient_phone IS NOT NULL)::bool AS delivery,o.buyer_comment AS comment,o.pickup_point,o.hold_expires_at,
+ current_hold.expires_at AS current_hold_expires_at,hold_store.time_zone AS hold_time_zone,
  (SELECT a.address FROM tezroq.order_history a WHERE (a.organization_id,a.store_id,a.order_id)=(o.organization_id,o.store_id,o.id) ORDER BY a.version DESC LIMIT 1) AS address,
  (SELECT json_agg(json_build_object('status',a.status,'at',a.created_at) ORDER BY a.version) FROM tezroq.order_history a
  WHERE (a.organization_id,a.store_id,a.order_id)=(o.organization_id,o.store_id,o.id) AND a.status IS DISTINCT FROM a.previous_status AND a.edit_key IS NULL)::json AS history,
@@ -170,8 +175,22 @@ SELECT o.id::text AS order_id,o.status,o.currency,o.total::text AS total_minor,o
  'options',ARRAY(SELECT u.v FROM unnest(i.combination) WITH ORDINALITY u(v,n) WHERE u.n%2=0 ORDER BY u.n),
  'quantity',trim_scale(i.quantity)::text,'unit',i.unit,'total_minor',(i.gross-i.discount)::text) ORDER BY i.line_no)
  FROM tezroq.order_items i WHERE (i.organization_id,i.store_id,i.order_id)=(o.organization_id,o.store_id,o.id))::json AS lines
-FROM tezroq.orders o WHERE o.organization_id= @organization_id AND o.store_id= @store_id AND o.actor_id= @actor_id AND o.id::text= @id::text;
+FROM tezroq.orders o
+JOIN tezroq.stores hold_store ON (hold_store.organization_id,hold_store.id)=(o.organization_id,o.store_id)
+LEFT JOIN tezroq.reservations current_hold ON (current_hold.organization_id,current_hold.store_id,current_hold.id)=(o.organization_id,o.store_id,o.reservation_id) AND current_hold.status='active' AND o.payment_method='cash'
+WHERE o.organization_id= @organization_id AND o.store_id= @store_id AND o.actor_id= @actor_id AND o.id::text= @id::text;
 
 -- name: GetOrderLocation :one
 SELECT location FROM tezroq.order_history
 WHERE organization_id= @organization_id AND store_id= @store_id AND order_id= @order_id ORDER BY version DESC LIMIT 1;
+
+-- name: LockCurrentHold :one
+SELECT expires_at FROM tezroq.reservations WHERE organization_id= @organization_id AND store_id= @store_id AND id= @id AND status='active' FOR UPDATE;
+
+-- name: ExtendCurrentHold :execrows
+UPDATE tezroq.reservations SET expires_at= @deadline::timestamptz
+WHERE organization_id= @organization_id AND store_id= @store_id AND id= @id AND status='active'
+ AND expires_at< @deadline::timestamptz AND @deadline::timestamptz > clock_timestamp();
+
+-- name: ExpireOrderHold :one
+SELECT tezroq.expire_order_hold(@organization_id::uuid,@store_id::uuid,@hold::uuid)::bool;

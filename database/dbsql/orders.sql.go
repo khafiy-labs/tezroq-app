@@ -252,6 +252,49 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (strin
 	return id, err
 }
 
+const ExpireOrderHold = `-- name: ExpireOrderHold :one
+SELECT tezroq.expire_order_hold($1::uuid,$2::uuid,$3::uuid)::bool
+`
+
+type ExpireOrderHoldParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+	Hold           string `json:"hold"`
+}
+
+func (q *Queries) ExpireOrderHold(ctx context.Context, arg ExpireOrderHoldParams) (bool, error) {
+	row := q.db.QueryRow(ctx, ExpireOrderHold, arg.OrganizationID, arg.StoreID, arg.Hold)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const ExtendCurrentHold = `-- name: ExtendCurrentHold :execrows
+UPDATE tezroq.reservations SET expires_at= $1::timestamptz
+WHERE organization_id= $2 AND store_id= $3 AND id= $4 AND status='active'
+ AND expires_at< $1::timestamptz AND $1::timestamptz > clock_timestamp()
+`
+
+type ExtendCurrentHoldParams struct {
+	Deadline       time.Time `json:"deadline"`
+	OrganizationID string    `json:"organization_id"`
+	StoreID        string    `json:"store_id"`
+	ID             string    `json:"id"`
+}
+
+func (q *Queries) ExtendCurrentHold(ctx context.Context, arg ExtendCurrentHoldParams) (int64, error) {
+	result, err := q.db.Exec(ctx, ExtendCurrentHold,
+		arg.Deadline,
+		arg.OrganizationID,
+		arg.StoreID,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const FlagStockReview = `-- name: FlagStockReview :execrows
 UPDATE tezroq.orders o SET stock_review_at=clock_timestamp() FROM tezroq.reservations r
 WHERE o.organization_id= $1 AND o.store_id= $2 AND o.id= $3 AND o.stock_review_at IS NULL
@@ -276,6 +319,7 @@ func (q *Queries) FlagStockReview(ctx context.Context, arg FlagStockReviewParams
 const GetBuyerOrder = `-- name: GetBuyerOrder :one
 SELECT o.id::text AS order_id,o.status,o.currency,o.total::text AS total_minor,o.delivery_minor::text AS delivery_minor,
  o.required_advance::text AS advance_minor,(o.recipient_phone IS NOT NULL)::bool AS delivery,o.buyer_comment AS comment,o.pickup_point,o.hold_expires_at,
+ current_hold.expires_at AS current_hold_expires_at,hold_store.time_zone AS hold_time_zone,
  (SELECT a.address FROM tezroq.order_history a WHERE (a.organization_id,a.store_id,a.order_id)=(o.organization_id,o.store_id,o.id) ORDER BY a.version DESC LIMIT 1) AS address,
  (SELECT json_agg(json_build_object('status',a.status,'at',a.created_at) ORDER BY a.version) FROM tezroq.order_history a
  WHERE (a.organization_id,a.store_id,a.order_id)=(o.organization_id,o.store_id,o.id) AND a.status IS DISTINCT FROM a.previous_status AND a.edit_key IS NULL)::json AS history,
@@ -283,7 +327,10 @@ SELECT o.id::text AS order_id,o.status,o.currency,o.total::text AS total_minor,o
  'options',ARRAY(SELECT u.v FROM unnest(i.combination) WITH ORDINALITY u(v,n) WHERE u.n%2=0 ORDER BY u.n),
  'quantity',trim_scale(i.quantity)::text,'unit',i.unit,'total_minor',(i.gross-i.discount)::text) ORDER BY i.line_no)
  FROM tezroq.order_items i WHERE (i.organization_id,i.store_id,i.order_id)=(o.organization_id,o.store_id,o.id))::json AS lines
-FROM tezroq.orders o WHERE o.organization_id= $1 AND o.store_id= $2 AND o.actor_id= $3 AND o.id::text= $4::text
+FROM tezroq.orders o
+JOIN tezroq.stores hold_store ON (hold_store.organization_id,hold_store.id)=(o.organization_id,o.store_id)
+LEFT JOIN tezroq.reservations current_hold ON (current_hold.organization_id,current_hold.store_id,current_hold.id)=(o.organization_id,o.store_id,o.reservation_id) AND current_hold.status='active' AND o.payment_method='cash'
+WHERE o.organization_id= $1 AND o.store_id= $2 AND o.actor_id= $3 AND o.id::text= $4::text
 `
 
 type GetBuyerOrderParams struct {
@@ -294,19 +341,21 @@ type GetBuyerOrderParams struct {
 }
 
 type GetBuyerOrderRow struct {
-	OrderID       string          `json:"order_id"`
-	Status        string          `json:"status"`
-	Currency      string          `json:"currency"`
-	TotalMinor    string          `json:"total_minor"`
-	DeliveryMinor string          `json:"delivery_minor"`
-	AdvanceMinor  string          `json:"advance_minor"`
-	Delivery      bool            `json:"delivery"`
-	Comment       *string         `json:"comment"`
-	PickupPoint   json.RawMessage `json:"pickup_point"`
-	HoldExpiresAt *time.Time      `json:"hold_expires_at"`
-	Address       *string         `json:"address"`
-	History       json.RawMessage `json:"history"`
-	Lines         json.RawMessage `json:"lines"`
+	OrderID              string          `json:"order_id"`
+	Status               string          `json:"status"`
+	Currency             string          `json:"currency"`
+	TotalMinor           string          `json:"total_minor"`
+	DeliveryMinor        string          `json:"delivery_minor"`
+	AdvanceMinor         string          `json:"advance_minor"`
+	Delivery             bool            `json:"delivery"`
+	Comment              *string         `json:"comment"`
+	PickupPoint          json.RawMessage `json:"pickup_point"`
+	HoldExpiresAt        *time.Time      `json:"hold_expires_at"`
+	CurrentHoldExpiresAt *time.Time      `json:"current_hold_expires_at"`
+	HoldTimeZone         string          `json:"hold_time_zone"`
+	Address              *string         `json:"address"`
+	History              json.RawMessage `json:"history"`
+	Lines                json.RawMessage `json:"lines"`
 }
 
 func (q *Queries) GetBuyerOrder(ctx context.Context, arg GetBuyerOrderParams) (GetBuyerOrderRow, error) {
@@ -328,6 +377,8 @@ func (q *Queries) GetBuyerOrder(ctx context.Context, arg GetBuyerOrderParams) (G
 		&i.Comment,
 		&i.PickupPoint,
 		&i.HoldExpiresAt,
+		&i.CurrentHoldExpiresAt,
+		&i.HoldTimeZone,
 		&i.Address,
 		&i.History,
 		&i.Lines,
@@ -482,6 +533,8 @@ func (q *Queries) GetOrderBranch(ctx context.Context, arg GetOrderBranchParams) 
 const GetOrderDetails = `-- name: GetOrderDetails :one
 SELECT (SELECT h.created_at FROM tezroq.order_history h WHERE (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id) AND h.version=1)::timestamptz AS created_at,
  (o.recipient_phone IS NOT NULL)::bool AS delivery,
+ o.hold_expires_at,
+ current_hold.expires_at AS current_hold_expires_at,hold_store.time_zone AS hold_time_zone,
  (SELECT json_agg(json_build_object('status',a.status,'at',a.created_at) ORDER BY a.version) FROM tezroq.order_history a
  WHERE (a.organization_id,a.store_id,a.order_id)=(o.organization_id,o.store_id,o.id) AND a.status IS DISTINCT FROM a.previous_status AND a.edit_key IS NULL)::json AS history,
  (SELECT coalesce(json_agg(json_build_object('method',p.method,'amount_minor',p.amount_minor::text,'at',p.created_at) ORDER BY p.created_at,p.id),'[]') FROM tezroq.payments p
@@ -494,6 +547,8 @@ SELECT (SELECT h.created_at FROM tezroq.order_history h WHERE (h.organization_id
  WHERE (i.organization_id,i.store_id,i.order_id)=(o.organization_id,o.store_id,o.id))::json AS lines,
  l.customer_id,c.display_name AS customer_name
 FROM tezroq.orders o
+JOIN tezroq.stores hold_store ON (hold_store.organization_id,hold_store.id)=(o.organization_id,o.store_id)
+LEFT JOIN tezroq.reservations current_hold ON (current_hold.organization_id,current_hold.store_id,current_hold.id)=(o.organization_id,o.store_id,o.reservation_id) AND current_hold.status='active' AND o.payment_method='cash'
 LEFT JOIN tezroq.customer_orders l ON (l.organization_id,l.store_id,l.order_id)=(o.organization_id,o.store_id,o.id)
 LEFT JOIN tezroq.customers c ON (c.organization_id,c.id)=(l.organization_id,l.customer_id)
 WHERE o.organization_id= $1 AND o.store_id= $2 AND o.id= $3
@@ -506,13 +561,16 @@ type GetOrderDetailsParams struct {
 }
 
 type GetOrderDetailsRow struct {
-	CreatedAt    time.Time       `json:"created_at"`
-	Delivery     bool            `json:"delivery"`
-	History      json.RawMessage `json:"history"`
-	Receipts     json.RawMessage `json:"receipts"`
-	Lines        json.RawMessage `json:"lines"`
-	CustomerID   *string         `json:"customer_id"`
-	CustomerName *string         `json:"customer_name"`
+	CreatedAt            time.Time       `json:"created_at"`
+	Delivery             bool            `json:"delivery"`
+	HoldExpiresAt        *time.Time      `json:"hold_expires_at"`
+	CurrentHoldExpiresAt *time.Time      `json:"current_hold_expires_at"`
+	HoldTimeZone         string          `json:"hold_time_zone"`
+	History              json.RawMessage `json:"history"`
+	Receipts             json.RawMessage `json:"receipts"`
+	Lines                json.RawMessage `json:"lines"`
+	CustomerID           *string         `json:"customer_id"`
+	CustomerName         *string         `json:"customer_name"`
 }
 
 func (q *Queries) GetOrderDetails(ctx context.Context, arg GetOrderDetailsParams) (GetOrderDetailsRow, error) {
@@ -521,6 +579,9 @@ func (q *Queries) GetOrderDetails(ctx context.Context, arg GetOrderDetailsParams
 	err := row.Scan(
 		&i.CreatedAt,
 		&i.Delivery,
+		&i.HoldExpiresAt,
+		&i.CurrentHoldExpiresAt,
+		&i.HoldTimeZone,
 		&i.History,
 		&i.Receipts,
 		&i.Lines,
@@ -746,6 +807,23 @@ func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]ListO
 		return nil, err
 	}
 	return items, nil
+}
+
+const LockCurrentHold = `-- name: LockCurrentHold :one
+SELECT expires_at FROM tezroq.reservations WHERE organization_id= $1 AND store_id= $2 AND id= $3 AND status='active' FOR UPDATE
+`
+
+type LockCurrentHoldParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+	ID             string `json:"id"`
+}
+
+func (q *Queries) LockCurrentHold(ctx context.Context, arg LockCurrentHoldParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, LockCurrentHold, arg.OrganizationID, arg.StoreID, arg.ID)
+	var expires_at time.Time
+	err := row.Scan(&expires_at)
+	return expires_at, err
 }
 
 const LockOrder = `-- name: LockOrder :one

@@ -525,3 +525,47 @@ for (const width of [360, 390, 1440])
 		await expect(page.getByText("Holatlar tarixi")).toBeVisible();
 		await page.screenshot({ path: info.outputPath("order.png") });
 	});
+
+test("pending cash hold shows a deadline and an audited extension form", async ({
+	page,
+}) => {
+	await open(page, "/orders", 390);
+	let deadline = "2026-12-25T08:00:00Z";
+	let payload: Record<string, unknown> | undefined;
+	let key: string | undefined;
+	await page.route("**/orders/" + id(1), (route) =>
+		route.fulfill({
+			json: {
+				...(answers["/orders/" + id(1)](new URLSearchParams()) as Record<
+					string,
+					unknown
+				>),
+				current_hold_expires_at: deadline,
+				hold_time_zone: "Asia/Tashkent",
+				version: payload ? 2 : 1,
+			},
+		}),
+	);
+	await page.route("**/orders/" + id(1) + "/deadline", (route) => {
+		payload = route.request().postDataJSON();
+		key = route.request().headers()["idempotency-key"];
+		deadline = String(payload?.deadline);
+		return route.fulfill({ json: { order_id: id(1) } });
+	});
+	await page.getByRole("button", { name: "#00000001", exact: true }).click();
+	const drawer = page.getByRole("dialog");
+	await expect(drawer.getByText("Bron muddati", { exact: true })).toBeVisible();
+	await drawer.getByRole("button", { name: "Uzaytirish", exact: true }).click();
+	await drawer.getByLabel("Qo‘shimcha soat").fill("2");
+	await drawer.getByLabel("Sabab", { exact: true }).fill("Mijoz so‘radi");
+	await drawer.getByRole("button", { name: "Saqlash", exact: true }).click();
+	await expect(
+		drawer.getByRole("button", { name: "Uzaytirish", exact: true }),
+	).toBeVisible();
+	expect(payload).toMatchObject({
+		expected_version: 1,
+		deadline: "2026-12-25T10:00:00.000Z",
+		reason: "Mijoz so‘radi",
+	});
+	expect(key).toBeTruthy();
+});

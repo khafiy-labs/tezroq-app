@@ -68,8 +68,7 @@ first entry of `order_history` is the audit: the buyer, the time and the reason
 - The same `Idempotency-Key` with the same body returns the first order, also in
   a closed store. Another body gets 409 `IDEMPOTENCY_KEY_REUSED`.
 - `orders.hold_expires_at` is a copy of the deadline at the confirmation. The API
-  cannot update it, and the buyer reads it in the own order. The deadline is still
-  15 minutes for each method. KHA-146 makes it a setting.
+  cannot update it, and the buyer reads it in the own order. The current cash deadline is configured in the active sales-policy version (default 24 hours). Other durations are stored with the same version: transfer 15 minutes, receipt review 24 hours, quote 72 hours, individual prepayment 24 hours, pickup 48 hours. The selected checkout stores that version and all durations in its payment agreement.
 
 After a refusal the Mini App reads the terms again. It shows the old and the new
 total, prepayment, method, details and pickup point, and it sends the order only
@@ -260,6 +259,13 @@ Go back to the previous images and keep the migration. The previous API ignores
 `orders.pickup_point`, so its new orders have no copy, and it does not refuse an
 order after a change of the pickup point. A cart that is open during a release or
 a rollback gets `SALES_TERMS_CHANGED` once. Down of 080 deletes the copies.
+
+### Cash reservation deadlines (KHA-146)
+
+- A new cash order keeps the policy version, its six configured minutes and its original expiry. A seller with order.update in its branch may extend an active pending cash hold through PATCH /stores/{store_id}/orders/{id}/deadline with an expected revision, a later ISO timestamp, reason and idempotency key. The active deadline changes; the original does not. The same transaction appends an audit revision containing old/new UTC timestamps.
+- The worker locks the order and current hold, rechecks expiry, status, actual receipts, proof attempts and provider transactions, and cancels only an unprotected pending cash order. Cancellation, history, inventory release and ledger all roll back together. The next run cannot release it twice. A confirmed or protected order keeps its inventory.
+- Buyer/seller see the current cash deadline in the store time zone. Legacy standalone holds retain their behavior. Noncash order cancellation and proof reconciliation follow KHA-151–153; quote/prepayment and pickup timing follow KHA-155–158. Until those tickets are integrated, new noncash holds are conservatively protected rather than released by this cash worker.
+- Migration 082 introduces a narrowly scoped worker function and API expiry column grant. Retaining 082 with an old worker does not enforce the new cancellation/protection logic: production rollback must honor a proven entry/worker maintenance gate, or forward-fix. Never use Down against live active orders.
 
 ### Rollback of migration 081
 

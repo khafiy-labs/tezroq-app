@@ -370,6 +370,10 @@ func Shortages(ctx context.Context, tx pgx.Tx, org, shop, warehouse string, vari
 func (o *OrderStock) Branch() string { return o.branch }
 
 func (o *OrderStock) Reserve(ctx context.Context, lines []ReservationLine, slot *SlotRequest) (string, error) {
+	return o.ReserveWithTTL(ctx, lines, slot, 15*time.Minute)
+}
+
+func (o *OrderStock) ReserveWithTTL(ctx context.Context, lines []ReservationLine, slot *SlotRequest, ttl time.Duration) (string, error) {
 	if o.tx == nil {
 		return "", ErrDenied
 	}
@@ -381,7 +385,7 @@ func (o *OrderStock) Reserve(ctx context.Context, lines []ReservationLine, slot 
 		slot = &SlotRequest{ID: key.String(), Units: slot.Units}
 	}
 	var id string
-	err := reserveWithTTL(ctx, o.tx, o.actor, o.org, o.shop, lines, 15*time.Minute, access.OrderCreate, &id, slot, o)
+	err := reserveWithTTL(ctx, o.tx, o.actor, o.org, o.shop, lines, ttl, access.OrderCreate, &id, slot, o)
 	return id, err
 }
 

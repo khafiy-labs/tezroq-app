@@ -3,6 +3,7 @@ package inventory
 import (
 	"context"
 	"fmt"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 	"time"
@@ -55,7 +56,8 @@ func expire(ctx context.Context, tx pgx.Tx, org, shop, id string) error {
 	if err := tenant.Scope(ctx, tx, org, shop); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "SELECT tezroq.lock_reservation_order($1,$2,$3)", org, shop, id); err != nil {
+	allowed, err := dbsql.New(tx).ExpireOrderHold(ctx, dbsql.ExpireOrderHoldParams{OrganizationID: org, StoreID: shop, Hold: id})
+	if err != nil || !allowed {
 		return err
 	}
 	// The conditional transition serializes competing workers and rolls back with the ledger.

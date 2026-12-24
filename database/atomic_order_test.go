@@ -19,9 +19,11 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/catalog"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/policy"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
 
 // checkAtomicOrder covers A08, A23 and D04 of docs/product.md: the hold and the
@@ -134,6 +136,7 @@ func checkAtomicOrder(t *testing.T, dsn string) {
 	service := login.Service{DB: pool, Origin: origin, Buyer: func(raw string, now time.Time) (login.Account, []byte) { return integrations.Telegram(token, raw, now) }}
 	service.Register(router)
 	cart.Register(router, store.Handler{DB: pool, Origin: origin})
+	policy.Register(router, store.Handler{DB: pool, Origin: origin}, false)
 	type caller struct{ cookie, telegram string }
 	call := func(c caller, method, path, key, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "/api/v1/"+path, strings.NewReader(body))
@@ -316,7 +319,7 @@ func checkAtomicOrder(t *testing.T, dsn string) {
 		// the event exist together, and the deadline is a copy of the hold.
 		var whole bool
 		must(admin.QueryRow(ctx, `SELECT o.status='pending' AND o.total=20000000 AND o.branch_id=$2 AND o.payment_method='cash' AND o.hold_expires_at=r.expires_at AND r.status='active'
- AND r.expires_at BETWEEN now()+interval '14 minutes' AND now()+interval '15 minutes'
+ AND r.expires_at BETWEEN now()+interval '23 hours 59 minutes' AND now()+interval '24 hours'
  AND (SELECT count(*)=1 AND bool_and(i.variant_id=$4 AND i.quantity=1 AND i.unit_price=20000000 AND i.name='Atlas') FROM tezroq.order_items i WHERE i.order_id=o.id)
  AND (SELECT count(*)=1 AND bool_and(m.warehouse_id=$3 AND m.variant_id=$4 AND m.reserved_delta=1 AND m.hand_delta=0) FROM tezroq.reservation_items i
  JOIN tezroq.stock_movements m ON (m.organization_id,m.store_id,m.id)=(i.organization_id,i.store_id,i.movement_id) WHERE i.reservation_id=r.id)
@@ -435,7 +438,14 @@ func checkAtomicOrder(t *testing.T, dsn string) {
 	exec(`UPDATE tezroq.reservations SET expires_at=expires_at+interval '1 day' WHERE store_id=$1`, shop)
 	expect(caller{}, "GET", "shop/atom", "", "", 200, "Yunusobod 7")
 	for i, now := range views() {
-		if now != old[i] {
+		var n, prev map[string]any
+		must(json.Unmarshal([]byte(now), &n))
+		must(json.Unmarshal([]byte(old[i]), &prev))
+		delete(n, "current_hold_expires_at")
+		delete(prev, "current_hold_expires_at")
+		a, _ := json.Marshal(n)
+		b, _ := json.Marshal(prev)
+		if string(a) != string(b) {
 			t.Fatalf("the order changed with the store:\n%s\n%s", old[i], now)
 		}
 	}
@@ -457,5 +467,84 @@ func checkAtomicOrder(t *testing.T, dsn string) {
 		same("a store that is "+state, before)
 	}
 	exec(`INSERT INTO tezroq.sales_states(organization_id,store_id,version,state,actor_id) VALUES ($1,$2,3,'live',$3)`, org, shop, owner)
-	expect(guest, "POST", "shop/atom"+checkout, "closed", ready, 201)
+	first := placed(expect(guest, "POST", "shop/atom"+checkout, "closed", ready, 201))
+	// D05/D11: new policy changes new orders, original snapshots remain unchanged.
+	deadline := func(id string) (original, current time.Time) {
+		must(admin.QueryRow(ctx, `SELECT o.hold_expires_at,r.expires_at FROM tezroq.orders o JOIN tezroq.reservations r ON (r.organization_id,r.store_id,r.id)=(o.organization_id,o.store_id,o.reservation_id) WHERE o.id=$1`, id).Scan(&original, &current))
+		return
+	}
+	oldDeadline, _ := deadline(first)
+	policyBody := `{"expected_version":1,"terms":{"path":"direct","consultation":false,"pickup":true,"delivery":false,"payments":[{"method":"cash","timing":"receipt","fulfillments":["pickup"]}],"deadlines":{"cash_hold_minutes":60,"transfer_minutes":15,"receipt_review_minutes":1440,"quote_minutes":4320,"individual_payment_minutes":1440,"pickup_minutes":2880}}}`
+	expect(seller, "PUT", seat+"/sales-policy/draft", "", strings.Replace(policyBody, `"cash_hold_minutes":60`, `"cash_hold_minutes":0`, 1), 422)
+	expect(seller, "PUT", seat+"/sales-policy/draft", "", policyBody, 200, `"cash_hold_minutes":60`)
+	expect(seller, "POST", seat+"/sales-policy/activate", "", `{"expected_version":2}`, 200, `"cash_hold_minutes":60`)
+	orderFor := func(key string) string {
+		return placed(expect(guest, "POST", "shop/atom"+checkout, key, quote(guest, "atom", shop, "", "kamar 1"), 201))
+	}
+	confirmed, extended := orderFor("confirm-deadline"), orderFor("extend-deadline")
+	paid, reviewing := orderFor("paid-deadline"), orderFor("review-deadline")
+	if orig, _ := deadline(confirmed); orig.Before(time.Now().Add(59*time.Minute)) || orig.After(time.Now().Add(61*time.Minute)) {
+		t.Fatalf("new duration %v", orig)
+	}
+	if orig, _ := deadline(first); !orig.Equal(oldDeadline) {
+		t.Fatal("old deadline changed")
+	}
+	expect(seller, "POST", seat+"/orders/"+confirmed+"/transitions", "confirm-deadline", `{"expected_version":1,"status":"confirmed","reason":"accepted"}`, 200)
+	original, _ := deadline(extended)
+	later := time.Now().UTC().Add(3 * time.Hour).Truncate(time.Microsecond)
+	patch := fmt.Sprintf(`{"expected_version":1,"deadline":%q,"reason":"buyer requested more time"}`, later.Format(time.RFC3339Nano))
+	expect(seller, "PATCH", seat+"/orders/"+extended+"/deadline", "extend-deadline", patch, 200)
+	expect(seller, "PATCH", seat+"/orders/"+extended+"/deadline", "extend-deadline", patch, 200)
+	expect(caller{cookie: "atom-ikki"}, "PATCH", seat+"/orders/"+extended+"/deadline", "other", patch, 404)
+	if orig, current := deadline(extended); !orig.Equal(original) || !current.Equal(later) {
+		t.Fatalf("extension: %v %v", orig, current)
+	}
+	if n := number(`SELECT count(*) FROM tezroq.order_history WHERE order_id=$1 AND reason LIKE 'hold_deadline_extended:%' AND internal_note IS NOT NULL`, extended); n != 1 {
+		t.Fatal("missing extension audit")
+	}
+	// Synthetic receipt and open review protect pending cash holds even after expiry.
+	exec(`INSERT INTO tezroq.payments(organization_id,store_id,order_id,actor_id,method,source,request_key,currency,amount_minor) VALUES($1,$2,$3,$4,'cash','deadline-test','deadline-test','UZS',100)`, org, shop, paid, owner)
+	var proof string
+	must(admin.QueryRow(ctx, `INSERT INTO tezroq.media(organization_id,store_id,owner_id,mime,expires_at) VALUES($1,$2,$3,'image/png',now()+interval '1 hour') RETURNING id`, org, shop, owner).Scan(&proof))
+	exec(`INSERT INTO tezroq.payment_attempts(organization_id,store_id,order_id,actor_id,request_key,method,currency,amount_minor,status,receipt_id,receipt_hash,submitted_at) VALUES($1,$2,$3,$4,'review-deadline','transfer','UZS',100,'pending_review',$5,decode(repeat('ab',32),'hex'),now())`, org, shop, reviewing, owner, proof)
+	exec(`UPDATE tezroq.reservations SET expires_at=now()-interval '1 second' WHERE id IN (SELECT reservation_id FROM tezroq.orders WHERE id IN ($1,$2,$3,$4))`, first, confirmed, paid, reviewing)
+	wu := *u
+	wu.User = url.User(Worker)
+	wp, err := Open(ctx, wu.String(), Worker, "1", 5*time.Second)
+	must(err)
+	defer wp.Close()
+	var stale string
+	must(admin.QueryRow(ctx, `SELECT reservation_id::text FROM tezroq.orders WHERE id=$1`, extended).Scan(&stale))
+	must(WithinTx(ctx, wp, func(tx pgx.Tx) error {
+		if err := tenant.Scope(ctx, tx, org, shop); err != nil {
+			return err
+		}
+		var allowed bool
+		if err := tx.QueryRow(ctx, `SELECT tezroq.expire_order_hold($1,$2,$3)`, org, shop, stale).Scan(&allowed); err != nil {
+			return err
+		}
+		if allowed {
+			return fmt.Errorf("stale timer released an extended hold")
+		}
+		return nil
+	}))
+	sweeps := make(chan error, 2)
+	for range 2 {
+		go func() { sweeps <- inventory.Sweep(ctx, wp) }()
+	}
+	must(<-sweeps)
+	must(<-sweeps)
+	for id, want := range map[string]string{first: "cancelled/released", confirmed: "confirmed/confirmed", extended: "pending/active", paid: "pending/active", reviewing: "pending/active"} {
+		var got string
+		must(admin.QueryRow(ctx, `SELECT o.status||'/'||r.status FROM tezroq.orders o JOIN tezroq.reservations r ON (r.organization_id,r.store_id,r.id)=(o.organization_id,o.store_id,o.reservation_id) WHERE o.id=$1`, id).Scan(&got))
+		if got != want {
+			t.Fatalf("expiry %s: %s want %s", id, got, want)
+		}
+	}
+	if n := number(`SELECT count(*) FROM tezroq.stock_movements m JOIN tezroq.reservation_items ri ON m.request_key='expiry/'||ri.movement_id::text JOIN tezroq.orders o ON (o.organization_id,o.store_id,o.reservation_id)=(ri.organization_id,ri.store_id,ri.reservation_id) WHERE o.id=$1 AND m.organization_id=o.organization_id AND m.store_id=o.store_id AND m.kind='release'`, first); n != 1 {
+		t.Fatal("cash hold released more than once or not released")
+	}
+	if n := number(`SELECT count(*) FROM tezroq.order_history WHERE order_id=$1 AND reason='system_cash_hold_expired'`, first); n != 1 {
+		t.Fatal("cash cancellation was not exactly once")
+	}
 }

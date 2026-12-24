@@ -161,6 +161,10 @@ func Start(ctx context.Context, tx pgx.Tx, org, shop, user string, t Terms) erro
 	if err != nil || latest.Version > 0 {
 		return err
 	}
+	if t.Deadlines == nil {
+		d := DefaultDeadlines()
+		t.Deadlines = &d
+	}
 	if t.Payments == nil {
 		t.Payments = []Rule{}
 	}
@@ -187,6 +191,10 @@ func (e editor) save(ctx context.Context, expected int64, t Terms) (any, error) 
 	_, latest, err := load(ctx, e.tx, e.org, e.shop)
 	if err != nil {
 		return nil, err
+	}
+	if t.Deadlines == nil {
+		d := latest.Terms.EffectiveDeadlines()
+		t.Deadlines = &d
 	}
 	if latest.Version != expected {
 		return nil, e.stale()

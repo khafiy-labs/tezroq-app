@@ -113,6 +113,27 @@ paths:
       responses:
         '200': {description: 'Address updated'}
         default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/orders/{id}/deadline:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    patch:
+      summary: Extend pending cash hold with order.update permission and audited reason
+      parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expected_version, deadline, reason]
+              properties:
+                expected_version: {type: integer, minimum: 1}
+                deadline: {type: string, format: date-time}
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200': {description: 'Current reservation extended; original hold snapshot unchanged'}
+        default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/orders/{id}/transitions:
     parameters:
       - {name: store_id, in: path, required: true, schema: {type: string}}

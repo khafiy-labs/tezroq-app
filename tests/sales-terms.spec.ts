@@ -387,3 +387,32 @@ test("a new product starts with the variants that the owner asked for", async ({
 	await expect(page).toHaveURL(`${origin}/products`);
 	await expect(page.getByRole("alertdialog")).toHaveCount(0);
 });
+
+test("six deadlines are saved as one policy version", async ({ page }) => {
+	await page.setViewportSize({ width: 360, height: 840 });
+	const state = await open(page, { active: pickupCash, point });
+	const cash = page.getByRole("spinbutton", { name: "Naqd bron", exact: true });
+	await expect(cash).toHaveValue("1440");
+	await expect(
+		page.getByRole("spinbutton", { name: "Bank o‘tkazmasi", exact: true }),
+	).toHaveValue("15");
+	await cash.fill("0");
+	await save(page).click();
+	await expect(page.getByText("1 dan 525600 daqiqagacha")).toBeVisible();
+	expect(state.calls).toEqual([]);
+	await cash.fill("120");
+	await save(page).click();
+	await expect(page.getByText("Saqlandi", { exact: true })).toBeVisible();
+	expect(state.active?.terms).toMatchObject({
+		deadlines: {
+			cash_hold_minutes: 120,
+			transfer_minutes: 15,
+			receipt_review_minutes: 1440,
+			quote_minutes: 4320,
+			individual_payment_minutes: 1440,
+			pickup_minutes: 2880,
+		},
+	});
+	await expect(cash).toHaveValue("120");
+	expect(await overflow(page)).toBe(0);
+});

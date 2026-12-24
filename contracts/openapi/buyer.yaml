@@ -179,6 +179,11 @@ paths:
                     description: >
                       Deadline of the stock hold at the confirmation. A later change of the store or of the hold does not change it.
                       Null for an older order
+                  current_hold_expires_at:
+                    type: [string, 'null']
+                    format: date-time
+                    description: Current active cash hold; may be extended by the seller. Null when not active
+                  hold_time_zone: {type: string, description: Store IANA time zone for displaying the deadline}
                   comment: {type: [string, 'null']}
                   history:
                     type: array

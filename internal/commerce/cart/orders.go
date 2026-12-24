@@ -128,6 +128,7 @@ func (s Service) orderDetails(ctx context.Context, t pgx.Tx, m access.Member, id
 		return err
 	}
 	item["created_at"], item["delivery"], item["history"], item["receipts"], item["lines"] = more.CreatedAt, more.Delivery, more.History, more.Receipts, lines
+	item["hold_expires_at"], item["current_hold_expires_at"], item["hold_time_zone"] = more.HoldExpiresAt, more.CurrentHoldExpiresAt, more.HoldTimeZone
 	if m.Allows(access.CustomerRead) {
 		item["customer_id"], item["customer_name"] = more.CustomerID, more.CustomerName
 	}
