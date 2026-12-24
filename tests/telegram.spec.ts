@@ -134,9 +134,9 @@ test("a browser shows only the way to Telegram", async ({ page }) => {
 		);
 		await expect(page.getByRole("navigation")).toBeHidden();
 	}
-	await page.getByRole("button", { name: "Til" }).click();
-	await page.getByRole("button", { name: "Русский" }).click();
-	await page.keyboard.press("Escape");
+	await expect(page.locator("header, aside, footer, nav")).toHaveCount(0);
+	await page.evaluate(() => sessionStorage.setItem("tezroq:lang", "ru"));
+	await page.reload();
 	await expect(page.getByRole("dialog")).toHaveCount(0);
 	await expect(page.getByRole("heading")).toHaveText(
 		"404 · Страница не найдена",
