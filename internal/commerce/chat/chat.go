@@ -148,7 +148,7 @@ func issue(ctx context.Context, tx pgx.Tx, org, shop, telegram string, bot int64
 // owns reports whether the account placed this order in the store.
 func owns(ctx context.Context, tx pgx.Tx, org, shop, telegram, order string) (bool, error) {
 	var ok bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM tezroq.orders o JOIN tezroq.buyers b ON (b.organization_id,b.user_id)=(o.organization_id,o.actor_id)
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM tezroq.orders o JOIN tezroq.buyers b ON (b.organization_id,b.store_id,b.user_id)=(o.organization_id,o.store_id,o.actor_id)
  WHERE o.organization_id=$1 AND o.store_id=$2 AND b.telegram_id=$3 AND o.id::text=$4)`, org, shop, telegram, order).Scan(&ok)
 	return ok, err
 }
@@ -316,7 +316,7 @@ func places(ctx context.Context, tx pgx.Tx, c Sender, all bool) ([]linked, error
 }
 
 func open(ctx context.Context, tx pgx.Tx, org, shop, telegram string) ([]string, error) {
-	rows, err := tx.Query(ctx, `SELECT o.id::text FROM tezroq.orders o JOIN tezroq.buyers b ON (b.organization_id,b.user_id)=(o.organization_id,o.actor_id)
+	rows, err := tx.Query(ctx, `SELECT o.id::text FROM tezroq.orders o JOIN tezroq.buyers b ON (b.organization_id,b.store_id,b.user_id)=(o.organization_id,o.store_id,o.actor_id)
  JOIN tezroq.order_history h ON (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id) AND h.version=1
  WHERE o.organization_id=$1 AND o.store_id=$2 AND b.telegram_id=$3 AND o.status NOT IN ('completed','cancelled')
  ORDER BY h.created_at DESC,o.id DESC LIMIT $4`, org, shop, telegram, maxOrders)

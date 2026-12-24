@@ -136,7 +136,7 @@ const conversationQuery = `SELECT c.id::text,cu.id::text,coalesce(cu.display_nam
  left(m.body,160),m.direction,m.status,p.id IS NOT NULL,c.telegram_id,coalesce(c.bot_id,0),
  (SELECT x.order_id::text FROM tezroq.chat_messages x WHERE (x.organization_id,x.store_id,x.conversation_id)=(c.organization_id,c.store_id,c.id)
   AND x.order_id IS NOT NULL ORDER BY x.seq DESC LIMIT 1) FROM tezroq.chat_conversations c
- LEFT JOIN tezroq.buyers b ON (b.organization_id,b.telegram_id)=(c.organization_id,c.telegram_id)
+ LEFT JOIN tezroq.buyers b ON (b.organization_id,b.store_id,b.telegram_id)=(c.organization_id,c.store_id,c.telegram_id)
  LEFT JOIN tezroq.customers cu ON (cu.organization_id,cu.id)=(b.organization_id,b.customer_id)
  LEFT JOIN LATERAL (SELECT * FROM tezroq.chat_messages x WHERE (x.organization_id,x.store_id,x.conversation_id)=(c.organization_id,c.store_id,c.id)
   AND NOT starts_with(coalesce(x.client_key,''),'` + noticeKey + `') ORDER BY x.seq DESC LIMIT 1) m ON true

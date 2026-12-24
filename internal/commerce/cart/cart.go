@@ -18,6 +18,8 @@ type Service struct {
 	Scope                    Scope
 	Book                     pricing.Book
 	Rates                    DeliveryRates
+	// Changed runs after each real change of a status, but not for a repeated request.
+	Changed []StatusHook
 }
 
 type Cart struct {
