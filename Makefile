@@ -67,10 +67,11 @@ web:
 build: web
 	go build ./...
 
-# GitHub Actions runs browser in a separate job, in parallel with verify.
+# GitHub Actions runs browser in separate jobs, in parallel with verify.
+# SHARD=1/2 runs the first half of the tests. Without SHARD all tests run.
 browser: web
 	pnpm exec playwright install --with-deps --only-shell chromium webkit
-	pnpm exec playwright test -c tests/playwright.config.ts
+	pnpm exec playwright test -c tests/playwright.config.ts $(if $(SHARD),--shard=$(SHARD))
 
 dependencies:
 	go mod verify
