@@ -183,7 +183,7 @@ func checkChatMessages(t *testing.T, p *pgxpool.Pool, url string) {
 		exec("INSERT INTO tezroq.branches(organization_id,store_id,id,name) VALUES ($1,$2,$3,'Main')", s[0], s[1], branch)
 		exec("INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role) VALUES ($1,$2,$3,'owner')", s[0], s[1], owner)
 		exec(`WITH c AS (INSERT INTO tezroq.customers(organization_id,display_name,source) VALUES ($1,$4,'telegram') RETURNING id)
- INSERT INTO tezroq.buyers(organization_id,telegram_id,user_id,customer_id) SELECT $1,$2,$3::uuid,id FROM c`, s[0], buyer, s[3], "Buyer "+s[2])
+ INSERT INTO tezroq.buyers(organization_id,store_id,telegram_id,user_id,customer_id) SELECT $1,$5::uuid,$2,$3::uuid,id FROM c`, s[0], buyer, s[3], "Buyer "+s[2], s[1])
 		h := sha256.Sum256([]byte(s[4]))
 		exec("INSERT INTO tezroq.reservations(organization_id,store_id,id,actor_id,batch_hash,expires_at,status) VALUES ($1,$2,$3,$4,$5,now(),'confirmed')", s[0], s[1], s[4], s[3], h[:])
 		exec(`INSERT INTO tezroq.orders(organization_id,store_id,id,actor_id,request_key,request_hash,reservation_id,contact,currency,total,branch_id)
