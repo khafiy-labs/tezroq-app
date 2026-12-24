@@ -23,7 +23,7 @@ func QuoteSlots(ctx context.Context, tx pgx.Tx, org, shop string) (slots []Quote
 	if err != nil {
 		return nil, false, err
 	}
-	rows, err := tx.Query(ctx, `SELECT s.id::text,s.starts_at,greatest(s.capacity-coalesce((SELECT sum(r.slot_units) FROM tezroq.reservations r WHERE r.organization_id=s.organization_id AND r.store_id=s.store_id AND r.slot_id=s.id AND r.status<>'released' AND (r.status<>'active' OR r.expires_at>clock_timestamp())),0),0)::bigint FROM tezroq.calendar_slots s WHERE s.organization_id=$1 AND s.store_id=$2 AND s.starts_at>clock_timestamp() ORDER BY s.starts_at,s.id LIMIT 100`, org, shop)
+	rows, err := tx.Query(ctx, `SELECT s.id::text,s.starts_at,greatest(s.capacity-coalesce((SELECT sum(r.slot_units) FROM tezroq.reservations r WHERE r.organization_id=s.organization_id AND r.store_id=s.store_id AND r.slot_id=s.id AND r.status<>'released'),0),0)::bigint FROM tezroq.calendar_slots s WHERE s.organization_id=$1 AND s.store_id=$2 AND s.starts_at>clock_timestamp() ORDER BY s.starts_at,s.id LIMIT 100`, org, shop)
 	if err != nil {
 		return nil, false, err
 	}
@@ -40,7 +40,7 @@ func CheckQuoteSlot(ctx context.Context, tx pgx.Tx, org, shop string, slot SlotR
 	}
 	var starts time.Time
 	var fits bool
-	err := tx.QueryRow(ctx, `SELECT s.starts_at,coalesce((SELECT sum(r.slot_units) FROM tezroq.reservations r WHERE r.organization_id=s.organization_id AND r.store_id=s.store_id AND r.slot_id=s.id AND r.status<>'released' AND (r.status<>'active' OR r.expires_at>clock_timestamp())),0)+$4::bigint<=s.capacity FROM tezroq.calendar_slots s WHERE s.organization_id=$1 AND s.store_id=$2 AND s.id=$3 AND s.starts_at>clock_timestamp()`, org, shop, id.String(), slot.Units).Scan(&starts, &fits)
+	err := tx.QueryRow(ctx, `SELECT s.starts_at,coalesce((SELECT sum(r.slot_units) FROM tezroq.reservations r WHERE r.organization_id=s.organization_id AND r.store_id=s.store_id AND r.slot_id=s.id AND r.status<>'released'),0)+$4::bigint<=s.capacity FROM tezroq.calendar_slots s WHERE s.organization_id=$1 AND s.store_id=$2 AND s.id=$3 AND s.starts_at>clock_timestamp()`, org, shop, id.String(), slot.Units).Scan(&starts, &fits)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && !fits {
 		return time.Time{}, ErrCapacity
 	}

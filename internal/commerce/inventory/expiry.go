@@ -161,9 +161,10 @@ func settle(ctx context.Context, tx pgx.Tx, org, shop, id, actor, kind, prefix s
 // The caller rolls back both the release and the new hold on any failure.
 func RefreshOrder(ctx context.Context, tx pgx.Tx, org, shop, id, actor string) (string, error) {
 	var live bool
+	var status string
 	var slot SlotRequest
-	err := tx.QueryRow(ctx, `SELECT status='active' AND expires_at>clock_timestamp(),coalesce(slot_id::text,''),coalesce(slot_units,0)
- FROM tezroq.reservations WHERE organization_id=$1 AND store_id=$2 AND id=$3 FOR UPDATE`, org, shop, id).Scan(&live, &slot.ID, &slot.Units)
+	err := tx.QueryRow(ctx, `SELECT status='active' AND expires_at>clock_timestamp(),status,coalesce(slot_id::text,''),coalesce(slot_units,0)
+ FROM tezroq.reservations WHERE organization_id=$1 AND store_id=$2 AND id=$3 FOR UPDATE`, org, shop, id).Scan(&live, &status, &slot.ID, &slot.Units)
 	if err != nil || live {
 		return id, err
 	}
@@ -179,7 +180,37 @@ func RefreshOrder(ctx context.Context, tx pgx.Tx, org, shop, id, actor string) (
 		return "", err
 	}
 	if len(lines) == 0 {
-		return "", ErrStock
+		// A protected individual-work hold may have no stock rows. Preserve it,
+		// rechecking its actual slot, rather than failing after the advance arrives.
+		if status != "active" {
+			return "", ErrStock
+		}
+		if slot.ID != "" {
+			tag, e := tx.Exec(ctx, `UPDATE tezroq.calendar_slots SET revision=revision+1
+ WHERE organization_id=$1 AND store_id=$2 AND id=$3 AND starts_at>clock_timestamp()`, org, shop, slot.ID)
+			if e != nil {
+				return "", e
+			}
+			if tag.RowsAffected() != 1 {
+				return "", ErrCapacity
+			}
+			var fits bool
+			e = tx.QueryRow(ctx, `SELECT coalesce((SELECT sum(slot_units) FROM tezroq.reservations WHERE organization_id=$1 AND store_id=$2 AND slot_id=$3 AND status<>'released'),0)<=capacity FROM tezroq.calendar_slots WHERE organization_id=$1 AND store_id=$2 AND id=$3`, org, shop, slot.ID).Scan(&fits)
+			if e != nil {
+				return "", e
+			}
+			if !fits {
+				return "", ErrCapacity
+			}
+		}
+		n, e := ExtendHold(ctx, tx, org, shop, id, time.Now().Add(time.Minute))
+		if e != nil {
+			return "", e
+		}
+		if n != 1 {
+			return "", ErrStock
+		}
+		return id, nil
 	}
 	if err = TransitionOrder(ctx, tx, org, shop, id, actor, "cancelled"); err != nil {
 		return "", err

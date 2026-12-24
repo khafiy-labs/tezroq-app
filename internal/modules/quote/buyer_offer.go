@@ -49,6 +49,8 @@ type OfferDraft struct {
 	Method         string           `json:"payment_method"`
 	Timing         string           `json:"timing"`
 	AdvancePercent int              `json:"advance_percent"`
+	AdvanceBasis   string           `json:"advance_basis,omitempty"`
+	AdvanceFixed   *int64           `json:"advance_fixed_minor,string,omitempty"`
 	SlotID         string           `json:"slot_id,omitempty"`
 	SlotUnits      int64            `json:"slot_units,omitempty"`
 }
@@ -69,6 +71,8 @@ type Agreement struct {
 	Method          string           `json:"payment_method"`
 	Timing          string           `json:"timing"`
 	AdvancePercent  int              `json:"advance_percent"`
+	AdvanceBasis    string           `json:"advance_basis,omitempty"`
+	AdvanceFixed    *int64           `json:"advance_fixed_minor,string,omitempty"`
 	Total           int64            `json:"total_minor,string"`
 	Due             int64            `json:"due_minor,string"`
 	Currency        string           `json:"currency"`
@@ -134,7 +138,7 @@ func checkedLine(ctx context.Context, tx pgx.Tx, shop store.Shop, l OfferLineInp
 	return out, err
 }
 func makeAgreement(ctx context.Context, tx pgx.Tx, shop store.Shop, d OfferDraft) (Agreement, error) {
-	a := Agreement{Fulfillment: d.Fulfillment, Address: strings.TrimSpace(d.Address), Phone: d.Phone, Delivery: d.Delivery, ReadyAt: d.ReadyAt.UTC(), Method: d.Method, Timing: d.Timing, AdvancePercent: d.AdvancePercent, Currency: shop.Currency, SettingsVersion: shop.Settings, Warehouse: shop.Warehouse, Lines: []OfferLine{}}
+	a := Agreement{Fulfillment: d.Fulfillment, Address: strings.TrimSpace(d.Address), Phone: d.Phone, Delivery: d.Delivery, ReadyAt: d.ReadyAt.UTC(), Method: d.Method, Timing: d.Timing, AdvancePercent: d.AdvancePercent, AdvanceBasis: d.AdvanceBasis, AdvanceFixed: d.AdvanceFixed, Currency: shop.Currency, SettingsVersion: shop.Settings, Warehouse: shop.Warehouse, Lines: []OfferLine{}}
 	if len(d.Lines) == 0 || len(d.Lines) > 50 || a.Address == "" || len(a.Address) > 500 || a.Delivery < 0 || !a.ReadyAt.After(time.Now()) || a.Fulfillment != policy.Pickup && a.Fulfillment != policy.Delivery {
 		return a, ErrInvalid
 	}
@@ -166,15 +170,11 @@ func makeAgreement(ctx context.Context, tx pgx.Tx, shop store.Shop, d OfferDraft
 		return a, err
 	}
 	a.MethodVersion = m.Version
-	if a.Timing == policy.Advance {
-		if a.AdvancePercent < 1 || a.AdvancePercent >= 100 {
-			return a, ErrInvalid
-		}
-	} else if a.Timing == policy.Full {
+	if a.Timing == policy.Full {
 		a.AdvancePercent = 100
 	} else if a.Timing == policy.Receipt {
 		a.AdvancePercent = 0
-	} else {
+	} else if a.Timing != policy.Advance {
 		return a, ErrInvalid
 	}
 	a.Total = a.Delivery
@@ -198,7 +198,10 @@ func makeAgreement(ctx context.Context, tx pgx.Tx, shop store.Shop, d OfferDraft
 	if a.Total <= 0 {
 		return a, ErrInvalid
 	}
-	a.Due = Advance(a.Total, a.AdvancePercent)
+	a.Due, err = IndividualDue(a.Total, a.Delivery, a.Timing, a.AdvanceBasis, a.AdvancePercent, a.AdvanceFixed)
+	if err != nil {
+		return a, err
+	}
 	// The order may use a manually agreed date when no calendar applies. For
 	// made-to-order work in a configured calendar, choose an actual slot.
 	_, configured, err := inventory.QuoteSlots(ctx, tx, shop.OrganizationID, shop.StoreID)
@@ -376,7 +379,7 @@ func AcceptBuyer(ctx context.Context, tx pgx.Tx, shop store.Shop, session login.
 	}
 	// Rebuild the terms with the same inputs and live catalog. Changes have to be offered again.
 	a := o.Agreement
-	d := OfferDraft{Expected: version, Lines: []OfferLineInput{}, Fulfillment: a.Fulfillment, Address: a.Address, Phone: a.Phone, Delivery: a.Delivery, ReadyAt: a.ReadyAt, Method: a.Method, Timing: a.Timing, AdvancePercent: a.AdvancePercent, SlotID: a.SlotID, SlotUnits: a.SlotUnits}
+	d := OfferDraft{Expected: version, Lines: []OfferLineInput{}, Fulfillment: a.Fulfillment, Address: a.Address, Phone: a.Phone, Delivery: a.Delivery, ReadyAt: a.ReadyAt, Method: a.Method, Timing: a.Timing, AdvancePercent: a.AdvancePercent, AdvanceBasis: a.AdvanceBasis, AdvanceFixed: a.AdvanceFixed, SlotID: a.SlotID, SlotUnits: a.SlotUnits}
 	for _, l := range a.Lines {
 		d.Lines = append(d.Lines, l.OfferLineInput)
 	}
@@ -430,6 +433,9 @@ func AcceptBuyer(ctx context.Context, tx pgx.Tx, shop store.Shop, session login.
 	}
 	// Order expiry belongs to individual payment, never to the offer's validity.
 	ttl := time.Duration(a.Deadlines.IndividualPayment) * time.Minute
+	if a.Timing == policy.Receipt {
+		ttl = time.Duration(a.Deadlines.CashHold) * time.Minute
+	}
 	var hold string
 	var slot *inventory.SlotRequest
 	if a.SlotID != "" {

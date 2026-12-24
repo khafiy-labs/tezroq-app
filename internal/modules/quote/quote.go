@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart/orders"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/policy"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
@@ -31,9 +32,6 @@ var (
 	ErrOffers       = errors.New("the store takes no offers")
 	ErrBuyerConsent = errors.New("the buyer must accept the version")
 )
-
-// HoldDays is how long an accepted quote's order waits for its advance.
-const HoldDays = 7
 
 // Service acts for one operator in one store.
 type Service struct{ Organization, Store, Actor string }
@@ -224,22 +222,30 @@ func (s Service) Accept(ctx context.Context, tx pgx.Tx, id string, version int) 
 	key := fmt.Sprintf("quote/%s/%d", id, version)
 	hash := sha256.Sum256([]byte(key))
 	var branch string
-	var policy int64
+	var settingsVersion int64
 	err = tx.QueryRow(ctx, `SELECT branch_id::text,
  coalesce((SELECT max(version) FROM tezroq.settings_versions WHERE organization_id=$1 AND store_id=$2),0)
- FROM tezroq.warehouses WHERE organization_id=$1 AND store_id=$2 AND id=$3`, s.Organization, s.Store, warehouse).Scan(&branch, &policy)
+ FROM tezroq.warehouses WHERE organization_id=$1 AND store_id=$2 AND id=$3`, s.Organization, s.Store, warehouse).Scan(&branch, &settingsVersion)
 	if err != nil {
 		return "", err
 	}
 	// The order waits for its advance on an empty hold: made-to-order work
 	// reserves no stock lines.
-	hold, err := inventory.HoldOrder(ctx, tx, s.Actor, s.Organization, s.Store, hash[:], HoldDays*24*time.Hour)
+	terms, err := policy.Active(ctx, tx, s.Organization, s.Store)
+	if err != nil {
+		return "", err
+	}
+	duration := time.Duration(terms.Terms.EffectiveDeadlines().IndividualPayment) * time.Minute
+	if o.AdvancePercent == 0 {
+		duration = time.Duration(terms.Terms.EffectiveDeadlines().CashHold) * time.Minute
+	}
+	hold, err := inventory.HoldOrder(ctx, tx, s.Actor, s.Organization, s.Store, hash[:], duration)
 	if err != nil {
 		return "", err
 	}
 	order, err := orders.Place(ctx, tx, s.Organization, s.Store, orders.Order{
 		Actor: s.Actor, Key: key, Hash: hash[:], Contact: q.Contact, Currency: currency, Total: o.Total, Advance: Advance(o.Total, o.AdvancePercent),
-		Reservation: hold, Source: "quote", PolicyVersion: policy, PricingRevision: key, Branch: branch, Reason: "quote",
+		Reservation: hold, Source: "quote", PolicyVersion: settingsVersion, PricingRevision: key, Branch: branch, Reason: "quote",
 	})
 	if err != nil {
 		return "", err
@@ -266,13 +272,17 @@ func (s Service) Get(ctx context.Context, tx pgx.Tx, id string) (Quote, error) {
 	}
 	var o Offer
 	var currency string
-	err = tx.QueryRow(ctx, `SELECT total,currency,advance_percent,valid_until FROM tezroq.quote_versions
+	var agreedDue *int64
+	err = tx.QueryRow(ctx, `SELECT total,currency,advance_percent,valid_until,(agreement->>'due_minor')::bigint FROM tezroq.quote_versions
  WHERE organization_id=$1 AND store_id=$2 AND quote_id=$3 AND version=$4`, s.Organization, s.Store, id, q.Version).
-		Scan(&o.Total, &currency, &o.AdvancePercent, &o.ValidUntil)
+		Scan(&o.Total, &currency, &o.AdvancePercent, &o.ValidUntil, &agreedDue)
 	if err != nil {
 		return q, err
 	}
 	advance := Advance(o.Total, o.AdvancePercent)
+	if agreedDue != nil {
+		advance = *agreedDue
+	}
 	q.Total, q.Currency, q.Advance, q.ValidUntil = &o.Total, &currency, &advance, &o.ValidUntil
 	err = tx.QueryRow(ctx, `SELECT id::text FROM tezroq.production_tasks WHERE organization_id=$1 AND store_id=$2 AND order_id=$3`, s.Organization, s.Store, q.OrderID).Scan(&q.Production)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
