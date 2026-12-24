@@ -652,6 +652,60 @@ func checkCheckout(t *testing.T, dsn string) {
 	if !ok {
 		t.Fatal("expected balanced journal and net receipts of 400,000 UZS")
 	}
+	// A dashboard trend must match the same accounting facts as the KPI rows.
+	t.Run("dashboard trend", func(t *testing.T) {
+		digest := sha256.Sum256([]byte("trend-test"))
+		must(execOK(admin.Exec(ctx, `INSERT INTO tezroq.sessions(digest,provider,external_id,organization_id,store_id) VALUES($1,'email','multi@example.org',$2,$3)`, digest[:], seedAtlas, seedChil)))
+		x := chi.NewRouter()
+		store.Handler{DB: pool, Origin: origin}.Register(x)
+		req := httptest.NewRequest("GET", "/api/v1/stores/"+seedChil+"/dashboard", nil)
+		req.AddCookie(&http.Cookie{Name: "__Host-session", Value: "trend-test"})
+		w := httptest.NewRecorder()
+		x.ServeHTTP(w, req)
+		if w.Code != 200 {
+			t.Fatalf("dashboard: %d %s", w.Code, w.Body)
+		}
+		var result struct {
+			Trend []struct {
+				Sales    string `json:"sales_minor"`
+				Receipts string `json:"receipts_minor"`
+				Orders   string `json:"orders"`
+			} `json:"trend"`
+			Items []struct {
+				Kind  string
+				Day   int
+				Value string
+			}
+		}
+		must(json.Unmarshal(w.Body.Bytes(), &result))
+		if len(result.Trend) != 30 {
+			t.Fatal("wrong number of trend days")
+		}
+		for day := range 2 {
+			var sales, receipts, orders int64
+			for _, row := range result.Items {
+				if row.Day != day {
+					continue
+				}
+				switch row.Kind {
+				case "handover", "receipt":
+					n, err := strconv.ParseInt(row.Value, 10, 64)
+					must(err)
+					if row.Kind == "handover" {
+						sales += n
+					} else {
+						receipts += n
+					}
+				case "new":
+					orders++
+				}
+			}
+			p := result.Trend[day]
+			if p.Sales != strconv.FormatInt(sales, 10) || p.Receipts != strconv.FormatInt(receipts, 10) || p.Orders != strconv.FormatInt(orders, 10) {
+				t.Fatal("trend differs from dashboard facts", p)
+			}
+		}
+	})
 	// Move fixture events across Tashkent midnight without changing subsequent tests.
 	txReport, err := admin.Begin(ctx)
 	must(err)

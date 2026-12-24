@@ -3,6 +3,7 @@ import { useState } from "react";
 import { buttonVariants } from "./button";
 import { cn } from "./cn";
 import { formatQuantity, moneyText } from "./format";
+import { DashboardTrend, type TrendDay } from "./dashboard-trend";
 import { NavIcon } from "./icons";
 import { KpiCard } from "./order";
 import { unitAfter } from "./product-form";
@@ -196,6 +197,7 @@ export type Snapshot = {
 	finance: boolean;
 	stock: boolean;
 	currency: string;
+	trend?: TrendDay[];
 	actions: Record<string, string>;
 };
 const actions = [
@@ -350,53 +352,69 @@ export function Overview({
 				))}
 			</div>
 			<div
-				className={data.finance && peak > 0n ? "grid gap-4 lg:grid-cols-2" : ""}
+				className={
+					data.trend?.length || (data.finance && peak > 0n)
+						? "grid min-w-0 gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"
+						: ""
+				}
 			>
-				{data.finance && peak > 0n && (
-					<figure className="m-0 flex flex-col gap-4 rounded-md border border-divider bg-panel shadow-card p-4">
-						<figcaption className="type-heading text-ink">
-							{metrics.handover[i]}
-						</figcaption>
-						{sales.map((value, day) => (
-							<div key={day === 0 ? "today" : "yesterday"}>
-								<div className="mb-2 flex flex-wrap justify-between gap-2 type-small">
-									<span className="text-muted">
-										{day === 0
-											? ru
-												? "Сегодня"
-												: "Bugun"
-											: ru
-												? "Вчера"
-												: "Kecha"}
-									</span>
-									<strong className="tabular-nums">
-										{total("handover", day)}
-									</strong>
-								</div>
-								<div
-									aria-hidden="true"
-									className="h-2.5 overflow-hidden rounded-full bg-panel-sunken"
-								>
+				{data.trend?.length ? (
+					<DashboardTrend
+						trend={data.trend}
+						finance={data.finance}
+						orders={data.orders}
+						ru={ru}
+						currency={currency}
+					/>
+				) : (
+					data.finance &&
+					peak > 0n && (
+						<figure className="m-0 flex flex-col gap-4 rounded-md border border-divider bg-panel shadow-card p-4">
+							<figcaption className="type-heading text-ink">
+								{metrics.handover[i]}
+							</figcaption>
+							{sales.map((value, day) => (
+								<div key={day === 0 ? "today" : "yesterday"}>
+									<div className="mb-2 flex flex-wrap justify-between gap-2 type-small">
+										<span className="text-muted">
+											{day === 0
+												? ru
+													? "Сегодня"
+													: "Bugun"
+												: ru
+													? "Вчера"
+													: "Kecha"}
+										</span>
+										<strong className="tabular-nums">
+											{total("handover", day)}
+										</strong>
+									</div>
 									<div
-										className={
-											day === 0
-												? "h-full rounded-full bg-accent"
-												: "h-full rounded-full bg-muted/55"
-										}
-										style={{
-											width:
-												Math.max(0, Number((value * 1000n) / peak) / 10) + "%",
-										}}
-									/>
+										aria-hidden="true"
+										className="h-2.5 overflow-hidden rounded-full bg-panel-sunken"
+									>
+										<div
+											className={
+												day === 0
+													? "h-full rounded-full bg-accent"
+													: "h-full rounded-full bg-muted/55"
+											}
+											style={{
+												width:
+													Math.max(0, Number((value * 1000n) / peak) / 10) +
+													"%",
+											}}
+										/>
+									</div>
 								</div>
-							</div>
-						))}
-					</figure>
+							))}
+						</figure>
+					)
 				)}
 				{filter && visible[filter] && (
 					<section
 						aria-live="polite"
-						className="rounded-md border border-divider bg-panel shadow-card p-4"
+						className="min-w-0 rounded-md border border-divider bg-panel shadow-card p-4"
 					>
 						<h2 className="m-0 mb-2 type-heading text-ink">
 							{metrics[filter][i]}

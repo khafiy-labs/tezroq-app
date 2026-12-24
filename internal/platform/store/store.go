@@ -489,7 +489,20 @@ WITH journal AS (
  SELECT *, (created_at AT TIME ZONE $3::text)::date AS day
  FROM tezroq.journal_entries WHERE organization_id=$1 AND store_id=$2 AND currency=$4 AND $6
 ), dates AS (SELECT (now() AT TIME ZONE $3::text)::date AS today),
-items AS (
+calendar AS (
+ SELECT today-n AS day,n AS age FROM dates CROSS JOIN generate_series(0,29) AS g(n)
+ WHERE $5 OR $6
+), history_money AS (
+ SELECT day,sum(amount_minor) FILTER (WHERE kind='handover') AS sales,
+ sum(amount_minor) FILTER (WHERE kind='receipt') AS receipts
+ FROM journal CROSS JOIN dates WHERE kind IN ('handover','receipt') AND day BETWEEN today-29 AND today GROUP BY day
+), history_orders AS (
+ SELECT (created_at AT TIME ZONE $3::text)::date AS day,count(*) AS orders
+ FROM tezroq.order_history CROSS JOIN dates
+ WHERE organization_id=$1 AND store_id=$2 AND $5 AND version=1
+ AND created_at >= ((today-29)::timestamp AT TIME ZONE $3::text)
+ AND created_at < ((today+1)::timestamp AT TIME ZONE $3::text) GROUP BY 1
+), items AS (
  SELECT id,status,total FROM tezroq.orders WHERE organization_id=$1 AND store_id=$2 AND $5 AND currency=$4 AND status NOT IN ('completed','cancelled')
 ), balances AS (
  SELECT order_id,sum(CASE WHEN kind='refund' THEN -amount_minor ELSE amount_minor END) paid
@@ -503,6 +516,13 @@ UNION ALL SELECT 'tasks',id::text,status,0,id,NULL,NULL FROM items WHERE status 
 UNION ALL SELECT 'due',id::text,(total-coalesce(paid,0))::text,0,id,NULL,NULL FROM items LEFT JOIN balances ON order_id=id WHERE $6 AND total>coalesce(paid,0)
 UNION ALL SELECT 'low',warehouse_id::text||' / '||variant_id::text,(on_hand-reserved)::text,0,NULL,warehouse_id,variant_id FROM tezroq.stock_balances
  WHERE organization_id=$1 AND store_id=$2 AND $7 AND on_hand-reserved<=1
+UNION ALL SELECT 'trend',c.day::text,jsonb_strip_nulls(jsonb_build_object(
+ 'day',c.day::text,
+ 'sales_minor',CASE WHEN $6 THEN coalesce(m.sales,0)::text END,
+ 'receipts_minor',CASE WHEN $6 THEN coalesce(m.receipts,0)::text END,
+ 'orders',CASE WHEN $5 THEN coalesce(o.orders,0)::text END
+ ))::text,c.age,NULL,NULL,NULL FROM calendar c
+ LEFT JOIN history_money m USING(day) LEFT JOIN history_orders o USING(day)
 )
 SELECT f.kind,f.id,f.value,f.day,coalesce(f.order_id::text,''),coalesce(p.id::text,''),
  concat_ws(' · ',p.name,(SELECT string_agg(o,', ' ORDER BY n) FROM unnest(v.combination) WITH ORDINALITY c(o,n) WHERE n%2=0)),
@@ -529,7 +549,18 @@ ORDER BY f.kind,f.day,p.name,f.id`, s.OrganizationID, s.StoreID, settings.TimeZo
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"currency": settings.Currency, "items": items, "orders": orders, "finance": finance, "stock": stock, "actions": m.Permissions}, nil
+		// The daily aggregates and contributing rows come from one statement,
+		// so the graph matches today's and yesterday's KPI cards even under writes.
+		trend := make([]json.RawMessage, 0, 30)
+		visibleItems := make([]item, 0, len(items))
+		for _, row := range items {
+			if row.Kind == "trend" {
+				trend = append(trend, json.RawMessage(row.Value))
+			} else {
+				visibleItems = append(visibleItems, row)
+			}
+		}
+		return map[string]any{"currency": settings.Currency, "items": visibleItems, "orders": orders, "finance": finance, "stock": stock, "actions": m.Permissions, "trend": trend}, nil
 	})
 }
 

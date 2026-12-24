@@ -162,7 +162,7 @@ test("the journal names each operation and account", async ({ page }) => {
 	await page.getByPlaceholder("Sahifada qidirish").fill("avans");
 	await expect(rows).toHaveCount(1);
 	await page.getByPlaceholder("Sahifada qidirish").fill("");
-	await page.getByRole("combobox", { name: "Til" }).selectOption("ru");
+	await page.getByRole("button", { name: "Русский" }).click();
 	await expect(rows.first()).toContainText("Оплата");
 });
 

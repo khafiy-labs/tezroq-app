@@ -368,6 +368,18 @@ paths:
                   orders: {type: boolean}
                   finance: {type: boolean}
                   stock: {type: boolean}
+                  trend:
+                    type: array
+                    description: Up to 30 calendar days in the store time zone, newest first, including zero-activity days. Financial fields are omitted without store-wide finance.read; orders is omitted without store-wide order.read. Monetary amounts use the same handover and receipt journal entries as the KPI cards. Empty when neither permission is available.
+                    maxItems: 30
+                    items:
+                      type: object
+                      required: [day]
+                      properties:
+                        day: {type: string, format: date}
+                        sales_minor: {type: string, description: 'Recognized handovers, in minor units'}
+                        receipts_minor: {type: string, description: 'Gross receipts, in minor units'}
+                        orders: {type: string, description: Count of newly created orders}
                   actions:
                     type: object
                     description: Permissions of the member with their scope. The API rechecks on use.

@@ -52,9 +52,8 @@ import "./splash.css";
 import mark from "./assets/tijoratchi-symbol.svg";
 import logoDark from "./assets/tijoratchi-wordmark-reverse.svg";
 import logo from "./assets/tijoratchi-wordmark-primary.svg";
-import { Button } from "./button";
+import { Button, LanguageButton } from "./button";
 import { cn } from "./cn";
-import { Select } from "./components";
 import { NotFoundPage } from "./states";
 import {
 	isTelegram,
@@ -252,48 +251,11 @@ export function mount(
 		// The header names the page after the store, so the page starts with its content.
 		const named = showStore && !!page;
 		const language = (id: string) => (
-			<label
-				htmlFor={id}
-				className="relative flex items-center gap-2 type-small font-semibold text-muted"
-			>
-				<span className="sr-only">{t.language}</span>
-				<span
-					aria-hidden="true"
-					className="pointer-events-none absolute start-3 z-10 text-link"
-				>
-					<NavIcon name="globe" />
-				</span>
-				<Select
-					id={id}
-					className="mt-0 h-(--size-tap) w-auto rounded-sm ps-10 pe-9 py-0 items-center type-small font-semibold hover:bg-accent-soft"
-					value={lang}
-					onKeyDown={(e) => {
-						// Customizable selects open on arrows. Preserve direct language switching while closed.
-						if (
-							e.altKey ||
-							e.ctrlKey ||
-							e.metaKey ||
-							e.shiftKey ||
-							e.target !== e.currentTarget ||
-							!CSS.supports("appearance", "base-select") ||
-							e.currentTarget.matches(":open")
-						)
-							return;
-						if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-							e.preventDefault();
-							setLang(e.key === "ArrowDown" ? "ru" : "uz-Latn");
-						}
-					}}
-					onChange={(e) => setLang(e.target.value === "ru" ? "ru" : "uz-Latn")}
-				>
-					<option lang="uz-Latn" value="uz-Latn">
-						O‘zbekcha
-					</option>
-					<option lang="ru" value="ru">
-						Русский
-					</option>
-				</Select>
-			</label>
+			<LanguageButton
+				id={id}
+				ru={lang === "ru"}
+				onToggle={() => setLang(lang === "ru" ? "uz-Latn" : "ru")}
+			/>
 		);
 		const theme = (
 			<Button
