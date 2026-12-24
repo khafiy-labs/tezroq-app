@@ -8,7 +8,8 @@ paths:
       - {$ref: '#/components/parameters/Slug'}
     get:
       summary: Public store settings for the checkout form (no pagination)
-      security: []
+      description: A draft store answers 404 as for an unknown slug. Only the session of its owner, or of a tester with the header X-Telegram-User, reads it
+      security: [{}, {session: []}]
       responses:
         '200':
           description: Success

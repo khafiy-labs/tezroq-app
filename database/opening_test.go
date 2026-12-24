@@ -3,6 +3,7 @@ package database
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -21,7 +22,7 @@ func parseVersion(t *testing.T, body string) string {
 // checkOpening takes a new store from the setup to its first sale: the price
 // rule (B04), the pickup point (A02) and the conditions of the opening. The
 // store is closed and has a direct draft of the sales terms.
-func checkOpening(t *testing.T, owner, shop, slug string, exec func(sql string),
+func checkOpening(t *testing.T, router http.Handler, owner, shop, slug string, exec func(sql string),
 	call func(user, method, path, body string, want int, contains ...string) string,
 	patch func(path, body string, want int, contains ...string)) {
 	t.Helper()
@@ -54,7 +55,9 @@ func checkOpening(t *testing.T, owner, shop, slug string, exec func(sql string),
 			version++
 		}
 	}
-	call(owner, "GET", seat+"/sales-state", "", 200, `"version":0`, `"state":"draft"`, `"accepts":{"inquiries":false,"offers":false,"orders":false}`,
+	// The offer of the seller is never ready, because no feature checks it.
+	unchecked := `"unchecked":["seller_terms"]`
+	call(owner, "GET", seat+"/sales-state", "", 200, unchecked, `"version":0`, `"state":"draft"`, `"accepts":{"inquiries":false,"offers":false,"orders":false}`,
 		`"missing":{"inquiries_only":["product","bot","question_test"],"live":["product","sales_policy","bot","order_test"]}`,
 		`{"key":"messages","hidden":true,"new_work":false,"open":0}`, `{"key":"delivery","hidden":true,"new_work":false,"open":0}`)
 	call(owner, "GET", "shop/"+slug, "", 200, `"state":"draft"`)
@@ -93,13 +96,15 @@ func checkOpening(t *testing.T, owner, shop, slug string, exec func(sql string),
  SELECT organization_id,id,9801,'opening_bot','x','Do‘kon',now(),'BOT_TOKEN_REVOKED' FROM tezroq.stores WHERE id=$1`)
 	exec(`INSERT INTO tezroq.bot_test_orders(organization_id,store_id,telegram_id,request_key,total_minor,currency,delivery)
  SELECT organization_id,id,'7801','t',4500000,'UZS',false FROM tezroq.stores WHERE id=$1`)
+	everybody := checkDraft(t, router, "setup-"+owner, slug, product, exec)
 	// A revoked token is not a ready bot.
 	state("live", 422, `[{"path":"bot"}]`)
 	call(owner, "GET", seat+"/sales-state", "", 200, `{"key":"bot","status":"error","issues":[{"code":"BOT_TOKEN_REVOKED","path":"bot"}]`)
 	exec(`UPDATE tezroq.store_bots SET sync_error='' WHERE store_id=$1`)
-	state("live", 200, `"state":"live"`, `"orders":true`)
+	state("live", 200, `"state":"live"`, `"orders":true`, `"missing":{"inquiries_only":["question_test"],"live":[]}`, unchecked)
 	revision++
 	call(owner, "GET", "shop/"+slug, "", 200, `"open":true`, `"address":"Navoiy 1"`)
+	everybody("live")
 
 	// Buyers see only the active variants. A new variant needs a price too.
 	call(owner, "POST", seat+"/variants", `{"product_id":"`+product+`","sku":"T-2","options":{"Vazn":"2 kg"}}`, 409, "PRICE_REQUIRED")
@@ -128,6 +133,10 @@ func checkOpening(t *testing.T, owner, shop, slug string, exec func(sql string),
 	state("paused", 409, "STALE_STATE")
 	version++
 	state("paused", 200, `"path":"quote"`)
+	everybody("paused")
+	exec(`INSERT INTO tezroq.sales_states(organization_id,store_id,version,state,actor_id)
+ SELECT organization_id,store_id,version+1,'inquiries_only',actor_id FROM tezroq.sales_states WHERE store_id=$1 ORDER BY version DESC LIMIT 1`)
+	everybody("inquiries_only")
 	// The bot is a cascade parent of its tests.
 	exec(`DELETE FROM tezroq.store_bots WHERE store_id=$1`)
 }

@@ -175,7 +175,7 @@ func checkSetup(t *testing.T, p *pgxpool.Pool, url string) {
 	slug := text(`SELECT slug FROM tezroq.stores WHERE id=$1`, shop)
 	call("baker", "GET", "shop/"+slug, "", 200, `"open":false`)
 
-	checkOpening(t, "baker", shop, slug, func(sql string) {
+	checkOpening(t, router, "baker", shop, slug, func(sql string) {
 		t.Helper()
 		if _, err := admin.Exec(ctx, sql, shop); err != nil {
 			t.Fatal(err)
@@ -257,6 +257,10 @@ func checkSetup(t *testing.T, p *pgxpool.Pool, url string) {
 		t.Fatal(err)
 	}
 	call("clerk", "GET", seat, "", 404)
+	// A closed store without a setup was never a draft, so it stays public.
+	slug = text(`SELECT slug FROM tezroq.stores WHERE id=$1`, shop)
+	call("nobody", "GET", "shop/"+slug, "", 200, `"open":false`, `"state":"paused"`)
+	call("nobody", "GET", "shop/"+slug+"/products", "", 200, `"items":[]`)
 	if strings.Contains(call("clerk", "GET", "stores", "", 200), `"setup"`) {
 		t.Fatal("an older store asks for the setup")
 	}

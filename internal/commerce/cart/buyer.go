@@ -232,7 +232,7 @@ func registerBuyer(router chi.Router, h store.Handler) {
 		var out result
 		var shop store.Shop
 		err := transaction.WithinRetryableTx(r.Context(), h.DB, func(tx pgx.Tx) (err error) {
-			out, shop, err = shopInfo(r.Context(), tx, chi.URLParam(r, "slug"))
+			out, shop, err = shopInfo(r, tx, chi.URLParam(r, "slug"))
 			return err
 		})
 		if err != nil {
@@ -318,9 +318,14 @@ func buyerRequest(r *http.Request, h store.Handler, route string, b buyerOrder) 
 	return out, err
 }
 
-// shopInfo is what the Mini App needs before checkout. Everything in it is public.
-func shopInfo(ctx context.Context, t pgx.Tx, slug string) (result, store.Shop, error) {
+// shopInfo is what the Mini App needs before checkout. Everything in it is
+// public after the first opening of the store.
+func shopInfo(r *http.Request, t pgx.Tx, slug string) (result, store.Shop, error) {
+	ctx := r.Context()
 	shop, err := store.OpenShop(ctx, t, slug)
+	if err == nil {
+		err = bot.CheckDraft(r, t, shop.OrganizationID, shop.StoreID, shop.State)
+	}
 	if err != nil {
 		return nil, shop, err
 	}

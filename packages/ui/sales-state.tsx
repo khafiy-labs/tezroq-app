@@ -52,6 +52,8 @@ export type SalesState = {
 	accepts: { inquiries: boolean; offers: boolean; orders: boolean };
 	steps: Step[];
 	missing: Record<"inquiries_only" | "live", StepKey[]>;
+	/** What the platform cannot check yet. It is never ready. An older API does not send it. */
+	unchecked?: "seller_terms"[];
 	open_work: Work;
 	sections: Section[];
 };
@@ -71,8 +73,8 @@ const states: Record<State, { name: Text; text: Text; tone: Tone }> = {
 	draft: {
 		name: ["Qoralama", "Черновик"],
 		text: [
-			"Do‘kon hozircha yopiq, xaridor buyurtma bera olmaydi.",
-			"Магазин пока закрыт, и покупатель не может сделать заказ.",
+			"Do‘kon hozircha faqat sizga va sinovchilarga ko‘rinadi.",
+			"Магазин пока видите только вы и тестировщики.",
 		],
 		tone: "neutral",
 	},
@@ -145,6 +147,21 @@ const steps: Record<StepKey, { name: Text; text: Text }> = {
 			"Тестовый заказ в магазине, деньги не списываются",
 		],
 	},
+};
+const sellerTerms: Record<"name" | "text" | "reason" | "warning", Text> = {
+	name: ["Sotuvchi va oferta", "Продавец и оферта"],
+	text: [
+		"Sotuvchi ma’lumotlari, oferta va xaridor uchun shartlar",
+		"Данные продавца, оферта и условия для покупателя",
+	],
+	reason: [
+		"Ilova buni hozircha tekshirmaydi. Savdoni ochishdan oldin o‘zingiz tekshiring",
+		"Приложение пока это не проверяет. Проверьте сами до открытия продаж",
+	],
+	warning: [
+		"Sotuvchi ma’lumotlari va oferta ilovada tekshirilmagan. Ularni o‘zingiz tekshiring.",
+		"Данные продавца и оферта в приложении не проверены. Проверьте их сами.",
+	],
 };
 const firstProduct: Partial<Record<Industry, Text>> = {
 	clothing: ["Birinchi modelni qo‘shish", "Добавить первую модель"],
@@ -489,14 +506,16 @@ function Control({
 				? `Предложения без ответа (${work.offers}) принять будет нельзя, их срок не продлевается.`
 				: `Javobsiz ${work.offers} ta taklifni qabul qilib bo‘lmaydi, muddati ham uzaymaydi.`
 			: "";
+	const unsure = data.unchecked?.length ? " " + sellerTerms.warning[i] : "";
 	const effects: Record<Target, string> = {
-		live: quote
-			? ru
-				? "Вы сможете отправлять предложения. Заказ появится, когда покупатель примет цену."
-				: "Siz taklif yubora olasiz. Xaridor narxni qabul qilgach, buyurtma ochiladi."
-			: ru
-				? "Покупатели смогут оформить заказ сами."
-				: "Xaridorlar o‘zi buyurtma bera oladi.",
+		live:
+			(quote
+				? ru
+					? "Вы сможете отправлять предложения. Заказ появится, когда покупатель примет цену."
+					: "Siz taklif yubora olasiz. Xaridor narxni qabul qilgach, buyurtma ochiladi."
+				: ru
+					? "Покупатели смогут оформить заказ сами."
+					: "Xaridorlar o‘zi buyurtma bera oladi.") + unsure,
 		inquiries_only:
 			(ru
 				? "Покупатель сможет только задать вопрос. Новые заказы, предложения и оплата новых заказов закрыты. "
@@ -626,6 +645,7 @@ function Readiness({
 	const i = ru ? 1 : 0;
 	const shown = data.steps.filter((step) => step.required_for.length);
 	const done = shown.filter(({ status }) => status === "ready").length;
+	const unchecked = data.unchecked ?? [];
 	return (
 		<Card
 			title={ru ? "Готовность" : "Tayyorlik ro‘yxati"}
@@ -636,7 +656,7 @@ function Readiness({
 			}
 			aside={
 				<span className="shrink-0 type-small text-muted tabular-nums">
-					{done} / {shown.length}
+					{done} / {shown.length + unchecked.length}
 				</span>
 			}
 		>
@@ -689,6 +709,25 @@ function Readiness({
 						</li>
 					);
 				})}
+				{unchecked.map((key) => (
+					<li
+						key={key}
+						className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-divider py-3"
+					>
+						<div className="grid min-w-0 flex-[1_1_14rem] gap-0.5">
+							<strong className="text-ink">{sellerTerms.name[i]}</strong>
+							<span className="type-small text-muted">
+								{sellerTerms.text[i]}
+							</span>
+							<span className="type-small text-ink">
+								{sellerTerms.reason[i]}
+							</span>
+						</div>
+						<StatusBadge tone="warning">
+							{ru ? "Не проверено" : "Tekshirilmagan"}
+						</StatusBadge>
+					</li>
+				))}
 			</ul>
 		</Card>
 	);

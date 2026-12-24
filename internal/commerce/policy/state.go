@@ -44,9 +44,11 @@ type stateView struct {
 	Accepts accepts `json:"accepts"`
 	Steps   []step  `json:"steps"`
 	// Missing has the steps that each state still needs.
-	Missing  map[string][]string    `json:"missing"`
-	Work     dbsql.CountOpenWorkRow `json:"open_work"`
-	Sections []section              `json:"sections"`
+	Missing map[string][]string `json:"missing"`
+	// Unchecked has the conditions that the platform cannot check yet.
+	Unchecked []string               `json:"unchecked"`
+	Work      dbsql.CountOpenWorkRow `json:"open_work"`
+	Sections  []section              `json:"sections"`
 }
 
 func registerState(router chi.Router, h store.Handler, slots api.Limiter, chat bool) {
@@ -146,7 +148,7 @@ func (e stateEditor) view(ctx context.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := stateView{Version: sales.Version, State: sales.State, Path: sales.Path, Accepts: l.accepts(), Steps: l.steps(), Work: work, Missing: map[string][]string{}}
+	out := stateView{Version: sales.Version, State: sales.State, Path: sales.Path, Accepts: l.accepts(), Steps: l.steps(), Work: work, Missing: map[string][]string{}, Unchecked: unchecked}
 	for _, state := range []string{store.InquiriesOnly, store.Live} {
 		out.Missing[state] = missing(out.Steps, state)
 	}

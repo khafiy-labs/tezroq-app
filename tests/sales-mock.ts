@@ -71,6 +71,8 @@ export function salesState({
 			inquiries_only: missing("inquiries_only"),
 			live: missing("live"),
 		},
+		// No feature checks it yet, so the server always names it.
+		unchecked: ["seller_terms"],
 		open_work,
 		sections: [
 			["inventory", null, 0],

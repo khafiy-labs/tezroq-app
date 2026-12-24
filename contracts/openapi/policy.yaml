@@ -139,7 +139,7 @@ components:
         application/json:
           schema:
             type: object
-            required: [version, state, path, accepts, steps, missing, open_work, sections]
+            required: [version, state, path, accepts, steps, missing, unchecked, open_work, sections]
             properties:
               version: {type: integer, description: Zero when nobody changed the state yet}
               state: {type: string, enum: [draft, inquiries_only, live, paused]}
@@ -160,6 +160,12 @@ components:
                 properties:
                   inquiries_only: {type: array, items: {type: string}}
                   live: {type: array, items: {type: string}}
+              unchecked:
+                type: array
+                description: >
+                  Conditions of an opening that the platform cannot check yet. They are not ready, and they do not refuse a change.
+                  seller_terms is the seller, the offer and the terms for the buyers
+                items: {type: string, enum: [seller_terms]}
               open_work:
                 type: object
                 description: Work that continues in each state

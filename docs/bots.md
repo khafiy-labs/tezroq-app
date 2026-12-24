@@ -74,6 +74,7 @@ The owner checks the store as a buyer before the buyers come.
 
 The Telegram account of step 2 is a tester for 24 hours, only in this store.
 A tester can send an order in a closed store, but not in a suspended store. Other buyers still see a closed store.
+Before the first opening, only the testers and the owner see the store. Another person gets 404 (docs/payments.md).
 The API runs the real checkout in a transaction and rolls it back. It then saves only the total, the currency and the delivery type in `tezroq.bot_test_orders`.
 The orders, the money, the stock, the deliveries, the customers and the reports never contain a test.
 A tester cannot create a real order. The API returns 409 `TEST_MODE` for it.

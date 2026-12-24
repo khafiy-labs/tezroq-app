@@ -11,6 +11,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
@@ -217,6 +218,13 @@ func Register(router chi.Router, h store.Handler) {
 				}
 				err := tenant.Scope(ctx, tx, a.org, a.shop)
 				if err != nil {
+					return err
+				}
+				sales, err := store.LoadSales(ctx, tx, a.org, a.shop)
+				if err != nil {
+					return err
+				}
+				if err := bot.CheckDraft(r, tx, a.org, a.shop, sales.State); err != nil {
 					return err
 				}
 				out, err = read(r, a)

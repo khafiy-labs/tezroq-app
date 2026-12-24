@@ -33,7 +33,8 @@ func (s Shop) LogoURL(ctx context.Context, media Objects) string {
 }
 
 // OpenShop finds a public store and sets its tenant context for the rest of tx.
-// The slug gives no access: callers must limit what they read and write.
+// The slug gives no access: callers must limit what they read and write, and
+// bot.CheckDraft decides who reads a draft store.
 // It returns pgx.ErrNoRows for an unknown slug.
 func OpenShop(ctx context.Context, tx pgx.Tx, slug string) (Shop, error) {
 	var s Shop

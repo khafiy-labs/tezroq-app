@@ -120,6 +120,12 @@ func (l launch) steps() []step {
 	return out
 }
 
+// unchecked names the conditions of an opening that no feature can check yet,
+// so the panel never shows them as ready. No page saves the seller, the offer
+// and the terms for the buyers. They do not refuse an opening: the owner
+// checks them, and docs/payments.md names the planned work.
+var unchecked = []string{"seller_terms"}
+
 // missing names the steps that the state still needs.
 func missing(steps []step, state string) []string {
 	out := []string{}

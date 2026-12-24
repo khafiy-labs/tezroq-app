@@ -158,6 +158,9 @@ for (const width of [360, 1440])
 		expect(await overflow(page)).toBe(0);
 		await shot(page, `savdo-holati-${width}`);
 		await button(page, "Savdoni qayta ochish").click();
+		await expect(dialog(page)).toContainText(
+			"Sotuvchi ma’lumotlari va oferta ilovada tekshirilmagan",
+		);
 		await dialog(page).getByRole("button", { name: "Ochish" }).click();
 		await expect(now).toContainText("Buyurtmalar ochiq");
 		expect(store.calls[1]).toEqual([
@@ -218,7 +221,7 @@ test("B11: a service that does not work is not ready in an open store", async ({
 	);
 	await expect(now.getByRole("listitem").first()).toHaveText("Buyurtma Yopiq");
 	const list = card(page, "Tayyorlik ro‘yxati");
-	await expect(list).toContainText("2 / 5");
+	await expect(list).toContainText("2 / 6");
 	const row = (name: string) =>
 		list.getByRole("listitem").filter({ hasText: name });
 	await expect(row("Savdo shartlari")).toContainText(
@@ -231,6 +234,11 @@ test("B11: a service that does not work is not ready in an open store", async ({
 	for (const name of ["Savdo shartlari", "Telegram bot", "Sinov savoli"])
 		await expect(row(name).getByText("Tayyor", { exact: true })).toHaveCount(0);
 	await expect(row("Mahsulot").getByText("Tayyor")).toBeVisible();
+	// The panel cannot check the offer, so it is never ready.
+	await expect(row("Sotuvchi va oferta")).toContainText("Tekshirilmagan");
+	await expect(row("Sotuvchi va oferta")).toContainText(
+		"Ilova buni hozircha tekshirmaydi",
+	);
 
 	// The first page says the same and leads to the first repair.
 	await page.goto(origin);

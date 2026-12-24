@@ -17,31 +17,44 @@ import (
 var ErrBuyer = &api.Error{Status: 401, Code: "UNAUTHORIZED"}
 
 // Visit authenticates the buyer and opens the public store. It returns
-// pgx.ErrNoRows for an unknown slug.
+// pgx.ErrNoRows for an unknown slug, and for a draft store if the buyer is not
+// a tester.
 func Visit(r *http.Request, tx pgx.Tx, slug string) (store.Shop, login.Buyer, error) {
 	ctx := r.Context()
 	cookie, err := r.Cookie("__Host-session")
 	if err != nil {
 		return store.Shop{}, login.Buyer{}, ErrBuyer
 	}
-	session, err := login.ActiveBuyer(ctx, tx, cookie.Value)
-	// Telegram accounts on one phone share cookies. The header can only
-	// refuse a session of another account. It never identifies the buyer.
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && r.Header.Get("X-Telegram-User") != session.Telegram {
-		return store.Shop{}, session, ErrBuyer
-	}
+	session, err := buyer(r, tx, cookie.Value)
 	if err != nil {
 		return store.Shop{}, session, err
 	}
 	shop, err := store.OpenShop(ctx, tx, slug)
-	if err != nil || session.Bot == 0 {
+	if err != nil {
 		return shop, session, err
+	}
+	if shop.State == store.Draft {
+		return shop, session, admitTester(ctx, tx, shop.OrganizationID, shop.StoreID, session)
+	}
+	if session.Bot == 0 {
+		return shop, session, nil
 	}
 	ok, err := Admits(ctx, tx, shop.OrganizationID, shop.StoreID, session.Bot, session.Opened)
 	if err == nil && !ok {
 		err = ErrBuyer
 	}
 	return shop, session, err
+}
+
+// buyer returns the Mini App session of the cookie, or ErrBuyer.
+func buyer(r *http.Request, tx pgx.Tx, cookie string) (login.Buyer, error) {
+	session, err := login.ActiveBuyer(r.Context(), tx, cookie)
+	// Telegram accounts on one phone share cookies. The header can only
+	// refuse a session of another account. It never identifies the buyer.
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && r.Header.Get("X-Telegram-User") != session.Telegram {
+		return session, ErrBuyer
+	}
+	return session, err
 }
 
 // Buyer checks Mini App data against the token of one connected bot. It

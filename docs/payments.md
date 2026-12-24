@@ -113,6 +113,12 @@ cannot open or close the store. The page is **Savdo holati** (`/sales`).
 | `live` | by the sales policy | in a quote store | in a direct store |
 | `paused` | no | no | no |
 
+- Only the owner and the testers of the bot see a `draft`. The API answers
+  another person with 404, the same as for an unknown address. The rule holds
+  for each route under `/api/v1/shop/{slug}`. The access of a tester ends with
+  the test. An employee uses the panel. The rule is `bot.CheckDraft`.
+- After the first opening the catalogue is public in each state. A store without
+  a setup was never a `draft`, so nothing changes for it.
 - In each state the orders that exist continue: payment, receipt, handover and
   refund. An open conversation and a question about an order continue too.
 - An offer without an answer cannot be accepted while the store is paused. Its
@@ -133,6 +139,20 @@ that a step works now. A missing step refuses the change with 422
 | `bot`: the bot is connected and its webhook works | yes | yes |
 | `question_test`: a question came, and Telegram took the answer | yes | in a quote store |
 | `order_test`: a passed test order | no | in a direct store |
+
+`unchecked` names a condition that the platform cannot check yet. The panel
+shows it as **Tekshirilmagan** and never counts it as ready.
+
+| Condition | Why | Planned work |
+|---|---|---|
+| `seller_terms`: the seller, the offer (oferta) and the terms for the buyers, `docs/product.md` §3 | No table or page holds these details | KHA-164 (B21.28) checks them for the pilot by §19 |
+
+`seller_terms` does not refuse an opening. No page can complete it, so a refusal
+would close every new store, also for the V1 trial with cash and pickup. The
+owner reads the warning in the confirmation of the opening. No task adds the
+fields for the details and the version of the offer in the order (§13) yet. When
+a task adds them, move `seller_terms` from `unchecked` to a step in
+`internal/commerce/policy/launch.go` that `live` needs.
 
 A store that is older than the setup (migration 077) needs no tests. It can use
 the shared bot and the default terms. An open store with a broken service keeps
@@ -171,6 +191,8 @@ The migration closes the quote stores that are open and keeps them `live` in
    enters by hand. Tell the owners of the stores that are not `live`.
 4. An owner can open a direct store in the older panel. The current API then
    still uses its own state after the return.
+5. The older API shows the catalogue of a `draft` store to everybody. Tell the
+   owners of these stores before the rollback.
 
 Down of 079 deletes the states and the hidden sections. The quote stores stay
 closed in the settings, but the trigger is gone, so do not use Down for a

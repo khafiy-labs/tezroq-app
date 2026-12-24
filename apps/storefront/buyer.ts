@@ -176,6 +176,33 @@ export async function buyerRequest<T>(
 	return body;
 }
 
+// Set after the first private answer, so the next requests go with the session.
+let drafted = false;
+/**
+ * Reads a public route of the store. A draft store looks like an unknown one
+ * without the session of its tester, so a 404 is asked again with the session.
+ */
+export async function readShop<T>(
+	ask: (init: RequestInit) => Promise<T | null>,
+): Promise<T | null> {
+	const found = drafted ? null : await ask({ credentials: "omit" });
+	if (found !== null || !canOrder) return found;
+	try {
+		await enter();
+	} catch (e) {
+		// A refused login leaves the first answer. Without a connection the buyer retries.
+		const { status } = asError(e);
+		if (status >= 400 && status < 500) return null;
+		throw e;
+	}
+	const mine = await ask({
+		credentials: "same-origin",
+		headers: { "X-Telegram-User": account },
+	});
+	drafted = mine !== null;
+	return mine;
+}
+
 /** A choice that the server offers. Send `option_id` back. */
 type Option = {
 	option_id: string;
@@ -221,9 +248,13 @@ export function useShop(slug: string) {
 		if (!slug) return;
 		let live = true;
 		// The server checks every rule again, so the form works without them.
-		send("shop/" + slug, { credentials: "omit" })
-			.then(({ status, body }) => {
-				if (live) setShop(status === 200 ? body : null);
+		readShop<Shop>(async (init) => {
+			const { status, body } = await send("shop/" + slug, init);
+			if (status !== 200 && status !== 404) throw new BuyerError(status);
+			return status === 200 ? body : null;
+		})
+			.then((found) => {
+				if (live) setShop(found);
 			})
 			.catch(() => {
 				if (live) setShop(null);

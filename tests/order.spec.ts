@@ -81,6 +81,9 @@ async function shop(
 		preview: undefined as Reply | undefined,
 		session: true,
 		refreshSession: false,
+		/** Telegram ID of the only tester of a draft store. */
+		admits: undefined as string | undefined,
+		refused: [] as string[],
 	};
 	const line = {
 		variant_id: "v1",
@@ -107,6 +110,18 @@ async function shop(
 			if (path.endsWith("/refresh") && state.refreshSession)
 				state.session = true;
 			return route.fulfill({ status: 204 });
+		}
+		// A draft answers only the session of its tester.
+		if (
+			state.admits !== undefined &&
+			path.startsWith("/api/v1/shop/") &&
+			request.headers()["x-telegram-user"] !== state.admits
+		) {
+			state.refused.push(path);
+			return route.fulfill({
+				status: 404,
+				json: { error: { code: "NOT_FOUND", fields: [] } },
+			});
 		}
 		if (path.endsWith("/products/" + id))
 			return route.fulfill({
@@ -387,6 +402,7 @@ for (const [state, text] of [
 		const store = await shop(page);
 		store.open = false;
 		store.state = state;
+		if (state === "draft") store.admits = "7001";
 		store.preview = {
 			status: 409,
 			json: { error: { code: "STORE_CLOSED", fields: [] } },
@@ -399,6 +415,25 @@ for (const [state, text] of [
 		await expect(page.getByRole("alert")).toContainText(text);
 		expect(store.orders).toEqual([]);
 	});
+
+test("a draft store opens only for its tester", async ({ page }) => {
+	const store = await shop(page);
+	store.open = false;
+	store.state = "draft";
+	store.admits = "7002";
+	await page.goto(`${origin}/?startapp=atlas`);
+	await expect(page.getByText("Havola mavjud emas")).toBeVisible();
+	await expect(page.getByText("hali ochilmagan")).toHaveCount(0);
+	// The API got the account of the buyer and refused it too.
+	expect(store.refused.filter((path) => path.endsWith("/products"))).toEqual([
+		"/api/v1/shop/atlas/products",
+		"/api/v1/shop/atlas/products",
+	]);
+	store.admits = "7001";
+	await page.reload();
+	await expect(page.getByText("hali ochilmagan")).toBeVisible();
+	await expect(page.getByText("Havola mavjud emas")).toHaveCount(0);
+});
 
 test("the buyer sees where and when to take the order", async ({ page }) => {
 	const state = await shop(page);
