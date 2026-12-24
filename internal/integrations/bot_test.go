@@ -22,6 +22,7 @@ func TestBotFailures(t *testing.T) {
 		{400, `{"ok":false}`, BotRejected, 0},
 		{200, `{"ok":false}`, BotRejected, 0},
 		{429, `{"ok":false,"parameters":{"retry_after":7}}`, BotLimited, 7 * time.Second},
+		{403, `{"ok":false}`, BotBlocked, 0},
 		{502, `<html>`, BotUnavailable, 0},
 		{200, `<html>`, BotUnavailable, 0},
 	} {

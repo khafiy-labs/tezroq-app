@@ -59,6 +59,14 @@ const problems: Record<string, [string, string]> = {
 		"Tasdiqlanmagan buyurtmalaringiz ko‘p. Do‘kon javobini kuting.",
 		"У вас много неподтверждённых заказов. Дождитесь ответа магазина.",
 	],
+	TOO_MANY_LINKS: [
+		"Bot juda ko‘p ochildi. 10 daqiqadan keyin urinib ko‘ring.",
+		"Слишком много попыток открыть бот. Повторите через 10 минут.",
+	],
+	BOT_UNAVAILABLE: [
+		"Telegram javob bermadi. Birozdan keyin qayta urining.",
+		"Telegram не ответил. Повторите чуть позже.",
+	],
 };
 /** Reason of a refused or lost request for the buyer. */
 export function problemText(error: BuyerError, ru: boolean) {

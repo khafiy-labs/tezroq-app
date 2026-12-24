@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/chat"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
@@ -55,7 +56,7 @@ func documented(t *testing.T, raw []byte) []string {
 func TestContractMatchesRoutes(t *testing.T) {
 	router := monitored(nil)
 	// The sandbox webhook is mounted only with a secret.
-	routes(router, &login.Service{}, store.Handler{}, &bot.Service{}, apiConfig{sandbox: payment.Sandbox{Fake: payment.Fake{Secret: make([]byte, 32)}}})
+	routes(router, &login.Service{}, store.Handler{}, &bot.Service{}, &chat.Service{Bots: &bot.Service{}}, apiConfig{sandbox: payment.Sandbox{Fake: payment.Fake{Secret: make([]byte, 32)}}})
 	registered := map[string]bool{}
 	if err := chi.Walk(router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		registered[method+" "+route] = true
