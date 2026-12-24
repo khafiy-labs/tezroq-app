@@ -173,6 +173,12 @@ paths:
                     properties:
                       address: {type: string, example: 'Toshkent, Chilonzor 9, 12-uy'}
                       hours: {type: string, example: 'Har kuni 9:00–20:00'}
+                  hold_expires_at:
+                    type: [string, 'null']
+                    format: date-time
+                    description: >
+                      Deadline of the stock hold at the confirmation. A later change of the store or of the hold does not change it.
+                      Null for an older order
                   comment: {type: [string, 'null']}
                   history:
                     type: array
@@ -301,7 +307,25 @@ components:
                   request_id: {type: string}
                   fields:
                     type: array
-                    items: {type: object, properties: {path: {type: string, example: 'lines[0].quantity'}, variant_id: {type: string}, available: {type: string, example: '1'}}}
+                    items:
+                      type: object
+                      properties:
+                        path: {type: string, example: 'lines[0].quantity'}
+                        variant_id: {type: string}
+                        available: {type: string, example: '1'}
+                        remaining:
+                          type: array
+                          description: >
+                            Only for INSUFFICIENT_STOCK. Up to 20 other variants of the same product that the buyer can order now.
+                            It holds no stock
+                          items:
+                            type: object
+                            required: [variant_id, options, price_minor, available]
+                            properties:
+                              variant_id: {type: string, format: uuid}
+                              options: {type: array, items: {type: string}, example: [Oq, L]}
+                              price_minor: {type: string, example: '24900000'}
+                              available: {type: string, example: '3'}
   schemas:
     Status: {type: string, enum: [pending, confirmed, processing, ready, completed, cancelled]}
     PaymentMethod: {type: string, enum: [cash, transfer, click]}

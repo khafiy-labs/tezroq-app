@@ -40,3 +40,18 @@ WHERE p.status='published' FOR SHARE OF p;
 SELECT count(*) FROM tezroq.orders o JOIN tezroq.reservations r ON (r.organization_id,r.store_id,r.id)=(o.organization_id,o.store_id,o.reservation_id)
 WHERE o.organization_id= @organization_id AND o.store_id= @store_id AND o.actor_id= @actor_id
 AND o.status='pending' AND r.status='active' AND r.expires_at>clock_timestamp();
+
+-- The other variants of the products of the short lines that a buyer can order
+-- from this warehouse now. A variant of the basket is not an alternative.
+-- name: ListRemainingVariants :many
+SELECT short.id::text AS short_id,v.id::text AS variant_id,
+ ARRAY(SELECT u.value FROM unnest(v.combination) WITH ORDINALITY u(value,n) WHERE u.n%2=0 ORDER BY u.n)::text[] AS options,
+ v.price_minor::text AS price_minor,trim_scale(v.free)::text AS available
+FROM tezroq.variants short
+JOIN tezroq.products p ON (p.organization_id,p.store_id,p.id)=(short.organization_id,short.store_id,short.product_id) AND p.status='published'
+CROSS JOIN LATERAL (SELECT x.id,x.combination,x.price_minor,b.on_hand-b.reserved AS free FROM tezroq.variants x
+ JOIN tezroq.stock_balances b ON (b.organization_id,b.store_id,b.variant_id)=(x.organization_id,x.store_id,x.id) AND b.warehouse_id= @warehouse_id
+ WHERE (x.organization_id,x.store_id,x.product_id)=(p.organization_id,p.store_id,p.id)
+ AND x.active AND x.price_minor>0 AND b.on_hand>b.reserved AND x.id<>ALL(@basket::uuid[]) ORDER BY x.id LIMIT 20) v
+WHERE short.organization_id= @organization_id AND short.store_id= @store_id AND short.id=ANY(@short::uuid[])
+ORDER BY short.id,v.id;

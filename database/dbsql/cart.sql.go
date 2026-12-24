@@ -151,6 +151,70 @@ func (q *Queries) GetCheckoutStore(ctx context.Context, arg GetCheckoutStorePara
 	return i, err
 }
 
+const ListRemainingVariants = `-- name: ListRemainingVariants :many
+SELECT short.id::text AS short_id,v.id::text AS variant_id,
+ ARRAY(SELECT u.value FROM unnest(v.combination) WITH ORDINALITY u(value,n) WHERE u.n%2=0 ORDER BY u.n)::text[] AS options,
+ v.price_minor::text AS price_minor,trim_scale(v.free)::text AS available
+FROM tezroq.variants short
+JOIN tezroq.products p ON (p.organization_id,p.store_id,p.id)=(short.organization_id,short.store_id,short.product_id) AND p.status='published'
+CROSS JOIN LATERAL (SELECT x.id,x.combination,x.price_minor,b.on_hand-b.reserved AS free FROM tezroq.variants x
+ JOIN tezroq.stock_balances b ON (b.organization_id,b.store_id,b.variant_id)=(x.organization_id,x.store_id,x.id) AND b.warehouse_id= $1
+ WHERE (x.organization_id,x.store_id,x.product_id)=(p.organization_id,p.store_id,p.id)
+ AND x.active AND x.price_minor>0 AND b.on_hand>b.reserved AND x.id<>ALL($2::uuid[]) ORDER BY x.id LIMIT 20) v
+WHERE short.organization_id= $3 AND short.store_id= $4 AND short.id=ANY($5::uuid[])
+ORDER BY short.id,v.id
+`
+
+type ListRemainingVariantsParams struct {
+	WarehouseID    string   `json:"warehouse_id"`
+	Basket         []string `json:"basket"`
+	OrganizationID string   `json:"organization_id"`
+	StoreID        string   `json:"store_id"`
+	Short          []string `json:"short"`
+}
+
+type ListRemainingVariantsRow struct {
+	ShortID    string   `json:"short_id"`
+	VariantID  string   `json:"variant_id"`
+	Options    []string `json:"options"`
+	PriceMinor string   `json:"price_minor"`
+	Available  string   `json:"available"`
+}
+
+// The other variants of the products of the short lines that a buyer can order
+// from this warehouse now. A variant of the basket is not an alternative.
+func (q *Queries) ListRemainingVariants(ctx context.Context, arg ListRemainingVariantsParams) ([]ListRemainingVariantsRow, error) {
+	rows, err := q.db.Query(ctx, ListRemainingVariants,
+		arg.WarehouseID,
+		arg.Basket,
+		arg.OrganizationID,
+		arg.StoreID,
+		arg.Short,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRemainingVariantsRow{}
+	for rows.Next() {
+		var i ListRemainingVariantsRow
+		if err := rows.Scan(
+			&i.ShortID,
+			&i.VariantID,
+			&i.Options,
+			&i.PriceMinor,
+			&i.Available,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const LockCart = `-- name: LockCart :one
 SELECT lines,version FROM tezroq.carts WHERE organization_id= $1 AND store_id= $2 AND id= $3 FOR UPDATE
 `

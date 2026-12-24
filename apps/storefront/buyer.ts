@@ -34,6 +34,14 @@ function launchedBot(): string | undefined {
 /** Bot of one store that opened the app. Undefined for the shared bot. */
 export const bot = launchedBot();
 
+/** Another variant of a product that is short, and that the buyer can order now. */
+export type Remaining = {
+	variant_id: string;
+	options: string[];
+	price_minor: string;
+	available: string;
+};
+
 export class BuyerError extends Error {
 	constructor(
 		/** Zero means that no answer came. */
@@ -42,6 +50,8 @@ export class BuyerError extends Error {
 		readonly fields: {
 			variant_id?: string;
 			available?: string;
+			/** An older server sends none. */
+			remaining?: Remaining[];
 			order_id?: string;
 		}[] = [],
 	) {

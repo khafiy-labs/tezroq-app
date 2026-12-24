@@ -51,6 +51,26 @@ payment, the server reads the policy and the methods again.
 A refused checkout writes no order, reservation, attempt or event. A cart and a
 preview write nothing either, so they hold no stock.
 
+### Hold and order
+
+The confirmation of the buyer writes the lines, the sums, the terms, the hold,
+the order, its history and the event `order.created.v1` in one transaction. The
+first entry of `order_history` is the audit: the buyer, the time and the reason
+`checkout`. When one line is short or one write fails, nothing stays.
+
+- The hold is for the default warehouse of the store. Stock of another branch
+  does not count.
+- Two buyers of the last unit wait for the same row of `stock_balances`. The
+  first gets the order, the second gets 409 `INSUFFICIENT_STOCK`.
+- That answer has `remaining` for each short line: up to 20 other variants of the
+  product that are on sale, have a price and have free stock there. The list holds
+  no stock, so it can be old a moment later. The next answer is checked again.
+- The same `Idempotency-Key` with the same body returns the first order, also in
+  a closed store. Another body gets 409 `IDEMPOTENCY_KEY_REUSED`.
+- `orders.hold_expires_at` is a copy of the deadline at the confirmation. The API
+  cannot update it, and the buyer reads it in the own order. The deadline is still
+  15 minutes for each method. KHA-146 makes it a setting.
+
 After a refusal the Mini App reads the terms again. It shows the old and the new
 total, prepayment, method, details and pickup point, and it sends the order only
 after the buyer accepts them. One method is selected for the buyer. Of two or
@@ -240,6 +260,13 @@ Go back to the previous images and keep the migration. The previous API ignores
 `orders.pickup_point`, so its new orders have no copy, and it does not refuse an
 order after a change of the pickup point. A cart that is open during a release or
 a rollback gets `SALES_TERMS_CHANGED` once. Down of 080 deletes the copies.
+
+### Rollback of migration 081
+
+Go back to the previous images and keep the migration. The previous API ignores
+`orders.hold_expires_at`, so its new orders have NULL there. The holds work as
+before, because they use `reservations.expires_at`. Down of 081 deletes the
+copies.
 
 ## Attempts
 
