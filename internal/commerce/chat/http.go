@@ -32,6 +32,7 @@ func Register(r chi.Router, stores store.Handler, chats *Service) {
 	slots := api.NewLimiter(64)
 	r.Get("/api/v1/shop/{slug}/me/chat", slots.Wrap("chat", "RATE_LIMITED", h.state))
 	r.Post("/api/v1/shop/{slug}/me/chat", slots.Wrap("chat", "RATE_LIMITED", h.link))
+	r.Post("/api/v1/shop/{slug}/me/chat/inquiries", slots.Wrap("chat", "RATE_LIMITED", h.inquiry))
 	r.Get("/api/v1/stores/{store_id}/orders/{id}/chat", slots.Wrap("chat", "RATE_LIMITED", h.order))
 	r.Post("/api/v1/stores/{store_id}/orders/{id}/chat", slots.Wrap("chat", "RATE_LIMITED", h.open))
 	h.registerMessages(r)
@@ -52,7 +53,7 @@ var (
 )
 
 // buyer runs fn for the Mini App session in the store of the path.
-func (h handler) buyer(r *http.Request, fn func(tx pgx.Tx, shop store.Shop, telegram string, id int64) error) error {
+func (h handler) buyer(r *http.Request, fn func(tx pgx.Tx, shop store.Shop, telegram string, id int64, name string) error) error {
 	if c, err := r.Cookie("__Host-session"); err != nil || c.Value == "" {
 		return bot.ErrBuyer
 	}
@@ -69,14 +70,14 @@ func (h handler) buyer(r *http.Request, fn func(tx pgx.Tx, shop store.Shop, tele
 		if id == 0 {
 			id = h.shared()
 		}
-		return fn(tx, shop, session.Telegram, id)
+		return fn(tx, shop, session.Telegram, id, session.Name)
 	})
 }
 
 func (h handler) state(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"enabled": false, "state": stateNotStarted}
 	if h.Enabled() {
-		err := h.buyer(r, func(tx pgx.Tx, shop store.Shop, telegram string, id int64) error {
+		err := h.buyer(r, func(tx pgx.Tx, shop store.Shop, telegram string, id int64, _ string) error {
 			out["enabled"] = id != 0
 			var blocked bool
 			err := tx.QueryRow(r.Context(), "SELECT blocked_at IS NOT NULL FROM tezroq.buyer_chats WHERE organization_id=$1 AND store_id=$2 AND bot_id=$3 AND telegram_id=$4",
@@ -125,7 +126,7 @@ func (h handler) link(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var token, username string
 	var until time.Time
-	err := h.buyer(r, func(tx pgx.Tx, shop store.Shop, telegram string, id int64) (err error) {
+	err := h.buyer(r, func(tx pgx.Tx, shop store.Shop, telegram string, id int64, _ string) (err error) {
 		if id == 0 {
 			return errDisabled
 		}

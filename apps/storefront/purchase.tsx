@@ -12,6 +12,7 @@ import { webApp } from "@tezroq/ui/telegram";
 import { useEffect, useState } from "react";
 import { BuyerError, canOrder, readShop, type Shop } from "./buyer";
 import { Checkout, pickupPoint } from "./checkout";
+import { ChatInquiry } from "./chat";
 import { Confirm } from "./confirm";
 import { OrderHistory, OrderStatus } from "./order";
 import type { AddressPin } from "./point";
@@ -95,7 +96,11 @@ function valid(line: Line) {
 		line.qty <= 99
 	);
 }
-function restore(shop: string): { lines: Line[]; drafts: Draft[] } {
+function restore(shop: string): {
+	lines: Line[];
+	drafts: Draft[];
+	inquiry?: string;
+} {
 	try {
 		const data = JSON.parse(window[kept].getItem(shop) ?? "null");
 		if (
@@ -107,7 +112,10 @@ function restore(shop: string): { lines: Line[]; drafts: Draft[] } {
 				(d: Draft) => Number.isFinite(d.time) && d.lines.every(valid),
 			)
 		)
-			return data;
+			return {
+				...data,
+				inquiry: typeof data.inquiry === "string" ? data.inquiry : undefined,
+			};
 	} catch {
 		/* Storage can be blocked in embedded browsers. */
 	}
@@ -133,6 +141,7 @@ export function useBasket(slug: string) {
 	const key = "tezroq:basket:" + slug + (account ? ":" + account : "");
 	const [initial] = useState(() => restore(key));
 	const [lines, setLines] = useState(initial.lines);
+	const [inquiry, setInquiry] = useState<string | undefined>(initial.inquiry);
 	const [drafts, setDrafts] = useState(initial.drafts);
 	const [selected, select] = useState<number>();
 	const [form, setForm] = useState(emptyForm);
@@ -145,13 +154,20 @@ export function useBasket(slug: string) {
 	useEffect(() => {
 		if (!slug) return;
 		try {
-			window[kept].setItem(key, JSON.stringify({ lines, drafts }));
+			window[kept].setItem(key, JSON.stringify({ lines, drafts, inquiry }));
 		} catch {
 			setVolatile(true);
 		}
-	}, [lines, drafts, key, slug]);
+	}, [lines, drafts, inquiry, key, slug]);
 	function replace(next: Line[]) {
 		setChecked(false);
+		// A changed price does not change the question's original selection.
+		const selection = (list: Line[]) =>
+			list
+				.map((l) => l.variant + ":" + l.qty)
+				.sort()
+				.join("|");
+		if (selection(next) !== selection(lines)) setInquiry(undefined);
 		setLines(next);
 	}
 	function keepImage(id: string, url?: string) {
@@ -196,6 +212,8 @@ export function useBasket(slug: string) {
 	}
 	return {
 		lines,
+		inquiry,
+		setInquiry,
 		replace,
 		add,
 		drafts,
@@ -294,8 +312,15 @@ export function LineList({
 	);
 }
 
-function Cart({ basket, ru, go }: Props) {
+function Cart({ basket, ru, go, slug, store }: Props) {
 	const { lines } = basket;
+	const question =
+		canOrder &&
+		(store?.consultation ||
+			store?.state === "inquiries_only" ||
+			store?.sales_path === "quote");
+	const onlyQuestion =
+		store?.sales_path === "quote" || store?.state === "inquiries_only";
 	const update = (line: Line, qty: number) =>
 		basket.replace(
 			lines.flatMap((l) => (l !== line ? [l] : qty ? [{ ...l, qty }] : [])),
@@ -345,18 +370,26 @@ function Cart({ basket, ru, go }: Props) {
 						{lines.reduce((n, l) => n + l.qty, 0)} {ru ? "шт." : "ta"}
 					</span>
 				</div>
-				<div className={row}>
-					<span className="text-muted">
-						{ru ? "Получение" : "Qabul qilish"}
-					</span>
-					<span className="text-end">
-						{ru ? "На следующем шаге" : "Keyingi bosqichda"}
-					</span>
-				</div>
-				<div className={row + " border-t border-divider pt-2.5 font-bold"}>
-					{ru ? "Итого за товары" : "Mahsulotlar jami"}
-					<span className={amount}>{money(total(lines), ru)}</span>
-				</div>
+				<>
+					{!onlyQuestion && (
+						<>
+							<div className={row}>
+								<span className="text-muted">
+									{ru ? "Получение" : "Qabul qilish"}
+								</span>
+								<span className="text-end">
+									{ru ? "На следующем шаге" : "Keyingi bosqichda"}
+								</span>
+							</div>
+							<div
+								className={row + " border-t border-divider pt-2.5 font-bold"}
+							>
+								{ru ? "Итого за товары" : "Mahsulotlar jami"}
+								<span className={amount}>{money(total(lines), ru)}</span>
+							</div>
+						</>
+					)}
+				</>
 			</section>
 			{!canOrder && (
 				<p className="m-0 px-1 text-[15px]/5.5 text-muted">
@@ -365,12 +398,26 @@ function Cart({ basket, ru, go }: Props) {
 						: "Telegram akkauntingiz aniqlanmadi, shuning uchun faqat qoralama saqlanadi. Buyurtma berish uchun do‘kon havolasini Telegramda qayta oching."}
 				</p>
 			)}
-			<BottomBar>
-				<Action onClick={() => go("/checkout")}>
-					{ru ? "Перейти к оформлению" : "Rasmiylashtirish"}
-					<span aria-hidden="true">→</span>
-				</Action>
-			</BottomBar>
+			{question && (
+				<ChatInquiry
+					slug={slug}
+					ru={ru}
+					lines={lines}
+					primary={onlyQuestion}
+					quote={
+						store?.sales_path === "quote" && store?.state !== "inquiries_only"
+					}
+					onSent={basket.setInquiry}
+				/>
+			)}
+			{!onlyQuestion && (
+				<BottomBar>
+					<Action onClick={() => go("/checkout")}>
+						{ru ? "Перейти к оформлению" : "Rasmiylashtirish"}
+						<span aria-hidden="true">→</span>
+					</Action>
+				</BottomBar>
+			)}
 		</>
 	);
 }
@@ -608,6 +655,29 @@ export function Flow(props: Props) {
 				)}
 			</div>
 		);
+	if (
+		!lines.length &&
+		online &&
+		(props.store?.sales_path === "quote" ||
+			props.store?.state === "inquiries_only")
+	)
+		return (
+			<div className={column}>
+				<PageTitle>{ru ? "Вопрос продавцу" : "Sotuvchiga so‘rov"}</PageTitle>
+				<ChatInquiry
+					slug={slug}
+					ru={ru}
+					lines={[]}
+					primary
+					quote={
+						props.store?.sales_path === "quote" &&
+						props.store?.state !== "inquiries_only"
+					}
+					onSent={() => {}}
+				/>
+				{shop}
+			</div>
+		);
 	if (!lines.length)
 		return (
 			<div className={column}>
@@ -623,8 +693,11 @@ export function Flow(props: Props) {
 				/>
 			</div>
 		);
+	const onlyQuestion =
+		props.store?.sales_path === "quote" ||
+		props.store?.state === "inquiries_only";
 	const [title, step] =
-		page === "cart"
+		page === "cart" || onlyQuestion
 			? [ru ? "Корзина" : "Savatcha", <Cart key="cart" {...props} />]
 			: page === "checkout" || unchecked
 				? [

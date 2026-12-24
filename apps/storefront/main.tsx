@@ -33,6 +33,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { asError, bot, canOrder, enter, type Shop, useShop } from "./buyer";
 import { closedText } from "./problems";
+import { ChatInquiry } from "./chat";
 import { Flow, freshFor, type Line, load, useBasket } from "./purchase";
 import "./storefront.css";
 
@@ -908,6 +909,14 @@ function Catalog({
 					{closedText(shop, ru)}
 				</output>
 			)}
+			{canOrder &&
+				slug &&
+				(shop?.state === "inquiries_only" ||
+					(shop?.open &&
+						(shop.consultation || shop.sales_path === "quote"))) && (
+					<ChatInquiry slug={slug} ru={ru} lines={[]} onSent={() => {}} />
+				)}
+
 			<label className="relative block">
 				<Search
 					aria-hidden="true"

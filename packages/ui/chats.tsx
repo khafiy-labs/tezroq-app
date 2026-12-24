@@ -957,6 +957,20 @@ function Bubble({
 			{message.photo && (
 				<Photo photo={message.photo} path={path} ru={ru} show={show} />
 			)}
+			{message.inquiry_cart && (
+				<div className="grid gap-1 rounded-md bg-panel-sunken p-2 type-small">
+					<strong>{say(ru, "Mahsulot so‘rovi", "Запрос по товарам")}</strong>
+					{message.inquiry_cart.map((l) => (
+						<span key={l.variant_id}>
+							{l.name}
+							{l.options?.length
+								? ` (${l.options.filter((_, i) => i % 2 === 1).join(", ")})`
+								: ""}{" "}
+							× {l.quantity}
+						</span>
+					))}
+				</div>
+			)}
 			{message.text && (
 				<p className="m-0 whitespace-pre-wrap text-ink">{message.text}</p>
 			)}

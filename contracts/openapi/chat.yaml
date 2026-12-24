@@ -12,6 +12,38 @@ info:
   version: 1.2.0
 servers: [{url: /api/v1}]
 paths:
+  /shop/{slug}/me/chat/inquiries:
+    post:
+      summary: Send a question and optional cart snapshot, without order, reservation or payment
+      security: [{buyer: []}]
+      parameters:
+        - {name: slug, in: path, required: true, schema: {type: string}}
+        - {name: X-Telegram-User, in: header, required: true, schema: {type: string}}
+        - {name: Origin, in: header, required: true, schema: {type: string}}
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                text: {type: string, maxLength: 2000}
+                lines:
+                  type: array
+                  maxItems: 50
+                  items:
+                    type: object
+                    required: [variant_id, quantity]
+                    properties:
+                      variant_id: {type: string, format: uuid}
+                      quantity: {type: string, example: '1'}
+      responses:
+        '200':
+          description: One question, including an identical replay
+          content: {application/json: {schema: {type: object, required: [id, conversation_id], properties: {id: {type: string, format: uuid}, conversation_id: {type: string, format: uuid}}}}}
+        default: {$ref: '#/components/responses/Error'}
   /shop/{slug}/me/chat:
     parameters:
       - {name: slug, in: path, required: true, schema: {type: string}, example: atlas-chilonzor}
@@ -394,6 +426,16 @@ components:
         sent_at: {type: [string, 'null'], format: date-time}
         created_at: {type: string, format: date-time}
         automatic: {type: boolean, description: True for a notice about an order. No person wrote it}
+        inquiry_cart:
+          type: array
+          description: Immutable server-resolved Mini App question basket. No prices or reservations.
+          items:
+            type: object
+            properties:
+              variant_id: {type: string, format: uuid}
+              quantity: {type: string}
+              name: {type: string}
+              options: {type: array, items: {type: string}}
     State:
       type: string
       enum: [no_telegram, not_started, linked, blocked]

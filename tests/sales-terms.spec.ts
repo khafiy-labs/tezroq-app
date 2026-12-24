@@ -46,6 +46,7 @@ async function open(
 		/** Issues that the server finds in saved terms. */
 		issues?: (terms: Terms) => object[];
 		path?: string;
+		openOffers?: { id: string; valid_until: string }[];
 	} = {},
 ) {
 	const issues = start.issues ?? (() => []);
@@ -64,6 +65,7 @@ async function open(
 	const view = () => ({
 		version: state.version,
 		active: state.active,
+		open_offers: start.openOffers,
 		draft: state.draft && {
 			...state.draft,
 			issues: issues(state.draft.terms),
@@ -415,4 +417,25 @@ test("six deadlines are saved as one policy version", async ({ page }) => {
 	});
 	await expect(cash).toHaveValue("120");
 	expect(await overflow(page)).toBe(0);
+});
+
+test("active price offers explain why the seller cannot switch from quote mode", async ({
+	page,
+}) => {
+	const state = await open(page, {
+		active: { ...pickupCash, path: "quote", consultation: true },
+		point,
+		openOffers: [
+			{
+				id: "9aaaaaaa-1111-2222-3333-444444444444",
+				valid_until: "2027-01-01T12:00:00Z",
+			},
+		],
+	});
+	await page.getByRole("radio", { name: /O‘zi rasmiylashtiradi/ }).check();
+	await expect(
+		page.getByRole("alert").filter({ hasText: "Amaldagi narx takliflari" }),
+	).toContainText("#9aaaaaaa");
+	await expect(save(page)).toBeDisabled();
+	expect(state.calls).toEqual([]);
 });

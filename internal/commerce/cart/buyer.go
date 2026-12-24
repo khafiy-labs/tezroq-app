@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/chat"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/location"
@@ -135,7 +136,8 @@ type buyerOrder struct {
 		Phone string `json:"phone"`
 	} `json:"recipient"`
 	// Comment is omitted when empty, so the hash of an order without it is stable.
-	Comment string `json:"comment,omitempty"`
+	Comment   string `json:"comment,omitempty"`
+	InquiryID string `json:"inquiry_id,omitempty"`
 	// A preview can omit both options. An order needs them.
 	PaymentOption     string `json:"payment_option_id,omitempty"`
 	FulfillmentOption string `json:"fulfillment_option_id,omitempty"`
@@ -490,6 +492,13 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, session login.Buye
 		if short := s.shortage(ctx, t, shop.Warehouse, variants, quantities); short != nil {
 			return nil, short
 		}
+	}
+	if err == nil && b.InquiryID != "" && !b.trial {
+		linked := make([]chat.InquiryLine, len(b.Lines))
+		for i, l := range b.Lines {
+			linked[i] = chat.InquiryLine{Variant: l.Variant, Quantity: l.Quantity}
+		}
+		err = chat.LinkInquiry(ctx, t, org, shopID, session.Telegram, b.InquiryID, id, linked)
 	}
 	if err == nil {
 		// The order and the saved data succeed together or not at all.

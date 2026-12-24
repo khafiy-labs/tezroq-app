@@ -120,6 +120,11 @@ func (s Service) Request(ctx context.Context, tx pgx.Tx, warehouse, contact, req
 	if !sales.Inquiries() {
 		return "", store.ErrClosed
 	}
+	// A direct live store handles consultations as chat only, not quote objects.
+	// An inquiry-only store can collect a request without offering any price.
+	if sales.State == store.Live && !sales.Quote() {
+		return "", ErrOffers
+	}
 	var id string
 	err = tx.QueryRow(ctx, `INSERT INTO tezroq.quotes(organization_id,store_id,warehouse_id,contact,request,actor_id)
  VALUES($1,$2,$3,$4,$5,$6) RETURNING id::text`, s.Organization, s.Store, warehouse, contact, request, s.Actor).Scan(&id)
