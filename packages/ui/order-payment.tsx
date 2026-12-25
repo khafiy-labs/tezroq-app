@@ -40,7 +40,12 @@ const sums = (order: Balance) => {
 	const paid = BigInt(order.paid_minor);
 	const left = BigInt(order.payment?.payable_minor ?? order.total_minor) - paid;
 	const advance = BigInt(order.required_advance_minor ?? "0") - paid;
-	const due = order.status === "pending" && advance > 0n ? advance : left;
+	const next = order.status === "pending" && advance > 0n ? advance : left;
+	// The server knows the terms of the order, so its amount comes first.
+	const due =
+		order.payment_action && order.payment?.due_minor
+			? BigInt(order.payment.due_minor)
+			: next;
 	return { paid, left, due };
 };
 const soum = (minor: bigint, ru: boolean) =>

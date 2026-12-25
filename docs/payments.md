@@ -319,6 +319,8 @@ A failure of the second transaction cannot roll back the receipt. The answer is 
 | Return before the payment | The balance is the total without the approved returns |
 | Cash that the courier took | The courier records it. The seller takes only the rest, or completes a paid order |
 
+Two kinds of `ready` orders have no handover fact: a delivery without an own courier, and a pickup from before migration 083. Their completion is the handover, and it takes the goods from the stock. For these orders `payment_action` is `record`, so the money and the handover stay two actions. The seller first takes the full amount, and then uses **Topshirilganini belgilash**. The route `payments/completion` answers 409, because one request must not move goods that nobody confirmed.
+
 After the full payment the panel offers no ordinary receipt. **Kelgan pulni qo‘lda yozish** stays as a separate exception with its own explanation. It needs `finance.record` and a reason, and it changes no order status.
 
 There is no migration. The previous API does not send `payment_action` and does not have the route. If you roll back the API, roll back the panel too. The panel without `payment_action` uses the separate buttons for the payment and for the completion.

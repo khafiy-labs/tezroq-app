@@ -321,6 +321,43 @@ func TestSettlementCourier(t *testing.T) {
 	w.agrees("200000", "200000", 3, 2)
 }
 
+// These orders have no handover fact, and their completion takes the goods from
+// the stock. So the money comes first, and the seller then marks the handover.
+func TestSettlementWithoutHandoverFact(t *testing.T) {
+	w := newPlanShop(t)
+	for telegram, sql := range map[string]string{
+		"8810": "UPDATE tezroq.orders SET recipient_phone='+998901112233' WHERE id=$1",
+		"8811": "DELETE FROM tezroq.pickup_fulfillments WHERE order_id=$1",
+	} {
+		o := w.staged(telegram)
+		o.take("confirmed")
+		if telegram == "8810" {
+			w.exec(sql, o.id)
+		}
+		o.take("ready")
+		if telegram == "8811" {
+			w.exec(sql, o.id)
+		}
+		o.waits("owner-a", "record")
+		o.allowed("cancelled")
+		o.refused(409, "owner-a", "100000", "cash-"+telegram)
+		o.receipts(0)
+		o.pay("40000")
+		o.waits("owner-a", "record")
+		o.pay("60000")
+		o.waits("owner-a", nil)
+		o.handovers(0)
+		o.allowed("completed", "cancelled")
+		o.take("completed")
+		o.receipts(2)
+		o.completions(1)
+	}
+	if stock := w.id("SELECT on_hand::int||'/'||reserved::int FROM tezroq.stock_balances WHERE variant_id=$1", w.variant); stock != "998/0" {
+		t.Fatal(stock)
+	}
+	w.agrees("200000", "200000", 4, 2)
+}
+
 func TestSettlementPermissions(t *testing.T) {
 	w := newPlanShop(t)
 	o := w.handed("8809")
