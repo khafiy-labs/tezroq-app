@@ -33,7 +33,7 @@ After a key change, the owner or a platform admin must enter every token again.
 3. Paste the token and press **Botni tekshirish**. This step changes nothing.
 4. Compare the current data of the bot with the data of the store.
 5. Select what the bot takes from the store and press **Ulash**.
-6. Copy the Mini App address from the page.
+6. Copy the address of the store from the page.
 7. In @BotFather, set this address as the Main Mini App of the bot.
 8. Open the bot on a phone and press the menu button.
 
@@ -52,7 +52,7 @@ Step 7 is necessary only for product links with `startapp`. The menu button work
   If the bot changed after the preview, the API returns 409 `BOT_IN_USE` and changes nothing.
 - A new token of the connected bot also needs the confirmation when another service has the webhook.
 - **Qayta yuborish** and the sync of the platform panel never replace a foreign webhook. The bot then has `foreign_webhook` and the `sync_error` `BOT_REJECTED`.
-- The owner takes the webhook back with **Webhook’ni qaytarish**.
+- The owner takes the webhook back with **Bot xabarlarini shu yerga qaytarish**.
 - The preview shows only the host of the foreign webhook, because the full address can hold a secret.
 
 ## Disconnect and connect again
@@ -121,7 +121,7 @@ The API saves a change first and then sends it to Telegram. The column `pending`
 `BUYER_CHAT=on` lets a buyer connect to the seller through a bot. Without the variable, the bots only answer `/start`.
 The API then also stores the messages of the buyers and sends the answers of the store.
 
-1. The buyer opens an order in the Mini App and presses **Botni ochish** or **Sotuvchiga yozish**.
+1. The buyer opens an order in the Mini App and presses **Botni ochish** or **Do‘konga yozish**.
 2. The API creates a link for this Telegram account, bot, store and order. It works once and for ten minutes.
 3. Telegram sends the link back with `/start`. The API links the account that Telegram names in the webhook.
 

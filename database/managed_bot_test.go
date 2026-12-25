@@ -164,7 +164,7 @@ func checkManagedBot(t *testing.T, dsn string) {
 	if strings.Contains(forward, "request_managed_bot") {
 		t.Fatal("link alone could create a bot")
 	}
-	if got := msg(8102, "", 9661, "fixture_bot", "manager-secret"); !strings.Contains(got, "mos kelmadi") {
+	if got := msg(8102, "", 9661, "fixture_bot", "manager-secret"); !strings.Contains(got, "Bu bot ulanmadi") {
 		t.Fatal("unproved sender accepted")
 	}
 	if got := msg(8101, req.Command, 0, "", "wrong-secret"); got != "" {

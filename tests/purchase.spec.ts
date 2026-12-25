@@ -261,7 +261,7 @@ test("a slow network waits and a lost one can be retried", async ({ page }) => {
 	network.down = true;
 	await page.reload();
 	// The link is fine, so the buyer is not told that it is broken.
-	await expect(page.getByRole("alert")).toContainText("Internet yo‘q");
+	await expect(page.getByRole("alert")).toContainText("Javob kelmadi");
 	network.down = false;
 	await button(page, "Qayta urinish").click();
 	await page.getByRole("link", { name: /Atlas/ }).click();
@@ -293,7 +293,7 @@ test("a stalled request ends with a retry", async ({ page }) => {
 	await page.goto(`${origin}/?tgWebAppStartParam=atlas`);
 	await expect(page.getByText("Yuklanmoqda…")).toBeAttached();
 	await page.clock.runFor(21_000);
-	await expect(page.getByRole("alert")).toContainText("Internet yo‘q");
+	await expect(page.getByRole("alert")).toContainText("Javob kelmadi");
 	network.stalled = false;
 	await button(page, "Qayta urinish").click();
 	await expect(page.getByRole("link", { name: /Atlas/ })).toBeVisible();
@@ -327,3 +327,38 @@ test("landscape keeps the cart clear of side cutouts", async ({
 		).toBe(width);
 	}
 });
+
+for (const ru of [false, true])
+	test(`the button names the missing options ${ru ? "ru" : "uz"}`, async ({
+		page,
+	}) => {
+		await page.addInitScript(
+			(lang) => sessionStorage.setItem("tezroq:lang", lang),
+			ru ? "ru" : "uz-Latn",
+		);
+		const variant = (id: string, color: string, size: string) => ({
+			id,
+			combination: ["color", color, "size", size],
+			price_minor: "12500000",
+		});
+		await page.route(new RegExp(`/api/.*${id}$`), (route) =>
+			route.fulfill({
+				json: {
+					...product,
+					variants: [variant("v1", "Ko‘k", "M"), variant("v2", "Oq", "XL")],
+				},
+			}),
+		);
+		await page.goto(`${origin}/?tgWebAppStartParam=atlas_${id}`);
+		await expect(
+			button(page, ru ? "Выберите: цвет, размер" : "Tanlang: rang, o‘lcham"),
+		).toBeDisabled();
+		await page.getByText("Oq", { exact: true }).click();
+		await expect(
+			button(page, ru ? "Выберите: размер" : "Tanlang: o‘lcham"),
+		).toBeDisabled();
+		await page.getByText("XL", { exact: true }).click();
+		await expect(
+			button(page, ru ? "Добавить в корзину" : "Savatchaga qo‘shish"),
+		).toBeEnabled();
+	});

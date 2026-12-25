@@ -194,10 +194,10 @@ test("a lost connection can be retried", async ({ page }) => {
 	state.bot = "lost";
 	await launch(page, "/?bot=" + bot);
 	const alert = page.getByRole("alert");
-	await expect(alert).toContainText("Internet yo‘q");
+	await expect(alert).toContainText("Javob kelmadi");
 	state.bot = 503;
 	await page.getByRole("button", { name: "Qayta urinish" }).click();
-	await expect(alert).toContainText("Yuklab bo‘lmadi");
+	await expect(alert).toContainText("Ma’lumot yuklanmadi");
 	expect(state.logins).toEqual([]);
 	state.bot = 200;
 	await page.getByRole("button", { name: "Qayta urinish" }).click();
@@ -214,7 +214,7 @@ test("a browser gets no data of the store", async ({ page }) => {
 	});
 	await page.goto(origin + "/?bot=" + bot);
 	await expect(
-		page.getByRole("heading", { name: "404 · Sahifa topilmadi" }),
+		page.getByRole("heading", { name: "Sahifa topilmadi" }),
 	).toBeVisible();
 	expect(state.calls).toEqual([]);
 });

@@ -351,8 +351,8 @@ function Fields({
 				: "3–63 belgi: kichik lotin harflari, raqamlar va ular orasida bittadan chiziqcha"
 			: taken
 				? ru
-					? "Этот адрес занят"
-					: "Bu havola nomi band"
+					? "Этот адрес занят. Введите другой."
+					: "Bu manzil band. Boshqasini yozing."
 				: undefined;
 	/** The bot opens the saved address, not the typed one. */
 	const ready = botLink(bot, saved.slug);
@@ -456,7 +456,7 @@ function Fields({
 					<div className="grid min-w-0 items-start gap-4 md:grid-cols-2">
 						{!brandedAddress && (
 							<FormField
-								label={ru ? "Адрес в ссылке" : "Havola nomi"}
+								label={ru ? "Адрес магазина" : "Do‘kon manzili"}
 								required
 								error={slugError}
 								hint={
@@ -465,8 +465,8 @@ function Fields({
 											? "После сохранения старые ссылки на магазин перестанут работать"
 											: "Saqlangach, do‘konning eski havolalari ishlamay qoladi"
 										: ru
-											? "Латинские буквы, цифры и дефис"
-											: "Lotin harflari, raqam va chiziqcha"
+											? "Эта часть стоит в ссылке на магазин. Латинские буквы, цифры и дефис"
+											: "Do‘kon havolasida shu nom turadi. Lotin harflari, raqam va chiziqcha"
 								}
 							>
 								{(props) => (
@@ -545,7 +545,9 @@ function Fields({
 							) : (
 								<FormField
 									label={
-										ru ? "Ссылка на мини-приложение" : "Mini ilova havolasi"
+										ru
+											? "Ссылка на магазин в Telegram"
+											: "Telegramdagi do‘kon havolasi"
 									}
 									error={linkError}
 									hint={
@@ -556,8 +558,8 @@ function Fields({
 													? "Ссылка записана верно"
 													: "Havola to‘g‘ri yozilgan"
 												: ru
-													? "Возьмите ссылку у своего бота в Telegram"
-													: "Havolani Telegramdagi botingizdan oling"
+													? "Скопируйте ссылку, которая открывает магазин в вашем боте"
+													: "Botingizda do‘konni ochadigan havolani nusxalab qo‘ying"
 									}
 								>
 									{(props) => (

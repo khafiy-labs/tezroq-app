@@ -172,7 +172,7 @@ for (const width of [360, 1440])
 		await expect(save(page)).toBeDisabled();
 		// Delivery has no price yet, so the page explains why it is off.
 		await expect(way(page, "Yetkazib berish")).toBeDisabled();
-		await expect(page.getByText("Yetkazish narxi hali")).toBeVisible();
+		await expect(page.getByText("Yetkazish narxi kiritilmagan")).toBeVisible();
 
 		await way(page, "Olib ketish").check();
 		await save(page).click();

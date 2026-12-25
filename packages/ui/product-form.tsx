@@ -177,7 +177,7 @@ export const uz = {
 	skuRepeated: "Bu kod formada takrorlangan",
 	variants: "Variantlar",
 	needValue: "Kamida bitta qiymat qo‘shing",
-	needVariant: "Kamida bitta variantni yoqing",
+	needVariant: "Qaysi rang va o‘lcham sotuvda ekanini belgilang.",
 	sameAttribute: "Bu nomli xususiyat bor",
 	needPrice: "Narxni kiriting. Narxi yo‘q mahsulot e’longa chiqmaydi",
 	agreedPrice: "Ixtiyoriy. Narxni xaridor bilan kelishasiz",
@@ -213,16 +213,16 @@ export const uz = {
 	refreshedText:
 		"Siz yozganlar formada qoldi. Farqlarni ko‘rib, qayta saqlang.",
 	noDifferences: "Siz yozganlardan farq topilmadi. Qayta saqlang.",
-	onServer: "Serverda",
+	onServer: "Saqlangani",
 	inForm: "Formada",
 	nothing: "yo‘q",
 	gone: "Mahsulot topilmadi. U o‘chirilgan bo‘lishi mumkin",
 	unusual:
 		"Bu mahsulotning variantlarida xususiyatlar har xil. Uni bu formada o‘zgartirib bo‘lmaydi.",
 	noInternet:
-		"Internet yo‘q. Yozganlaringiz shu sahifada turibdi, ulangach saqlang",
-	offline: "Internet aloqasi uzildi. Qayta saqlang",
-	invalid: "Server ma’lumotni qabul qilmadi. Maydonlarni tekshiring",
+		"Internet yo‘q. Yozganlaringiz shu sahifada turibdi, ulangach qayta saqlang.",
+	offline: "Javob kelmadi. Internetni tekshirib, qayta saqlang",
+	invalid: "Ma’lumot saqlanmadi. Maydonlarni tekshirib, tuzating",
 	failed: "Saqlanmadi. Qayta urining",
 	cancel: "Bekor qilish",
 };
@@ -315,7 +315,7 @@ export const ru: typeof uz = {
 	skuRepeated: "Этот код повторяется в форме",
 	variants: "Варианты",
 	needValue: "Добавьте хотя бы одно значение",
-	needVariant: "Включите хотя бы один вариант",
+	needVariant: "Отметьте, какие цвета и размеры есть в продаже.",
 	sameAttribute: "Свойство с таким названием уже есть",
 	needPrice: "Укажите цену. Без цены товар не попадёт на витрину",
 	agreedPrice: "Необязательно. Цену вы согласуете с покупателем",
@@ -350,16 +350,16 @@ export const ru: typeof uz = {
 	refreshedText:
 		"Введённое вами осталось в форме. Проверьте различия и сохраните ещё раз.",
 	noDifferences: "Различий с вашими данными нет. Сохраните ещё раз.",
-	onServer: "На сервере",
+	onServer: "Сохранено",
 	inForm: "В форме",
 	nothing: "нет",
 	gone: "Товар не найден. Возможно, его удалили",
 	unusual:
 		"У вариантов этого товара разные свойства. В этой форме их нельзя изменить.",
 	noInternet:
-		"Нет интернета. Введённые данные остались на странице, сохраните их после подключения",
-	offline: "Нет связи с интернетом. Сохраните ещё раз",
-	invalid: "Сервер не принял данные. Проверьте поля",
+		"Нет интернета. Введённые данные остались на странице, сохраните их после подключения.",
+	offline: "Нет ответа. Проверьте интернет и сохраните ещё раз",
+	invalid: "Данные не сохранены. Проверьте и исправьте поля",
 	failed: "Не удалось сохранить. Повторите",
 	cancel: "Отмена",
 };

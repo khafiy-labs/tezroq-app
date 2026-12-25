@@ -199,7 +199,7 @@ test("a bot that Telegram did not accept stays in the step", async ({
 	await page.goto(origin);
 	await at(page, "telegram");
 	await expect(button(page, "Do‘konni ishga tushirish")).toBeDisabled();
-	await expect(page.getByText("/start xabariga javob")).toBeVisible();
+	await expect(page.getByText("Bot xabarlarini qabul qilish")).toBeVisible();
 	state.bot = { ...bot, pending: ["webhook"] };
 	await button(page, "Qayta yuborish").click();
 	await expect(button(page, "Do‘konni ishga tushirish")).toBeEnabled();

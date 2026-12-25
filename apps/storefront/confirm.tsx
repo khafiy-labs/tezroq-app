@@ -161,6 +161,10 @@ async function compare(slug: string, lines: Line[], signal: AbortSignal) {
 	return changes;
 }
 
+/** The server has no price for the zone of the buyer. */
+const unpriced = ({ code, fields }: BuyerError) =>
+	code === "INVALID_FIELD" && fields.some((f) => f.path === "delivery");
+
 /** Checks the prices, shows the server total and sends the order. Without a Telegram account it keeps a draft. */
 export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 	const { lines, form } = basket;
@@ -253,7 +257,7 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 			});
 		}
 		// The server knows newer rules than this page.
-		if (problem.status === 409) reloadStore();
+		if (problem.status === 409 || unpriced(problem)) reloadStore();
 	}
 	async function submit() {
 		// A second tap can come before the button is disabled.
@@ -474,8 +478,8 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 			return {
 				title: store?.inquiries
 					? ru
-						? "Оставьте запрос"
-						: "So‘rov qoldiring"
+						? "Напишите магазину"
+						: "Do‘konga yozing"
 					: ru
 						? "Заказ сейчас не принять"
 						: "Buyurtma hozir qabul qilinmaydi",
@@ -509,6 +513,23 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 				button: ru ? "Открыть корзину" : "Savatchani ochish",
 				act: () => go("/cart"),
 			};
+		if (unpriced(error))
+			return {
+				title: ru ? "Нет стоимости доставки" : "Yetkazish narxi yo‘q",
+				text:
+					(ru
+						? "Стоимость доставки в эту зону ещё не указана. "
+						: "Bu hududga yetkazish narxi hali yo‘q. ") +
+					(store?.inquiries
+						? ru
+							? "Выберите другой способ или напишите магазину."
+							: "Boshqa usulni tanlang yoki do‘konga yozing."
+						: ru
+							? "Выберите другой способ."
+							: "Boshqa usulni tanlang."),
+				button: ru ? "Выбрать другой способ" : "Boshqa usulni tanlash",
+				act: () => go("/checkout"),
+			};
 		if (error.code === "INVALID_FIELD")
 			return {
 				title: ru ? "Проверьте данные" : "Ma’lumotni tekshiring",
@@ -520,8 +541,8 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 			title:
 				error.status === 0
 					? ru
-						? "Нет подключения к интернету"
-						: "Internetga ulanib bo‘lmadi"
+						? "Нет ответа"
+						: "Javob kelmadi"
 					: ru
 						? "Заказ не отправлен"
 						: "Buyurtma yuborilmadi",
@@ -546,6 +567,7 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 	const fee = quote
 		? BigInt(quote.delivery_minor)
 		: deliveryFee(form, lines, store);
+	const unknown = error ? "—" : ru ? "Уточняется" : "Aniqlanmoqda";
 	const zone = wayOf(store, "delivery")?.zones.length ? form.zone : "";
 	const people = (name: string, phone: string) =>
 		[name.trim(), phone.trim()].filter(Boolean).join(", ");
@@ -713,9 +735,7 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 								? "Самовывоз"
 								: "Olib ketish"
 							: fee === null
-								? ru
-									? "Стоимость не определена"
-									: "Narxi aniqlanmagan"
+								? unknown
 								: fee > 0n
 									? money(fee, ru)
 									: ru
@@ -733,9 +753,7 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 						{quote
 							? money(BigInt(quote.total_minor), ru)
 							: fee === null
-								? ru
-									? "Уточняется"
-									: "Aniqlanmoqda"
+								? unknown
 								: money(goods + fee, ru)}
 					</span>
 				</div>
