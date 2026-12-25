@@ -288,8 +288,10 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [total_minor, currency, delivery, created_at]
+                      required: [id, status, total_minor, currency, delivery, created_at]
                       properties:
+                        id: {type: string, format: uuid}
+                        status: {type: string, enum: [pending, confirmed, processing, ready, completed]}
                         total_minor: {type: string, example: '26400000'}
                         currency: {type: string, example: UZS}
                         delivery: {type: boolean}
@@ -341,6 +343,34 @@ paths:
         '409':
           description: STORE_NOT_SELECTED
           content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+  /stores/{store_id}/bot/test/orders/{id}:
+    post:
+      operationId: advanceBotPracticeOrder
+      summary: Advance one practice order without changing real orders, stock or money
+      parameters:
+        - {name: store_id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: Origin, in: header, required: true, schema: {type: string, format: uri}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_status, status]
+              properties:
+                expected_status: {type: string, enum: [pending, confirmed, processing, ready]}
+                status: {type: string, enum: [confirmed, processing, ready, completed]}
+      responses:
+        '200':
+          description: Practice status updated or already applied
+          content: {application/json: {schema: {type: object, required: [id, status], properties: {id: {type: string, format: uuid}, status: {type: string, enum: [confirmed, processing, ready, completed]}}}}}
+        '400': {description: Invalid transition}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {description: STALE_STATE or STORE_NOT_SELECTED}
   /stores/{store_id}/bot/telegram:
     get:
       operationId: compareStoreBot

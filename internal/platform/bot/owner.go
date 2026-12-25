@@ -25,6 +25,7 @@ func (h handler) registerOwner(r chi.Router) {
 	r.Get(path+"/test", h.trial)
 	r.Post(path+"/test", h.startTrial)
 	r.Delete(path+"/test", h.endTrial)
+	r.Post(path+"/test/orders/{id}", slots.Wrap("bot-owner", "BOTS_BUSY", h.advanceTrial))
 	h.registerManaged(r, path)
 }
 

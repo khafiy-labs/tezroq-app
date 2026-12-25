@@ -443,23 +443,28 @@ export function Checkout({ basket, slug, ru, go, store }: Props) {
 					/>
 				</section>
 			)}
-			{canOrder && !loading && unsaved(form, delivery, profile) && (
-				<section className={panel + " gap-1"}>
-					{tick(
-						ru
-							? "Сохранить для следующего заказа"
-							: "Keyingi buyurtma uchun saqlash",
-						form.save,
-						(save) => change({ save }),
-					)}
-					<p className="m-0 text-sm text-muted">
-						{ru
-							? `${delivery ? "Имя, телефон, адрес и точка на карте" : "Имя и телефон"} сохранятся только в этом магазине. Их можно удалить.`
-							: `${delivery ? "Ism, telefon, manzil va xaritadagi nuqta" : "Ism va telefon"} faqat shu do‘konda saqlanadi. Ularni o‘chirish mumkin.`}
-					</p>
-				</section>
+			{canOrder &&
+				!store?.test &&
+				!loading &&
+				unsaved(form, delivery, profile) && (
+					<section className={panel + " gap-1"}>
+						{tick(
+							ru
+								? "Сохранить для следующего заказа"
+								: "Keyingi buyurtma uchun saqlash",
+							form.save,
+							(save) => change({ save }),
+						)}
+						<p className="m-0 text-sm text-muted">
+							{ru
+								? `${delivery ? "Имя, телефон, адрес и точка на карте" : "Имя и телефон"} сохранятся только в этом магазине. Их можно удалить.`
+								: `${delivery ? "Ism, telefon, manzil va xaritadagi nuqta" : "Ism va telefon"} faqat shu do‘konda saqlanadi. Ularni o‘chirish mumkin.`}
+						</p>
+					</section>
+				)}
+			{canOrder && !store?.test && (
+				<Forget basket={basket} slug={slug} ru={ru} />
 			)}
-			{canOrder && <Forget basket={basket} slug={slug} ru={ru} />}
 			<p className="m-0 px-1 text-[15px]/5.5 text-muted">
 				{canOrder
 					? ru

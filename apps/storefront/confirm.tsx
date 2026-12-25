@@ -1,10 +1,10 @@
-import { BottomBar } from "@tezroq/ui/shop-shell";
+import { BottomBar, useShopShell } from "@tezroq/ui/shop-shell";
 import { Action } from "@tezroq/ui/storefront";
 import { haptic } from "@tezroq/ui/telegram";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
 	asError,
-	type BuyerError,
+	BuyerError,
 	buyerRequest,
 	canOrder,
 	type FulfillmentOption,
@@ -168,6 +168,7 @@ const unpriced = ({ code, fields }: BuyerError) =>
 /** Checks the prices, shows the server total and sends the order. Without a Telegram account it keeps a draft. */
 export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 	const { lines, form } = basket;
+	const { home } = useShopShell();
 	const [changes, setChanges] = useState<Change[]>();
 	const [quote, setQuote] = useState<Quote>();
 	const [error, setError] = useState<BuyerError>();
@@ -180,6 +181,7 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 	/** The first terms that this order showed, or the last that the buyer accepted. */
 	const [agreed, setAgreed] = useState<{ order: object; quote: Quote }>();
 	const sending = useRef(false);
+	const practiceKey = useRef<string | undefined>(undefined);
 	const delivery = delivers(form, store);
 	const zoned = wayOf(store, "delivery")?.zones.length !== 0;
 	const order = useMemo(
@@ -225,6 +227,10 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 				{ body: JSON.stringify(order) },
 			);
 			if (signal.aborted) return;
+			if (store?.test && !priced.test) {
+				refuse(new BuyerError(409, "TEST_ENDED"));
+				return;
+			}
 			setQuote(priced);
 			setAgreed((old) =>
 				old?.order === order ? old : { order, quote: priced },
@@ -262,6 +268,16 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 	async function submit() {
 		// A second tap can come before the button is disabled.
 		if (!quote || !choice || moved.length || sending.current) return;
+		if (passed) {
+			basket.resetContact();
+			reloadStore();
+			home();
+			return;
+		}
+		if (store?.test && !quote.test) {
+			refuse(new BuyerError(409, "TEST_ENDED"));
+			return;
+		}
 		sending.current = true;
 		setBusy(true);
 		setError(undefined);
@@ -273,7 +289,8 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 				pricing_revision: quote.pricing_revision,
 			});
 			if (quote.test) {
-				await testOrder(slug, body);
+				practiceKey.current ??= crypto.randomUUID();
+				await testOrder(slug, body, practiceKey.current);
 				haptic.success();
 				setPassed(true);
 				return;
@@ -459,13 +476,23 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 				button: repeat,
 				act: again,
 			};
+		if (error.code === "TEST_ENDED")
+			return {
+				title: ru ? "Проверка завершена" : "Sinov rejimi tugagan",
+				text: problemText(error, ru),
+				button: ru ? "В магазин" : "Do‘konga qaytish",
+				act: () => {
+					basket.resetContact();
+					reloadStore();
+					home();
+				},
+			};
 		if (
 			[
 				"PRICE_CHANGED",
 				"SALES_TERMS_CHANGED",
 				"PAYMENT_METHOD_UNAVAILABLE",
 				"TEST_MODE",
-				"TEST_ENDED",
 			].includes(error.code)
 		)
 			return {
@@ -661,7 +688,7 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 					)}
 				</div>
 			)}
-			{asks && (
+			{asks && !store?.test && (
 				<ChatInquiry
 					slug={slug}
 					ru={ru}
@@ -676,7 +703,7 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 					}}
 				/>
 			)}
-			{quote?.test && !alert && (
+			{quote?.test && !alert && (passed || !store?.test) && (
 				<output className="grid gap-1 rounded-lg bg-warning-soft p-4 text-warning">
 					<strong className="font-bold">
 						{passed

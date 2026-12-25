@@ -253,7 +253,7 @@ func registerBuyer(router chi.Router, h store.Handler) {
 	}))
 	slots := api.NewLimiter(64)
 	for _, route := range []string{"POST checkout/preview", "POST checkout", "POST checkout/test", "GET me/orders", "GET me/orders/{id}", "POST me/orders/{id}/payment-attempts",
-		"GET me/profile", "DELETE me/profile", "POST me/contact"} {
+		"GET me/profile", "DELETE me/profile", "POST me/contact", "GET me/test-mode"} {
 		method, path, _ := strings.Cut(route, " ")
 		router.MethodFunc(method, "/api/v1/shop/{slug}/"+path, limited(slots, func(r *http.Request) (any, error) {
 			var b buyerOrder
@@ -305,6 +305,23 @@ func buyerRequest(r *http.Request, h store.Handler, route string, b buyerOrder) 
 	var out any
 	err := withBuyer(r, h, func(tx pgx.Tx, s Service, shop store.Shop, session login.Buyer) (err error) {
 		telegram := session.Telegram
+		if route == "GET me/test-mode" || route == "GET me/profile" || route == "DELETE me/profile" || route == "POST me/contact" {
+			testing, err := bot.IsTester(ctx, tx, shop.OrganizationID, shop.StoreID, telegram)
+			if err != nil {
+				return err
+			}
+			if route == "GET me/test-mode" {
+				out = result{"test": testing}
+				return nil
+			}
+			if testing {
+				if route == "GET me/profile" {
+					out = result{"saved": false, "name": "", "phone": "", "phone_verified": false, "username": "", "telegram_phone": "", "can_request_contact": false, "addresses": []any{}, "recipients": []any{}}
+					return nil
+				}
+				return buyerError{status: 409, code: "TEST_MODE"}
+			}
+		}
 		switch route {
 		case "GET me/orders":
 			out, err = s.buyerOrders(r, tx, telegram)

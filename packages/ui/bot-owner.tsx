@@ -654,6 +654,8 @@ type TrialState = {
 	testers: { name: string; expires_at: string }[];
 	/** The last passed tests. */
 	orders: {
+		id?: string;
+		status?: "pending" | "confirmed" | "processing" | "ready" | "completed";
 		total_minor: string;
 		delivery: boolean;
 		created_at: string;
@@ -682,13 +684,52 @@ function Trial({ store, ru }: { store: Store; ru: boolean }) {
 			return client.invalidateQueries({ queryKey });
 		},
 	});
+	const advance = useMutation({
+		mutationFn: ({
+			id,
+			expected,
+			status,
+		}: {
+			id: string;
+			expected: string;
+			status: string;
+		}) =>
+			send(`${path}/orders/${id}`, "POST", {
+				expected_status: expected,
+				status,
+			}),
+		onSettled: () => client.invalidateQueries({ queryKey }),
+	});
+	const stages = {
+		pending: {
+			label: t("Kutilmoqda", "Ожидает"),
+			next: "confirmed",
+			action: t("Tasdiqlash", "Подтвердить"),
+		},
+		confirmed: {
+			label: t("Tasdiqlangan", "Подтверждён"),
+			next: "processing",
+			action: t("Tayyorlashni boshlash", "Начать подготовку"),
+		},
+		processing: {
+			label: t("Tayyorlanmoqda", "Готовится"),
+			next: "ready",
+			action: t("Tayyor", "Готов"),
+		},
+		ready: {
+			label: t("Tayyor", "Готов"),
+			next: "completed",
+			action: t("Yakunlash", "Завершить"),
+		},
+		completed: { label: t("Yakunlangan", "Завершён"), next: "", action: "" },
+	};
 	const { testers = [], orders = [] } = query.data ?? {};
 	const time = (value: string) =>
 		new Date(value).toLocaleString(ru ? "ru" : "uz", {
 			dateStyle: "short",
 			timeStyle: "short",
 		});
-	const error = link.error ?? end.error ?? query.error;
+	const error = link.error ?? end.error ?? advance.error ?? query.error;
 	const list = (title: string, items: ReactNode[]) =>
 		items.length > 0 && (
 			<div className="grid gap-1">
@@ -745,16 +786,44 @@ function Trial({ store, ru }: { store: Store; ru: boolean }) {
 				{list(
 					t("Oxirgi muvaffaqiyatli sinovlar", "Последние успешные проверки"),
 					orders.map((x) => (
-						<li key={x.created_at}>
-							{time(x.created_at)} ·{" "}
-							{formatMoney(
-								{ amount_minor: x.total_minor, currency: "UZS" },
-								ru ? "ru" : "uz",
-							)}{" "}
-							·{" "}
-							{x.delivery
-								? t("yetkazish", "доставка")
-								: t("olib ketish", "самовывоз")}
+						<li
+							key={x.id ?? x.created_at}
+							className="grid gap-2 rounded-sm bg-panel-sunken p-3"
+						>
+							<div>
+								{time(x.created_at)} ·{" "}
+								{formatMoney(
+									{ amount_minor: x.total_minor, currency: "UZS" },
+									ru ? "ru" : "uz",
+								)}{" "}
+								·{" "}
+								{x.delivery
+									? t("yetkazish", "доставка")
+									: t("olib ketish", "самовывоз")}
+							</div>
+							{x.id && x.status && stages[x.status] && (
+								<div className="flex flex-wrap items-center justify-between gap-2">
+									<span className="font-medium text-ink">
+										{stages[x.status].label}
+									</span>
+									{stages[x.status].next && (
+										<Button
+											size="sm"
+											variant="secondary"
+											disabled={advance.isPending}
+											onClick={() =>
+												advance.mutate({
+													id: x.id!,
+													expected: x.status!,
+													status: stages[x.status!].next,
+												})
+											}
+										>
+											{stages[x.status].action}
+										</Button>
+									)}
+								</div>
+							)}
 						</li>
 					)),
 				)}

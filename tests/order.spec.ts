@@ -82,6 +82,7 @@ async function shop(
 		payment: undefined as object | undefined,
 		deliveryStatus: undefined as string | undefined,
 		open: true,
+		testing: false,
 		state: undefined as string | undefined,
 		comment: false,
 		consultation: false,
@@ -187,6 +188,8 @@ async function shop(
 				status: 401,
 				json: { error: { code: "UNAUTHORIZED", fields: [] } },
 			});
+		if (path.endsWith("/me/test-mode"))
+			return route.fulfill({ json: { test: state.testing } });
 		if (path.endsWith("/me/chat/inquiries")) {
 			state.inquiries.push({
 				key: request.headers()["idempotency-key"] ?? "",
@@ -583,6 +586,7 @@ for (const [state, text] of [
 test("a draft store opens only for its tester", async ({ page }) => {
 	const store = await shop(page);
 	store.open = false;
+	store.testing = true;
 	store.state = "draft";
 	store.admits = "7002";
 	await page.goto(`${origin}/?startapp=atlas`);
@@ -595,7 +599,8 @@ test("a draft store opens only for its tester", async ({ page }) => {
 	]);
 	store.admits = "7001";
 	await page.reload();
-	await expect(page.getByText("hali ochilmagan")).toBeVisible();
+	await expect(page.getByText("Sinov rejimi", { exact: true })).toBeVisible();
+	await expect(page.getByText("hali ochilmagan")).toHaveCount(0);
 	await expect(page.getByText("Havola mavjud emas")).toHaveCount(0);
 });
 
@@ -1085,6 +1090,10 @@ test("a tester checks the order, and no order appears", async ({
 	await page.setViewportSize({ width: 390, height: 800 });
 	const state = await shop(page);
 	state.open = false;
+	state.testing = true;
+	await page.goto(origin + "/?startapp=atlas");
+	await expect(page.getByText("Sinov rejimi", { exact: true })).toBeVisible();
+	await expect(page.getByText("Do‘kon hozir yopiq")).toHaveCount(0);
 	const priced = {
 		pricing_revision: "rev",
 		merchandise_minor: "25000000",
@@ -1106,29 +1115,36 @@ test("a tester checks the order, and no order appears", async ({
 		390,
 	);
 	await page.getByRole("button", { name: "Yana sinash" }).click();
+	await expect(page).toHaveURL(origin + "/");
+	await expect(page.getByText("Sinov rejimi", { exact: true })).toBeVisible();
+	await page
+		.getByRole("navigation")
+		.getByRole("link", { name: "Savatcha" })
+		.click();
+	await expect(page.getByText("Sinov rejimi", { exact: true })).toBeVisible();
+	await contact(page);
+	await submit.click();
 	await expect.poll(() => state.tests.length).toBe(2);
 	expect(state.tests[0].key).not.toBe(state.tests[1].key);
 	expect(state.tests[0].body).toMatchObject({ pricing_revision: "rev" });
 	expect(state.orders).toEqual([]);
-	await expect(page).toHaveURL(`${origin}/confirm`);
-	await expect(page.getByText("XL × 2")).toBeVisible();
-
-	// The owner ended the test. The buyer sees it before a real order.
+	await page.getByRole("button", { name: "Yana sinash" }).click();
+	await page
+		.getByRole("navigation")
+		.getByRole("link", { name: "Savatcha" })
+		.click();
+	await contact(page);
+	await expect(submit).toBeEnabled();
 	state.replies = [
 		{ status: 409, json: { error: { code: "TEST_ENDED", fields: [] } } },
 	];
-	await page.getByRole("button", { name: "Yana sinash" }).click();
-	await expect(page.getByRole("alert")).toContainText("Sinov rejimi tugagan");
+	state.testing = false;
+	state.open = true;
 	state.preview = { status: 200, json: { ...priced, test: false } };
-	await page.getByRole("button", { name: "Qayta tekshirish" }).click();
-	await expect(send(page)).toBeEnabled();
-	await expect(page.getByText("Sinov rejimi", { exact: true })).toHaveCount(0);
-	// A test that starts after the check never sends a real order.
-	state.replies = [
-		{ status: 409, json: { error: { code: "TEST_MODE", fields: [] } } },
-	];
-	await send(page).click();
-	await expect(page.getByRole("alert")).toContainText("sinov rejimi yoqilgan");
+	await submit.click();
+	await expect(page.getByText(/Sinov rejimi tugagan/).first()).toBeVisible();
+	await expect(send(page)).toHaveCount(0);
+	expect(state.orders).toEqual([]);
 	expect(state.tests).toHaveLength(3);
 });
 

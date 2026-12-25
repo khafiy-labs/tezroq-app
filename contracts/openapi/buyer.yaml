@@ -269,6 +269,18 @@ paths:
                   url: {type: string, format: uri}
                   preview_url: {type: string, format: uri}
         default: {$ref: '#/components/responses/Error'}
+  /shop/{slug}/me/test-mode:
+    parameters:
+      - {$ref: '#/components/parameters/Slug'}
+      - {$ref: '#/components/parameters/TelegramUser'}
+    get:
+      operationId: buyerTestMode
+      summary: Current verified buyer's practice mode for this store only
+      responses:
+        '200':
+          description: Private practice status, never a public catalog field
+          content: {application/json: {schema: {type: object, required: [test], properties: {test: {type: boolean}}}}}
+        default: {$ref: '#/components/responses/Error'}
   /shop/{slug}/me/profile:
     parameters:
       - {$ref: '#/components/parameters/Slug'}

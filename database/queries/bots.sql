@@ -39,5 +39,12 @@ INSERT INTO tezroq.bot_test_orders(organization_id,store_id,telegram_id,request_
 VALUES (@organization_id,@store_id,@telegram_id,@request_key,@total_minor,@currency,@delivery) ON CONFLICT DO NOTHING;
 
 -- name: ListBotTestOrders :many
-SELECT total_minor::text AS total_minor,currency,delivery,created_at FROM tezroq.bot_test_orders
+SELECT id::text AS id,status,total_minor::text AS total_minor,currency,delivery,created_at FROM tezroq.bot_test_orders
 WHERE organization_id= @organization_id AND store_id= @store_id ORDER BY created_at DESC,id LIMIT 5;
+
+-- name: AdvanceBotTestOrder :execrows
+UPDATE tezroq.bot_test_orders SET status= @next_status
+WHERE organization_id= @organization_id AND store_id= @store_id AND id= @id AND status= @expected_status;
+
+-- name: BotTestOrderStatus :one
+SELECT status FROM tezroq.bot_test_orders WHERE organization_id= @organization_id AND store_id= @store_id AND id= @id;

@@ -234,6 +234,12 @@ export function useBasket(slug: string) {
 		setRefused,
 		checked,
 		setChecked,
+		resetContact: () => {
+			setForm(emptyForm);
+			setProfile(undefined);
+			setRefused({});
+			setChecked(false);
+		},
 		save,
 		clear,
 		volatile,
@@ -325,7 +331,8 @@ export function LineList({
 function Cart({ basket, ru, go, slug, store, reloadStore }: Props) {
 	const { lines } = basket;
 	const onlyQuestion =
-		store?.sales_path === "quote" || store?.state === "inquiries_only";
+		store?.sales_path === "quote" ||
+		(!store?.test && store?.state === "inquiries_only");
 	const update = (line: Line, qty: number) =>
 		basket.replace(
 			lines.flatMap((l) => (l !== line ? [l] : qty ? [{ ...l, qty }] : [])),
@@ -403,7 +410,7 @@ function Cart({ basket, ru, go, slug, store, reloadStore }: Props) {
 						: "Telegram akkauntingiz aniqlanmadi, shuning uchun faqat qoralama saqlanadi. Buyurtma berish uchun do‘kon havolasini Telegramda qayta oching."}
 				</p>
 			)}
-			{canOrder && (
+			{canOrder && !store?.test && (
 				<ChatInquiry
 					slug={slug}
 					ru={ru}
@@ -614,6 +621,25 @@ export function Flow(props: Props) {
 		</Action>
 	);
 	const orders = ru ? "Мои заказы" : "Buyurtmalarim";
+	if (page === "history" && props.store?.test)
+		return (
+			<div className={column}>
+				<Message
+					icon={ReceiptText}
+					title={
+						ru
+							? "Тестовые заказы не сохраняются в истории"
+							: "Sinov buyurtmalari tarixga tushmaydi"
+					}
+					text={
+						ru
+							? "Результат видит владелец магазина в настройках."
+							: "Natijani do‘kon egasi sozlamalarda ko‘radi."
+					}
+					action={shop}
+				/>
+			</div>
+		);
 	if (page === "history")
 		return (
 			<div className={column}>
@@ -681,6 +707,7 @@ export function Flow(props: Props) {
 	if (
 		!lines.length &&
 		online &&
+		!props.store?.test &&
 		(props.store?.inquiries || basket.question.stopped) &&
 		(props.store?.sales_path === "quote" ||
 			props.store?.state === "inquiries_only")
@@ -722,7 +749,7 @@ export function Flow(props: Props) {
 		);
 	const onlyQuestion =
 		props.store?.sales_path === "quote" ||
-		props.store?.state === "inquiries_only";
+		(!props.store?.test && props.store?.state === "inquiries_only");
 	const [title, step] =
 		page === "cart" || onlyQuestion
 			? [ru ? "Корзина" : "Savatcha", <Cart key="cart" {...props} />]

@@ -161,6 +161,18 @@ async function open(
 		}
 		if (request.method() === "GET" && action === "/test")
 			return route.fulfill({ json: state.trial });
+		if (request.method() === "POST" && action?.startsWith("/test/orders/")) {
+			const body = request.postDataJSON();
+			state.calls.push({ call: "POST " + action, body });
+			state.trial.orders = state.trial.orders.map((row) => ({
+				...row,
+				status: body.status,
+			}));
+			return route.fulfill({
+				json: { id: action.split("/").at(-1), status: body.status },
+			});
+		}
+
 		if (action !== undefined && !["GET", "PATCH"].includes(request.method())) {
 			state.calls.push({
 				call: `${request.method()} ${action}`.trim(),
@@ -814,6 +826,8 @@ for (const [size, ru] of [
 			testers: [{ name: "Ali Valiyev", expires_at: "2026-12-25T10:00:00Z" }],
 			orders: [
 				{
+					id: "practice-1",
+					status: "pending",
 					total_minor: "26400000",
 					currency: "UZS",
 					delivery: true,
@@ -823,6 +837,31 @@ for (const [size, ru] of [
 		};
 		await expect(main).toContainText("Ali Valiyev", { timeout: 10_000 });
 		await expect(main).toContainText(/264\s000/);
+		const stages = [
+			["pending", "confirmed", ru ? "Подтвердить" : "Tasdiqlash"],
+			[
+				"confirmed",
+				"processing",
+				ru ? "Начать подготовку" : "Tayyorlashni boshlash",
+			],
+			["processing", "ready", ru ? "Готов" : "Tayyor"],
+			["ready", "completed", ru ? "Завершить" : "Yakunlash"],
+		];
+		for (const [expected, status, action] of stages) {
+			await button(page, action).click();
+			await expect
+				.poll(() =>
+					state.calls.some(
+						(c) =>
+							c.call === "POST /test/orders/practice-1" &&
+							JSON.stringify(c.body) ===
+								JSON.stringify({ expected_status: expected, status }),
+					),
+				)
+				.toBe(true);
+		}
+		await expect(main).toContainText(ru ? "Завершён" : "Yakunlangan");
+
 		expect(await width(page)).toBe(size);
 		await page.screenshot({
 			path: info.outputPath("trial.png"),
@@ -836,6 +875,7 @@ for (const [size, ru] of [
 		expect(state.calls.map((x) => x.call)).toEqual([
 			"POST /test",
 			"POST /test",
+			...Array(4).fill("POST /test/orders/practice-1"),
 			"DELETE /test",
 		]);
 	});

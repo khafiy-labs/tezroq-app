@@ -10,6 +10,50 @@ import (
 	"time"
 )
 
+const AdvanceBotTestOrder = `-- name: AdvanceBotTestOrder :execrows
+UPDATE tezroq.bot_test_orders SET status= $1
+WHERE organization_id= $2 AND store_id= $3 AND id= $4 AND status= $5
+`
+
+type AdvanceBotTestOrderParams struct {
+	NextStatus     string `json:"next_status"`
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+	ID             string `json:"id"`
+	ExpectedStatus string `json:"expected_status"`
+}
+
+func (q *Queries) AdvanceBotTestOrder(ctx context.Context, arg AdvanceBotTestOrderParams) (int64, error) {
+	result, err := q.db.Exec(ctx, AdvanceBotTestOrder,
+		arg.NextStatus,
+		arg.OrganizationID,
+		arg.StoreID,
+		arg.ID,
+		arg.ExpectedStatus,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const BotTestOrderStatus = `-- name: BotTestOrderStatus :one
+SELECT status FROM tezroq.bot_test_orders WHERE organization_id= $1 AND store_id= $2 AND id= $3
+`
+
+type BotTestOrderStatusParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+	ID             string `json:"id"`
+}
+
+func (q *Queries) BotTestOrderStatus(ctx context.Context, arg BotTestOrderStatusParams) (string, error) {
+	row := q.db.QueryRow(ctx, BotTestOrderStatus, arg.OrganizationID, arg.StoreID, arg.ID)
+	var status string
+	err := row.Scan(&status)
+	return status, err
+}
+
 const DeleteBotTestLink = `-- name: DeleteBotTestLink :exec
 DELETE FROM tezroq.bot_test_links WHERE organization_id= $1 AND store_id= $2
 `
@@ -74,7 +118,7 @@ func (q *Queries) IsBotTester(ctx context.Context, arg IsBotTesterParams) (bool,
 }
 
 const ListBotTestOrders = `-- name: ListBotTestOrders :many
-SELECT total_minor::text AS total_minor,currency,delivery,created_at FROM tezroq.bot_test_orders
+SELECT id::text AS id,status,total_minor::text AS total_minor,currency,delivery,created_at FROM tezroq.bot_test_orders
 WHERE organization_id= $1 AND store_id= $2 ORDER BY created_at DESC,id LIMIT 5
 `
 
@@ -84,6 +128,8 @@ type ListBotTestOrdersParams struct {
 }
 
 type ListBotTestOrdersRow struct {
+	ID         string    `json:"id"`
+	Status     string    `json:"status"`
 	TotalMinor string    `json:"total_minor"`
 	Currency   string    `json:"currency"`
 	Delivery   bool      `json:"delivery"`
@@ -100,6 +146,8 @@ func (q *Queries) ListBotTestOrders(ctx context.Context, arg ListBotTestOrdersPa
 	for rows.Next() {
 		var i ListBotTestOrdersRow
 		if err := rows.Scan(
+			&i.ID,
+			&i.Status,
 			&i.TotalMinor,
 			&i.Currency,
 			&i.Delivery,

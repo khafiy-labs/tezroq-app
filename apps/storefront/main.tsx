@@ -917,12 +917,12 @@ function Catalog({
 					{ru ? "Предложения цены" : "Narx takliflari"}
 				</Action>
 			)}
-			{shop?.open === false && (
+			{shop?.open === false && !shop.test && (
 				<output className="block rounded-md bg-warning-soft px-4 py-3 text-[15px]/5.5 font-medium text-warning">
 					{closedText(shop, ru)}
 				</output>
 			)}
-			{canOrder && slug && (
+			{canOrder && slug && !shop?.test && (
 				<ChatInquiry
 					slug={slug}
 					ru={ru}
@@ -1120,6 +1120,23 @@ function Buyer({
 	}, [selectedQuote, quoteOpened, page, navigate]);
 	const inCart = basket.lines.reduce((n, l) => n + l.qty, 0);
 	const [shop, reloadShop] = useShop(valid ? slug : "");
+	const lastTest = useRef<boolean | undefined>(undefined);
+	const [practiceEnded, setPracticeEnded] = useState(false);
+	// Never keep a practice contact form when the owner ends the practice.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: only a verified change of practice mode resets the contact
+	useEffect(() => {
+		if (shop?.test === undefined) return;
+		const changed =
+			lastTest.current !== undefined && lastTest.current !== shop.test;
+		lastTest.current = shop.test;
+		if (changed) {
+			setPracticeEnded(!shop.test);
+			basket.resetContact();
+			if (page === "checkout" || page === "confirm" || page === "status")
+				go("/cart", true);
+		}
+	}, [shop?.test]);
+
 	const scheme = useDocumentScheme();
 	// Undefined until the store of a first visit answers.
 	const color = shop
@@ -1190,6 +1207,30 @@ function Buyer({
 		);
 	return (
 		<>
+			{shop?.test && (
+				<output className="block rounded-md bg-warning-soft px-4 py-3 text-warning">
+					<strong>{ru ? "Тестовый режим" : "Sinov rejimi"}</strong>
+					<span className="block type-small">
+						{ru
+							? "Настоящие заказы, деньги и остатки не меняются."
+							: "Haqiqiy buyurtma, pul va qoldiq o‘zgarmaydi."}
+					</span>
+				</output>
+			)}
+			{practiceEnded && !shop?.test && (
+				<output className="block rounded-md bg-panel p-3 type-small text-muted">
+					{ru
+						? "Проверка завершена. Корзина сохранена, оформите новый заказ явно."
+						: "Sinov rejimi tugagan. Savatchangiz saqlandi, haqiqiy buyurtmani qayta rasmiylashtiring."}
+					<button
+						className="ms-2 text-link"
+						type="button"
+						onClick={() => setPracticeEnded(false)}
+					>
+						{ru ? "Закрыть" : "Yopish"}
+					</button>
+				</output>
+			)}
 			{step}
 			<CartBadge count={inCart} label={countLabel(inCart, false, ru)} />
 			{covered > 0 &&
