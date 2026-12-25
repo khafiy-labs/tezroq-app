@@ -9,7 +9,7 @@ import (
 
 func TestNoticeText(t *testing.T) {
 	facts := orderFacts{"№1001", peopleText(customer.PeopleOf("Ali, +998901112233", "Vali, +998901112244", ""))}
-	const people = "\nBuyurtmachi / Заказчик: Ali\nQabul qiluvchi / Получатель: Vali"
+	const people = "\nSiz / Вы: Ali\nQabul qiluvchi / Получатель: Vali"
 	if got := noticeText("Atlas", facts, "ready"); got != "Atlas\nBuyurtma №1001 tayyor.\nЗаказ №1001 готов."+people {
 		t.Error(got)
 	}

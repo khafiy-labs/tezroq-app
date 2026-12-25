@@ -27,10 +27,11 @@ export function phoneError(text: string, ru: boolean) {
 			: "Raqam faqat nollardan iborat bo‘lmaydi.";
 	return wrongPhone(ru);
 }
+const example = "+998 90 123 45 67".replaceAll(" ", "\u00a0");
 export const wrongPhone = (ru: boolean) =>
 	ru
-		? "Введите номер полностью, например +998 90 123 45 67."
-		: "Raqamni to‘liq yozing, masalan +998 90 123 45 67.";
+		? `Введите номер полностью, например ${example}.`
+		: `Raqamni to‘liq yozing, masalan ${example}.`;
 
 /** A stored phone can be older than the rules, so it stays as it is. */
 const normal = (phone: string) => normalizePhone(phone) ?? phone.trim();

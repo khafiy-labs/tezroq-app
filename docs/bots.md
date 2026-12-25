@@ -188,7 +188,7 @@ An order opens its conversation with **Mijozga yozish**. A chat never changes th
 - The buyer writes normal messages. When there are more orders, the bot asks which one the message is about.
 - `/menu` shows the choice again.
 - A message shows the number of the order in its store, for example `№1001`. The panel and the Mini App show the same number. Links use the order ID.
-- If another person receives the order, the notice names the orderer and the recipient on two lines.
+- If another person receives the order, the notice names the buyer and the recipient on two lines.
 - When an order becomes confirmed, ready or cancelled, the bot tells the buyer once, in Uzbek and Russian.
   It writes only to a buyer who opened the bot, and it does not give the cancel reason.
   A repeated request for the same change sends nothing, also when the chats were off during the change.

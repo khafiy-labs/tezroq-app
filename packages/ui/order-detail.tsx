@@ -1486,7 +1486,7 @@ function Customer({
 		[person?.name, person?.phone].filter(Boolean).join(", ");
 	const orderer = text(order.orderer) || order.contact || order.customer_name;
 	const facts = [
-		[ru ? "Заказчик" : "Buyurtmachi", orderer],
+		[ru ? "Клиент" : "Mijoz", orderer],
 		[
 			ru ? "Профиль клиента" : "Mijoz profili",
 			order.customer_name === order.orderer?.name ||
@@ -1498,7 +1498,7 @@ function Customer({
 			ru ? "Получатель" : "Qabul qiluvchi",
 			order.other_recipient
 				? text(order.recipient)
-				: orderer && (ru ? "Сам заказчик" : "Buyurtmachining o‘zi"),
+				: orderer && (ru ? "Сам клиент" : "Mijozning o‘zi"),
 		],
 		[ru ? "Адрес" : "Manzil", order.address],
 		[ru ? "Комментарий" : "Izoh", order.comment],

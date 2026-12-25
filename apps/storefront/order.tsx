@@ -502,7 +502,7 @@ export function OrderStatus({
 	const text = (person?: Person) =>
 		[person?.name, person?.phone].filter(Boolean).join(", ");
 	const people = [
-		[ru ? "Заказчик" : "Buyurtmachi", text(order.orderer)],
+		[ru ? "Вы" : "Siz", text(order.orderer)],
 		[
 			ru ? "Получатель" : "Qabul qiluvchi",
 			order.other_recipient

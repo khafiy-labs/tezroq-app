@@ -1708,9 +1708,13 @@ for (const { ru, width } of [
 		await page
 			.getByText(say("Savatchaga qo‘shish", "Добавить в корзину"))
 			.click();
-		await page.getByText(say("Savatchani ochish", "Открыть корзину")).click();
 		await page
-			.getByRole("button", { name: say("Rasmiylashtirish", "Оформить") })
+			.getByText(say("Savatchani ochish", "Открыть"), { exact: true })
+			.click();
+		await page
+			.getByRole("button", {
+				name: say("Rasmiylashtirish", "Перейти к оформлению"),
+			})
 			.click();
 		const phone = page.locator("#phone");
 		const theirs = page.locator("#recipientPhone");
@@ -1806,8 +1810,8 @@ for (const { ru, width } of [
 		await expect(main).toContainText(say("Buyurtma №1001", "Заказ №1001"));
 		await expect(main).toContainText(
 			say(
-				"BuyurtmachiAli, +998901234567Qabul qiluvchiVali, +998907654322",
-				"ЗаказчикAli, +998901234567ПолучательVali, +998907654322",
+				"SizAli, +998901234567Qabul qiluvchiVali, +998907654322",
+				"ВыAli, +998901234567ПолучательVali, +998907654322",
 			),
 		);
 		expect(
@@ -1894,12 +1898,12 @@ for (const width of [360, 1440])
 		await expect(
 			dialog.getByRole("heading", { name: "Buyurtma №1001" }),
 		).toBeVisible();
-		await expect(dialog.locator("dl")).toContainText(
-			"BuyurtmachiAli, +998901234567Mijoz profiliTelegramdagi nomQabul qiluvchiVali, +998907654321",
+		await expect(dialog.locator("dl").last()).toContainText(
+			"MijozAli, +998901234567Mijoz profiliTelegramdagi nomQabul qiluvchiVali, +998907654321",
 		);
 		expect(
 			await page.evaluate(() => document.documentElement.scrollWidth),
 		).toBe(width);
-		await dialog.locator("dl").scrollIntoViewIfNeeded();
+		await dialog.locator("dl").last().scrollIntoViewIfNeeded();
 		await page.screenshot({ path: info.outputPath("detail.png") });
 	});

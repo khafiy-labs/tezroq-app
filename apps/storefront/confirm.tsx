@@ -535,7 +535,7 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 	const people = (name: string, phone: string) =>
 		[name.trim(), phone.trim()].filter(Boolean).join(", ");
 	const person: [string, string][] = [
-		[ru ? "Заказчик" : "Buyurtmachi", people(form.name, form.phone)],
+		[ru ? "Вы" : "Siz", people(form.name, form.phone)],
 		[
 			ru ? "Получатель" : "Qabul qiluvchi",
 			form.other
@@ -666,7 +666,7 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 					</h2>
 					<button
 						type="button"
-						className="-my-2.5 -mr-2 min-h-(--size-tap) cursor-pointer px-2 font-semibold underline underline-offset-3"
+						className="-my-2.5 -mr-2 min-h-(--size-tap) shrink-0 cursor-pointer px-2 font-semibold underline underline-offset-3"
 						onClick={() => go("/checkout")}
 					>
 						{ru ? "Изменить" : "O‘zgartirish"}

@@ -67,7 +67,7 @@ func peopleText(p customer.People) string {
 	}
 	out := "\nQabul qiluvchi / Получатель: " + recipient
 	if orderer := name(p.Orderer.Name); orderer != "" {
-		out = "\nBuyurtmachi / Заказчик: " + orderer + out
+		out = "\nSiz / Вы: " + orderer + out
 	}
 	return out
 }
