@@ -237,7 +237,7 @@ test("a failed provider login shows its reason", async ({ page }) => {
 		if (path === "auth/providers") return providers();
 	});
 	for (const [code, text] of [
-		["cancelled", "bekor qilindi"],
+		["cancelled", "Kirish to‘xtatildi"],
 		["email", "Email havolasi bilan kiring"],
 		["<b>x", "Kirib bo‘lmadi"],
 	]) {
@@ -251,7 +251,9 @@ test("a failed provider login shows its reason", async ({ page }) => {
 	active = true;
 	await page.goto(`${origin}/admin/sign-in?error=taken`);
 	await expect(page.getByRole("alert")).toContainText("boshqa foydalanuvchiga");
-	await page.getByRole("button", { name: "Adminkaga qaytish" }).click();
+	await page
+		.getByRole("button", { name: "Boshqaruv paneliga qaytish" })
+		.click();
 	await expect(page.getByRole("banner")).toContainText("Atlas");
 });
 

@@ -82,11 +82,11 @@ export function DeliveryLink({
 						<div role="alert" className="grid justify-items-start gap-3">
 							{contact.error instanceof ApiError && contact.error.status === 404
 								? ru
-									? "Эта доставка больше не назначена вам."
-									: "Bu yetkazish endi sizga biriktirilmagan."
+									? "Эта доставка больше не назначена вам. Обновите список."
+									: "Bu yetkazish endi sizga biriktirilmagan. Ro‘yxatni yangilang."
 								: ru
-									? "Ошибка загрузки"
-									: "Yuklashda xato"}
+									? "Данные не загрузились. Повторите."
+									: "Ma’lumot yuklanmadi. Qayta urining."}
 							<Button
 								variant="secondary"
 								onClick={() => void contact.refetch()}

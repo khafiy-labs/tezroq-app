@@ -78,7 +78,7 @@ func handleManaged(w http.ResponseWriter, r *http.Request, bots *bot.Service, li
 				reply("Bot yaratildi. Panelga qayting va aynan shu botni ulashni tasdiqlang.", "Бот создан. Вернитесь в панель и подтвердите подключение именно этого бота.")
 				out["reply_markup"] = map[string]bool{"remove_keyboard": true}
 			} else {
-				reply("Bot bu so‘rovga mos kelmadi. Paneldagi username va so‘rovni tekshiring yoki token orqali ulang.", "Бот не совпал с этим запросом. Проверьте username и запрос в панели или подключите по токену.")
+				reply("Bu bot ulanmadi: uning foydalanuvchi nomi paneldagidan boshqa. Panelda qaytadan boshlang yoki botni kaliti bilan ulang.", "Этот бот не подключён: его имя пользователя отличается от указанного в панели. Начните заново в панели или подключите бота по ключу.")
 			}
 			return nil
 		}
@@ -106,10 +106,10 @@ func handleManaged(w http.ResponseWriter, r *http.Request, bots *bot.Service, li
 				return err
 			}
 			if button == nil {
-				reply("Kod yaroqsiz, eskirgan yoki boshqa akkauntga bog‘langan.", "Код неверный, устарел или привязан к другому аккаунту.")
+				reply("Kod noto‘g‘ri, eskirgan yoki boshqa akkauntga bog‘langan. Paneldan yangi so‘rov yarating.", "Код неверный, устарел или привязан к другому аккаунту. Создайте новый запрос в панели.")
 				return nil
 			}
-			reply("Tugmani bosing va panelda ko‘rsatilgan username bilan bot yarating.", "Нажмите кнопку и создайте бота с username, указанным в панели.")
+			reply("Tugmani bosing va botni panelda ko‘rsatilgan foydalanuvchi nomi (username) bilan yarating.", "Нажмите кнопку и создайте бота с именем пользователя (username), указанным в панели.")
 			out["reply_markup"] = button.Keyboard()
 		}
 		return nil

@@ -207,21 +207,13 @@ export function NotFoundPage({
 			className="grid min-h-dvh place-items-center bg-canvas px-5 py-8 text-ink outline-none [padding-top:max(2rem,var(--tg-safe-top,0px))] [padding-bottom:max(2rem,var(--tg-safe-bottom,0px))]"
 		>
 			<div className="flex w-full max-w-sm flex-col items-center gap-3 text-center">
-				{!telegramOnly && (
-					<span
-						aria-hidden="true"
-						className="rounded-sm border border-divider bg-panel px-3 py-1 type-small font-semibold text-muted tabular-nums"
-					>
-						404
-					</span>
-				)}
 				<h1
 					className={cn(
 						"m-0 text-[24px]/8",
 						telegramOnly ? "font-display" : "font-semibold",
 					)}
 				>
-					{telegramOnly ? "404 · " + title : title}
+					{title}
 				</h1>
 				<p className="m-0 max-w-xs text-muted">
 					{telegramOnly

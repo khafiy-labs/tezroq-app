@@ -144,7 +144,7 @@ test("the buyer opens the bot for this order", async ({ page }) => {
 	chat.state = "linked";
 	await back();
 	await expect(
-		page.getByRole("button", { name: "Sotuvchiga yozish" }),
+		page.getByRole("button", { name: "Do‘konga yozish" }),
 	).toBeVisible();
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
 		360,

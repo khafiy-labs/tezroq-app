@@ -50,8 +50,8 @@ function addressProblem(e: unknown, ru: boolean) {
 	if (code === "ADDRESS_TAKEN")
 		return t(
 			ru,
-			"Bu nom hozirgina band bo‘ldi. Boshqa nom tanlang.",
-			"Этот адрес только что заняли. Выберите другой.",
+			"Bu manzilni hozirgina boshqa do‘kon oldi. Boshqasini yozing.",
+			"Этот адрес только что занял другой магазин. Введите другой.",
 		);
 	if (code === "ADDRESS_LOCKED")
 		return t(
@@ -61,8 +61,8 @@ function addressProblem(e: unknown, ru: boolean) {
 		);
 	return t(
 		ru,
-		"Saqlanmadi. Ma’lumotlaringiz saqlandi, qayta urinib ko‘ring.",
-		"Не удалось сохранить. Повторите попытку.",
+		"Saqlanmadi. Yozganingiz shu sahifada turibdi, qayta urining.",
+		"Не сохранено. Введённое осталось на странице, повторите.",
 	);
 }
 function remember(s: Store) {
@@ -164,7 +164,11 @@ export function Address({
 					? check.data.availability === "invalid"
 						? t(ru, "Bu nomdan foydalanib bo‘lmaydi.", "Этот адрес недоступен.")
 						: check.data.availability === "taken"
-							? t(ru, "Bu manzil band.", "Этот адрес занят.")
+							? t(
+									ru,
+									"Bu manzil band. Boshqasini yozing.",
+									"Этот адрес занят. Введите другой.",
+								)
 							: t(
 									ru,
 									"Bu manzil band yoki ruxsat etilmagan.",

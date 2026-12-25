@@ -225,7 +225,7 @@ test("a change after a lost answer makes no second product", async ({
 	await openNew(page);
 	await fill(page);
 	await button(page, "Qoralama saqlash").click();
-	await expect(page.getByRole("alert")).toContainText("Internet aloqasi");
+	await expect(page.getByRole("alert")).toContainText("Javob kelmadi");
 	await nameField(page, "uz").fill("Boshqa nom");
 	await button(page, "Qoralama saqlash").click();
 	await expect(page.getByText("Qoralama saqlandi")).toBeVisible();

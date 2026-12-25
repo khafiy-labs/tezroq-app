@@ -2,25 +2,25 @@ import type { BuyerError } from "./buyer";
 
 const problems: Record<string, [string, string]> = {
 	INVALID_MESSAGE: [
-		"Savol yoki savatchani tekshiring.",
-		"Проверьте вопрос или корзину.",
+		"Savol yuborilmadi. Matnni yoki savatchani tekshiring.",
+		"Вопрос не отправлен. Проверьте текст или корзину.",
 	],
 	INQUIRY_ALREADY_ORDERED: [
 		"Bu savol bo‘yicha buyurtma avval yaratilgan. Buyurtmalarim bo‘limini tekshiring.",
-		"По этому запросу уже создан заказ. Проверьте раздел «Мои заказы».",
+		"По этому вопросу уже создан заказ. Проверьте раздел «Мои заказы».",
 	],
 	CHAT_DISABLED: [
-		"Do‘kon hozir yozishmalarni qabul qilmayapti.",
-		"Магазин сейчас не принимает сообщения.",
+		"Do‘kon hozir savol qabul qilmayapti. Keyinroq urinib ko‘ring.",
+		"Магазин сейчас не принимает вопросы. Повторите позже.",
 	],
 	CHECKOUT_STORAGE: [
-		"Buyurtmani xavfsiz yuborish uchun qurilma xotirasi kerak. Mini App’ni qayta oching.",
-		"Для безопасной отправки заказа нужна память устройства. Откройте Mini App снова.",
+		"Buyurtma yuborilmadi: telefon ma’lumotni saqlay olmadi. Do‘konni Telegramda qayta oching.",
+		"Заказ не отправлен: телефон не смог сохранить данные. Откройте магазин в Telegram снова.",
 	],
 
 	STORE_CLOSED: [
-		"Do‘kon hozir buyurtma qabul qilmayapti.",
-		"Магазин сейчас не принимает заказы.",
+		"Do‘kon hozir buyurtma qabul qilmayapti. Keyinroq urinib ko‘ring.",
+		"Магазин сейчас не принимает заказы. Повторите позже.",
 	],
 	TEST_MODE: [
 		"Bu akkauntda sinov rejimi yoqilgan, shuning uchun haqiqiy buyurtma yuborilmaydi. Shartlarni qayta tekshiring.",
@@ -43,8 +43,8 @@ const problems: Record<string, [string, string]> = {
 		"Товара не хватает. Уменьшите количество в корзине.",
 	],
 	INVALID_FIELD: [
-		"Kontakt yoki yetkazish ma’lumotini tekshiring.",
-		"Проверьте контакт и данные доставки.",
+		"Buyurtma yuborilmadi. Kontakt yoki yetkazish ma’lumotini tuzating.",
+		"Заказ не отправлен. Исправьте контакт или данные доставки.",
 	],
 	PAYMENT_METHOD_UNAVAILABLE: [
 		"Do‘kon bu to‘lov usulini hozir qabul qilmaydi. Do‘kon bilan bog‘laning.",
@@ -55,12 +55,12 @@ const problems: Record<string, [string, string]> = {
 		"Условия оплаты или получения изменились. Проверьте новые данные.",
 	],
 	FULFILLMENT_UNAVAILABLE: [
-		"Do‘kon buyurtmani hozir bu usulda bermaydi. Boshqa usulni tanlang.",
-		"Магазин сейчас не выдаёт заказы этим способом. Выберите другой.",
+		"Do‘kon buyurtmani hozir bu usulda bermaydi. Boshqa usulni tanlang yoki do‘kon bilan bog‘laning.",
+		"Магазин сейчас не выдаёт заказы этим способом. Выберите другой или свяжитесь с магазином.",
 	],
 	ORDER_UNAVAILABLE: [
-		"Do‘kon hozir yangi buyurtma qabul qila olmayapti. Savatcha saqlanib turadi. So‘rov qoldiring, do‘kon sizga javob beradi.",
-		"Магазин сейчас не может принять новый заказ. Корзина сохранится. Оставьте запрос, и магазин вам ответит.",
+		"Do‘kon hozir yangi buyurtma qabul qila olmayapti. Savatcha saqlanib turadi. Do‘konga savol yozing, u sizga javob beradi.",
+		"Магазин сейчас не может принять новый заказ. Корзина сохранится. Задайте вопрос, и магазин вам ответит.",
 	],
 	ORDER_AND_CHAT_UNAVAILABLE: [
 		"Do‘kon hozir yangi buyurtma qabul qila olmayapti. Savatcha saqlanib turibdi. Keyinroq qayta urining.",
@@ -82,7 +82,10 @@ const problems: Record<string, [string, string]> = {
 		"Bu buyurtma uchun hozir to‘lov kerak emas.",
 		"Этот заказ сейчас не нужно оплачивать.",
 	],
-	ORDER_CLOSED: ["Buyurtma yopilgan.", "Заказ уже закрыт."],
+	ORDER_CLOSED: [
+		"Buyurtma yopilgan. Uning holatini «Buyurtmalarim» bo‘limida ko‘ring.",
+		"Заказ уже закрыт. Его статус смотрите в разделе «Мои заказы».",
+	],
 	RECEIPT_ALREADY_SENT: [
 		"Bu to‘lov uchun chek avval yuborilgan. Do‘kon uni tekshiradi.",
 		"Чек для этого платежа уже отправлен. Магазин его проверит.",
@@ -117,15 +120,15 @@ export function problemText(
 	if (known) return known[ru ? 1 : 0];
 	if (error.status === 401)
 		return ru
-			? "Сессия закончилась. Закройте Mini App и откройте ссылку снова."
-			: "Sessiya tugadi. Mini App’ni yopib, havolani qayta oching.";
+			? "Время входа истекло. Откройте магазин в Telegram снова."
+			: "Kirish vaqti tugadi. Do‘konni Telegramda qayta oching.";
 	if (error.status === 0)
 		return ru
 			? "Нет ответа. Проверьте интернет и повторите."
 			: "Javob kelmadi. Internetni tekshirib, qayta urining.";
 	return ru
-		? "Не удалось выполнить запрос. Повторите чуть позже."
-		: "So‘rov bajarilmadi. Birozdan keyin qayta urining.";
+		? "Действие не выполнено. Повторите чуть позже."
+		: "Amal bajarilmadi. Birozdan keyin qayta urining.";
 }
 
 /** Why the question did not go to the store. Its text stays in the form. */

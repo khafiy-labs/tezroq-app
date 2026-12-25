@@ -188,8 +188,8 @@ export function SellerQuote({
 		} catch {
 			setError(
 				say(
-					"Taklifni yuklab bo‘lmadi. Qayta urining.",
-					"Не удалось загрузить предложение. Повторите.",
+					"Narx taklifi yuklanmadi. Qayta urining.",
+					"Предложение цены не загрузилось. Повторите.",
 				),
 			);
 		} finally {
@@ -301,11 +301,12 @@ export function SellerQuote({
 		setNotice("");
 		try {
 			const root = `stores/${encodeURIComponent(store.store_id)}/chats/${encodeURIComponent(conversation)}/messages`;
+			// The language of the client is not known here, so the message has both.
 			const text =
-				say(
-					"Narx taklifingiz tayyor. Ilovada Takliflarim bo‘limida shartlarni ko‘rib, o‘zingiz tasdiqlang.",
-					"Предложение цены для вас готово. Откройте раздел предложений, проверьте условия и подтвердите их.",
-				) + (share ? "\n" + share : "");
+				[
+					"Do‘kon sizga narx taklifi yubordi. Do‘konni oching va shartlarni «Narx takliflari» bo‘limida ko‘ring.",
+					"Магазин отправил вам предложение цены. Откройте магазин и посмотрите условия в разделе «Предложения цены».",
+				].join("\n") + (share ? "\n" + share : "");
 			await request(root, {
 				method: "POST",
 				headers: {
@@ -314,14 +315,12 @@ export function SellerQuote({
 				},
 				body: JSON.stringify({ text }),
 			});
-			setNotice(
-				say("Xabar navbatga qo‘yildi.", "Сообщение поставлено в очередь."),
-			);
+			setNotice(say("Xabar yuborilmoqda.", "Сообщение отправляется."));
 		} catch {
 			setNotice(
 				say(
-					"Xabar yuborilmadi. Taklif ilovada saqlangan, mijoz botni ochishi kerak bo‘lishi mumkin.",
-					"Сообщение не отправлено. Предложение сохранено; возможно, клиенту нужно открыть бот.",
+					"Xabar yuborilmadi. Narx taklifi do‘konda saqlangan. Mijoz botni ochganini tekshirib, qayta urining.",
+					"Сообщение не отправлено. Предложение цены сохранено в магазине. Проверьте, открыл ли клиент бота, и повторите.",
 				),
 			);
 		} finally {
@@ -391,8 +390,8 @@ export function SellerQuote({
 				<>
 					<output className="block m-0 text-success">
 						{say(
-							"Taklif saqlandi. Mijoz uni do‘kondagi «Takliflarim» bo‘limida ko‘radi. Buyurtma hali yaratilmagan.",
-							"Предложение сохранено. Клиент видит его в магазине в разделе предложений. Заказ ещё не создан.",
+							"Narx taklifi saqlandi. Mijoz uni do‘konning «Narx takliflari» bo‘limida ko‘radi. Buyurtma hali yaratilmagan.",
+							"Предложение цены сохранено. Клиент увидит его в разделе «Предложения цены». Заказ ещё не создан.",
 						)}
 					</output>
 					<Button

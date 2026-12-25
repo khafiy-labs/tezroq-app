@@ -75,8 +75,7 @@ type Filter = "open" | "unread" | "resolved" | "all";
 type Drafts = Map<string, string>;
 
 const say = (ru: boolean, uz: string, rus: string) => (ru ? rus : uz);
-const buyer = (name: string, ru: boolean) =>
-	name || say(ru, "Xaridor", "Покупатель");
+const buyer = (name: string, ru: boolean) => name || say(ru, "Mijoz", "Клиент");
 const day = (value: string) => dateTime(value).slice(0, 10);
 const time = (value: string) => dateTime(value).slice(-5);
 // Limits of Telegram in UTF-16 units, as in the API.
@@ -91,35 +90,41 @@ const reasons: Record<string, [string, string]> = {
 		"Mijoz hali botni ochmagan.",
 		"Клиент ещё не открыл бота.",
 	],
-	BOT_DISCONNECTED: ["Do‘kon boti uzilgan.", "Бот магазина отключён."],
+	BOT_DISCONNECTED: [
+		"Do‘kon boti uzilgan. Uni Bot sahifasida qayta ulang.",
+		"Бот магазина отключён. Подключите его снова на странице бота.",
+	],
 	BOT_TOKEN_REVOKED: [
-		"Bot tokeni ishlamayapti. Tezroq bilan bog‘laning.",
-		"Токен бота не работает. Свяжитесь с Tezroq.",
+		"Bot kaliti ishlamayapti. Bot sahifasida yangi kalitni qo‘ying.",
+		"Ключ бота не работает. Вставьте новый на странице бота.",
 	],
 	BOT_RATE_LIMITED: [
-		"Telegram so‘rovlarni vaqtincha chekladi.",
-		"Telegram временно ограничил запросы.",
+		"Telegram xabar yuborishni vaqtincha chekladi. Biroz kutib, qayta urining.",
+		"Telegram временно ограничил отправку. Подождите и повторите.",
 	],
 	BOT_REJECTED: [
-		"Telegram xabarni qabul qilmadi.",
-		"Telegram не принял сообщение.",
+		"Telegram xabarni qabul qilmadi. Matn yoki rasmni o‘zgartirib, qayta yuboring.",
+		"Telegram не принял сообщение. Измените текст или фото и отправьте снова.",
 	],
-	BOT_UNAVAILABLE: ["Telegram javob bermadi.", "Telegram не ответил."],
+	BOT_UNAVAILABLE: [
+		"Telegram javob bermadi. Birozdan keyin qayta urining.",
+		"Telegram не ответил. Повторите чуть позже.",
+	],
 	MEDIA_UNAVAILABLE: [
-		"Rasm xotirasi vaqtincha ishlamayapti.",
-		"Хранилище фото временно недоступно.",
+		"Rasmni hozir yuborib bo‘lmaydi. Keyinroq urining yoki matn yozing.",
+		"Фото сейчас не отправить. Повторите позже или напишите текст.",
 	],
 	CHAT_DISABLED: [
-		"Yozishmalar hozircha o‘chirilgan.",
-		"Переписка пока отключена.",
+		"Yozishmalar hozir ishlamayapti. Tijoratchi bilan bog‘laning.",
+		"Переписка сейчас не работает. Свяжитесь с Tijoratchi.",
 	],
 	CHAT_QUEUE_FULL: [
-		"Navbatda juda ko‘p xabar bor. Biroz kuting.",
-		"В очереди слишком много сообщений. Подождите.",
+		"Oldingi xabarlar hali yuborilmoqda. Biroz kutib, qayta urining.",
+		"Прошлые сообщения ещё отправляются. Подождите и повторите.",
 	],
 	INVALID_IMAGE: [
-		"Rasm yaroqsiz. JPG yoki PNG, 10 MB gacha.",
-		"Фото не подходит. JPG или PNG до 10 МБ.",
+		"Rasm to‘g‘ri kelmadi. 10 MB gacha JPG yoki PNG tanlang.",
+		"Фото не подходит. Выберите JPG или PNG до 10 МБ.",
 	],
 	UPLOAD_LIMIT: [
 		"Juda ko‘p rasm yuklandi. Keyinroq urining.",
@@ -143,10 +148,14 @@ function reason(error: unknown, ru: boolean) {
 	return (
 		reasons[e.code ?? ""]?.[ru ? 1 : 0] ??
 		(e.status === 403
-			? say(ru, "Ruxsat yo‘q.", "Нет доступа.")
+			? say(ru, "Bu amalga ruxsatingiz yo‘q.", "У вас нет доступа.")
 			: e.status === 0
-				? say(ru, "Tarmoq yo‘q.", "Нет сети.")
-				: say(ru, "Server javob bermadi.", "Сервер не ответил."))
+				? say(
+						ru,
+						"Javob kelmadi. Internetni tekshirib, qayta urining.",
+						"Нет ответа. Проверьте интернет и повторите.",
+					)
+				: say(ru, "Birozdan keyin qayta urining.", "Повторите чуть позже."))
 	);
 }
 
@@ -764,11 +773,7 @@ function Thread({
 							title={
 								error instanceof ApiError && error.status === 403
 									? say(ru, "Ruxsat yo‘q", "Нет доступа")
-									: say(
-											ru,
-											"Xabarlarni yuklab bo‘lmadi",
-											"Не удалось загрузить сообщения",
-										)
+									: say(ru, "Xabarlar yuklanmadi", "Сообщения не загрузились")
 							}
 							retry={say(ru, "Qayta urinish", "Повторить")}
 							onRetry={() => {
@@ -961,7 +966,7 @@ function Thread({
 						"Telegram не ответил, поэтому сообщение могло дойти. При повторной отправке клиент может получить его дважды.",
 					)}
 					busy={!!retrying}
-					cancel={say(ru, "Bekor qilish", "Отмена")}
+					cancel={say(ru, "Yopish", "Закрыть")}
 					confirm={say(ru, "Baribir yuborish", "Всё равно отправить")}
 					onCancel={() => setDoubtful(undefined)}
 					onConfirm={() => void retry(doubtful, true)}
@@ -999,7 +1004,7 @@ function Bubble({
 	// "sent" means only that the Telegram API took the message.
 	const delivery = {
 		received: "",
-		pending: say(ru, "Navbatda", "В очереди"),
+		pending: say(ru, "Yuborilmoqda", "Отправляется"),
 		retry:
 			say(ru, "Yuborilmadi, qayta uriniladi", "Не отправлено, будет повтор") +
 			(message.next_attempt_at ? " " + time(message.next_attempt_at) : ""),
@@ -1039,7 +1044,9 @@ function Bubble({
 			)}
 			{message.inquiry_cart && (
 				<div className="grid gap-1 rounded-md bg-panel-sunken p-2 type-small">
-					<strong>{say(ru, "Mahsulot so‘rovi", "Запрос по товарам")}</strong>
+					<strong>
+						{say(ru, "Mahsulotlar haqida savol", "Вопрос о товарах")}
+					</strong>
 					{message.requested_date && (
 						<span>
 							{say(ru, "So‘ralgan sana", "Желаемая дата")}:{" "}
@@ -1315,12 +1322,13 @@ function Composer({
 			detach();
 			sent(message);
 		} catch (e) {
+			const lost = e instanceof ApiError && e.status === 0;
+			// Without an answer, the message can be on the server already.
 			setError(
-				say(
-					ru,
-					"Xabar navbatga qo‘yilmadi. ",
-					"Сообщение не поставлено в очередь. ",
-				) + reason(e, ru),
+				(lost
+					? ""
+					: say(ru, "Xabar yuborilmadi. ", "Сообщение не отправлено. ")) +
+					reason(e, ru),
 			);
 			refused();
 		} finally {

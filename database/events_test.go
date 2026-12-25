@@ -75,7 +75,7 @@ VALUES($1,$2,$3,'ru',true)`, seedAtlas, seedChil, seedMulti); err != nil {
 	if err := p.QueryRow(ctx, "SELECT count(*) FROM tezroq.inbox").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("unscoped receipts %d: %v", count, err)
 	}
-	if err := admin.QueryRow(ctx, `SELECT count(*) FROM tezroq.deliveries_log WHERE user_id=$1 AND panel_message LIKE 'Использована%'`, seedMulti).Scan(&count); err != nil || count != 10 {
+	if err := admin.QueryRow(ctx, `SELECT count(*) FROM tezroq.deliveries_log WHERE user_id=$1 AND panel_message LIKE 'Добавлен новый товар%'`, seedMulti).Scan(&count); err != nil || count != 10 {
 		t.Fatalf("panel messages %d: %v", count, err)
 	}
 	if err := p.QueryRow(ctx, "SELECT count(*) FROM tezroq.deliveries_log").Scan(&count); err != nil || count != 0 {

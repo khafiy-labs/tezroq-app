@@ -176,8 +176,8 @@ function BotCard({ store, bot, ru }: { store: Store; bot: Bot; ru: boolean }) {
 							>
 								{foreign
 									? ru
-										? "Включить приём сообщений бота"
-										: "Bot xabarlarini qabul qilish"
+										? "Вернуть сообщения бота сюда"
+										: "Bot xabarlarini shu yerga qaytarish"
 									: ru
 										? "Отправить ещё раз"
 										: "Qayta yuborish"}

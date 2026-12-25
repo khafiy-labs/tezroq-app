@@ -345,9 +345,9 @@ test("a conflict shows the differences and keeps the typed text", async ({
 		.getByRole("list", { name: "Yangi versiya olindi" })
 		.getByRole("listitem");
 	await expect(differences).toHaveCount(3);
-	await expect(differences.nth(0)).toContainText("Serverda: Uning nomi");
+	await expect(differences.nth(0)).toContainText("Saqlangani: Uning nomi");
 	await expect(differences.nth(0)).toContainText("Formada: Mening nomim");
-	await expect(differences.nth(2)).toContainText(/Serverda: 250\s000/);
+	await expect(differences.nth(2)).toContainText(/Saqlangani: 250\s000/);
 	await shot(page, "toqnashuv-farqlar-390");
 	const before = writes().length;
 	await save(page);
@@ -418,7 +418,7 @@ test("a lost answer of the own save is not a conflict", async ({ page }) => {
 	await page.getByLabel("Shtrix-kod").fill("111");
 	const typed = await entries(page);
 	await save(page);
-	await expect(alert(page)).toContainText("Internet aloqasi uzildi");
+	await expect(alert(page)).toContainText("Javob kelmadi");
 	expect(await entries(page)).toEqual(typed);
 	await save(page);
 	await expect(page.getByText("O‘zgarishlar saqlandi")).toBeVisible();
@@ -654,7 +654,7 @@ test("the edit page and its conflict are in Russian too", async ({ page }) => {
 		"Товар изменился после того, как вы его открыли",
 	);
 	await button(page, "Обновить").click();
-	await expect(alert(page)).toContainText("На сервере: Сорочка");
+	await expect(alert(page)).toContainText("Сохранено: Сорочка");
 	await expect(alert(page)).toContainText("В форме: Рубашка");
 	await shot(page, "toqnashuv-farqlar-ru-1440");
 });

@@ -49,9 +49,9 @@ export function SupportBar({
 			className="absolute inset-x-0 top-[var(--tg-safe-top,0px)] flex h-11 items-center justify-center gap-2 bg-accent px-4 type-small text-on-accent"
 		>
 			<span className="min-w-0 truncate">
-				{ru ? "Вы в админке " : "Siz "}
+				{ru ? "Вы в панели управления " : "Siz "}
 				<strong>{name}</strong>
-				{ru ? "" : " adminkasidasiz"}
+				{ru ? "" : " boshqaruv panelidasiz"}
 			</span>
 			<span className="shrink-0">
 				· {minutes} {ru ? "мин" : "daqiqa"}
@@ -66,7 +66,7 @@ export function SupportBar({
 			</button>
 			{failed && (
 				<span role="alert" className="shrink-0 font-semibold">
-					{ru ? "Ошибка" : "Xato"}
+					{ru ? "Не вышло. Повторите" : "Chiqilmadi. Qayta urining"}
 				</span>
 			)}
 		</section>

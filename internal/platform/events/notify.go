@@ -17,9 +17,9 @@ type target struct {
 
 func quotaText(locale string) string {
 	if locale == "ru" {
-		return "Использована одна единица лимита товаров."
+		return "Добавлен новый товар. В лимите тарифа стало на одно место меньше."
 	}
-	return "Mahsulot limitidan bir birlik ishlatildi."
+	return "Yangi mahsulot qo‘shildi. Tarif limitida bitta joy kamaydi."
 }
 
 func (t target) deliver(ctx context.Context, bot string, email integrations.Send, body string) (*string, error) {

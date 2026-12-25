@@ -67,7 +67,7 @@ export function Account({
 						</p>
 					)}
 					<Dialog.Close render={<Button variant="ghost" size="block" />}>
-						{ru ? "Отмена" : "Bekor qilish"}
+						{ru ? "Закрыть" : "Yopish"}
 					</Dialog.Close>
 				</Dialog.Popup>
 			</Dialog.Portal>

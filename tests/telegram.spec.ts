@@ -128,18 +128,14 @@ test("a browser shows only the way to Telegram", async ({ page }) => {
 		"/history",
 	]) {
 		await page.goto(origin + path);
-		await expect(page.getByRole("heading")).toHaveText(
-			"404 · Sahifa topilmadi",
-		);
+		await expect(page.getByRole("heading")).toHaveText("Sahifa topilmadi");
 		await expect(page.getByRole("navigation")).toBeHidden();
 	}
 	await expect(page.locator("header, aside, footer, nav")).toHaveCount(0);
 	await page.evaluate(() => sessionStorage.setItem("tezroq:lang", "ru"));
 	await page.reload();
 	await expect(page.getByRole("dialog")).toHaveCount(0);
-	await expect(page.getByRole("heading")).toHaveText(
-		"404 · Страница не найдена",
-	);
+	await expect(page.getByRole("heading")).toHaveText("Страница не найдена");
 	expect(requests).toEqual([]);
 	expect(errors).toEqual([]);
 });
