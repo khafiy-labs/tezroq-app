@@ -15,7 +15,8 @@ paths:
         new store is closed, and its setup is not finished. A
         request over the limit creates nothing and returns the store that the
         account already owns. A retry with the same Idempotency-Key, name and industry
-        returns the first result.
+        returns the first result. The key of the opening draft (setup.yaml) opens
+        one store, and a retry with it returns this store also for another name.
       security: [{seller: []}]
       parameters:
         - name: Origin
