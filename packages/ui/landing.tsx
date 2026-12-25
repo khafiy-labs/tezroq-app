@@ -1,6 +1,13 @@
 import { Link } from "@tanstack/react-router";
 import {
-	ArrowUpRight,
+	ArrowRight,
+	BatteryFull,
+	CircleCheck,
+	PackageCheck,
+	Palette,
+	Signal,
+	Store,
+	Wifi,
 	ChartLine,
 	Check,
 	ClipboardList,
@@ -14,6 +21,7 @@ import { type ReactNode, useState } from "react";
 import collection from "./assets/forma.webp?url";
 import hero from "./assets/selgo-hero.svg";
 import logoLight from "./assets/selgo-wordmark-primary.svg";
+import telegram from "./assets/telegram.svg";
 import { cn } from "./cn";
 import { initials } from "./format";
 
@@ -53,8 +61,8 @@ const steps: [Text, Text][] = [
 	[
 		["Mahsulot qo‘shing", "Добавьте товары"],
 		[
-			"Rasm, narx va variantlarni kiriting: rang, o‘lcham va boshqalar.",
-			"Укажите фото, цену и варианты: цвет, размер и другие.",
+			"Rasm va narxni kiriting. Kerak bo‘lsa, rang va o‘lchamlarni qo‘shing.",
+			"Добавьте фото и цену. При необходимости укажите цвета и размеры.",
 		],
 	],
 	[
@@ -96,8 +104,8 @@ const questions: [Text, Text][] = [
 	[
 		["To‘lov qanday olinadi?", "Как принимается оплата?"],
 		[
-			"Ilovada to‘lov olinmaydi. Buyurtma kelgach, to‘lov usulini xaridor bilan o‘zingiz kelishasiz.",
-			"В приложении оплата не принимается. После заказа вы сами согласуете способ оплаты с покупателем.",
+			"Do‘koningizda naqd to‘lov yoki o‘tkazmani yoqishingiz mumkin. O‘tkazma qilinsa, tushumni tekshirib, to‘lovni tasdiqlaysiz.",
+			"Можно включить оплату наличными или переводом. При переводе вы проверяете поступление денег и подтверждаете оплату.",
 		],
 	],
 	[
@@ -119,12 +127,12 @@ const questions: [Text, Text][] = [
 	],
 ];
 
-const wide = "mx-auto w-full max-w-324 px-5 sm:px-8";
-const section = "py-16 sm:py-24";
+const wide = "mx-auto w-full max-w-304 px-5 sm:px-8";
+const section = "scroll-mt-16 py-16 sm:py-24";
 const title =
-	"font-bold tracking-[-0.045em] text-3xl/[1.12] text-balance sm:text-[2.75rem]";
+	"font-bold tracking-[-0.028em] text-3xl/[1.12] text-balance sm:text-[2.625rem]";
 const cardTitle =
-	"font-bold tracking-[-0.045em] text-[1.625rem]/[1.12] text-balance";
+	"font-bold tracking-[-0.028em] text-[1.5rem]/[1.18] text-balance";
 const card = "rounded-3xl p-6 sm:p-9";
 const move = "transition-colors duration-300 motion-reduce:transition-none";
 // The page has fixed colors, so the focus ring does not follow the theme.
@@ -135,19 +143,30 @@ function OpenStore({ children }: { children: ReactNode }) {
 	return (
 		<Link
 			to="/sign-in"
-			className="relative inline-flex min-h-14 items-center justify-center gap-4 rounded-full bg-selgo-600 px-7 font-bold text-white transition-[background-color,scale] hover:bg-selgo-700 motion-safe:active:scale-97"
+			className="relative inline-flex min-h-13 items-center justify-center gap-3 rounded-full bg-selgo-600 px-7 text-base font-semibold shadow-[0_6px_18px_#3415c926] text-white transition-[background-color,scale] hover:bg-selgo-700 motion-safe:active:scale-97"
 		>
-			{children} <ArrowUpRight aria-hidden="true" size={21} />
+			{children} <ArrowRight aria-hidden="true" size={18} />
 		</Link>
 	);
 }
 
 /** The store of the visitor on a phone. */
+const tour: [LucideIcon, Text][] = [
+	[Store, ["Vitrina", "Витрина"]],
+	[ShoppingBag, ["Savat", "Корзина"]],
+	[PackageCheck, ["Buyurtma", "Заказ"]],
+];
+const order = [goods[0], goods[2]];
+const surface =
+	"rounded-3xl border border-gray-200/80 bg-white p-5 text-left shadow-[0_14px_44px_-16px_#231b6526,0_3px_8px_-4px_#231b6514]";
+
 function Phone({
+	view,
 	name,
 	color,
 	i,
 }: {
+	view: number;
 	name: string;
 	color: (typeof colors)[number];
 	i: 0 | 1;
@@ -163,13 +182,17 @@ function Phone({
 					"Ваш магазин в Telegram: товары, цены и корзина",
 				][i]
 			}
-			className="relative w-[74%] max-w-66 rotate-[7deg] rounded-[2.3rem] border-2 border-gray-600 bg-[#121212] p-1.5 shadow-[4px_2px_0_#19152e,12px_16px_18px_#13094555,52px_48px_45px_#16085088] sm:w-66"
+			className="relative w-full max-w-77 rounded-[2.75rem] bg-gray-950 p-[7px] shadow-[0_26px_50px_-14px_#1b0e623d,0_5px_14px_#1b0e6214] ring-1 ring-gray-700"
 		>
-			<div className="rounded-[1.85rem] bg-white px-3 pb-3 pt-2 text-[11px]/tight text-gray-950">
-				<div className="relative mb-4 flex items-center justify-between px-2 text-[10px] font-bold">
-					9:41{" "}
-					<span className="absolute left-1/2 h-4 w-17 -translate-x-1/2 rounded-full bg-black" />
-					<span className="h-2 w-4 rounded-sm border border-white bg-black ring-1 ring-black" />
+			<div className="flex min-h-130 flex-col rounded-[2.35rem] bg-white px-3.5 pb-3 pt-2 text-xs/tight text-gray-950">
+				<div className="relative mb-5 flex h-5 items-center justify-between px-3 text-[11px] font-bold">
+					9:41
+					<span className="absolute left-1/2 h-5 w-19 -translate-x-1/2 rounded-full bg-black" />
+					<span className="flex items-center gap-1">
+						<Signal size={13} />
+						<Wifi size={13} />
+						<BatteryFull size={16} />
+					</span>
 				</div>
 				<div className="mb-3 flex items-center gap-2">
 					<div
@@ -186,39 +209,117 @@ function Phone({
 							{name}
 						</div>
 						<div className="text-gray-600">
-							{["4 ta mahsulot", "4 товара"][i]}
+							{view === 0 ? ["4 ta mahsulot", "4 товара"][i] : tour[view][1][i]}
 						</div>
 					</div>
 				</div>
-				<div className="grid grid-cols-2 gap-x-2 gap-y-3">
-					{goods.map((item) => (
-						<div key={item.name[0]}>
-							<div
-								className="mb-1.5 aspect-square rounded-xl bg-size-[200%_200%]"
-								style={{
-									backgroundImage: `url(${collection})`,
-									backgroundPosition: item.position,
-								}}
-							/>
-							<div>{item.name[i]}</div>
-							<div className="mt-0.5 font-bold">
-								{item.price} {currency}
+				{view === 0 ? (
+					<div className="grid grid-cols-2 gap-x-2 gap-y-3">
+						{goods.map((item) => (
+							<div key={item.name[0]}>
+								<div
+									className="mb-1.5 aspect-square rounded-xl bg-size-[200%_200%]"
+									style={{
+										backgroundImage: `url(${collection})`,
+										backgroundPosition: item.position,
+									}}
+								/>
+								<div>{item.name[i]}</div>
+								<div className="mt-0.5 font-bold">
+									{item.price} {currency}
+								</div>
 							</div>
+						))}
+					</div>
+				) : (
+					<div className="mt-2 flex flex-col gap-4">
+						<div className="flex items-center justify-between border-t border-gray-200 pt-4 text-base font-semibold">
+							{view === 1
+								? ["Savat", "Корзина"][i]
+								: ["Buyurtma", "Заказ"][i] + " #1042"}
+							{view === 1 ? (
+								<ShoppingBag size={18} />
+							) : (
+								<PackageCheck size={18} />
+							)}
 						</div>
-					))}
-				</div>
-				<div
-					className={cn(
-						"mt-4 flex items-center justify-between rounded-xl px-2.5 py-3 font-bold",
-						move,
-					)}
-					style={paint}
-				>
-					<span className="flex items-center gap-1">
-						<ShoppingBag size={13} />
-						{["Savatcha", "Корзина"][i]} · 2
-					</span>
-					<span>240 000 {currency}</span>
+						{order.map((item) => (
+							<div key={item.name[0]} className="flex items-center gap-3">
+								<div
+									className="size-14 rounded-xl bg-size-[200%_200%]"
+									style={{
+										backgroundImage: "url(" + collection + ")",
+										backgroundPosition: item.position,
+									}}
+								/>
+								<div className="grid gap-1">
+									<span>{item.name[i]}</span>
+									<strong>
+										{item.price} {currency}
+									</strong>
+								</div>
+								<span className="ms-auto">× 1</span>
+							</div>
+						))}
+						{view === 1 ? (
+							<div className="space-y-3 border-t border-gray-200 pt-4">
+								<p className="flex justify-between">
+									<span>{["Olib ketish", "Самовывоз"][i]}</span>
+									<strong>0 {currency}</strong>
+								</p>
+								<p className="flex justify-between">
+									<span>{["To‘lov", "Оплата"][i]}</span>
+									<strong>{["Naqd", "Наличными"][i]}</strong>
+								</p>
+							</div>
+						) : (
+							<ol className="grid gap-3 border-t border-gray-200 pt-4">
+								{track.map((status, n) => (
+									<li
+										key={status[0]}
+										className={cn(
+											"flex items-center gap-2",
+											n > 1 && "text-gray-500",
+										)}
+									>
+										<span
+											className="grid size-4 place-items-center rounded-full bg-gray-100"
+											style={n <= 1 ? paint : undefined}
+										>
+											{n === 0 ? (
+												<Check size={11} />
+											) : n === 1 ? (
+												<span className="size-1.5 rounded-full bg-current" />
+											) : null}
+										</span>
+										{status[i]}
+									</li>
+								))}
+							</ol>
+						)}
+					</div>
+				)}
+				<div className="mt-auto pt-4">
+					<div
+						className={cn(
+							"flex items-center justify-between rounded-xl px-3 py-3.5 font-semibold",
+							move,
+						)}
+						style={paint}
+					>
+						<span className="flex items-center gap-1.5">
+							{view === 0 ? (
+								<>
+									<ShoppingBag size={15} />
+									{["Savatcha", "Корзина"][i]} · 2
+								</>
+							) : (
+								["Jami", "Итого"][i]
+							)}
+						</span>
+						<span>240 000 {currency}</span>
+					</div>
+					<div className="mx-auto mt-2.5 h-1 w-22 rounded-full bg-gray-950" />
 				</div>
 			</div>
 		</div>
@@ -233,6 +334,7 @@ export function Landing({
 	ru: boolean;
 	setLang: (lang: "uz-Latn" | "ru") => void;
 }) {
+	const [view, setView] = useState(0);
 	const [name, setName] = useState("");
 	const [color, setColor] = useState(colors[0]);
 	const [sample, setSample] = useState<0 | 1>(0);
@@ -240,404 +342,507 @@ export function Landing({
 	const t = (uz: string, rus: string) => (ru ? rus : uz);
 	const open = t("Do‘kon ochish", "Открыть магазин");
 	const quiet =
-		"inline-flex min-h-11.5 cursor-pointer items-center rounded-full px-4 font-semibold whitespace-nowrap transition-colors sm:px-5";
+		"inline-flex min-h-11 cursor-pointer items-center rounded-full px-3 font-medium whitespace-nowrap transition-colors sm:px-4";
 	return (
-		<div className="min-h-dvh overflow-x-clip bg-white text-lg/[1.55] text-gray-950">
-			<div className={cn("pt-(--tg-safe-top)", onLight)}>
-				<header
-					className={cn(
-						wide,
-						"flex h-18 items-center justify-between gap-2 border-b border-gray-200 sm:h-22 text-base",
-					)}
-				>
-					<img src={logoLight} alt="Selgo" className="h-auto w-33 sm:w-44" />
-					<nav
-						aria-label={t("Sahifa bo‘limlari", "Разделы страницы")}
-						className="hidden gap-9 font-medium lg:flex"
+		<div className="min-h-dvh overflow-x-clip bg-white text-base/[1.6] text-gray-950 [color-scheme:light]">
+			<div className={cn("pt-(--tg-safe-top)", onLight)} id="top">
+				<div className="sticky top-0 z-30 border-b border-gray-200/80 bg-white/95 backdrop-blur-md">
+					<header
+						className={cn(
+							wide,
+							"relative flex h-16 items-center justify-between gap-2 text-sm sm:h-18",
+						)}
 					>
-						{sections.map(([id, text]) => (
-							<a
-								key={id}
-								href={`#${id}`}
-								className="underline-offset-5 hover:underline"
+						<img src={logoLight} alt="Selgo" className="h-auto w-25 sm:w-29" />
+						<nav
+							aria-label={t("Sahifa bo‘limlari", "Разделы страницы")}
+							className="absolute left-1/2 hidden -translate-x-1/2 gap-8 font-medium text-gray-600 lg:flex"
+						>
+							{sections.map(([id, text]) => (
+								<a
+									key={id}
+									href={`#${id}`}
+									className="transition-colors hover:text-selgo-600"
+								>
+									{text[i]}
+								</a>
+							))}
+						</nav>
+						<div className="flex items-center gap-1 sm:gap-2">
+							<button
+								type="button"
+								lang={ru ? "uz-Latn" : "ru"}
+								aria-label={ru ? "O‘zbekcha" : "Русский"}
+								className={cn(quiet, "px-3 hover:bg-gray-100 sm:px-3")}
+								onClick={() => setLang(ru ? "uz-Latn" : "ru")}
 							>
-								{text[i]}
-							</a>
-						))}
-					</nav>
-					<div className="flex items-center gap-1 sm:gap-2">
-						<button
-							type="button"
-							lang={ru ? "uz-Latn" : "ru"}
-							aria-label={ru ? "O‘zbekcha" : "Русский"}
-							className={cn(quiet, "px-3 hover:bg-gray-100 sm:px-3")}
-							onClick={() => setLang(ru ? "uz-Latn" : "ru")}
-						>
-							{ru ? "UZ" : "RU"}
-						</button>
-						<Link
-							to="/sign-in"
-							className={cn(quiet, "max-sm:bg-gray-100 hover:bg-gray-100")}
-						>
-							{t("Kirish", "Войти")}
-						</Link>
-						<Link
-							to="/sign-in"
-							className={cn(
-								quiet,
-								"bg-gray-950 text-white hover:bg-gray-800 max-sm:hidden sm:px-6",
-							)}
-						>
-							{open}
-						</Link>
-					</div>
-				</header>
-				<main
-					className={cn(
-						wide,
-						"grid grid-cols-1 items-stretch gap-6 py-10 sm:py-14 md:grid-cols-2 md:gap-7 lg:gap-12",
-					)}
-				>
-					<div className="flex min-w-0 flex-col items-start justify-center gap-6 max-md:contents md:py-8">
-						<h1 className="text-[clamp(2.25rem,10.4vw,4.5rem)]/[1.02] font-extrabold tracking-[-0.065em] text-balance md:text-[clamp(2.55rem,5.35vw,4.375rem)]">
-							{t(
-								"Do‘koningiz endi Telegramda",
-								"Ваш магазин теперь в Telegram",
-							)}
-							<span
-								aria-hidden="true"
-								className="ms-1 inline-block size-[0.14em] rounded-[20%] bg-selgo-600"
-							/>
+								{ru ? "UZ" : "RU"}
+							</button>
+							<Link
+								to="/sign-in"
+								className={cn(quiet, "max-sm:bg-gray-100 hover:bg-gray-100")}
+							>
+								{t("Kirish", "Войти")}
+							</Link>
+							<Link
+								to="/sign-in"
+								className={cn(
+									quiet,
+									"min-h-10 bg-gray-950 text-white hover:bg-gray-800 max-sm:hidden sm:px-5",
+								)}
+							>
+								{open}
+							</Link>
+						</div>
+					</header>
+				</div>
+				<main>
+					<div
+						className={cn(
+							wide,
+							"flex flex-col items-center pt-11 text-center sm:pt-16",
+						)}
+					>
+						<h1 className="text-balance text-[clamp(2.25rem,9.8vw,4.25rem)]/[1.06] font-[670] tracking-[-0.033em]">
+							{t("Do‘koningiz endi", "Ваш магазин теперь")}{" "}
+							<span className="block text-selgo-600">
+								{ru && "в "}
+								<img
+									className="me-[0.17em] inline-block size-[0.85em] align-[-0.04em]"
+									alt=""
+									src={telegram}
+								/>
+								{t("Telegramda", "Telegram")}
+							</span>
 						</h1>
-						<p className="max-w-120 text-lg text-gray-700 sm:text-xl">
+						<p className="mt-5 max-w-145 text-balance text-[17px]/[1.55] text-gray-600 sm:text-xl/[1.55]">
 							{t(
-								"Mahsulotlaringizni joylang, do‘kon havolasini ulashing va buyurtmalarni bir joyda boshqaring.",
-								"Добавьте товары, поделитесь ссылкой на магазин и управляйте заказами в одном месте.",
+								"Xaridorlar Telegramda buyurtma beradi. Siz buyurtmalarni qabul qilasiz va ombordagi qoldiqni bir joyda ko‘rasiz.",
+								"Покупатели выбирают товары и оформляют заказы в Telegram. Вы управляете продажами и складом в одной панели.",
 							)}
 						</p>
-						<div>
+						<div className="mt-7">
 							<OpenStore>{open}</OpenStore>
 						</div>
-						<div className="mt-3 grid min-w-0 w-full max-md:order-last max-md:mt-0 max-w-125 gap-3 border-t border-gray-200 pt-6">
-							<label className="grid min-w-0 gap-2 text-base font-semibold">
-								{t(
-									"Sinab ko‘ring — do‘koningizga nom bering",
-									"Попробуйте — дайте название магазину",
-								)}
-								<input
-									type="text"
-									maxLength={28}
-									value={name}
-									onChange={(e) => setName(e.target.value)}
-									placeholder="Forma"
-									className="h-12 min-w-0 rounded-xl border border-gray-300 bg-white px-4 font-normal text-gray-950 placeholder:text-gray-500"
-								/>
-							</label>
-							<fieldset
-								aria-label={t("Do‘kon rangi", "Цвет магазина")}
-								className="flex min-w-0 flex-wrap items-center gap-1 lg:gap-2"
-							>
-								<span className="pe-2 text-base font-semibold">
-									{t("Rangi", "Цвет")}
-								</span>
-								{colors.map((item) => (
-									<button
-										key={item.hex}
-										type="button"
-										aria-label={item.name[i]}
-										aria-pressed={item === color}
-										className="size-11.5 cursor-pointer rounded-full border-2 border-transparent p-1.5 aria-pressed:border-gray-950"
-										onClick={() => setColor(item)}
-									>
-										<span
-											className="block size-full rounded-full"
-											style={{ background: item.hex }}
-										/>
-									</button>
-								))}
-							</fieldset>
-						</div>
+						<p className="mt-3 text-sm text-gray-600">
+							{t(
+								"Dasturchi ham, alohida sayt ham kerak emas.",
+								"Без программиста и отдельного сайта.",
+							)}
+						</p>
 					</div>
-					<div className="relative isolate flex min-w-0 items-center justify-center overflow-hidden rounded-3xl bg-[linear-gradient(125deg,var(--selgo-400),var(--selgo-600)_48%,var(--selgo-900))] pt-10 pb-21 sm:pt-14 sm:pb-24">
+					<div className="relative isolate mt-10 pb-14 sm:mt-11 sm:pb-23">
 						<div
 							aria-hidden="true"
-							className="absolute -bottom-1/4 -left-1/4 -z-10 h-2/5 w-[150%] -rotate-6 bg-[linear-gradient(110deg,var(--selgo-300),var(--selgo-500)_55%,var(--selgo-800))] shadow-[0_-1px_0_#ffffff66]"
+							className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_50%_54%,var(--selgo-100),transparent_70%)]"
 						/>
-						<Phone name={name.trim() || "Forma"} color={color} i={i} />
-						<div
-							aria-hidden="true"
-							className="absolute right-4 bottom-4 flex items-center gap-3 rounded-2xl bg-white px-4 py-3 text-sm shadow-xl sm:right-[5%] sm:bottom-6"
+						<fieldset
+							aria-label={t("Do‘kon namoyishi", "Обзор магазина")}
+							className="mx-auto mb-6 flex w-fit max-w-full items-center rounded-full border border-gray-200 bg-white p-1 shadow-sm"
 						>
-							<Check className="size-8 rounded-full bg-emerald-700 p-1.5 text-white" />
-							<div>
-								<div className="font-bold">
-									{t("Yangi buyurtma", "Новый заказ")}
+							{tour.map(([Icon, labels], n) => (
+								<button
+									type="button"
+									key={labels[0]}
+									aria-pressed={n === view}
+									onClick={() => setView(n)}
+									className="flex min-h-11 items-center justify-center gap-1.5 rounded-full px-2.5 text-[13px] font-medium text-gray-600 transition-colors hover:text-selgo-600 aria-pressed:bg-selgo-50 aria-pressed:text-selgo-600 sm:px-4 sm:text-sm"
+								>
+									<Icon
+										aria-hidden="true"
+										size={16}
+										className="max-[360px]:hidden"
+									/>
+									{labels[i]}
+								</button>
+							))}
+						</fieldset>
+						<div className="mx-auto grid max-w-265 grid-cols-1 items-center justify-items-center gap-7 px-5 lg:grid-cols-[1fr_308px_1fr] lg:gap-12">
+							<div className="flex w-full justify-center lg:col-start-2 lg:row-start-1">
+								<Phone
+									name={name.trim() || "Forma"}
+									color={color}
+									i={i}
+									view={view}
+								/>
+							</div>
+							<div
+								className={cn(
+									surface,
+									"grid w-full max-w-77 gap-4 lg:col-start-1 lg:row-start-1 lg:mt-16 lg:max-w-68 lg:self-start lg:justify-self-end",
+								)}
+							>
+								<label className="grid min-w-0 gap-3 text-sm font-semibold">
+									<span className="flex items-center gap-2">
+										<Palette
+											size={17}
+											className="text-selgo-600"
+											aria-hidden="true"
+										/>
+										{t("Sinab ko‘ring", "Попробуйте")}
+									</span>
+									<span className="text-xs font-medium text-gray-600">
+										{t("Do‘kon nomi", "Название магазина")}
+									</span>
+									<input
+										type="text"
+										maxLength={28}
+										value={name}
+										onChange={(e) => setName(e.target.value)}
+										placeholder="Forma"
+										className="h-11 min-w-0 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 text-base font-medium text-gray-950 placeholder:text-gray-600"
+									/>
+								</label>
+								<fieldset className="min-w-0">
+									<legend className="text-xs font-medium text-gray-600">
+										{t("Do‘kon rangi", "Цвет магазина")}
+									</legend>
+									<div className="mt-1 flex justify-between">
+										{colors.map((item) => (
+											<button
+												key={item.hex}
+												type="button"
+												aria-label={item.name[i]}
+												aria-pressed={item === color}
+												onClick={() => setColor(item)}
+												className="group grid size-11 place-items-center rounded-full"
+											>
+												<span
+													className="grid size-7 place-items-center rounded-full group-aria-pressed:ring-1 group-aria-pressed:ring-gray-400 group-aria-pressed:ring-offset-3"
+													style={{ background: item.hex, color: item.on }}
+												>
+													{item === color && (
+														<Check
+															aria-hidden="true"
+															size={16}
+															strokeWidth={2.5}
+														/>
+													)}
+												</span>
+											</button>
+										))}
+									</div>
+								</fieldset>
+							</div>
+							<div
+								aria-hidden="true"
+								className="hidden w-full max-w-67 gap-4 self-center justify-self-start lg:grid"
+							>
+								<div className={cn(surface, "flex items-center gap-3 p-4")}>
+									<img src={telegram} alt="" className="size-10" />
+									<div className="min-w-0 flex-1 text-sm">
+										<div className="truncate font-semibold">
+											{name.trim() || "Forma"}
+										</div>
+										<div className="text-gray-600">
+											{t("Yangi buyurtma", "Новый заказ")} #1042
+										</div>
+									</div>
 								</div>
-								<div className="text-gray-600">480 000 {t("so‘m", "сум")}</div>
+								<div className={cn(surface, "grid gap-4 text-sm")}>
+									<div className="flex items-center justify-between">
+										<strong>#1042</strong>
+										<span className="flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-800">
+											<CircleCheck size={14} />
+											{track[0][i]}
+										</span>
+									</div>
+									{order.map((item) => (
+										<div key={item.name[0]} className="flex items-center gap-2">
+											<div
+												className="size-9 rounded-lg bg-size-[200%_200%]"
+												style={{
+													backgroundImage: "url(" + collection + ")",
+													backgroundPosition: item.position,
+												}}
+											/>
+											<span className="flex-1 text-[13px]">{item.name[i]}</span>
+											<span className="tabular-nums">{item.price}</span>
+										</div>
+									))}
+									<div className="flex justify-between border-t border-gray-200 pt-3 font-semibold">
+										<span>{t("Jami", "Итого")}</span>
+										<span>240 000 {t("so‘m", "сум")}</span>
+									</div>
+								</div>
 							</div>
 						</div>
 					</div>
-				</main>
-			</div>
-
-			<section
-				id="qadamlar"
-				className={cn(wide, section, "flex flex-col gap-12")}
-			>
-				<h2 className={cn(title, "max-w-160")}>
-					{t("Uch qadamda savdoga tayyor", "Готов к продажам за три шага")}
-				</h2>
-				<ol className="grid gap-9 md:grid-cols-3">
-					{steps.map(([head, text], n) => (
-						<li
-							key={head[0]}
-							className="flex flex-col gap-3.5 border-t border-gray-300 pt-6"
-						>
-							<span
-								aria-hidden="true"
-								className="font-bold tracking-[-0.045em] text-[2.5rem]/none text-selgo-600"
-							>
-								0{n + 1}
-							</span>
-							<h3 className="font-bold tracking-[-0.045em] text-2xl/[1.12]">
-								{head[i]}
-							</h3>
-							<p className="text-gray-700">{text[i]}</p>
-						</li>
-					))}
-				</ol>
-			</section>
-
-			<section id="imkoniyatlar" className={cn("bg-gray-100", onLight)}>
-				<div className={cn(wide, section, "flex flex-col gap-12")}>
-					<h2 className={cn(title, "max-w-180")}>
-						{t(
-							"Buyurtma, ombor va mijozlar bitta joyda",
-							"Заказы, склад и клиенты в одном месте",
+					<section
+						id="qadamlar"
+						className={cn(
+							wide,
+							section,
+							"flex flex-col gap-12 border-t border-gray-200",
 						)}
-					</h2>
-					<div className="grid gap-5 lg:grid-cols-12">
+					>
+						<h2 className={cn(title, "mx-auto text-center")}>
+							{t("Uch qadamda savdoga tayyor", "Готов к продажам за три шага")}
+						</h2>
+						<ol className="grid gap-9 md:grid-cols-3">
+							{steps.map(([head, text], n) => (
+								<li key={head[0]} className="flex flex-col gap-3.5 pt-1">
+									<span
+										aria-hidden="true"
+										className="mb-2 grid size-11 place-items-center rounded-2xl bg-selgo-50 text-base font-semibold text-selgo-600"
+									>
+										0{n + 1}
+									</span>
+									<h3 className="font-bold tracking-[-0.028em] text-2xl/[1.12]">
+										{head[i]}
+									</h3>
+									<p className="text-gray-700">{text[i]}</p>
+								</li>
+							))}
+						</ol>
+					</section>
+
+					<section
+						id="imkoniyatlar"
+						className={cn("scroll-mt-16 bg-gray-50", onLight)}
+					>
 						<div
 							className={cn(
-								card,
-								"flex justify-between gap-8 bg-gray-950 text-white max-sm:flex-col lg:col-span-7",
+								wide,
+								section,
+								"flex flex-col gap-12 border-t border-gray-200",
 							)}
 						>
-							<div className="flex min-w-0 flex-1 flex-col gap-3">
-								<h3 className={cardTitle}>
-									{t(
-										"Xaridor buyurtmasini kuzatib boradi",
-										"Покупатель следит за своим заказом",
+							<h2 className={cn(title, "mx-auto max-w-175 text-center")}>
+								{t(
+									"Buyurtma, ombor va mijozlar bitta joyda",
+									"Заказы, склад и клиенты в одном месте",
+								)}
+							</h2>
+							<div className="grid gap-5 lg:grid-cols-12">
+								<div
+									className={cn(
+										card,
+										"flex justify-between gap-8 bg-gray-950 text-white max-sm:flex-col lg:col-span-7",
 									)}
-								</h3>
-								<p className="text-gray-300">
-									{t(
-										"Siz holatni o‘zgartirasiz, xaridor uni o‘sha ilovada ko‘radi.",
-										"Вы меняете статус, а покупатель видит его в том же приложении.",
-									)}
-								</p>
-							</div>
-							<ol className="flex shrink-0 flex-col text-[1.0625rem] font-medium sm:w-52.5">
-								{track.map((text, n) => (
-									<li key={text[0]} className="flex gap-3.5">
-										<span
-											aria-hidden="true"
-											className="flex w-5.5 shrink-0 flex-col items-center"
-										>
-											<span
-												className={cn(
-													"size-5.5 rounded-full",
-													n < 1
-														? "bg-white"
-														: n === 1
-															? "border-6 border-selgo-300"
-															: "border-2 border-gray-500",
-												)}
-											/>
-											{n < 3 && (
+								>
+									<div className="flex min-w-0 flex-1 flex-col gap-3">
+										<h3 className={cardTitle}>
+											{t(
+												"Xaridor buyurtmasini kuzatib boradi",
+												"Покупатель следит за своим заказом",
+											)}
+										</h3>
+										<p className="text-gray-300">
+											{t(
+												"Siz holatni o‘zgartirasiz, xaridor uni o‘sha ilovada ko‘radi.",
+												"Вы меняете статус, а покупатель видит его в том же приложении.",
+											)}
+										</p>
+									</div>
+									<ol className="flex shrink-0 flex-col text-[1.0625rem] font-medium sm:w-52.5">
+										{track.map((text, n) => (
+											<li key={text[0]} className="flex gap-3.5">
+												<span
+													aria-hidden="true"
+													className="flex w-5.5 shrink-0 flex-col items-center"
+												>
+													<span
+														className={cn(
+															"size-5.5 rounded-full",
+															n < 1
+																? "bg-white"
+																: n === 1
+																	? "border-6 border-selgo-300"
+																	: "border-2 border-gray-500",
+														)}
+													/>
+													{n < 3 && (
+														<span
+															className={cn(
+																"w-0.5 flex-1",
+																n < 1 ? "bg-white" : "bg-gray-700",
+															)}
+														/>
+													)}
+												</span>
 												<span
 													className={cn(
-														"w-0.5 flex-1",
-														n < 1 ? "bg-white" : "bg-gray-700",
+														"leading-5.5",
+														n < 3 && "pb-13",
+														n > 1 && "text-gray-400",
 													)}
-												/>
-											)}
-										</span>
-										<span
-											className={cn(
-												"leading-5.5",
-												n < 3 && "pb-13",
-												n > 1 && "text-gray-400",
-											)}
-										>
-											{text[i]}
-										</span>
-									</li>
-								))}
-							</ol>
-						</div>
-						<div
-							className={cn(card, "flex flex-col gap-6 bg-white lg:col-span-5")}
-						>
-							<div className="flex flex-col gap-3">
-								<h3 className={cardTitle}>
-									{t(
-										"Yetkazish narxini o‘zingiz belgilaysiz",
-										"Цену доставки назначаете вы",
+												>
+													{text[i]}
+												</span>
+											</li>
+										))}
+									</ol>
+								</div>
+								<div
+									className={cn(
+										card,
+										"flex flex-col gap-6 bg-white lg:col-span-5",
 									)}
-								</h3>
-								<p className="text-gray-700">
-									{t(
-										"Har bir hududga alohida narx. Olib ketish ham bor.",
-										"Своя цена для каждой зоны. Есть и самовывоз.",
-									)}
-								</p>
-							</div>
-							<dl className="mt-auto text-[1.0625rem]">
-								{zones.map(([zone, price]) => (
-									<div
-										key={zone[0]}
-										className="flex justify-between gap-4 border-t border-gray-200 py-3"
-									>
-										<dt>{zone[i]}</dt>
-										<dd className="font-semibold whitespace-nowrap tabular-nums">
-											{price} {t("so‘m", "сум")}
-										</dd>
+								>
+									<div className="flex flex-col gap-3">
+										<h3 className={cardTitle}>
+											{t(
+												"Yetkazish narxini o‘zingiz belgilaysiz",
+												"Цену доставки назначаете вы",
+											)}
+										</h3>
+										<p className="text-gray-700">
+											{t(
+												"Har bir hududga alohida narx. Olib ketish ham bor.",
+												"Своя цена для каждой зоны. Есть и самовывоз.",
+											)}
+										</p>
 									</div>
-								))}
-							</dl>
-						</div>
-						<div
-							className={cn(
-								card,
-								"flex flex-col justify-between gap-7 bg-selgo-100 lg:col-span-5",
-							)}
-						>
-							<div className="flex flex-col gap-3">
-								<h3 className={cardTitle}>
-									{t("O‘zbek va rus tilida", "На узбекском и русском")}
-								</h3>
-								<p>
-									{t(
-										"Xaridor tilni o‘zi tanlaydi. Yozuvlar darhol almashadi.",
-										"Покупатель сам выбирает язык. Тексты меняются сразу.",
+									<dl className="mt-auto text-[1.0625rem]">
+										{zones.map(([zone, price]) => (
+											<div
+												key={zone[0]}
+												className="flex justify-between gap-4 border-t border-gray-200 py-3"
+											>
+												<dt>{zone[i]}</dt>
+												<dd className="font-semibold whitespace-nowrap tabular-nums">
+													{price} {t("so‘m", "сум")}
+												</dd>
+											</div>
+										))}
+									</dl>
+								</div>
+								<div
+									className={cn(
+										card,
+										"flex flex-col justify-between gap-7 bg-selgo-100 lg:col-span-5",
 									)}
-								</p>
-							</div>
-							<fieldset
-								aria-label={t("Til namunasi", "Пример языка")}
-								className="flex min-w-0 self-start rounded-[1.125rem] bg-gray-950 p-1.25"
-							>
-								{(["O‘zbekcha", "Русский"] as const).map((text, n) => (
-									<button
-										key={text}
-										type="button"
-										lang={n ? "ru" : "uz-Latn"}
-										aria-pressed={sample === n}
-										className="min-h-11.5 cursor-pointer rounded-[0.8125rem] px-4 text-base font-semibold text-white aria-pressed:bg-white aria-pressed:text-gray-950 sm:px-5"
-										onClick={() => setSample(n ? 1 : 0)}
+								>
+									<div className="flex flex-col gap-3">
+										<h3 className={cardTitle}>
+											{t("O‘zbek va rus tilida", "На узбекском и русском")}
+										</h3>
+										<p>
+											{t(
+												"Xaridor tilni o‘zi tanlaydi. Yozuvlar darhol almashadi.",
+												"Покупатель сам выбирает язык. Тексты меняются сразу.",
+											)}
+										</p>
+									</div>
+									<fieldset
+										aria-label={t("Til namunasi", "Пример языка")}
+										className="flex min-w-0 self-start rounded-[1.125rem] bg-gray-950 p-1.25"
 									>
-										{text}
-									</button>
-								))}
-							</fieldset>
-							<div
-								lang={sample ? "ru" : "uz-Latn"}
-								aria-live="polite"
-								className="text-xl font-bold"
-							>
-								{["Savatchaga qo‘shish", "Добавить в корзину"][sample]}
-							</div>
-						</div>
-						<div
-							className={cn(
-								card,
-								"flex justify-between gap-8 bg-white max-sm:flex-col sm:items-center lg:col-span-7",
-							)}
-						>
-							<div className="flex min-w-0 flex-1 flex-col gap-3 self-start">
-								<h3 className={cardTitle}>
-									{t(
-										"Savdoni telefondan boshqaring",
-										"Управляйте продажами с телефона",
-									)}
-								</h3>
-								<p className="text-gray-700">
-									{t(
-										"Yangi buyurtma, ombordagi qoldiq, mijozlar va hisobotlar bitta panelda.",
-										"Новые заказы, остатки на складе, клиенты и отчёты в одной панели.",
-									)}
-								</p>
-							</div>
-							<ul className="flex shrink-0 flex-col gap-2 text-[1.0625rem] font-semibold sm:w-62.5">
-								{panel.map(([Icon, text]) => (
-									<li
-										key={text[0]}
-										className="flex min-h-13.5 items-center gap-3.5 rounded-2xl bg-gray-100 px-4"
+										{(["O‘zbekcha", "Русский"] as const).map((text, n) => (
+											<button
+												key={text}
+												type="button"
+												lang={n ? "ru" : "uz-Latn"}
+												aria-pressed={sample === n}
+												className="min-h-11.5 cursor-pointer rounded-[0.8125rem] px-4 text-base font-semibold text-white aria-pressed:bg-white aria-pressed:text-gray-950 sm:px-5"
+												onClick={() => setSample(n ? 1 : 0)}
+											>
+												{text}
+											</button>
+										))}
+									</fieldset>
+									<div
+										lang={sample ? "ru" : "uz-Latn"}
+										aria-live="polite"
+										className="text-xl font-bold"
 									>
-										<Icon aria-hidden="true" size={22} strokeWidth={1.75} />
-										{text[i]}
-									</li>
-								))}
-							</ul>
+										{["Savatchaga qo‘shish", "Добавить в корзину"][sample]}
+									</div>
+								</div>
+								<div
+									className={cn(
+										card,
+										"flex justify-between gap-8 bg-white max-sm:flex-col sm:items-center lg:col-span-7",
+									)}
+								>
+									<div className="flex min-w-0 flex-1 flex-col gap-3 self-start">
+										<h3 className={cardTitle}>
+											{t(
+												"Savdoni telefondan boshqaring",
+												"Управляйте продажами с телефона",
+											)}
+										</h3>
+										<p className="text-gray-700">
+											{t(
+												"Yangi buyurtma, ombordagi qoldiq, mijozlar va hisobotlar bitta panelda.",
+												"Новые заказы, остатки на складе, клиенты и отчёты в одной панели.",
+											)}
+										</p>
+									</div>
+									<ul className="flex shrink-0 flex-col gap-2 text-[1.0625rem] font-semibold sm:w-62.5">
+										{panel.map(([Icon, text]) => (
+											<li
+												key={text[0]}
+												className="flex min-h-13.5 items-center gap-3.5 rounded-2xl bg-gray-100 px-4"
+											>
+												<Icon aria-hidden="true" size={22} strokeWidth={1.75} />
+												{text[i]}
+											</li>
+										))}
+									</ul>
+								</div>
+							</div>
 						</div>
-					</div>
-				</div>
-			</section>
+					</section>
 
-			<section
-				id="savollar"
-				className={cn(
-					wide,
-					section,
-					onLight,
-					"grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)] lg:gap-16",
-				)}
-			>
-				<h2 className={title}>
-					{t("Ko‘p so‘raladigan savollar", "Частые вопросы")}
-				</h2>
-				<div className="border-b border-gray-200">
-					{questions.map(([question, answer], n) => (
-						<details
-							key={question[0]}
-							open={n === 0}
-							className="group border-t border-gray-200"
-						>
-							<summary className="flex min-h-19 cursor-pointer list-none items-center justify-between gap-5 py-4 text-xl/[1.35] font-semibold [&::-webkit-details-marker]:hidden">
-								{question[i]}
-								<Plus
-									aria-hidden="true"
-									size={22}
-									className="shrink-0 group-open:rotate-45 motion-safe:transition-[rotate]"
-								/>
-							</summary>
-							<p className="pe-12 pb-6.5 text-gray-700">{answer[i]}</p>
-						</details>
-					))}
-				</div>
-			</section>
-
-			<section className={cn(wide, onDark, "pb-8")}>
-				<div className="relative flex flex-col items-start gap-6 overflow-hidden rounded-[2.25rem] bg-selgo-950 px-6 py-10 text-white sm:p-18">
-					<img
-						src={hero}
-						alt=""
-						className="absolute top-1/2 right-20 hidden w-72 -translate-y-1/2 lg:block"
-					/>
-					<h2 className="relative max-w-140 font-bold tracking-[-0.045em] text-3xl/[1.12] text-balance sm:text-5xl/[1.12]">
-						{t("Do‘koningizni bugun oching", "Откройте свой магазин сегодня")}
-					</h2>
-					<p className="relative max-w-110 text-xl text-gray-300">
-						{t(
-							"Birinchi mahsulotni qo‘shing va havolani mijozlaringizga yuboring.",
-							"Добавьте первый товар и отправьте ссылку своим клиентам.",
+					<section
+						id="savollar"
+						className={cn(
+							wide,
+							section,
+							onLight,
+							"grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)] lg:gap-16",
 						)}
-					</p>
-					<OpenStore>{open}</OpenStore>
-				</div>
-			</section>
+					>
+						<h2 className={title}>
+							{t("Ko‘p so‘raladigan savollar", "Частые вопросы")}
+						</h2>
+						<div className="border-b border-gray-200">
+							{questions.map(([question, answer], n) => (
+								<details
+									key={question[0]}
+									open={n === 0}
+									className="group border-t border-gray-200"
+								>
+									<summary className="flex min-h-19 cursor-pointer list-none items-center justify-between gap-5 py-4 text-lg/[1.35] font-semibold [&::-webkit-details-marker]:hidden">
+										{question[i]}
+										<Plus
+											aria-hidden="true"
+											size={22}
+											className="shrink-0 group-open:rotate-45 motion-safe:transition-[rotate]"
+										/>
+									</summary>
+									<p className="pe-12 pb-6.5 text-gray-700">{answer[i]}</p>
+								</details>
+							))}
+						</div>
+					</section>
 
+					<section className={cn(wide, onDark, "pb-8")}>
+						<div className="relative flex flex-col items-start gap-6 overflow-hidden rounded-[2.25rem] bg-selgo-950 px-6 py-10 text-white sm:p-18">
+							<img
+								src={hero}
+								alt=""
+								className="absolute top-1/2 right-[7%] hidden w-[26%] -translate-y-1/2 lg:block"
+							/>
+							<h2 className="relative max-w-140 lg:max-w-[56%] font-bold tracking-[-0.028em] text-3xl/[1.12] text-balance sm:text-5xl/[1.12]">
+								{t(
+									"Do‘koningizni bugun oching",
+									"Откройте свой магазин сегодня",
+								)}
+							</h2>
+							<p className="relative max-w-110 text-xl text-gray-300">
+								{t(
+									"Birinchi mahsulotni qo‘shing va havolani mijozlaringizga yuboring.",
+									"Добавьте первый товар и отправьте ссылку своим клиентам.",
+								)}
+							</p>
+							<OpenStore>{open}</OpenStore>
+						</div>
+					</section>
+				</main>
+			</div>
 			<footer
 				className={cn(
 					wide,
@@ -645,12 +850,12 @@ export function Landing({
 					"flex flex-wrap items-center justify-between gap-4 pt-6 pb-12 text-base text-gray-700",
 				)}
 			>
-				<img src={logoLight} alt="Selgo" className="h-auto w-44" />
+				<img src={logoLight} alt="Selgo" className="h-auto w-29" />
 				<a
-					href="/"
-					className="inline-flex min-h-11 items-center font-medium underline-offset-5 hover:underline"
+					href="#top"
+					className="inline-flex min-h-11 items-center font-medium transition-colors hover:text-selgo-600"
 				>
-					{t("Bosh sahifa", "Главная")}
+					{t("Yuqoriga", "Наверх")}
 				</a>
 			</footer>
 		</div>
