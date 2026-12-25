@@ -76,6 +76,46 @@ func (p orderProgress) next(m access.Member) []string {
 	return out
 }
 
+// settles reports whether the full payment completes the order without another
+// step, because the buyer already has it.
+func (p orderProgress) settles() bool {
+	return p.handedAt != nil && p.state.paid().allows("completed")
+}
+
+// paid is the state after the full payment.
+func (p progress) paid() progress {
+	p.facts.Paid = p.total
+	return p
+}
+
+// payment returns how m takes the money that the next step waits for: "record"
+// opens the next step, and "complete" also completes the order. It is nil when
+// another step comes first and when the order cannot get an ordinary receipt.
+func (p orderProgress) payment(m access.Member, sum payment.Summary) *string {
+	target := access.Target{BranchID: p.branch}
+	if sum.Due <= 0 || sum.Status == payment.PendingReview || sum.ProviderPending || !m.Can(access.FinanceRecord, target) {
+		return nil
+	}
+	opens := false
+	for _, step := range orderSteps {
+		if step == "cancelled" {
+			continue
+		}
+		if p.state.allows(step) {
+			return nil
+		}
+		opens = opens || p.state.paid().allows(step)
+	}
+	if !opens {
+		return nil
+	}
+	action := "record"
+	if p.settles() && m.Can(access.OrderUpdate, target) {
+		action = "complete"
+	}
+	return &action
+}
+
 func (s Service) orderProgress(ctx context.Context, t pgx.Tx, ids []string, payments map[string]payment.Summary) (map[string]orderProgress, error) {
 	rows, err := dbsql.New(t).ListOrderProgress(ctx, dbsql.ListOrderProgressParams{OrganizationID: s.Scope.OrganizationID, StoreID: s.Scope.StoreID, IDs: ids})
 	if err != nil {
