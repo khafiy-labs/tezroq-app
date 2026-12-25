@@ -48,6 +48,8 @@ export class BuyerError extends Error {
 		readonly status: number,
 		readonly code = "",
 		readonly fields: {
+			/** The refused field of the request, for example "recipient.phone". */
+			path?: string;
 			variant_id?: string;
 			available?: string;
 			/** An older server sends none. */

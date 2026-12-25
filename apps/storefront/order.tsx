@@ -1,5 +1,6 @@
 import type { OrderWork } from "@tezroq/ui/quote-model";
 import { ReceiptText, WifiOff } from "@tezroq/ui/buyer-controls";
+import { orderNumber } from "@tezroq/ui/format";
 import { PageTitle } from "@tezroq/ui/shop-shell";
 import { Skeleton } from "@tezroq/ui/states";
 import {
@@ -41,8 +42,10 @@ type Line = {
 	quantity: string;
 	total_minor: string;
 };
+type Person = { name: string; phone: string };
 type Order = {
 	order_id: string;
+	order_number?: number;
 	status: string;
 	total_minor: string;
 	created_at: string;
@@ -57,6 +60,10 @@ type Detail = Omit<Order, "created_at" | "payment"> & {
 	delivery_minor: string;
 	advance_minor: string;
 	address: string | null;
+	/** An older server sends none of these three. */
+	orderer?: Person;
+	recipient?: Person;
+	other_recipient?: boolean;
 	/** Null for a pickup. An older server sends none. */
 	location?: { status: string } | null;
 	/** The point that the buyer confirmed. Null for a delivery or an older order. */
@@ -293,6 +300,7 @@ export function OrderHistory({
 			{orders?.map((order) => (
 				<OrderCard
 					key={order.order_id}
+					title={orderNumber(order.order_number, order.order_id)}
 					tone={tones[order.status] ?? "success"}
 					status={statusText(order.status, ru)}
 					extra={paymentChip(order.payment, order.status, ru)}
@@ -491,6 +499,17 @@ export function OrderStatus({
 	const place = order.delivery
 		? order.address
 		: pointText(order.pickup_point) || point || shopName;
+	const text = (person?: Person) =>
+		[person?.name, person?.phone].filter(Boolean).join(", ");
+	const people = [
+		[ru ? "Вы" : "Siz", text(order.orderer)],
+		[
+			ru ? "Получатель" : "Qabul qiluvchi",
+			order.other_recipient
+				? text(order.recipient)
+				: text(order.orderer) && (ru ? "Вы" : "O‘zingiz"),
+		],
+	].filter(([, value]) => value);
 	return (
 		<>
 			{error && (
@@ -504,7 +523,8 @@ export function OrderStatus({
 			<section className={panel + " gap-4 p-5"}>
 				<div className="grid gap-2.5">
 					<span className="text-[15px] text-muted">
-						{ru ? "Заказ" : "Buyurtma"} #{order.order_id.slice(-8)}
+						{ru ? "Заказ" : "Buyurtma"}{" "}
+						{orderNumber(order.order_number, order.order_id)}
 					</span>
 					<h1 className="m-0 font-display text-2xl/7.5 font-normal">
 						{courierReady
@@ -692,6 +712,12 @@ export function OrderStatus({
 					</div>
 				)}
 				<div className="grid gap-2.5 border-t border-divider pt-3">
+					{people.map(([label, value]) => (
+						<div key={label}>
+							<div className="text-sm text-muted">{label}</div>
+							<div className="wrap-anywhere">{value}</div>
+						</div>
+					))}
 					<div className={row}>
 						<div className="min-w-0">
 							<div>

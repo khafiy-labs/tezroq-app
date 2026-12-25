@@ -202,7 +202,7 @@ func checkCheckout(t *testing.T, dsn string) {
 		_, err = tx.Exec(ctx, "ANALYZE tezroq.orders; ANALYZE tezroq.order_history; SET LOCAL ROLE tezroq_api")
 		must(err)
 		must(store.Scope(ctx, tx, seedMulti, seedAtlas, seedChil))
-		rows, err := tx.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+dbsql.ListOrders, true, seedAtlas, seedChil, nil, "", "", "", nil, 26)
+		rows, err := tx.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+dbsql.ListOrders, true, seedAtlas, seedChil, nil, "", "", nil, "", nil, 26)
 		must(err)
 		plan, err := pgx.CollectRows(rows, pgx.RowTo[string])
 		must(err)

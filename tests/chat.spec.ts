@@ -6,6 +6,7 @@ import { pickup, sells } from "./options-mock";
 const orderID = "99999999-2222-3333-4444-555555555555";
 const order = {
 	order_id: orderID,
+	order_number: 1001,
 	status: "pending",
 	currency: "UZS",
 	total_minor: "100000",
@@ -181,7 +182,7 @@ for (const [state, text] of [
 			return { items: [], capabilities: {}, layers: {}, members: [] };
 		});
 		await page.goto("https://chat.test/orders");
-		await page.getByText("#55555555").click();
+		await page.getByText("№1001").click();
 		const dialog = page.getByRole("dialog");
 		await expect(dialog.getByText("Ali", { exact: true })).toBeVisible();
 		if (state === "off") {

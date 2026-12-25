@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
@@ -28,6 +29,8 @@ func httpError(err error) error {
 		return &api.Error{Status: 404, Code: "QUOTE_NOT_FOUND"}
 	case errors.Is(err, ErrDenied), errors.Is(err, store.ErrNotMember):
 		return &api.Error{Status: 403, Code: "FORBIDDEN"}
+	case errors.Is(err, customer.ErrPhone):
+		return &api.Error{Status: 422, Code: "INVALID_PHONE", Field: "phone"}
 	case errors.Is(err, ErrInvalid):
 		return &api.Error{Status: 422, Code: "INVALID_QUOTE"}
 	case errors.Is(err, store.ErrClosed):

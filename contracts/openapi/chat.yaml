@@ -131,7 +131,7 @@ paths:
       parameters:
         - {name: status, in: query, schema: {type: string, enum: [open, resolved]}}
         - {name: unread, in: query, description: Only conversations with unread messages, schema: {type: string, enum: ['true']}}
-        - {name: q, in: query, description: 'Part of the name, or of an order ID (at least 6 characters, or fewer after #)', schema: {type: string, maxLength: 100}}
+        - {name: q, in: query, description: 'Part of the name, an order number (with or without № or #), or a part of an order ID (at least 6 characters, or fewer after #)', schema: {type: string, maxLength: 100}}
         - {name: cursor, in: query, schema: {type: string}}
         - {$ref: '#/components/parameters/Limit'}
       responses:
@@ -378,6 +378,7 @@ components:
             id: {type: [string, 'null'], format: uuid, description: Null when the buyer never opened the Mini App}
             name: {type: string, description: 'Name in the store, or the name that the buyer chose in Telegram'}
         order_id: {type: [string, 'null'], format: uuid, description: The newest order that a message names}
+        order_number: {type: [integer, 'null'], example: 1001, description: Number of this order in the store. Null without an order}
         status: {type: string, enum: [open, resolved]}
         unread: {type: integer}
         last_seq: {type: string}
@@ -420,6 +421,7 @@ components:
           description: Null without a photo
           anyOf: [{$ref: '#/components/schemas/Photo'}, {type: 'null'}]
         order_id: {type: [string, 'null'], format: uuid}
+        order_number: {type: [integer, 'null'], example: 1001, description: Number of this order in the store. Null without an order}
         reply_to: {type: [string, 'null'], format: uuid}
         actor_id: {type: [string, 'null'], format: uuid, description: The member who wrote it}
         status: {$ref: '#/components/schemas/Delivery'}

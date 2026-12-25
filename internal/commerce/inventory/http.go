@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart/orders"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
@@ -231,7 +232,40 @@ func list(r *http.Request, tx pgx.Tx, user string, s *login.Seller, path string)
 		warehouse = branch
 		query = `SELECT stock_review_at::text||'/'||id AS k,id AS order_id,stock_review_at FROM tezroq.orders WHERE organization_id=$1 AND store_id=$2 AND branch_id=$3 AND stock_review_at IS NOT NULL`
 	}
-	return page(ctx, tx, query, org, shop, warehouse, q.Get("cursor"), limit, extra...)
+	out, err := page(ctx, tx, query, org, shop, warehouse, q.Get("cursor"), limit, extra...)
+	if err != nil {
+		return nil, err
+	}
+	return out, addNumbers(ctx, tx, org, shop, out.(map[string]any)["items"].([]json.RawMessage))
+}
+
+// addNumbers adds the order number to each row that names an order.
+func addNumbers(ctx context.Context, tx pgx.Tx, org, shop string, items []json.RawMessage) error {
+	rows := make([]map[string]any, len(items))
+	ids := []string{}
+	for i, raw := range items {
+		if err := json.Unmarshal(raw, &rows[i]); err != nil {
+			return err
+		}
+		if id, ok := rows[i]["order_id"].(string); ok {
+			ids = append(ids, id)
+		}
+	}
+	numbers, err := orders.Numbers(ctx, tx, org, shop, ids)
+	if err != nil {
+		return err
+	}
+	for i, row := range rows {
+		id, ok := row["order_id"].(string)
+		if !ok {
+			continue
+		}
+		row["order_number"] = numbers[id]
+		if items[i], err = json.Marshal(row); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // picture selects the first picture of product p. addPictures signs it.

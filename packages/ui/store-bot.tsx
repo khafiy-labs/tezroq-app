@@ -127,7 +127,7 @@ type Pair = (typeof pairs)[number] | typeof welcome;
 const maxMenu = 32;
 const required: Text[] = ["name_uz", "menu_text"];
 
-const items: Record<string, [string, string]> = {
+export const items: Record<string, [string, string]> = {
 	webhook: ["Bot xabarlarini qabul qilish", "Приём сообщений бота"],
 	menu: ["Do‘konni ochadigan tugma", "Кнопка, которая открывает магазин"],
 	name_uz: ["Bot nomi (o‘zbekcha)", "Название бота (на узбекском)"],

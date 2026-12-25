@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart/orders"
 	"io"
 	"net/http"
 	"slices"
@@ -278,6 +279,22 @@ func (rec Recorder) journal(r *http.Request, tx pgx.Tx) (any, error) {
 		items = items[:limit]
 		last := items[limit-1]
 		next = strings.Join([]string{last["created_at"].(time.Time).UTC().Format(time.RFC3339Nano), last["source_id"].(string), last["kind"].(string), last["debit"].(string)}, "/")
+	}
+	ids := []string{}
+	for _, item := range items {
+		if id, ok := item["order_id"].(string); ok {
+			ids = append(ids, id)
+		}
+	}
+	numbers, err := orders.Numbers(ctx, tx, rec.Organization, rec.Store, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range items {
+		item["order_number"] = nil
+		if id, ok := item["order_id"].(string); ok {
+			item["order_number"] = numbers[id]
+		}
 	}
 	return map[string]any{"items": items, "next_cursor": next}, nil
 }

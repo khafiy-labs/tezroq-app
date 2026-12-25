@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart/orders"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/chat"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
@@ -290,8 +291,7 @@ func label(p chat.Place, ru bool) string {
 	if p.Order == "" {
 		return p.Name + say(ru, " · umumiy savol", " · общий вопрос")
 	}
-	// Both apps show an order by the end of its ID.
-	return p.Name + say(ru, " · buyurtma #", " · заказ #") + p.Order[max(0, len(p.Order)-8):]
+	return p.Name + say(ru, " · buyurtma ", " · заказ ") + orders.Label(p.Number)
 }
 
 // clip shortens text to the limit of Telegram.

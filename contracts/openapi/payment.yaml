@@ -334,6 +334,7 @@ components:
       properties:
         attempt_id: {type: string, format: uuid}
         order_id: {type: string, format: uuid}
+        order_number: {type: integer, example: 1001, description: Number of the order in this store. The first order has 1001}
         customer: {type: string, description: Empty without customer read permission}
         amount_minor: {type: string}
         currency: {type: string}
@@ -402,3 +403,5 @@ components:
         created_at: {type: string, format: date-time}
         debit: {type: string}
         credit: {type: string}
+        order_id: {type: [string, 'null'], format: uuid}
+        order_number: {type: [integer, 'null'], example: 1001, description: Number of this order in the store. Null without an order}

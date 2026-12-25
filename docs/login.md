@@ -39,14 +39,10 @@ An account that had more stores before this limit keeps them and can switch betw
 
 ## Store setup
 
-The seller panel asks a new owner three short questions. The first screen creates
-the store. The store is the draft, so each device of the owner continues from it.
-
-| Screen | Answers in `tezroq.store_setups` |
-|---|---|
-| 1 | The name of the store and `industry` |
-| 2 | `preparation`, and the optional `variants` and `date` |
-| 3 | `purchase` |
+The page `/open` of the seller panel opens a new store in four steps. See
+[the opening of a new store](store-onboarding.md) for the steps, the states and the
+redirects. This section has the rules of the answers in `tezroq.store_setups`:
+`industry`, `preparation`, `purchase`, and the optional `variants` and `date`.
 
 - An answer is present only after the owner selects it. The panel shows a
   recommendation for the industry, but it selects nothing.
@@ -57,16 +53,12 @@ the store. The store is the draft, so each device of the owner continues from it
   answer `self` is a direct order, and `both` is a direct order with questions.
   `quote` is a price agreement, and this policy is active at once. An existing
   policy does not change.
-- A new store is a draft. The owner opens it on the page **Savdo holati**.
-  The server first checks that the [store is ready](payments.md#opening-of-a-store).
-- The home page of the panel shows the next step. Its first action follows the industry.
+- The owner can correct complete answers until the launch. A new `purchase` also
+  changes the path of the sales policy.
 - With `variants`, a new product starts with the variants on. The owner can turn
   them off.
-- `GET /api/v1/stores` returns `setup` with `pending` or `done`. A store that is
-  older than migration 077 has no `setup`, and its owner gets no questions.
-
-An employee does not see the questions of the store. An employee without an own
-store can open one from the menu.
+- `GET /api/v1/stores` returns `setup` with `pending` or `done`, and `launched`. A
+  store that is older than migration 077 has no `setup`, and `launched` is true.
 
 To go back, use the previous images and keep migration 077. The previous API
 ignores the table. Down of 077 deletes the answers, but the stores and their

@@ -60,7 +60,13 @@ func (s *Service) QueueNextNotice(ctx context.Context) (bool, error) {
 		}
 		outcome := "skipped"
 		if valid {
-			text := eventNoticeText(title, order, quote, version, kind)
+			var facts orderFacts
+			if quote == "" {
+				if facts, err = loadFacts(ctx, tx, org, shop, order); err != nil {
+					return err
+				}
+			}
+			text := eventNoticeText(title, facts, quote, version, kind)
 			queued, err := s.queueNotice(ctx, tx, org, shop, actor, telegram, order, noticeKey+key, text)
 			if errors.Is(err, errNoticeQueueFull) {
 				_, err = tx.Exec(ctx, `UPDATE tezroq.buyer_notice_events SET next_attempt_at=clock_timestamp()+interval '30 seconds' WHERE organization_id=$1 AND store_id=$2 AND id=$3 AND handled_at IS NULL`, org, shop, id)
@@ -79,7 +85,7 @@ func (s *Service) QueueNextNotice(ctx context.Context) (bool, error) {
 	return worked, err
 }
 
-func eventNoticeText(shop, order, quote string, version int, kind string) string {
+func eventNoticeText(shop string, o orderFacts, quote string, version int, kind string) string {
 	if kind == "offer" {
 		uz, ru := "Do‘kon sizga narx taklifi yubordi.", "Магазин отправил вам предложение цены."
 		if version > 1 {
@@ -87,12 +93,15 @@ func eventNoticeText(shop, order, quote string, version int, kind string) string
 		}
 		return shop + "\n#" + quote[max(0, len(quote)-8):] + " · " + uz + " Narx va shartlarni ko‘rish uchun do‘konni oching.\n" + ru + " Откройте магазин, чтобы увидеть цену и условия."
 	}
-	number := "#" + order[max(0, len(order)-8):]
 	words := map[string][2]string{
 		"created":          {"Buyurtmangiz yaratildi. Keyingi qadamni ko‘rish uchun do‘konni oching.", "Ваш заказ создан. Откройте магазин, чтобы увидеть следующий шаг."},
 		"payment":          {"Do‘kon to‘lovingizni qabul qildi. Buyurtma holatini ko‘rish uchun do‘konni oching.", "Магазин принял вашу оплату. Откройте магазин, чтобы увидеть статус заказа."},
 		"receipt_rejected": {"Chek qabul qilinmadi. Nima qilish kerakligini ko‘rish uchun do‘konni oching.", "Чек не принят. Откройте магазин, чтобы увидеть, что делать дальше."},
 		"handover":         {"Buyurtma topshirildi. To‘lov holatini ko‘rish uchun do‘konni oching.", "Заказ выдан. Откройте магазин, чтобы увидеть состояние оплаты."},
 	}[kind]
-	return shop + "\n" + number + " · " + words[0] + "\n" + words[1]
+	text := shop + "\n" + o.label + " · " + words[0] + "\n" + words[1]
+	if kind == "created" || kind == "handover" {
+		text += o.people
+	}
+	return text
 }
