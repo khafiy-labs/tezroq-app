@@ -21,6 +21,7 @@ import (
 type reviewRow struct {
 	Attempt       string     `json:"attempt_id"`
 	Order         string     `json:"order_id"`
+	OrderNumber   int64      `json:"order_number"`
 	Customer      string     `json:"customer"`
 	Amount        int64      `json:"amount_minor,string"`
 	Currency      string     `json:"currency"`
@@ -128,7 +129,12 @@ func (rec Recorder) queue(ctx context.Context, tx pgx.Tx) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		numbers, err := orders.Numbers(ctx, tx, rec.Organization, rec.Store, ids)
+		if err != nil {
+			return nil, err
+		}
 		for i := range list {
+			list[i].OrderNumber = numbers[list[i].Order]
 			list[i].Due = facts[list[i].Order].due()
 		}
 	}

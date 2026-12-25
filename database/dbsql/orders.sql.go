@@ -153,8 +153,8 @@ WHERE o.organization_id= $1::uuid AND o.store_id= $2::uuid AND o.branch_id IS NO
 AND ($3::uuid[] IS NULL OR o.branch_id=ANY($3::uuid[]))
 AND ($4::text='' OR (SELECT h.assignee::text FROM tezroq.order_history h
 WHERE (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id) ORDER BY h.version DESC LIMIT 1)= $4::text)
-AND ($5::text='' OR ($5::text LIKE '#_%' OR length($5::text)>=6) AND strpos(o.id::text,lower(ltrim($5::text,'#')))>0
-OR $6::bool AND (strpos(lower(o.recipient_name),lower($5::text))>0 OR strpos(o.contact,$5::text)>0 OR strpos(o.recipient_phone,$5::text)>0
+AND ($5::text='' OR ($5::text LIKE '#_%' OR length($5::text)>=6) AND strpos(o.id::text,lower(ltrim($5::text,'#')))>0 OR o.number=$6::bigint
+OR $7::bool AND (strpos(lower(o.recipient_name),lower($5::text))>0 OR strpos(o.contact,$5::text)>0 OR strpos(o.recipient_phone,$5::text)>0
 OR EXISTS (SELECT FROM tezroq.customer_orders l JOIN tezroq.customers c ON (c.organization_id,c.id)=(l.organization_id,l.customer_id)
 WHERE (l.organization_id,l.store_id,l.order_id)=(o.organization_id,o.store_id,o.id) AND strpos(lower(c.display_name),lower($5::text))>0)))
 GROUP BY o.status
@@ -166,6 +166,7 @@ type CountOrdersParams struct {
 	Branches       []string `json:"branches"`
 	Assignee       string   `json:"assignee"`
 	Search         string   `json:"search"`
+	Number         *int64   `json:"number"`
 	Customers      bool     `json:"customers"`
 }
 
@@ -181,6 +182,7 @@ func (q *Queries) CountOrders(ctx context.Context, arg CountOrdersParams) ([]Cou
 		arg.Branches,
 		arg.Assignee,
 		arg.Search,
+		arg.Number,
 		arg.Customers,
 	)
 	if err != nil {
@@ -314,6 +316,23 @@ func (q *Queries) ExtendCurrentHold(ctx context.Context, arg ExtendCurrentHoldPa
 	return result.RowsAffected(), nil
 }
 
+const FindOrderByNumber = `-- name: FindOrderByNumber :one
+SELECT id::text AS id FROM tezroq.orders WHERE organization_id= $1 AND store_id= $2 AND number= $3
+`
+
+type FindOrderByNumberParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+	Number         int64  `json:"number"`
+}
+
+func (q *Queries) FindOrderByNumber(ctx context.Context, arg FindOrderByNumberParams) (string, error) {
+	row := q.db.QueryRow(ctx, FindOrderByNumber, arg.OrganizationID, arg.StoreID, arg.Number)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const FlagStockReview = `-- name: FlagStockReview :execrows
 UPDATE tezroq.orders o SET stock_review_at=clock_timestamp() FROM tezroq.reservations r
 WHERE o.organization_id= $1 AND o.store_id= $2 AND o.id= $3 AND o.stock_review_at IS NULL
@@ -336,8 +355,8 @@ func (q *Queries) FlagStockReview(ctx context.Context, arg FlagStockReviewParams
 }
 
 const GetBuyerOrder = `-- name: GetBuyerOrder :one
-SELECT o.id::text AS order_id,o.status,o.currency,o.total::text AS total_minor,o.delivery_minor::text AS delivery_minor,
- o.required_advance::text AS advance_minor,(o.recipient_phone IS NOT NULL)::bool AS delivery,o.buyer_comment AS comment,o.pickup_point,o.hold_expires_at,
+SELECT o.id::text AS order_id,o.number AS order_number,o.status,o.currency,o.total::text AS total_minor,o.delivery_minor::text AS delivery_minor,
+ o.contact,coalesce(o.recipient_name,'')::text AS recipient_name,coalesce(o.recipient_phone,'')::text AS recipient_phone,o.required_advance::text AS advance_minor,(o.recipient_phone IS NOT NULL)::bool AS delivery,o.buyer_comment AS comment,o.pickup_point,o.hold_expires_at,
  current_hold.expires_at AS current_hold_expires_at,hold_store.time_zone AS hold_time_zone,
  (SELECT a.address FROM tezroq.order_history a WHERE (a.organization_id,a.store_id,a.order_id)=(o.organization_id,o.store_id,o.id) ORDER BY a.version DESC LIMIT 1) AS address,
  (SELECT json_agg(json_build_object('status',a.status,'at',a.created_at) ORDER BY a.version) FROM tezroq.order_history a
@@ -361,10 +380,14 @@ type GetBuyerOrderParams struct {
 
 type GetBuyerOrderRow struct {
 	OrderID              string          `json:"order_id"`
+	OrderNumber          int64           `json:"order_number"`
 	Status               string          `json:"status"`
 	Currency             string          `json:"currency"`
 	TotalMinor           string          `json:"total_minor"`
 	DeliveryMinor        string          `json:"delivery_minor"`
+	Contact              string          `json:"contact"`
+	RecipientName        string          `json:"recipient_name"`
+	RecipientPhone       string          `json:"recipient_phone"`
 	AdvanceMinor         string          `json:"advance_minor"`
 	Delivery             bool            `json:"delivery"`
 	Comment              *string         `json:"comment"`
@@ -387,10 +410,14 @@ func (q *Queries) GetBuyerOrder(ctx context.Context, arg GetBuyerOrderParams) (G
 	var i GetBuyerOrderRow
 	err := row.Scan(
 		&i.OrderID,
+		&i.OrderNumber,
 		&i.Status,
 		&i.Currency,
 		&i.TotalMinor,
 		&i.DeliveryMinor,
+		&i.Contact,
+		&i.RecipientName,
+		&i.RecipientPhone,
 		&i.AdvanceMinor,
 		&i.Delivery,
 		&i.Comment,
@@ -406,7 +433,7 @@ func (q *Queries) GetBuyerOrder(ctx context.Context, arg GetBuyerOrderParams) (G
 }
 
 const GetCourierContact = `-- name: GetCourierContact :one
-SELECT o.branch_id::text AS branch_id,o.recipient_phone::text AS recipient_phone,h.address::text AS address,coalesce(o.recipient_name,'')::text AS recipient_name,h.location
+SELECT o.branch_id::text AS branch_id,o.recipient_phone::text AS recipient_phone,h.address::text AS address,coalesce(o.recipient_name,'')::text AS recipient_name,o.contact,h.location
 FROM tezroq.orders o JOIN tezroq.order_history h ON (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id)
 WHERE o.organization_id= $1 AND o.store_id= $2 AND o.id= $3 AND h.assignee= $4::uuid
 AND h.version=(SELECT max(x.version) FROM tezroq.order_history x WHERE (x.organization_id,x.store_id,x.order_id)=(o.organization_id,o.store_id,o.id))
@@ -425,6 +452,7 @@ type GetCourierContactRow struct {
 	RecipientPhone string          `json:"recipient_phone"`
 	Address        string          `json:"address"`
 	RecipientName  string          `json:"recipient_name"`
+	Contact        string          `json:"contact"`
 	Location       *location.Point `json:"location"`
 }
 
@@ -441,6 +469,7 @@ func (q *Queries) GetCourierContact(ctx context.Context, arg GetCourierContactPa
 		&i.RecipientPhone,
 		&i.Address,
 		&i.RecipientName,
+		&i.Contact,
 		&i.Location,
 	)
 	return i, err
@@ -471,7 +500,7 @@ func (q *Queries) GetEditHash(ctx context.Context, arg GetEditHashParams) ([]byt
 }
 
 const GetOrder = `-- name: GetOrder :one
-SELECT o.id::text AS id,o.branch_id::text AS branch_id,o.status,o.currency,o.total::text AS total,h.version,coalesce(h.assignee::text,'')::text AS assignee,coalesce(h.address,'')::text AS address,
+SELECT o.id::text AS id,o.number AS order_number,o.branch_id::text AS branch_id,o.status,o.currency,o.total::text AS total,h.version,coalesce(h.assignee::text,'')::text AS assignee,coalesce(h.address,'')::text AS address,
  o.delivery_minor::text AS delivery_minor,o.required_advance::text AS required_advance,o.contact,coalesce(o.recipient_name,'')::text AS recipient_name,
  coalesce(o.recipient_phone,'')::text AS recipient_phone,coalesce(o.buyer_comment,'')::text AS buyer_comment,h.location
 FROM tezroq.orders o JOIN tezroq.order_history h ON (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id)
@@ -487,6 +516,7 @@ type GetOrderParams struct {
 
 type GetOrderRow struct {
 	ID              string          `json:"id"`
+	OrderNumber     int64           `json:"order_number"`
 	BranchID        string          `json:"branch_id"`
 	Status          string          `json:"status"`
 	Currency        string          `json:"currency"`
@@ -508,6 +538,7 @@ func (q *Queries) GetOrder(ctx context.Context, arg GetOrderParams) (GetOrderRow
 	var i GetOrderRow
 	err := row.Scan(
 		&i.ID,
+		&i.OrderNumber,
 		&i.BranchID,
 		&i.Status,
 		&i.Currency,
@@ -631,6 +662,37 @@ func (q *Queries) GetOrderLocation(ctx context.Context, arg GetOrderLocationPara
 	return location, err
 }
 
+const GetOrderNotice = `-- name: GetOrderNotice :one
+SELECT number,contact,coalesce(recipient_name,'')::text AS recipient_name,coalesce(recipient_phone,'')::text AS recipient_phone
+FROM tezroq.orders WHERE organization_id= $1 AND store_id= $2 AND id= $3
+`
+
+type GetOrderNoticeParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+	ID             string `json:"id"`
+}
+
+type GetOrderNoticeRow struct {
+	Number         int64  `json:"number"`
+	Contact        string `json:"contact"`
+	RecipientName  string `json:"recipient_name"`
+	RecipientPhone string `json:"recipient_phone"`
+}
+
+// What a message to the buyer says about an order.
+func (q *Queries) GetOrderNotice(ctx context.Context, arg GetOrderNoticeParams) (GetOrderNoticeRow, error) {
+	row := q.db.QueryRow(ctx, GetOrderNotice, arg.OrganizationID, arg.StoreID, arg.ID)
+	var i GetOrderNoticeRow
+	err := row.Scan(
+		&i.Number,
+		&i.Contact,
+		&i.RecipientName,
+		&i.RecipientPhone,
+	)
+	return i, err
+}
+
 const GetPaidTotal = `-- name: GetPaidTotal :one
 SELECT coalesce(sum(p.amount_minor-coalesce((SELECT sum(CASE d.kind WHEN 'refund' THEN d.amount_minor WHEN 'reversal' THEN -d.amount_minor ELSE 0 END)
  FROM tezroq.disbursements d WHERE d.payment_id=p.id),0)),0)::bigint AS paid
@@ -670,7 +732,7 @@ func (q *Queries) GetTransitionHash(ctx context.Context, arg GetTransitionHashPa
 }
 
 const ListBuyerOrders = `-- name: ListBuyerOrders :many
-SELECT o.id::text AS order_id,o.status,o.currency,o.total::text AS total_minor,h.created_at,
+SELECT o.id::text AS order_id,o.number AS order_number,o.status,o.currency,o.total::text AS total_minor,h.created_at,
  (SELECT json_agg(json_build_object('variant_id',i.variant_id,'name',i.name,
  'options',ARRAY(SELECT u.v FROM unnest(i.combination) WITH ORDINALITY u(v,n) WHERE u.n%2=0 ORDER BY u.n),
  'quantity',trim_scale(i.quantity)::text,'unit',i.unit,'total_minor',(i.gross-i.discount)::text) ORDER BY i.line_no)
@@ -690,12 +752,13 @@ type ListBuyerOrdersParams struct {
 }
 
 type ListBuyerOrdersRow struct {
-	OrderID    string          `json:"order_id"`
-	Status     string          `json:"status"`
-	Currency   string          `json:"currency"`
-	TotalMinor string          `json:"total_minor"`
-	CreatedAt  time.Time       `json:"created_at"`
-	Lines      json.RawMessage `json:"lines"`
+	OrderID     string          `json:"order_id"`
+	OrderNumber int64           `json:"order_number"`
+	Status      string          `json:"status"`
+	Currency    string          `json:"currency"`
+	TotalMinor  string          `json:"total_minor"`
+	CreatedAt   time.Time       `json:"created_at"`
+	Lines       json.RawMessage `json:"lines"`
 }
 
 func (q *Queries) ListBuyerOrders(ctx context.Context, arg ListBuyerOrdersParams) ([]ListBuyerOrdersRow, error) {
@@ -715,12 +778,49 @@ func (q *Queries) ListBuyerOrders(ctx context.Context, arg ListBuyerOrdersParams
 		var i ListBuyerOrdersRow
 		if err := rows.Scan(
 			&i.OrderID,
+			&i.OrderNumber,
 			&i.Status,
 			&i.Currency,
 			&i.TotalMinor,
 			&i.CreatedAt,
 			&i.Lines,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const ListOrderNumbers = `-- name: ListOrderNumbers :many
+SELECT id::text AS id,number FROM tezroq.orders WHERE organization_id= $1 AND store_id= $2 AND id=ANY($3::uuid[])
+`
+
+type ListOrderNumbersParams struct {
+	OrganizationID string   `json:"organization_id"`
+	StoreID        string   `json:"store_id"`
+	IDs            []string `json:"ids"`
+}
+
+type ListOrderNumbersRow struct {
+	ID     string `json:"id"`
+	Number int64  `json:"number"`
+}
+
+// The numbers that people see. An ID of another store has no row.
+func (q *Queries) ListOrderNumbers(ctx context.Context, arg ListOrderNumbersParams) ([]ListOrderNumbersRow, error) {
+	rows, err := q.db.Query(ctx, ListOrderNumbers, arg.OrganizationID, arg.StoreID, arg.IDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOrderNumbersRow{}
+	for rows.Next() {
+		var i ListOrderNumbersRow
+		if err := rows.Scan(&i.ID, &i.Number); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -739,18 +839,19 @@ WITH page AS MATERIALIZED (
  AND ($4::uuid[] IS NULL OR o.branch_id=ANY($4::uuid[]))
  AND ($5::text='' OR (SELECT h.assignee::text FROM tezroq.order_history h
  WHERE (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id) ORDER BY h.version DESC LIMIT 1)= $5::text)
- AND ($6::text='' OR ($6::text LIKE '#_%' OR length($6::text)>=6) AND strpos(o.id::text,lower(ltrim($6::text,'#')))>0
+ AND ($6::text='' OR ($6::text LIKE '#_%' OR length($6::text)>=6) AND strpos(o.id::text,lower(ltrim($6::text,'#')))>0 OR o.number=$7::bigint
  OR $1::bool AND (strpos(lower(o.recipient_name),lower($6::text))>0 OR strpos(o.contact,$6::text)>0 OR strpos(o.recipient_phone,$6::text)>0
  OR EXISTS (SELECT FROM tezroq.customer_orders l JOIN tezroq.customers c ON (c.organization_id,c.id)=(l.organization_id,l.customer_id)
  WHERE (l.organization_id,l.store_id,l.order_id)=(o.organization_id,o.store_id,o.id) AND strpos(lower(c.display_name),lower($6::text))>0)))
- AND ($7::text='' OR o.status= $7::text) AND ($8::uuid IS NULL OR (made.created_at,o.id)<(
- SELECT x.created_at,x.order_id FROM tezroq.order_history x WHERE x.organization_id= $2::uuid AND x.store_id= $3::uuid AND x.order_id=$8::uuid AND x.version=1))
- ORDER BY made.created_at DESC,o.id DESC LIMIT $9
+ AND ($8::text='' OR o.status= $8::text) AND ($9::uuid IS NULL OR (made.created_at,o.id)<(
+ SELECT x.created_at,x.order_id FROM tezroq.order_history x WHERE x.organization_id= $2::uuid AND x.store_id= $3::uuid AND x.order_id=$9::uuid AND x.version=1))
+ ORDER BY made.created_at DESC,o.id DESC LIMIT $10
 )
-SELECT o.id::text AS order_id,o.status,o.currency,o.total::text AS total_minor,o.delivery_minor::text AS delivery_minor,
+SELECT o.id::text AS order_id,o.number AS order_number,o.status,o.currency,o.total::text AS total_minor,o.delivery_minor::text AS delivery_minor,
  (SELECT max(h.version) FROM tezroq.order_history h WHERE (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id))::bigint AS version,
  page.created_at,(o.recipient_phone IS NOT NULL)::bool AS delivery,
- CASE WHEN $1::bool THEN coalesce(nullif(c.display_name,''),nullif(o.recipient_name,''),nullif(o.contact,'')) END AS customer_name,
+ coalesce(CASE WHEN $1::bool THEN c.display_name END,'')::text AS customer_name,coalesce(CASE WHEN $1::bool THEN o.contact END,'')::text AS contact,
+ coalesce(CASE WHEN $1::bool THEN o.recipient_name END,'')::text AS recipient_name,coalesce(CASE WHEN $1::bool THEN o.recipient_phone END,'')::text AS recipient_phone,
  items.name AS item_name,items.count AS item_count,pickup.handed_at AS pickup_handed_at,pickup.overdue_at AS pickup_overdue_at
 FROM page JOIN tezroq.orders o ON (o.organization_id,o.store_id,o.id)=($2::uuid,$3::uuid,page.id)
 LEFT JOIN tezroq.pickup_fulfillments pickup ON (pickup.organization_id,pickup.store_id,pickup.order_id)=(o.organization_id,o.store_id,o.id)
@@ -768,6 +869,7 @@ type ListOrdersParams struct {
 	Branches       []string `json:"branches"`
 	Assignee       string   `json:"assignee"`
 	Search         string   `json:"search"`
+	Number         *int64   `json:"number"`
 	Status         string   `json:"status"`
 	Cursor         *string  `json:"cursor"`
 	PageSize       int32    `json:"page_size"`
@@ -775,6 +877,7 @@ type ListOrdersParams struct {
 
 type ListOrdersRow struct {
 	OrderID         string      `json:"order_id"`
+	OrderNumber     int64       `json:"order_number"`
 	Status          string      `json:"status"`
 	Currency        string      `json:"currency"`
 	TotalMinor      string      `json:"total_minor"`
@@ -782,7 +885,10 @@ type ListOrdersRow struct {
 	Version         int64       `json:"version"`
 	CreatedAt       time.Time   `json:"created_at"`
 	Delivery        bool        `json:"delivery"`
-	CustomerName    interface{} `json:"customer_name"`
+	CustomerName    string      `json:"customer_name"`
+	Contact         string      `json:"contact"`
+	RecipientName   string      `json:"recipient_name"`
+	RecipientPhone  string      `json:"recipient_phone"`
 	ItemName        interface{} `json:"item_name"`
 	ItemCount       int64       `json:"item_count"`
 	PickupHandedAt  *time.Time  `json:"pickup_handed_at"`
@@ -800,6 +906,7 @@ func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]ListO
 		arg.Branches,
 		arg.Assignee,
 		arg.Search,
+		arg.Number,
 		arg.Status,
 		arg.Cursor,
 		arg.PageSize,
@@ -813,6 +920,7 @@ func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]ListO
 		var i ListOrdersRow
 		if err := rows.Scan(
 			&i.OrderID,
+			&i.OrderNumber,
 			&i.Status,
 			&i.Currency,
 			&i.TotalMinor,
@@ -821,6 +929,9 @@ func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]ListO
 			&i.CreatedAt,
 			&i.Delivery,
 			&i.CustomerName,
+			&i.Contact,
+			&i.RecipientName,
+			&i.RecipientPhone,
 			&i.ItemName,
 			&i.ItemCount,
 			&i.PickupHandedAt,

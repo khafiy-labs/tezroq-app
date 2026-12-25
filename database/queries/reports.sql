@@ -56,13 +56,14 @@ UNION ALL SELECT 'trend',c.day::text,jsonb_strip_nulls(jsonb_build_object(
  ))::text,c.age,NULL,NULL,NULL FROM calendar c
  LEFT JOIN history_money m USING(day) LEFT JOIN history_orders o USING(day) LEFT JOIN history_inquiries i USING(day)
 )
-SELECT f.kind::text AS kind,f.id::text AS id,f.value::text AS value,f.day::int AS day,coalesce(f.order_id::text,'')::text AS order_id,coalesce(p.id::text,'')::text AS product_id,
+SELECT f.kind::text AS kind,f.id::text AS id,f.value::text AS value,f.day::int AS day,coalesce(f.order_id::text,'')::text AS order_id,coalesce(n.number,0)::bigint AS order_number,coalesce(p.id::text,'')::text AS product_id,
  concat_ws(E' \u00b7 ',p.name,(SELECT string_agg(o,', ' ORDER BY n) FROM unnest(v.combination) WITH ORDINALITY c(o,n) WHERE n%2=0))::text AS name,
  coalesce(p.unit,'')::text AS unit,
  (CASE WHEN (SELECT count(*) FROM tezroq.warehouses WHERE organization_id= @organization_id::uuid AND store_id= @store_id::uuid)>1 THEN coalesce(b.name||E' \u203a '||w.name,'') ELSE '' END)::text AS warehouse,
  (CASE WHEN f.kind='tasks' THEN o.total::text WHEN f.kind='review' THEN greatest(0,coalesce(rb.paid,0)-CASE WHEN o.status='cancelled' THEN 0 ELSE greatest(0,o.total-coalesce((SELECT sum(r.amount_minor) FROM tezroq.order_returns r WHERE (r.organization_id,r.store_id,r.order_id)=(o.organization_id,o.store_id,o.id)),0)) END)::text ELSE '' END)::text AS total,made.created_at AS created,
  (CASE WHEN f.kind IN ('tasks','review') AND @buyers::bool THEN coalesce(nullif(c.display_name,''),nullif(o.recipient_name,''),o.contact,'') ELSE '' END)::text AS customer
 FROM facts f
+LEFT JOIN tezroq.orders n ON (n.organization_id,n.store_id,n.id)=(@organization_id::uuid,@store_id::uuid,f.order_id)
 LEFT JOIN tezroq.orders o ON f.kind IN ('tasks','review') AND (o.organization_id,o.store_id,o.id)=(@organization_id::uuid,@store_id::uuid,f.order_id)
 LEFT JOIN balances rb ON f.kind='review' AND rb.order_id=f.order_id
 LEFT JOIN tezroq.order_history made ON (made.organization_id,made.store_id,made.order_id,made.version)=(o.organization_id,o.store_id,o.id,1)

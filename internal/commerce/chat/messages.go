@@ -16,6 +16,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart/orders"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
@@ -118,7 +120,8 @@ type conversationView struct {
 	ID       string       `json:"id"`
 	Customer customerView `json:"customer"`
 	// Order is the newest order that a message names.
-	Order   *string `json:"order_id"`
+	Order       *string `json:"order_id"`
+	OrderNumber *int64  `json:"order_number"`
 	Status  string  `json:"status"`
 	Unread  int     `json:"unread"`
 	LastSeq int64   `json:"last_seq,string"`
@@ -197,6 +200,10 @@ func (h handler) inbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := h.member(r, false, access.ChatRead, func(ctx context.Context, tx pgx.Tx, s scope) (any, error) {
+		search, err := searchOrder(ctx, tx, s, search)
+		if err != nil {
+			return nil, err
+		}
 		rows, err := tx.Query(ctx, conversationQuery+`AND c.last_message_at IS NOT NULL AND ($3='' OR c.status=$3) AND (NOT $4 OR c.unread>0)
  AND ($5::timestamptz IS NULL OR (c.last_message_at,c.id)<($5,$6::uuid))
  AND ($8='' OR strpos(lower(coalesce(cu.display_name,'')),lower($8))>0 OR strpos(lower(c.telegram_name),lower($8))>0
@@ -214,6 +221,9 @@ func (h handler) inbox(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
+		if err = numberOrders(ctx, tx, s, items, func(v *conversationView) (*string, **int64) { return v.Order, &v.OrderNumber }); err != nil {
+			return nil, err
+		}
 		var next *string
 		if len(items) > limit {
 			items = items[:limit]
@@ -225,6 +235,19 @@ func (h handler) inbox(w http.ResponseWriter, r *http.Request) {
 		return map[string]any{"items": items, "next_cursor": next, "unread_chats": waiting}, err
 	})
 	reply(w, 200, out, err)
+}
+
+// searchOrder replaces an order number with the ID that the messages have.
+func searchOrder(ctx context.Context, tx pgx.Tx, s scope, search string) (string, error) {
+	text, number := orders.Search(search)
+	if number == nil {
+		return search, nil
+	}
+	id, err := dbsql.New(tx).FindOrderByNumber(ctx, dbsql.FindOrderByNumberParams{OrganizationID: s.org, StoreID: s.shop, Number: *number})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return text, nil
+	}
+	return "#" + id, err
 }
 
 func openCursor(raw string) (*time.Time, *string) {
@@ -247,7 +270,12 @@ func (h handler) conversation(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			_, v.State, err = h.reach(ctx, tx, s.org, s.shop, telegram, 0, last)
 		}
-		return v, err
+		if err != nil {
+			return v, err
+		}
+		one := []conversationView{v}
+		err = numberOrders(ctx, tx, s, one, func(v *conversationView) (*string, **int64) { return v.Order, &v.OrderNumber })
+		return one[0], err
 	})
 	reply(w, 200, out, err)
 }
@@ -359,6 +387,7 @@ type messageView struct {
 	Text    string     `json:"text"`
 	Photo   *photoView `json:"photo"`
 	Order   *string    `json:"order_id"`
+	OrderNumber *int64 `json:"order_number"`
 	ReplyTo *string    `json:"reply_to"`
 	Actor   *string    `json:"actor_id"`
 	Status  string     `json:"status"`
@@ -387,6 +416,42 @@ func scanMessage(row pgx.Row) (m messageView, err error) {
 	}
 	m.Status = public(m.Status)
 	return m, err
+}
+
+func readMessage(ctx context.Context, tx pgx.Tx, s scope, id string) (messageView, error) {
+	m, err := scanMessage(tx.QueryRow(ctx, messageQuery+"AND m.id=$3", s.org, s.shop, id))
+	if err != nil {
+		return m, err
+	}
+	one := []messageView{m}
+	err = numberMessages(ctx, tx, s, one)
+	return one[0], err
+}
+
+func numberMessages(ctx context.Context, tx pgx.Tx, s scope, items []messageView) error {
+	return numberOrders(ctx, tx, s, items, func(m *messageView) (*string, **int64) { return m.Order, &m.OrderNumber })
+}
+
+// numberOrders adds the order number to each row that names an order.
+func numberOrders[T any](ctx context.Context, tx pgx.Tx, s scope, items []T, fields func(*T) (*string, **int64)) error {
+	ids := []string{}
+	for i := range items {
+		if order, _ := fields(&items[i]); order != nil {
+			ids = append(ids, *order)
+		}
+	}
+	numbers, err := orders.Numbers(ctx, tx, s.org, s.shop, ids)
+	if err != nil {
+		return err
+	}
+	for i := range items {
+		if order, number := fields(&items[i]); order != nil {
+			if n, ok := numbers[*order]; ok {
+				*number = &n
+			}
+		}
+	}
+	return nil
 }
 
 // history returns messages in ascending order. Without a parameter it returns
@@ -431,6 +496,9 @@ func (h handler) history(w http.ResponseWriter, r *http.Request) {
 		}
 		items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (messageView, error) { return scanMessage(row) })
 		if err != nil {
+			return nil, err
+		}
+		if err = numberMessages(ctx, tx, s, items); err != nil {
 			return nil, err
 		}
 		more := len(items) > limit
@@ -511,7 +579,7 @@ func (h handler) queue(ctx context.Context, tx pgx.Tx, s scope, id string, d dra
 		if !bytes.Equal(saved, hash) {
 			return nil, &api.Error{Status: 409, Code: "IDEMPOTENCY_KEY_REUSED"}
 		}
-		return scanMessage(tx.QueryRow(ctx, messageQuery+"AND m.id=$3", s.org, s.shop, message))
+		return readMessage(ctx, tx, s, message)
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
@@ -571,7 +639,7 @@ func (h handler) queue(ctx context.Context, tx pgx.Tx, s scope, id string, d dra
 	if err = outbox.Publish(ctx, tx, s.org, s.shop, eventMessage, ""); err != nil {
 		return nil, err
 	}
-	return scanMessage(tx.QueryRow(ctx, messageQuery+"AND m.id=$3", s.org, s.shop, message))
+	return readMessage(ctx, tx, s, message)
 }
 
 // checkOrder accepts only an order of this buyer that the member may see.
@@ -659,7 +727,7 @@ func (h handler) retry(w http.ResponseWriter, r *http.Request) {
 				return nil, err
 			}
 		}
-		return scanMessage(tx.QueryRow(ctx, messageQuery+"AND m.id=$3", s.org, s.shop, id))
+		return readMessage(ctx, tx, s, id)
 	})
 	reply(w, 200, out, err)
 }

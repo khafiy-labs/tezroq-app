@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"maps"
 	"regexp"
 	"strconv"
 	"strings"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart/orders"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
@@ -91,13 +93,27 @@ func (c Sender) enter(ctx context.Context, tx pgx.Tx) error {
 }
 
 // Place is the destination of a message. An empty order is a general question.
-type Place struct{ org, Shop, Name, Order string }
+type Place struct {
+	org, Shop, Name, Order string
+	// Number is the order number that people see.
+	Number int64
+}
 
 // Route is a certain Place, a choice for the buyer, or nothing when the
 // buyer has not opened a store from this bot.
 type Route struct {
 	Place   *Place
 	Choices []Place
+}
+
+func (r Route) number(numbers map[string]int64) Route {
+	if r.Place != nil {
+		r.Place.Number = numbers[r.Place.Order]
+	}
+	for i := range r.Choices {
+		r.Choices[i].Number = numbers[r.Choices[i].Order]
+	}
+	return r
 }
 
 // link is the start parameter of a bot link: rand.Text uses only these characters.
@@ -201,7 +217,12 @@ func choose(ctx context.Context, tx pgx.Tx, c Sender, p *Place) error {
  order_id=CASE WHEN store_id=$3 THEN nullif($4,'')::uuid END WHERE bot_id=$1 AND telegram_id=$2`, c.Bot, c.account(), p.Shop, p.Order); err != nil {
 		return err
 	}
-	return name(ctx, tx, p)
+	if err := name(ctx, tx, p); err != nil || p.Order == "" {
+		return err
+	}
+	numbers, err := orders.Numbers(ctx, tx, p.org, p.Shop, []string{p.Order})
+	p.Number = numbers[p.Order]
+	return err
 }
 
 // name also sets the tenant context of the place.
@@ -268,23 +289,24 @@ func choices(list []linked) (out []Place) {
 
 // Find returns the destination of a message from the sender.
 func Find(ctx context.Context, tx pgx.Tx, c Sender) (Route, error) {
-	list, err := places(ctx, tx, c, false)
-	return decide(list), err
+	list, numbers, err := places(ctx, tx, c, false)
+	return decide(list).number(numbers), err
 }
 
 // Choices returns every place that the sender can write to, also when one is
 // already selected.
 func Choices(ctx context.Context, tx pgx.Tx, c Sender) ([]Place, error) {
-	list, err := places(ctx, tx, c, true)
-	return choices(list), err
+	list, numbers, err := places(ctx, tx, c, true)
+	return Route{Choices: choices(list)}.number(numbers).Choices, err
 }
 
 // places lists the stores of the sender with their open orders. Without all
 // it stops at a store that the sender selected recently.
-func places(ctx context.Context, tx pgx.Tx, c Sender, all bool) ([]linked, error) {
+// The map holds the numbers of the orders in the list.
+func places(ctx context.Context, tx pgx.Tx, c Sender, all bool) ([]linked, map[string]int64, error) {
 	// A message proves that the sender did not block the bot.
 	if err := Seen(ctx, tx, c, false); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// A bot can move to another store, so the old rows of a store bot do not count.
 	rows, err := tx.Query(ctx, `SELECT organization_id::text,store_id::text,coalesce(order_id::text,''),
@@ -292,27 +314,40 @@ func places(ctx context.Context, tx pgx.Tx, c Sender, all bool) ([]linked, error
  FROM tezroq.buyer_chats WHERE bot_id=$1 AND telegram_id=$2 AND ($3='' OR store_id::text=$3)
  ORDER BY selected_at DESC NULLS LAST,linked_at DESC LIMIT $5`, c.Bot, c.account(), c.Shop, selectionHours, maxStores)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (l linked, err error) {
 		return l, row.Scan(&l.org, &l.Shop, &l.Order, &l.fresh)
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	numbers := map[string]int64{}
 	for i := range list {
 		l := &list[i]
 		if err := name(ctx, tx, &l.Place); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		if l.fresh && !all {
+		only := l.fresh && !all
+		if !only {
+			if l.orders, err = open(ctx, tx, l.org, l.Shop, c.account()); err != nil {
+				return nil, nil, err
+			}
+		}
+		ids := l.orders
+		if l.Order != "" {
+			ids = append([]string{l.Order}, ids...)
+		}
+		found, err := orders.Numbers(ctx, tx, l.org, l.Shop, ids)
+		if err != nil {
+			return nil, nil, err
+		}
+		maps.Copy(numbers, found)
+		if only {
 			break
 		}
-		if l.orders, err = open(ctx, tx, l.org, l.Shop, c.account()); err != nil {
-			return nil, err
-		}
 	}
-	return list, nil
+	return list, numbers, nil
 }
 
 func open(ctx context.Context, tx pgx.Tx, org, shop, telegram string) ([]string, error) {

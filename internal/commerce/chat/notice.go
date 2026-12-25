@@ -5,8 +5,12 @@ import (
 	"crypto/sha256"
 	"errors"
 	"log"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart/orders"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/events/outbox"
 )
 
@@ -26,13 +30,46 @@ var notices = map[string][2]string{
 
 // noticeText has both languages, because an order does not record the language
 // of its buyer.
-func noticeText(shop, order, status string) string {
+func noticeText(shop string, o orderFacts, status string) string {
 	words, ok := notices[status]
 	if !ok {
 		return ""
 	}
-	number := "#" + order[max(0, len(order)-8):]
-	return shop + "\nBuyurtma " + number + " " + words[0] + ".\nЗаказ " + number + " " + words[1] + "."
+	return shop + "\nBuyurtma " + o.label + " " + words[0] + ".\nЗаказ " + o.label + " " + words[1] + "." + o.people
+}
+
+// orderFacts is what a notice says about an order.
+type orderFacts struct {
+	label string
+	// people names the two persons when another person receives the order.
+	people string
+}
+
+func loadFacts(ctx context.Context, tx pgx.Tx, org, shop, order string) (orderFacts, error) {
+	o, err := dbsql.New(tx).GetOrderNotice(ctx, dbsql.GetOrderNoticeParams{OrganizationID: org, StoreID: shop, ID: order})
+	if err != nil {
+		return orderFacts{}, err
+	}
+	return orderFacts{orders.Label(o.Number), peopleText(customer.PeopleOf(o.Contact, o.RecipientName, o.RecipientPhone))}, nil
+}
+
+// maxName keeps a notice short. The checkout accepts a much longer name.
+const maxName = 100
+
+func peopleText(p customer.People) string {
+	name := func(text string) string {
+		short := []rune(strings.Join(strings.Fields(text), " "))
+		return string(short[:min(len(short), maxName)])
+	}
+	recipient := name(p.Recipient.Name)
+	if !p.Other || recipient == "" {
+		return ""
+	}
+	out := "\nQabul qiluvchi / Получатель: " + recipient
+	if orderer := name(p.Orderer.Name); orderer != "" {
+		out = "\nBuyurtmachi / Заказчик: " + orderer + out
+	}
+	return out
 }
 
 // OrderStatus queues a notice for the buyer in the transaction that changed
@@ -69,7 +106,11 @@ func (s *Service) orderStatus(ctx context.Context, tx pgx.Tx, org, shop, user, o
 	if err != nil {
 		return err
 	}
-	_, err = s.queueNotice(ctx, tx, org, shop, user, telegram, order, noticeKey+order+":"+status, noticeText(name, order, status))
+	facts, err := loadFacts(ctx, tx, org, shop, order)
+	if err != nil {
+		return err
+	}
+	_, err = s.queueNotice(ctx, tx, org, shop, user, telegram, order, noticeKey+order+":"+status, noticeText(name, facts, status))
 	return err
 }
 

@@ -95,7 +95,21 @@ func (s Service) customerHTTP(r *http.Request, t pgx.Tx, m access.Member, path, 
 			return nil, ErrScope
 		}
 		rows, err := db.ListDeliveries(ctx, dbsql.ListDeliveriesParams{UserID: m.UserID, OrganizationID: org, StoreID: shop, Cursor: cursor, Everyone: all, Branches: m.BranchList(), PageSize: size})
-		return page(rows, limit, func(row dbsql.ListDeliveriesRow) string { return row.ID }), err
+		type delivery struct {
+			dbsql.ListDeliveriesRow
+			// These two fields hide the raw columns of the row.
+			Contact        *string `json:"contact,omitempty"`
+			RecipientPhone *string `json:"recipient_phone,omitempty"`
+		}
+		items := make([]delivery, len(rows))
+		for i, row := range rows {
+			// The row has no contact when the courier task is over.
+			if row.Contact != "" {
+				row.Name = customer.PeopleOf(row.Contact, row.Name, row.RecipientPhone).Recipient.Name
+			}
+			items[i] = delivery{ListDeliveriesRow: row}
+		}
+		return page(items, limit, func(row delivery) string { return row.ID }), err
 	}
 	if !m.Can(access.CustomerRead, access.Target{}) || (r.Method != "GET" || path == "customers/export") && m.Role != "owner" {
 		return nil, ErrForbidden
