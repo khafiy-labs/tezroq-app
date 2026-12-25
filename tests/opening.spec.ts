@@ -202,6 +202,17 @@ test("a bot that Telegram did not accept stays in the step", async ({
 	await expect(button(page, "Do‘konni ishga tushirish")).toBeEnabled();
 });
 
+test("an openable bot menu is required before the first launch", async ({
+	page,
+}) => {
+	const state = draft("launch", { bot: { ...bot, pending: ["menu"] } });
+	await serve(page, state);
+	await page.goto(origin);
+	await at(page, "telegram");
+	await expect(button(page, "Do‘konni ishga tushirish")).toBeDisabled();
+	await button(page, "Qayta yuborish").click();
+	await expect(button(page, "Do‘konni ishga tushirish")).toBeEnabled();
+});
 test("the success screen shows the own address of the store", async ({
 	page,
 }) => {

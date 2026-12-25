@@ -202,7 +202,9 @@ func checkLaunch(t *testing.T, p *pgxpool.Pool, url string) {
 	at("telegram", "BOT_NOT_CONNECTED")
 	exec(`UPDATE tezroq.store_bots SET synced_at=now(),sync_error='BOT_TOKEN_REVOKED' WHERE store_id=$1`, shop)
 	at("telegram", "BOT_TOKEN_REVOKED")
-	exec(`UPDATE tezroq.store_bots SET sync_error='' WHERE store_id=$1`, shop)
+	exec(`UPDATE tezroq.store_bots SET sync_error='', pending=ARRAY['menu'] WHERE store_id=$1`, shop)
+	at("telegram", "BOT_NOT_CONNECTED")
+	exec(`UPDATE tezroq.store_bots SET pending='{}' WHERE store_id=$1`, shop)
 	at("telegram")
 
 	// Two more members of the draft. Neither of them owns it.

@@ -96,7 +96,9 @@ SELECT (s.suspended_at IS NOT NULL)::bool AS suspended,
  EXISTS (SELECT FROM tezroq.store_setups u WHERE u.organization_id=s.organization_id AND u.store_id=s.id AND u.completed_at IS NOT NULL)::bool AS setup_ready,
  EXISTS (SELECT FROM tezroq.store_onboarding o WHERE o.organization_id=s.organization_id AND o.store_id=s.id AND o.address_at IS NOT NULL)::bool AS address_set,
  EXISTS (SELECT FROM tezroq.products p WHERE p.organization_id=s.organization_id AND p.store_id=s.id)::bool AS any_product,
- (b.bot_id IS NOT NULL)::bool AS has_bot,(b.synced_at IS NOT NULL AND NOT 'webhook'=ANY(b.pending))::bool AS bot_connected,
+ (b.bot_id IS NOT NULL)::bool AS has_bot,(b.synced_at IS NOT NULL AND NOT 'webhook'=ANY(b.pending)
+  AND (NOT EXISTS (SELECT FROM tezroq.store_setups u WHERE u.organization_id=s.organization_id AND u.store_id=s.id AND u.launched_at IS NULL)
+       OR (b.sync_error='' AND NOT 'menu'=ANY(b.pending))))::bool AS bot_connected,
  coalesce(b.sync_error,'')::text AS bot_error,
  EXISTS (SELECT FROM tezroq.bot_test_orders t WHERE t.organization_id=s.organization_id AND t.store_id=s.id)::bool AS order_tested,
  EXISTS (SELECT FROM tezroq.chat_messages m WHERE m.organization_id=s.organization_id AND m.store_id=s.id AND m.bot_id=b.bot_id AND m.direction='in')::bool AS question_received,
@@ -169,8 +171,7 @@ type GetQuestionFactsRow struct {
 	BotError     string `json:"bot_error"`
 }
 
-// What a new question needs from the store. The bot facts are the same as in
-// GetLaunchFacts.
+// What a new question needs from the store. Messages only require the webhook; opening also requires a working menu.
 func (q *Queries) GetQuestionFacts(ctx context.Context, arg GetQuestionFactsParams) (GetQuestionFactsRow, error) {
 	row := q.db.QueryRow(ctx, GetQuestionFacts, arg.OrganizationID, arg.StoreID)
 	var i GetQuestionFactsRow

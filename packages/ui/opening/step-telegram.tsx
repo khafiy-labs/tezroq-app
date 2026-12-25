@@ -46,7 +46,11 @@ export function TelegramStep({ store, setup, ru, refresh }: StepProps) {
 	useLoading(query.isPending);
 	const answer = query.data;
 	const bot = answer?.bot;
-	const working = bot?.synced_at && !bot.pending.includes("webhook");
+	const working =
+		bot?.synced_at &&
+		!bot.sync_error &&
+		!bot.pending.includes("webhook") &&
+		!bot.pending.includes("menu");
 	// The connection cards save the bot in the cache, and the step follows it.
 	const seen = bot ? `${bot.bot_id} ${bot.sync_error} ${!!working}` : "";
 	// biome-ignore lint/correctness/useExhaustiveDependencies: only a change of the bot reads the steps again.

@@ -191,7 +191,10 @@ function stepsOf(s: Server) {
 		sales: s.active ? [] : ["FULFILLMENT_REQUIRED"],
 		telegram: !s.bot
 			? ["BOT_REQUIRED"]
-			: s.bot.synced_at && !s.bot.pending.includes("webhook")
+			: s.bot.synced_at &&
+					!s.bot.sync_error &&
+					!s.bot.pending.includes("webhook") &&
+					!s.bot.pending.includes("menu")
 				? []
 				: ["BOT_NOT_CONNECTED"],
 	};
