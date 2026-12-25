@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
 
@@ -225,6 +227,19 @@ func TestProductCodes(t *testing.T) {
 		}
 		w.count(0, "SELECT count(*) FROM (SELECT FROM tezroq.variants GROUP BY store_id,sku HAVING count(*)>1) x")
 		w.count(0, `SELECT count(*) FROM tezroq.variants v LEFT JOIN tezroq.sku_history h USING(organization_id,store_id,sku,product_id) WHERE h.sku IS NULL`)
+	})
+
+	t.Run("the stock search by code", func(t *testing.T) {
+		inventory.Register(w.router, store.Handler{DB: w.api, Origin: origin})
+		w.exec("INSERT INTO tezroq.branches(organization_id,store_id,id,name) VALUES($1,$2,$3,'Main')", planOrgA, planShopA, planBranch)
+		w.exec("INSERT INTO tezroq.warehouses(organization_id,store_id,branch_id,id,name,is_default) VALUES($1,$2,$3,$4,'Main',true)", planOrgA, planShopA, planBranch, planWarehouse)
+		create("Scanned", `,"sku":"OLD-CODE","barcode":"4780099"`)
+		for q, sku := range map[string]string{"t-6": "T-6", "old-c": "OLD-CODE", "4780099": "OLD-CODE"} {
+			items := w.expect(200, "", "GET", quotaRoot+"inventory?all=true&warehouse_id="+planWarehouse+"&q="+q, "owner-a", "")["items"].([]any)
+			if len(items) != 1 || items[0].(map[string]any)["sku"] != sku {
+				t.Fatal(q, items)
+			}
+		}
 	})
 
 	t.Run("isolation", func(t *testing.T) {
