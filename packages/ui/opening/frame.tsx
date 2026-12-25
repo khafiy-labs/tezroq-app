@@ -97,16 +97,15 @@ export function StepList({
 					);
 					return (
 						<li key={key} className="min-w-0">
-							{at <= last ? (
+							{at <= last && !open ? (
 								<Link
 									to={`/open/${key}`}
-									aria-current={open ? "step" : undefined}
 									className={cn(look, "hover:text-link")}
 								>
 									{content}
 								</Link>
 							) : (
-								<span aria-disabled="true" className={look}>
+								<span aria-current={open ? "step" : undefined} className={look}>
 									{content}
 								</span>
 							)}

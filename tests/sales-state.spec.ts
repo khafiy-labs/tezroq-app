@@ -13,14 +13,14 @@ async function open(
 		path_?: string;
 		permissions?: string[];
 		setup?: string;
-		industry?: string;
+		role?: string;
 	} = {},
 ) {
 	const {
 		path_: at = "sales",
 		permissions,
 		setup,
-		industry,
+		role = "owner",
 		...options
 	} = start;
 	const store = {
@@ -45,7 +45,7 @@ async function open(
 							store_id: "a",
 							organization_id: "org",
 							name: "Rayhon Cakes",
-							role: "owner",
+							role,
 							active: true,
 							setup,
 							hidden_sections: store.options.hidden,
@@ -66,14 +66,6 @@ async function open(
 			});
 		const method = route.request().method();
 		const path = pathname.slice("/api/v1/stores/a/".length);
-		if (path === "setup")
-			return route.fulfill({
-				json: {
-					version: 2,
-					answers: { industry, purchase: "self" },
-					completed_at: "2026-12-24T10:00:00Z",
-				},
-			});
 		if (path === "dashboard")
 			return route.fulfill({
 				json: {
@@ -352,25 +344,22 @@ test("a hidden section leaves the menu, and its work stays in view", async ({
 	).toHaveCount(0);
 });
 
-for (const [industry, label] of [
-	["clothing", "Birinchi modelni qo‘shish"],
-	["flowers", "Guldasta qo‘shish"],
-	["other", "Mahsulot qo‘shish"],
-])
-	test(`the first action of ${industry}`, async ({ page }) => {
-		await open(page, {
-			path_: "",
-			state: "draft",
-			ready: [],
-			setup: "done",
-			industry,
-		});
-		const first = page.getByRole("region", { name: "Nimadan boshlaysiz" });
-		await expect(first.getByRole("link").first()).toHaveText(label);
-		await expect(first).toContainText(
-			"Savdo shartlari → Telegram bot → Sinov buyurtmasi",
-		);
+test("a draft of another owner names its first action", async ({ page }) => {
+	await open(page, {
+		state: "draft",
+		ready: [],
+		setup: "done",
+		role: "manager",
 	});
+	const now = card(page, "Hozirgi holat");
+	await expect(now.getByRole("link").first()).toHaveText("Mahsulot qo‘shish");
+	await page.goto(origin);
+	await expect(page.getByText("E’tibor talab qiladi")).toBeVisible();
+	// Only the opening flow leads a new store, so the home page has no second list.
+	await expect(page.getByRole("region", { name: "Savdo holati" })).toHaveCount(
+		0,
+	);
+});
 
 test("a store that sells without a problem has no reminder", async ({
 	page,
