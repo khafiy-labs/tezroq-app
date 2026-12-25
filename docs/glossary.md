@@ -32,7 +32,7 @@ The issue in this table replaces most of the texts. SKU, «E’lon qilish» and 
 
 | Area | Files | Issue |
 |---|---|---|
-| Sign-in, landing page, first questions, address | `packages/ui/sign-in.tsx`, `landing.tsx`, `store-setup.tsx`, `onboarding.tsx`, `invitations.tsx` | KHA-210 |
+| Sign-in, landing page, first questions, address | `packages/ui/sign-in.tsx`, `landing.tsx`, `opening/answers.tsx`, `onboarding.tsx`, `invitations.tsx` | KHA-210 |
 | Categories and products | `packages/ui/categories.tsx`, `products.tsx`, `product-form.tsx`, `product-variant-fields.tsx`, `product-actions.tsx`, `product-page.tsx`, `product-images.tsx`, `product-share.tsx`, `product-stock.tsx`, `image-crop.tsx`, `image-picker.tsx`, `catalog-import.tsx` | KHA-210 |
 | Store data and design | `packages/ui/store-form.tsx`, `store-design.tsx`, `settings.tsx` | KHA-210 |
 | Menu, home page, reports | `packages/ui/admin.tsx`, `dashboard-trend.tsx`, `reports.tsx`, `charts.tsx`, `packages/i18n/index.ts` | KHA-211 |

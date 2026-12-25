@@ -59,6 +59,7 @@ export const extra = {
 	plan: ["Tarif", "Тариф"],
 	create: ["Yaratish", "Создать"],
 	menu: ["Menyu", "Меню"],
+	open: ["Do‘kon ochish", "Открыть магазин"],
 	invite: ["Taklif", "Приглашение"],
 	"sign-in": ["Kirish", "Вход"],
 };

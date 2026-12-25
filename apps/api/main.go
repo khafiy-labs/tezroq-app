@@ -198,7 +198,7 @@ func routes(r chi.Router, svc *login.Service, stores store.Handler, bots *bot.Se
 	chat.Register(r, stores, chats)
 	quote.Register(r, stores)
 	policy.Register(r, stores, chats.Enabled())
-	setup.Register(r, stores)
+	setup.Register(r, stores, api.domain != "")
 	central, _ := url.Parse(api.origin)
 	hostname := ""
 	if central != nil {

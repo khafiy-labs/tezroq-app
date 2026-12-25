@@ -450,7 +450,7 @@ for (const width of [360, 1440])
 			}
 		});
 		await page.goto(`${origin}/admin/menu`);
-		const open = page.getByRole("button", { name: "O‘z do‘konimni ochish" });
+		const open = page.getByRole("link", { name: "O‘z do‘konimni ochish" });
 		await open.click();
 		await page.getByLabel("Do‘kon nomi").fill("Bahor");
 		await page.getByRole("radio", { name: "Kiyim" }).check();
@@ -487,7 +487,7 @@ test("an owner gets no second store in the menu", async ({ page }) => {
 		page.getByRole("button", { name: "Hisob" }).first(),
 	).toBeVisible();
 	await expect(
-		page.getByRole("button", { name: "O‘z do‘konimni ochish" }),
+		page.getByRole("link", { name: "O‘z do‘konimni ochish" }),
 	).toHaveCount(0);
 });
 
