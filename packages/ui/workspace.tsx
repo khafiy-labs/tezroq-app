@@ -74,9 +74,9 @@ const sources: Record<string, Source> = {
 		path: "inventory",
 		columns: [
 			["product_name", "Mahsulot", "Товар"],
-			["on_hand", "Omborda", "В наличии"],
-			["reserved", "Bron", "Бронь"],
-			["available", "Sotuvga mavjud", "Доступно к продаже"],
+			["on_hand", "Omborda bor", "Есть на складе"],
+			["reserved", "Band qilingan", "Забронировано"],
+			["available", "Sotish mumkin", "Можно продать"],
 		],
 	},
 	reservations: {
@@ -108,8 +108,8 @@ const related: Record<string, [string, string, string]> = {
 	],
 	refunds: [
 		"transactions",
-		"Qaytarilgan to‘lovlarni tranzaksiyalar jurnalida tekshiring.",
-		"Возвраты можно проверить в журнале операций.",
+		"Qaytarilgan pulni «Pul harakati» bo‘limida ko‘ring.",
+		"Возвращённые деньги видны в разделе «Движение денег».",
 	],
 	integrations: [
 		"settings",
@@ -128,36 +128,36 @@ const labels = new Map<string, [string, string]>([
 	["confirmed", ["Tasdiqlangan", "Подтверждён"]],
 	["processing", ["Jarayonda", "В работе"]],
 	["ready", ["Tayyor", "Готов"]],
-	["completed", ["Yakunlangan", "Выполнен"]],
+	["completed", ["Yakunlangan", "Завершён"]],
 	["cancelled", ["Bekor qilingan", "Отменён"]],
 	["paid", ["To‘langan", "Оплачен"]],
 	["delivered", ["Yetkazilgan", "Доставлен"]],
-	["assigned", ["Biriktirilgan", "Назначен"]],
+	["assigned", ["Kuryer biriktirilgan", "Курьер назначен"]],
 	["on_road", ["Yo‘lda", "В пути"]],
 	["failed", ["Yetkazilmadi", "Не доставлен"]],
-	["returning", ["Qaytmoqda", "Возвращается"]],
-	["returned", ["Qaytarildi", "Возвращён"]],
+	["returning", ["Do‘konga qaytmoqda", "Возвращается в магазин"]],
+	["returned", ["Do‘konga qaytdi", "Возвращён в магазин"]],
 	["owner", ["Egasi", "Владелец"]],
 	["seller", ["Sotuvchi", "Продавец"]],
 	["admin", ["Administrator", "Администратор"]],
 	["courier", ["Kuryer", "Курьер"]],
 	["finance", ["Moliya", "Финансы"]],
 	["warehouse", ["Ombor", "Склад"]],
-	["active", ["Faol", "Активна"]],
-	["released", ["Bo‘shatilgan", "Снята"]],
-	["consumed", ["Topshirilgan", "Выдана"]],
+	["active", ["Faol", "Действует"]],
+	["released", ["Sotuvga qaytgan", "Вернулся в продажу"]],
+	["consumed", ["Topshirilgan", "Выдан"]],
 	["receipt", ["To‘lov", "Оплата"]],
 	["handover", ["Topshirish", "Выдача заказа"]],
-	["refund", ["Pul qaytarish", "Возврат"]],
-	["reversal", ["Amalni bekor qilish", "Сторно"]],
+	["refund", ["Pul qaytarish", "Возврат денег"]],
+	["reversal", ["Amalni bekor qilish", "Отмена операции"]],
 	["cash", ["Naqd", "Наличные"]],
 	["bank", ["Bank", "Банк"]],
 	["click", ["CLICK", "CLICK"]],
 	["fake", ["Sinov to‘lovi", "Тестовая оплата"]],
-	["advance", ["Avans", "Аванс"]],
+	["advance", ["Oldindan to‘langan pul", "Предоплата клиентов"]],
 	["receivable", ["Mijoz qarzi", "Долг клиента"]],
 	["sales", ["Savdo", "Продажи"]],
-	["returns", ["Qaytarishlar", "Возвраты"]],
+	["returns", ["Savdodan qaytarilgan", "Возвраты продаж"]],
 	["expense", ["Xarajat", "Расход"]],
 ]);
 export function localized(value: string, ru: boolean) {
@@ -611,7 +611,7 @@ function Records({
 				)}
 				{reserved && (
 					<Tabs
-						label={ru ? "Фильтр броней" : "Bron filtri"}
+						label={ru ? "Фильтр забронированных" : "Band qilinganlar filtri"}
 						value={filter}
 						onChange={(next) => {
 							setHistory([]);
