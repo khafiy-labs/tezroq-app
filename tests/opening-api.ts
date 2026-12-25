@@ -104,6 +104,8 @@ export const fresh = () => ({
 	role: "owner",
 	created: [] as { body: unknown; key?: string }[],
 	saved: [] as Answers[],
+	/** The language of each saved answer. */
+	locales: [] as string[],
 	finished: 0,
 	launches: [] as unknown[],
 	/** Statuses of the next writes. "lost" saves and loses the answer. */
@@ -266,6 +268,7 @@ export async function serve(page: Page, s: Server) {
 				s.version++;
 				s.answers = body.answers;
 				s.saved.push(body.answers);
+				s.locales.push(body.locale);
 			}
 			return answer(setup());
 		}

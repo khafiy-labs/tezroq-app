@@ -181,7 +181,7 @@ export function NewStore({
 			const text = JSON.stringify(body);
 			if (sent.current.body !== text)
 				sent.current = { body: text, key: crypto.randomUUID() };
-			const created = await createStore(body, sent.current.key);
+			const created = await createStore(body, sent.current.key, ru);
 			rememberStore(created.store_id);
 			await client.invalidateQueries({ queryKey: ["my-stores"] });
 		},
@@ -314,7 +314,7 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 			}
 			let saved = setup;
 			if (Object.keys(edits).length) {
-				saved = await saveAnswers(id, setup.version, answers);
+				saved = await saveAnswers(id, setup.version, answers, ru);
 				client.setQueryData(setupKey(id), saved);
 				setEdits({});
 			}
