@@ -159,6 +159,8 @@ cannot open or close the store. The page is **Savdo holati** (`/sales`).
   a setup was never a `draft`, so nothing changes for it.
 - In each state the orders that exist continue: payment, receipt, handover and
   refund. An open conversation and a question about an order continue too.
+- A new question also needs a bot that works. The column shows only the decision
+  of the owner. See [who takes a new question](bots.md#who-takes-a-new-question).
 - An offer without an answer cannot be accepted while the store is paused. Its
   time does not get longer. The seller can still reject it.
 - A refused order gets 409 `STORE_CLOSED`. A refused offer gets 409

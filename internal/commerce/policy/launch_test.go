@@ -66,6 +66,32 @@ func TestLaunch(t *testing.T) {
 			t.Errorf("%s: accepts %+v, want %+v", name, got, c.want)
 		}
 	}
+	// The reason tells the panel what the seller does next.
+	for name, c := range map[string]struct {
+		change func(*launch)
+		want   Questions
+	}{
+		"open":            {func(*launch) {}, Questions{"open", ""}},
+		"draft":           {func(l *launch) { l.sales.State = store.Draft }, Questions{"closed", ""}},
+		"paused, no chat": {func(l *launch) { l.sales.State, l.chat = store.Paused, false }, Questions{"closed", ""}},
+		"orders alone":    {func(l *launch) { l.sales.Consultation = false }, Questions{"closed", ""}},
+		"no chat":         {func(l *launch) { l.chat = false }, Questions{"unavailable", "CHAT_DISABLED"}},
+		"no bot": {func(l *launch) {
+			l.GetLaunchFactsRow = facts(func(f *dbsql.GetLaunchFactsRow) { f.HasBot, f.BotConnected = false, false })
+		}, Questions{"unavailable", "BOT_NOT_CONNECTED"}},
+		"new bot":     {func(l *launch) { l.BotConnected = false }, Questions{"unavailable", "BOT_CONNECTING"}},
+		"slow bot":    {func(l *launch) { l.BotConnected, l.BotError = false, "BOT_UNAVAILABLE" }, Questions{"unavailable", "BOT_UNAVAILABLE"}},
+		"suspended":   {func(l *launch) { l.Suspended = true }, Questions{"closed", "STORE_SUSPENDED"}},
+		"revoked bot": {func(l *launch) { l.BotError = "BOT_TOKEN_REVOKED" }, Questions{"unavailable", "BOT_TOKEN_REVOKED"}},
+		// A failure of the photo or the menu does not stop the messages.
+		"photo error": {func(l *launch) { l.BotError = "BOT_REJECTED" }, Questions{"open", ""}},
+	} {
+		l := base
+		c.change(&l)
+		if got := l.questions(); got != c.want || got.Open() != l.accepts().Inquiries {
+			t.Errorf("%s: questions %+v, want %+v", name, got, c.want)
+		}
+	}
 	// Terms that only deliver cannot sell when delivery has no rates.
 	courier := Policy{Version: 1, Terms: Terms{Path: Direct, Delivery: true, Payments: []Rule{{Method: "cash", Timing: Receipt, Fulfillments: []string{Delivery}}}}}
 	if courier.sells(works, false) || !courier.sells(works, true) {

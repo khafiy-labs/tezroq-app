@@ -463,8 +463,19 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 			};
 		if (error.code === "ORDER_UNAVAILABLE")
 			return {
-				title: ru ? "Напишите магазину" : "Do‘konga yozing",
-				text: problemText(error, ru),
+				title: store?.inquiries
+					? ru
+						? "Напишите магазину"
+						: "Do‘konga yozing"
+					: ru
+						? "Заказ сейчас не принять"
+						: "Buyurtma hozir qabul qilinmaydi",
+				text: problemText(
+					store?.inquiries
+						? error
+						: { code: "ORDER_AND_CHAT_UNAVAILABLE", status: 409 },
+					ru,
+				),
 				button: repeat,
 				act: again,
 			};
@@ -517,6 +528,10 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 		};
 	}
 	const alert = alertOf();
+	const asks =
+		asked ||
+		(error?.code === "ORDER_UNAVAILABLE" &&
+			(store?.inquiries || basket.question.stopped));
 	const retry = error && !alert?.act && error.status !== 401;
 	const goods = quote ? BigInt(quote.merchandise_minor) : total(lines);
 	const fee = quote
@@ -608,11 +623,14 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 					)}
 				</div>
 			)}
-			{(asked || error?.code === "ORDER_UNAVAILABLE") && (
+			{asks && (
 				<ChatInquiry
 					slug={slug}
 					ru={ru}
 					lines={lines}
+					question={basket.question}
+					available={!!store?.inquiries}
+					onStoreChange={reloadStore}
 					primary
 					onSent={(id) => {
 						setAsked(true);

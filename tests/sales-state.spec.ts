@@ -280,6 +280,29 @@ test("B11: a service that does not work is not ready in an open store", async ({
 	);
 });
 
+test("the questions are open, closed or out of order", async ({ page }) => {
+	const now = card(page, "Hozirgi holat");
+	const item = now.getByRole("listitem").filter({ hasText: "Savol" });
+	await open(page);
+	await expect(item).toContainText("Qabul qilinadi");
+	await open(page, { consultation: false });
+	await expect(item).toContainText("Yopiq");
+	await expect(
+		now.getByRole("link", { name: "Savdo shartlarini o‘zgartirish" }),
+	).toHaveAttribute("href", "/terms");
+	await open(page, { silent: "BOT_TOKEN_REVOKED" });
+	await expect(item).toContainText("Ishlamayapti");
+	await expect(now).toContainText("Bot kaliti ishlamayapti.");
+	await expect(
+		now.getByRole("link", { name: "Kalitni almashtirish" }),
+	).toHaveAttribute("href", "/bot");
+	await expect(
+		card(page, "Menyu bo‘limlari")
+			.getByRole("listitem")
+			.filter({ hasText: "Xabarlar" }),
+	).toContainText("Savollar kelmayapti");
+});
+
 test("a refused change shows the reason and the state of the server", async ({
 	page,
 }) => {

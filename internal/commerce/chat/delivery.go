@@ -222,13 +222,14 @@ func (s *Service) send(ctx context.Context, org, shop, id string) (outcome, erro
 	var message int64
 	var callErr error
 	called := false
-	err = s.withBotToken(ctx, org, shop, number, func(token string) {
+	err = s.withBotToken(ctx, org, shop, number, func(token string) error {
 		called = true
 		if photo == "" {
 			message, callErr = s.client(token).SendText(ctx, account, body, reply)
 		} else {
 			message, callErr = s.client(token).SendPhoto(ctx, account, data, body, reply)
 		}
+		return callErr
 	})
 	if err != nil {
 		if called {
@@ -359,8 +360,9 @@ func (s *Service) fetch(ctx context.Context, org, shop, id string) (image store.
 	}
 	var data []byte
 	var callErr error
-	err = s.withBotToken(ctx, org, shop, number, func(token string) {
+	err = s.withBotToken(ctx, org, shop, number, func(token string) error {
 		data, callErr = s.client(token).File(ctx, file)
+		return callErr
 	})
 	if errors.Is(err, bot.ErrNotFound) {
 		return image, codeDisconnected, 0, nil
