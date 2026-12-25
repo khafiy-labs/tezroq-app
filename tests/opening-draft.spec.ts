@@ -154,7 +154,7 @@ for (const lost of ["products", "inventory/movements"])
 		await page.goto(origin);
 		await fillProduct(page);
 		await button(page, "E’lon qilish").click();
-		await expect(page.getByText(/Internet aloqasi uzildi/)).toBeVisible();
+		await expect(page.getByText(/Javob kelmadi. Internetni/)).toBeVisible();
 		expect(s.products).toHaveLength(1);
 		s.after = undefined;
 		await page.reload();
@@ -178,7 +178,7 @@ test("a changed first quantity never adds a second receipt", async ({
 	await page.goto(origin);
 	await fillProduct(page);
 	await button(page, "E’lon qilish").click();
-	await expect(page.getByText(/Internet aloqasi uzildi/)).toBeVisible();
+	await expect(page.getByText(/Javob kelmadi. Internetni/)).toBeVisible();
 	s.after = undefined;
 	await page.reload();
 	await page.getByLabel("Boshlang‘ich qoldiq").fill("7");
@@ -286,10 +286,12 @@ test("the return from Telegram keeps the names, and no token is kept", async ({
 	);
 	await page.goto(origin);
 	await page.getByLabel("Bot nomi").fill("Atlas do‘koni");
-	await page.getByLabel("Username").fill("atlas_market_bot");
+	await page.getByLabel("Bot foydalanuvchi nomi").fill("atlas_market_bot");
 	await page.reload();
 	await expect(page.getByLabel("Bot nomi")).toHaveValue("Atlas do‘koni");
-	await expect(page.getByLabel("Username")).toHaveValue("atlas_market_bot");
+	await expect(page.getByLabel("Bot foydalanuvchi nomi")).toHaveValue(
+		"atlas_market_bot",
+	);
 	await button(page, "Mavjud botni ulash").click();
 	const token = `987654321:${"A".repeat(35)}`;
 	await page.getByLabel("Bot kaliti").fill(token);
