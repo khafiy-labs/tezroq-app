@@ -597,6 +597,11 @@ function Fields({
 								)
 							}
 						>
+							{foreign && bot.pending.length > 0 && (
+								<span>
+									{ru ? "В Telegram не настроено:" : "Telegramda sozlanmagan:"}
+								</span>
+							)}
 							{bot.pending.length > 0 && (
 								<ul className="m-0 list-disc ps-5">
 									{bot.pending.map((item) => (

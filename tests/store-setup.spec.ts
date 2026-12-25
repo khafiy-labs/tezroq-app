@@ -186,7 +186,7 @@ test("an error and a double tap keep the answers and one store", async ({
 	// The answers are saved, and the end of the questions fails.
 	state.replies = ["lost"];
 	await next(page).evaluate(twice);
-	await expect(page.getByRole("alert")).toContainText("Tarmoq ulanishini");
+	await expect(page.getByRole("alert")).toContainText("Javob kelmadi");
 	await again.click();
 	await expect(heading(page)).toHaveText("Birinchi mahsulot");
 	expect(state.saved).toHaveLength(1);
