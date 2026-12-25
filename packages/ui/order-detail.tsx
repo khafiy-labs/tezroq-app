@@ -1727,9 +1727,13 @@ export function OrderDrawer({
 						)}
 						{detail.isError && !order ? (
 							<div role="alert" className="grid justify-items-start gap-3">
-								{ru
-									? "Заказ не загрузился. Проверьте интернет и повторите."
-									: "Buyurtma yuklanmadi. Internetni tekshirib, qayta urining."}
+								{detail.error instanceof ApiError && detail.error.status === 403
+									? ru
+										? "У вас нет доступа к этому заказу. Обратитесь к владельцу магазина."
+										: "Bu buyurtmani ko‘rishga ruxsatingiz yo‘q. Do‘kon egasidan so‘rang."
+									: ru
+										? "Заказ не загрузился. Проверьте интернет и повторите."
+										: "Buyurtma yuklanmadi. Internetni tekshirib, qayta urining."}
 								<Button
 									variant="secondary"
 									onClick={() => void detail.refetch()}

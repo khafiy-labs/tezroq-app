@@ -39,7 +39,7 @@ const goods = {
 	variants: [],
 };
 const loginPage = (panel: string) =>
-	`<!doctype html><html lang="uz"><meta charset="utf-8"><main><p role="status"></p><button type="button">Kirish · Войти</button><a hidden href="${panel}">Adminkani ochish</a></main><script>${readFileSync("internal/platform/login/page.js", "utf8")}</script></html>`;
+	`<!doctype html><html lang="uz"><meta charset="utf-8"><main><p role="status"></p><button type="button">Kirish · Войти</button><a hidden href="${panel}">Boshqaruv panelini ochish</a></main><script>${readFileSync("internal/platform/login/page.js", "utf8")}</script></html>`;
 
 /** One browser of one account. `active` is the session cookie, so all tabs share it. */
 type Visit = {
@@ -222,7 +222,9 @@ for (const layout of layouts)
 			// The link works after a press of the button only, so a mail scanner cannot use it.
 			expect(v.active).toBe(false);
 			await letter.getByRole("button", { name: "Kirish" }).click();
-			await letter.getByRole("link", { name: "Adminkani ochish" }).click();
+			await letter
+				.getByRole("link", { name: "Boshqaruv panelini ochish" })
+				.click();
 			await expect(letter).toHaveURL(`${origin}${layout.panel}open/product`);
 
 			await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -234,8 +236,12 @@ for (const layout of layouts)
 		}) => {
 			await open(page, visit(layout), "/login#old");
 			await page.getByRole("button", { name: "Kirish" }).click();
-			await expect(page.getByRole("status")).toContainText("Yangi havola");
-			await page.getByRole("link", { name: "Adminkani ochish" }).click();
+			await expect(page.getByRole("status")).toContainText(
+				"Kirish sahifasida yangisini oling",
+			);
+			await page
+				.getByRole("link", { name: "Boshqaruv panelini ochish" })
+				.click();
 			await landing(page);
 		});
 
@@ -384,7 +390,7 @@ for (const layout of layouts)
 				`${layout.shop}cart`,
 			]) {
 				await page.goto(origin + path);
-				await expect(heading(page)).toHaveText("404 · Sahifa topilmadi");
+				await expect(heading(page)).toHaveText("Sahifa topilmadi");
 			}
 			expect(v.shop).toEqual([]);
 			// The earlier link of a store does not hide the main address.
