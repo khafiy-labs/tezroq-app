@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { ChevronDown } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { Button } from "../button";
+import { Categories } from "../categories";
 import { controlClass, FormField } from "../components";
 import { ImagePicker, useOneImage } from "../image-picker";
 import { useLoading } from "../loader";
@@ -337,6 +338,7 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 			if (Object.keys(edits).length) {
 				saved = await saveAnswers(id, setup.version, answers, ru);
 				client.setQueryData(setupKey(id), saved);
+				await client.invalidateQueries({ queryKey: ["categories", id] });
 			}
 			if (!saved.completed_at) {
 				client.setQueryData(
@@ -359,6 +361,18 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 			// Another tab has launched the store.
 			if (code === "SETUP_COMPLETED")
 				return client.invalidateQueries({ queryKey: ["my-stores"] });
+		},
+	});
+	const applyBusiness = useMutation({
+		mutationFn: async () => {
+			if (!(await typed.flush())) throw new ApiError(0);
+			const saved = await saveAnswers(id, setup.version, answers, ru);
+			client.setQueryData(setupKey(id), saved);
+			await client.invalidateQueries({ queryKey: ["categories", id] });
+		},
+		onError: (error) => {
+			if (codeOf(error) === "STALE_SETUP")
+				void client.invalidateQueries({ queryKey: setupKey(id) });
 		},
 	});
 	const set = (change: Answers) => {
@@ -589,6 +603,36 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 					</Card>
 				</fieldset>
 			</form>
+			<Card
+				title={ru ? "Категории товаров" : "Mahsulot kategoriyalari"}
+				hint={
+					ru
+						? "Измените названия, добавьте или удалите категории."
+						: "Nomini o‘zgartiring, qo‘shing yoki keraksizini o‘chiring."
+				}
+			>
+				{industry && industry !== setup.answers.industry && (
+					<div className="grid gap-2">
+						<Button
+							variant="secondary"
+							size="sm"
+							className="justify-self-start"
+							disabled={applyBusiness.isPending || save.isPending}
+							onClick={() => applyBusiness.mutate()}
+						>
+							{ru
+								? "Обновить рекомендации"
+								: "Kategoriyalar tavsiyasini yangilash"}
+						</Button>
+						{applyBusiness.error && (
+							<p role="alert" className="type-small text-danger">
+								{problem(applyBusiness.error, ru)}
+							</p>
+						)}
+					</div>
+				)}
+				<Categories store={store} ru={ru} compact />
+			</Card>
 			{addressFailed ? (
 				<Failure
 					error={address.error as Error}

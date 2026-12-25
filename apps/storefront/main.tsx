@@ -650,7 +650,7 @@ function LoadFailed({
 const pageSize = 24;
 
 /** Keeps the catalogue while the buyer is on another page, so it comes back at once. */
-function useCatalog(active: boolean) {
+function useCatalog(active: boolean, ru: boolean) {
 	const [wanted, setWanted] = useState(active);
 	const [cursor, setCursor] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -678,7 +678,9 @@ function useCatalog(active: boolean) {
 		if (!valid || !wanted) return;
 		const controller = new AbortController();
 		// The catalogue works without the categories, so an error only hides them.
-		load(`/api/v1/shop/${slug}/categories`, { signal: controller.signal })
+		load(`/api/v1/shop/${slug}/categories?locale=${ru ? "ru" : "uz-Latn"}`, {
+			signal: controller.signal,
+		})
 			.then((data) => data?.items ?? [])
 			.catch(() => undefined)
 			.then((found) => {
@@ -687,7 +689,7 @@ function useCatalog(active: boolean) {
 				setCategories((old) => found ?? old ?? []);
 			});
 		return () => controller.abort();
-	}, [wanted, retry]);
+	}, [wanted, retry, ru]);
 	useEffect(() => {
 		if (!valid || !wanted) return;
 		view.current = {};
@@ -1135,7 +1137,7 @@ function Buyer({
 		if (canOrder && slug) enter().catch(() => {});
 	}, []);
 	const { open } = useShopShell();
-	const catalog = useCatalog(page === "catalog" && !product);
+	const catalog = useCatalog(page === "catalog" && !product, ru);
 	useEffect(() => {
 		if (shop)
 			keepLook({

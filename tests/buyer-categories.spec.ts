@@ -134,3 +134,45 @@ test("the catalogue works without the categories", async ({ page }) => {
 		0,
 	);
 });
+
+test("buyer asks for localized category names when language changes", async ({
+	page,
+}) => {
+	const locales: string[] = [];
+	await page.route("**/*", (route) => {
+		const url = new URL(route.request().url());
+		const { pathname } = url;
+		if (pathname.endsWith("/categories")) {
+			const locale = url.searchParams.get("locale") ?? "";
+			locales.push(locale);
+			return route.fulfill({
+				json: {
+					items: [
+						{ id: "one", name: locale === "ru" ? "Платья" : "Ko‘ylaklar" },
+						{ id: "two", name: "Atlas" },
+					],
+				},
+			});
+		}
+		if (pathname.endsWith("/products"))
+			return route.fulfill({ json: { items: [{ id: "1", name: "Atlas" }] } });
+		if (pathname.startsWith("/api/"))
+			return route.fulfill({ json: { name: "Atlas", open: true } });
+		return route.fulfill({
+			path:
+				"apps/storefront/dist" +
+				(pathname.startsWith("/assets/") ? pathname : "/index.html"),
+		});
+	});
+	await page.addInitScript(mockTelegram, { scheme: "light" });
+	await page.goto(origin + "/?startapp=atlas");
+	await expect(page.getByRole("button", { name: "Ko‘ylaklar" })).toBeVisible();
+	await page.evaluate(() => sessionStorage.setItem("tezroq:lang", "ru"));
+	await page.reload();
+	await expect(page.getByRole("button", { name: "Платья" })).toBeVisible();
+	await expect(
+		page.getByRole("button", { name: "Atlas", exact: true }),
+	).toBeVisible();
+	expect(locales).toContain("uz-Latn");
+	expect(locales).toContain("ru");
+});

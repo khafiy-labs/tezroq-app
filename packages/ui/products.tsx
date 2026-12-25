@@ -123,7 +123,7 @@ export function Products({ store, ru }: { store: Store; ru: boolean }) {
 	);
 	const canWrite = !!store.permissions?.includes("catalog.write");
 	// The list does not wait for the category names.
-	const categories = useCategories(store, true);
+	const categories = useCategories(store, true, ru ? "ru" : "uz-Latn");
 	const paths = new Map(
 		categoryPaths(categories.data ?? []).map(({ id, label }) => [id, label]),
 	);

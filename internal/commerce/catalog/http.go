@@ -119,7 +119,11 @@ func sellerRequest(w http.ResponseWriter, r *http.Request, tx pgx.Tx, user strin
 	}
 	a := Writer{tx, s.OrganizationID, s.StoreID, user, m}
 	if method == "GET" {
-		return a.read(r, kind, false, m.Allows(access.ProductCostRead), m.Permissions[access.InventoryRead] == access.ScopeStore)
+		out, err := a.read(r, kind, false, m.Allows(access.ProductCostRead), m.Permissions[access.InventoryRead] == access.ScopeStore)
+		if err != nil || kind != "categories" {
+			return out, err
+		}
+		return a.localizeCategories(ctx, out, r.URL.Query().Get("locale"))
 	}
 	var b input
 	if method != "DELETE" {
@@ -319,7 +323,7 @@ func Register(router chi.Router, h store.Handler) {
 	router.Get("/api/v1/shop/{slug}/products/{id}", products)
 	// A separate limit keeps category requests from the product requests.
 	router.Get("/api/v1/shop/{slug}/categories", public(max(1, capacity/2), func(r *http.Request, a Writer) (any, error) {
-		return a.showcaseCategories(r.Context())
+		return a.showcaseCategories(r.Context(), r.URL.Query().Get("locale"))
 	}))
 }
 

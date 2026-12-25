@@ -213,6 +213,47 @@ func (q *Queries) LacksPrice(ctx context.Context, arg LacksPriceParams) (bool, e
 	return exists, err
 }
 
+const ListLocalizedStarterNames = `-- name: ListLocalizedStarterNames :many
+SELECT c.id::text AS id,
+ (CASE WHEN c.name IN (s.name_uz,s.name_ru) THEN
+  CASE $1::text WHEN 'ru' THEN s.name_ru WHEN 'uz-Latn' THEN s.name_uz ELSE c.name END
+ ELSE c.name END)::text AS display_name
+FROM tezroq.starter_categories s JOIN tezroq.categories c
+ ON (c.organization_id,c.store_id,c.id)=(s.organization_id,s.store_id,s.category_id)
+WHERE c.organization_id= $2 AND c.store_id= $3
+`
+
+type ListLocalizedStarterNamesParams struct {
+	Locale         string `json:"locale"`
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+}
+
+type ListLocalizedStarterNamesRow struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"display_name"`
+}
+
+func (q *Queries) ListLocalizedStarterNames(ctx context.Context, arg ListLocalizedStarterNamesParams) ([]ListLocalizedStarterNamesRow, error) {
+	rows, err := q.db.Query(ctx, ListLocalizedStarterNames, arg.Locale, arg.OrganizationID, arg.StoreID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLocalizedStarterNamesRow{}
+	for rows.Next() {
+		var i ListLocalizedStarterNamesRow
+		if err := rows.Scan(&i.ID, &i.DisplayName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const ListShowcase = `-- name: ListShowcase :many
 SELECT p.id::text AS id,s.currency,coalesce(min(v.price_minor) FILTER (WHERE v.price_minor>0),0)::bigint AS low,coalesce(max(v.price_minor),0)::bigint AS high,
  ARRAY(SELECT m.media_id::text FROM tezroq.product_media m
@@ -262,6 +303,62 @@ func (q *Queries) ListShowcase(ctx context.Context, arg ListShowcaseParams) ([]L
 			&i.Variants,
 			&i.Description,
 			&i.Characteristics,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const ListShowcaseCategories = `-- name: ListShowcaseCategories :many
+WITH RECURSIVE used AS (
+ SELECT c.id,c.parent_id FROM tezroq.categories c
+ WHERE c.organization_id= $2 AND c.store_id= $3
+ AND EXISTS (SELECT 1 FROM tezroq.products p WHERE (p.organization_id,p.store_id,p.category_id)=(c.organization_id,c.store_id,c.id) AND p.status='published')
+ UNION
+ SELECT c.id,c.parent_id FROM tezroq.categories c JOIN used u ON c.id=u.parent_id
+ WHERE c.organization_id= $2 AND c.store_id= $3
+)
+SELECT c.id::text AS id,
+ (CASE WHEN c.name IN (s.name_uz,s.name_ru) THEN
+  CASE $1::text WHEN 'ru' THEN s.name_ru WHEN 'uz-Latn' THEN s.name_uz ELSE c.name END
+ ELSE c.name END)::text AS name, coalesce(c.parent_id::text,'')::text AS parent_id,coalesce(c.media_id::text,'')::text AS media
+FROM tezroq.categories c LEFT JOIN tezroq.starter_categories s ON (s.organization_id,s.store_id,s.category_id)=(c.organization_id,c.store_id,c.id)
+WHERE c.organization_id= $2 AND c.store_id= $3 AND c.id IN (SELECT id FROM used)
+ORDER BY lower(c.name),c.id LIMIT 200
+`
+
+type ListShowcaseCategoriesParams struct {
+	Locale         string `json:"locale"`
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+}
+
+type ListShowcaseCategoriesRow struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	ParentID string `json:"parent_id"`
+	Media    string `json:"media"`
+}
+
+func (q *Queries) ListShowcaseCategories(ctx context.Context, arg ListShowcaseCategoriesParams) ([]ListShowcaseCategoriesRow, error) {
+	rows, err := q.db.Query(ctx, ListShowcaseCategories, arg.Locale, arg.OrganizationID, arg.StoreID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListShowcaseCategoriesRow{}
+	for rows.Next() {
+		var i ListShowcaseCategoriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.ParentID,
+			&i.Media,
 		); err != nil {
 			return nil, err
 		}

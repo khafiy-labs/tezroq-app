@@ -110,8 +110,9 @@ paths:
       parameters:
         - {name: cursor, in: query, schema: {type: string}}
         - {name: limit, in: query, schema: {type: integer}}
+        - {name: locale, in: query, schema: {type: string, enum: [uz-Latn, ru]}}
       responses:
-        '200': {description: 'Page with items and next_cursor. Each item has media_id and an image_url that is valid for at least 15 minutes, or an empty string.'}
+        '200': {description: 'Page with items and next_cursor. When locale is present, starter categories also have a display_name; stored name remains unchanged. Each item has media_id and an image_url that is valid for at least 15 minutes, or an empty string.'}
         default: {$ref: '#/components/responses/Error'}
     post:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Category'}}}}
@@ -123,8 +124,9 @@ paths:
       - {name: store_id, in: path, required: true, schema: {type: string}}
       - {name: id, in: path, required: true, schema: {type: string}}
     get:
+      parameters: [{name: locale, in: query, schema: {type: string, enum: [uz-Latn, ru]}}]
       responses:
-        '200': {description: 'Resource with version, media_id and image_url'}
+        '200': {description: 'Resource with version, media_id, image_url and optional display_name'}
         default: {$ref: '#/components/responses/Error'}
     patch:
       parameters: [{name: If-Match, in: header, required: true, schema: {type: string}, description: Version from detail GET}]
@@ -297,6 +299,7 @@ paths:
     get:
       description: A draft store answers 404 as for an unknown slug. Only the session of its owner, or of a tester with the header X-Telegram-User, reads it
       security: [{}, {session: []}]
+      parameters: [{name: locale, in: query, schema: {type: string, enum: [uz-Latn, ru]}}]
       responses:
         '200':
           description: The first 200 categories by name that have published products, with their parents. next_cursor is always empty.

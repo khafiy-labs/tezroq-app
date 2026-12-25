@@ -130,7 +130,11 @@ export function CatalogImport({ store, ru }: { store: Store; ru: boolean }) {
 	const [refusal, setRefusal] = useState<PlanRefusal>();
 	const [result, setResult] = useState<number>();
 	const canStock = !!store.permissions?.includes("inventory.adjust");
-	const categories = useCategories(store, opened && mode === "create");
+	const categories = useCategories(
+		store,
+		opened && mode === "create",
+		ru ? "ru" : "uz-Latn",
+	);
 	const warehouses = useWarehouses(store, opened && canStock);
 	const reset = () => {
 		setPreview(undefined);

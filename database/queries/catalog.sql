@@ -61,3 +61,29 @@ WHERE organization_id= @organization_id AND store_id= @store_id AND product_id= 
 -- A product of the store has or had the SKU.
 -- name: IsSKUUsed :one
 SELECT EXISTS(SELECT 1 FROM tezroq.sku_history WHERE organization_id= @organization_id AND store_id= @store_id AND sku= @sku);
+
+-- name: ListLocalizedStarterNames :many
+SELECT c.id::text AS id,
+ (CASE WHEN c.name IN (s.name_uz,s.name_ru) THEN
+  CASE @locale::text WHEN 'ru' THEN s.name_ru WHEN 'uz-Latn' THEN s.name_uz ELSE c.name END
+ ELSE c.name END)::text AS display_name
+FROM tezroq.starter_categories s JOIN tezroq.categories c
+ ON (c.organization_id,c.store_id,c.id)=(s.organization_id,s.store_id,s.category_id)
+WHERE c.organization_id= @organization_id AND c.store_id= @store_id;
+
+-- name: ListShowcaseCategories :many
+WITH RECURSIVE used AS (
+ SELECT c.id,c.parent_id FROM tezroq.categories c
+ WHERE c.organization_id= @organization_id AND c.store_id= @store_id
+ AND EXISTS (SELECT 1 FROM tezroq.products p WHERE (p.organization_id,p.store_id,p.category_id)=(c.organization_id,c.store_id,c.id) AND p.status='published')
+ UNION
+ SELECT c.id,c.parent_id FROM tezroq.categories c JOIN used u ON c.id=u.parent_id
+ WHERE c.organization_id= @organization_id AND c.store_id= @store_id
+)
+SELECT c.id::text AS id,
+ (CASE WHEN c.name IN (s.name_uz,s.name_ru) THEN
+  CASE @locale::text WHEN 'ru' THEN s.name_ru WHEN 'uz-Latn' THEN s.name_uz ELSE c.name END
+ ELSE c.name END)::text AS name, coalesce(c.parent_id::text,'')::text AS parent_id,coalesce(c.media_id::text,'')::text AS media
+FROM tezroq.categories c LEFT JOIN tezroq.starter_categories s ON (s.organization_id,s.store_id,s.category_id)=(c.organization_id,c.store_id,c.id)
+WHERE c.organization_id= @organization_id AND c.store_id= @store_id AND c.id IN (SELECT id FROM used)
+ORDER BY lower(c.name),c.id LIMIT 200;

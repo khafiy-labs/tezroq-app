@@ -564,3 +564,27 @@ for (const [industry, uz, ru] of [
 		});
 	}
 }
+
+test("edit and add categories on the first step without leaving onboarding", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await serve(page, draft("store"));
+	await page.goto(origin);
+	await at(page, "store");
+	await button(page, "Ko‘ylaklar: tahrirlash").click();
+	const dialog = page.getByRole("dialog");
+	await dialog.getByLabel("Kategoriya nomi").fill("Maxsus");
+	await button(page, "Saqlash").click();
+	await expect(dialog).toHaveCount(0);
+	await expect(button(page, "Maxsus: tahrirlash")).toBeVisible();
+	await button(page, "Yangi kategoriya").click();
+	await dialog.getByLabel("Kategoriya nomi").fill("Yangi toifa");
+	await button(page, "Kategoriya yaratish").click();
+	await expect(button(page, "Yangi toifa: o‘chirish")).toBeVisible();
+	await button(page, "Yangi toifa: o‘chirish").click();
+	await dialog.getByRole("button", { name: "O‘chirish", exact: true }).click();
+	await expect(button(page, "Yangi toifa: tahrirlash")).toHaveCount(0);
+	await at(page, "store");
+	expect(await overflow(page)).toBe(0);
+});

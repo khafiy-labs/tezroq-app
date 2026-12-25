@@ -33,29 +33,53 @@ type ShowcaseCategory struct {
 }
 
 // showcaseCategories lists the categories with published products and their parents.
-func (a Writer) showcaseCategories(ctx context.Context) (Page, error) {
-	rows, err := a.tx.Query(ctx, `WITH RECURSIVE used AS (
- SELECT c.id,c.parent_id FROM tezroq.categories c WHERE c.organization_id=$1 AND c.store_id=$2
- AND EXISTS (SELECT 1 FROM tezroq.products p WHERE (p.organization_id,p.store_id,p.category_id)=(c.organization_id,c.store_id,c.id) AND p.status='published')
- UNION
- SELECT c.id,c.parent_id FROM tezroq.categories c JOIN used u ON c.id=u.parent_id WHERE c.organization_id=$1 AND c.store_id=$2
- )
- SELECT id::text,name,parent_id::text,coalesce(media_id::text,'') FROM tezroq.categories
- WHERE organization_id=$1 AND store_id=$2 AND id IN (SELECT id FROM used)
- ORDER BY lower(name),id LIMIT 200`, a.org, a.shop)
+func (a Writer) showcaseCategories(ctx context.Context, locale string) (Page, error) {
+	rows, err := dbsql.New(a.tx).ListShowcaseCategories(ctx, dbsql.ListShowcaseCategoriesParams{
+		OrganizationID: a.org, StoreID: a.shop, Locale: locale,
+	})
 	if err != nil {
 		return Page{}, err
 	}
-	defer rows.Close()
 	page := Page{Items: []any{}}
-	for rows.Next() {
-		var c ShowcaseCategory
-		if err := rows.Scan(&c.ID, &c.Name, &c.Parent, &c.media); err != nil {
-			return Page{}, err
+	for _, row := range rows {
+		var parent *string
+		if row.ParentID != "" {
+			parent = &row.ParentID
 		}
-		page.Items = append(page.Items, c)
+		page.Items = append(page.Items, ShowcaseCategory{ID: row.ID, Name: row.Name, Parent: parent, media: row.Media})
 	}
-	return page, rows.Err()
+	return page, nil
+}
+
+// Localized seller names are display-only; the saved name remains unchanged
+// for versioned edits and all previous clients.
+func (a Writer) localizeCategories(ctx context.Context, out any, locale string) (any, error) {
+	if locale != "ru" && locale != "uz-Latn" {
+		return out, nil
+	}
+	rows, err := dbsql.New(a.tx).ListLocalizedStarterNames(ctx, dbsql.ListLocalizedStarterNamesParams{
+		OrganizationID: a.org, StoreID: a.shop, Locale: locale,
+	})
+	if err != nil {
+		return nil, err
+	}
+	names := map[string]string{}
+	for _, row := range rows {
+		names[row.ID] = row.DisplayName
+	}
+	page, _ := out.(result)
+	items, ok := page["items"].([]result)
+	if !ok {
+		items = []result{page}
+	}
+	for _, item := range items {
+		if id, ok := item["id"].(string); ok {
+			if name, ok := names[id]; ok {
+				item["display_name"] = name
+			}
+		}
+	}
+	return out, nil
 }
 
 func (a Writer) showcase(ctx context.Context, page Page) (Page, error) {

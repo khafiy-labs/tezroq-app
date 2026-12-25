@@ -152,7 +152,7 @@ function ProductView({
 }) {
 	const t = russian ? ru : uz;
 	const own = texts[russian ? "ru" : "uz"];
-	const categories = useCategories(store);
+	const categories = useCategories(store, true, russian ? "ru" : "uz-Latn");
 	const stock = useStock(store, product.id);
 	const canSeeImages = !!store.permissions?.includes("media.write");
 	const [queue] = useState(() => {

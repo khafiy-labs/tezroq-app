@@ -329,22 +329,39 @@ func TestStarterCategories(t *testing.T) {
 	t.Run("buyers see only categories with products", func(t *testing.T) {
 		shop := w.id("SELECT id FROM tezroq.stores WHERE name='Parallel'")
 		path := "/api/v1/shop/" + w.id("SELECT slug FROM tezroq.stores WHERE id=$1", shop) + "/categories"
-		shown := func() (names []string) {
+		shown := func(locale string) (names []string) {
 			t.Helper()
-			items, _ := w.expect(200, "", "GET", path, "parallel", "")["items"].([]any)
+			items, _ := w.expect(200, "", "GET", path+locale, "parallel", "")["items"].([]any)
 			for _, item := range items {
 				names = append(names, item.(map[string]any)["name"].(string))
 			}
 			return names
 		}
 		w.product(shop, w.starter(shop, "clothing.trousers"), "draft")
-		if got := shown(); len(got) != 0 {
+		if got := shown(""); len(got) != 0 {
 			t.Fatalf("empty categories: %q", got)
 		}
 		w.product(shop, w.starter(shop, "clothing.dresses"), "published")
-		if got := shown(); !slices.Equal(got, []string{"Ko‘ylaklar"}) {
+		if got := shown(""); !slices.Equal(got, []string{"Ko‘ylaklar"}) {
 			t.Fatalf("got %q", got)
 		}
+		if got := shown("?locale=ru"); !slices.Equal(got, []string{"Платья"}) {
+			t.Fatalf("Russian display: %q", got)
+		}
+		dress := w.starter(shop, "clothing.dresses")
+		sellerPath := "/api/v1/stores/" + shop + "/categories"
+		entry := w.expect(200, "", "GET", sellerPath+"/"+dress+"?locale=ru", "parallel", "")
+		if entry["name"] != "Ko‘ylaklar" || entry["display_name"] != "Платья" {
+			t.Fatal(entry)
+		}
+		if code, _ := w.call("GET", sellerPath+"?locale=ru", "florist", ""); code != 404 {
+			t.Fatalf("foreign got %d", code)
+		}
+		w.expect(200, "", "PATCH", sellerPath+"/"+dress, "parallel", `{"name":"Atlas maxsus"}`, "If-Match", entry["version"].(string))
+		if got := shown("?locale=ru"); !slices.Equal(got, []string{"Atlas maxsus"}) {
+			t.Fatalf("manual label lost: %q", got)
+		}
+
 	})
 }
 

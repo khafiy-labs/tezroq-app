@@ -682,7 +682,7 @@ export function ProductForm({
 	const stepSaved = useContext(StepSaved);
 	const [addCategory, setAddCategory] = useState(false);
 	const categoryCreated = useRef(false);
-	const categories = useCategories(store, canWrite);
+	const categories = useCategories(store, canWrite, russian ? "ru" : "uz-Latn");
 	const warehouses = useWarehouses(store, canWrite && canStock);
 	const onHand = useStock(store, product?.id);
 	const policy = useSalesPolicy(store, canWrite);
