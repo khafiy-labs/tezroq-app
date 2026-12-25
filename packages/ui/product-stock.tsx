@@ -74,12 +74,14 @@ export function StockCard({
 	name,
 	unit,
 	ru,
+	opening = false,
 }: {
 	stock: ReturnType<typeof useStock>;
 	/** The warehouse page searches for it. */
 	name: string;
 	unit: string;
 	ru: boolean;
+	opening?: boolean;
 }) {
 	if (!stock.enabled) return null;
 	const title = ru ? "Остаток" : "Qoldiq";
@@ -122,7 +124,14 @@ export function StockCard({
 					)}
 				</div>
 			)}
-			{open && !stock.failed && (
+			{open && !stock.failed && opening && (
+				<p className="m-0 w-full type-small text-muted">
+					{ru
+						? "Управление складом откроется после запуска магазина. Если остаток ещё не записан, укажите начальное количество в форме товара."
+						: "Ombor boshqaruvi do‘kon ishga tushgach ochiladi. Qoldiq hali yozilmagan bo‘lsa, boshlang‘ich miqdorni mahsulot formasida kiriting."}
+				</p>
+			)}
+			{open && !stock.failed && !opening && (
 				<Link
 					to="/inventory"
 					search={{ warehouse: open.warehouse.id, q: name } as never}

@@ -130,8 +130,8 @@ export const purchases: Choice<Purchase>[] = [
 			"Заказывает сам или сначала задаёт вопрос",
 		],
 		hint: [
-			"Mijoz o‘zi buyurtma beradi yoki savol yozadi",
-			"Клиент заказывает сам или задаёт вопрос",
+			"Buyurtma ham, savol-javob ham ochiq",
+			"Доступны заказы и переписка",
 		],
 	},
 ];

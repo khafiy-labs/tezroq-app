@@ -399,13 +399,18 @@ export function DraftArea({
 }) {
 	const [asked, setAsked] = useState<(leave: boolean) => void>();
 	const [leaving, setLeaving] = useState(false);
+	const [exitAsked, setExitAsked] = useState(false);
 	const [leaveFailed, setLeaveFailed] = useState(false);
 	const online = useOnline();
 	const stuck = stepKeys.some(
 		(key) => !["saved", "saving"].includes(draft.status(key, online)),
 	);
 	const mayGo = useCallback(async () => {
-		if (await draft.flushAll()) return true;
+		if (
+			(await draft.flushAll()) &&
+			stepKeys.every((key) => draft.status(key, true) === "saved")
+		)
+			return true;
 		return new Promise<boolean>((resolve) => {
 			setAsked(() => (leave: boolean) => {
 				setAsked(undefined);
@@ -440,25 +445,16 @@ export function DraftArea({
 	}, [draft]);
 	return (
 		<Current value={draft}>
-			<div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-2 md:sticky md:top-0 md:z-20 md:-mt-5 md:-mx-5 md:mb-4 md:border-b md:border-divider md:bg-panel md:px-5 md:py-2">
+			<div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-2 md:mb-4 md:border-b md:border-divider md:pb-3">
 				<DraftState draft={draft} ru={ru} />
 				<Button
 					variant="ghost"
 					size="sm"
 					className="shrink-0"
 					disabled={leaving}
-					onClick={async () => {
-						setLeaveFailed(false);
-						if (!(await mayLeave())) return;
-						setLeaving(true);
-						try {
-							setLeaveFailed(!(await signOut(false)));
-						} finally {
-							setLeaving(false);
-						}
-					}}
+					onClick={() => setExitAsked(true)}
 				>
-					{ru ? "Позже" : "Keyinroq"}
+					{ru ? "Сохранить и выйти" : "Saqlab chiqish"}
 				</Button>
 			</div>
 			{leaveFailed && (
@@ -469,6 +465,31 @@ export function DraftArea({
 				</p>
 			)}
 			{children}
+			{exitAsked && (
+				<ConfirmDialog
+					title={ru ? "Продолжить позже?" : "Keyinroq davom etasizmi?"}
+					text={
+						ru
+							? "Мы сохраним черновик и выйдем из аккаунта. После входа вы продолжите настройку. Магазин останется закрытым."
+							: "Qoralamangiz saqlanadi va hisobdan chiqasiz. Qayta kirganda sozlashni davom ettirasiz. Do‘kon yopiq qoladi."
+					}
+					cancel={ru ? "Остаться" : "Qolish"}
+					confirm={ru ? "Сохранить и выйти" : "Saqlab chiqish"}
+					busy={leaving}
+					onCancel={() => setExitAsked(false)}
+					onConfirm={async () => {
+						setExitAsked(false);
+						setLeaveFailed(false);
+						if (!(await mayLeave())) return;
+						setLeaving(true);
+						try {
+							setLeaveFailed(!(await signOut(false)));
+						} finally {
+							setLeaving(false);
+						}
+					}}
+				/>
+			)}
 			{asked && (
 				<ConfirmDialog
 					title={ru ? "Выйти без сохранения?" : "Saqlamasdan chiqasizmi?"}

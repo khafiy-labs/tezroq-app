@@ -22,7 +22,6 @@ import {
 	purchases,
 	questionOf,
 	recommended,
-	summaries,
 	usual,
 } from "./answers";
 import { useDraft } from "./draft";
@@ -581,11 +580,6 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 							ru={ru}
 							onChange={(value) => set({ purchase: value })}
 						/>
-						{purchase && (
-							<output className="rounded-sm bg-panel-sunken p-3 type-small text-ink">
-								{summaries[purchase][i]}
-							</output>
-						)}
 						<details
 							className="group grid gap-3"
 							open={others.some((key) => answers[key] !== undefined)}

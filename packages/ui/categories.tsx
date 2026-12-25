@@ -657,7 +657,10 @@ export function Categories({
 					{tree(items).map(({ category, depth }) => (
 						<li
 							key={category.id}
-							className="flex items-center gap-3 py-2 pe-2"
+							className={cn(
+								"flex items-center gap-3 py-2 pe-2",
+								compact && "flex-wrap",
+							)}
 							// Deep levels keep room for the name on a phone.
 							style={{
 								paddingInlineStart: `${0.75 + Math.min(depth, 4) * 1.25}rem`,
@@ -668,10 +671,17 @@ export function Categories({
 								{category.display_name ?? category.name}
 							</span>
 							{canWrite && (
-								<span className="flex shrink-0">
+								<span
+									className={cn(
+										"flex shrink-0",
+										compact && "w-full flex-wrap justify-end gap-1",
+									)}
+								>
 									<Button
 										variant="ghost"
-										className={icon}
+										className={
+											compact ? "min-h-(--size-tap) px-2 type-small" : icon
+										}
 										aria-label={t.addInside(
 											category.display_name ?? category.name,
 										)}
@@ -680,20 +690,27 @@ export function Categories({
 										}
 									>
 										<Plus aria-hidden="true" size={18} />
+										{compact && t.add}
 									</Button>
 									<Button
 										variant="ghost"
-										className={icon}
+										className={
+											compact ? "min-h-(--size-tap) px-2 type-small" : icon
+										}
 										aria-label={t.editOne(
 											category.display_name ?? category.name,
 										)}
 										onClick={() => setOpen({ action: "edit", id: category.id })}
 									>
 										<Pencil aria-hidden="true" size={17} />
+										{compact && (russian ? "Изменить" : "Tahrirlash")}
 									</Button>
 									<Button
 										variant="ghost"
-										className={cn(icon, "text-danger")}
+										className={cn(
+											compact ? "min-h-(--size-tap) px-2 type-small" : icon,
+											"text-danger",
+										)}
 										aria-label={t.removeOne(
 											category.display_name ?? category.name,
 										)}
@@ -702,6 +719,7 @@ export function Categories({
 										}
 									>
 										<Trash2 aria-hidden="true" size={17} />
+										{compact && t.remove}
 									</Button>
 								</span>
 							)}
