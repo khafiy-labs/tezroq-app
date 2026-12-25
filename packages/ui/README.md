@@ -17,6 +17,8 @@ Shared React components for the admin and the storefront. Styling comes only fro
 | `@tezroq/ui/telegram` | Mini App layer: `startTelegram` (ready, expand, theme, safe area → `--tg-safe-*`), `useBackButton`, `useMainButton`, `useSettingsButton`, `useClosingConfirmation`, `haptic`, `isTelegram`. No-ops outside Telegram. |
 | `@tezroq/ui/format` | `formatMoney` (tiyin strings), `formatQuantity`, `parseMoney`, `parseQuantity`, `groupMoney` (typed text), `formatSize` |
 
+Take each Uzbek and Russian term from docs/glossary.md. `tests/glossary.spec.ts` checks the texts.
+
 Rules: components take translated text as props; money is always `{ amount_minor: string, currency: "UZS" }` and is never converted to a JavaScript number; a status is always shown with its word, not colour alone.
 
 The storefront opens only in Telegram. A browser shows a page that sends the buyer to Telegram, and the app requests no store data. The admin works in a browser.
