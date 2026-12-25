@@ -16,7 +16,3 @@ VALUES (@organization_id,@store_id,@version,@terms,@actor_id) ON CONFLICT DO NOT
 UPDATE tezroq.sales_policies p SET activated_at=clock_timestamp()
 WHERE p.organization_id= @organization_id AND p.store_id= @store_id AND p.version= @version AND p.activated_at IS NULL
  AND NOT EXISTS (SELECT 1 FROM tezroq.sales_policies n WHERE n.organization_id= @organization_id AND n.store_id= @store_id AND n.version> @version);
-
--- name: SetDeliveryRate :execrows
-UPDATE tezroq.stores SET delivery_rates= @rates::jsonb
-WHERE organization_id= @organization_id AND id= @store_id;

@@ -242,7 +242,7 @@ test("upload a logo and describe the store", async ({ page }) => {
 	await page.getByRole("button", { name: "O‘chirish" }).click();
 	await expect(logo).toHaveCount(0);
 	await expect(save).toBeEnabled();
-	await page.getByRole("button", { name: "Bekor qilish" }).click();
+	await page.getByRole("button", { name: "Yopish" }).click();
 	await expect(logo).toHaveCount(1);
 });
 
@@ -283,7 +283,7 @@ for (const width of [360, 1440])
 		// Unsaved changes of the open store come first.
 		await name.fill("Atlas 2");
 		await expect(second).toBeDisabled();
-		await page.getByRole("button", { name: "Bekor qilish" }).click();
+		await page.getByRole("button", { name: "Yopish" }).click();
 		await second.click();
 		await expect(name).toHaveValue("Ikkinchi");
 		const header = page.locator("header #active-store");

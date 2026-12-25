@@ -121,3 +121,7 @@ SELECT EXISTS (SELECT 1 FROM tezroq.products p
  JOIN tezroq.warehouses w ON (w.organization_id,w.store_id,w.id)=(b.organization_id,b.store_id,b.warehouse_id) AND w.is_default
  WHERE p.organization_id= @organization_id AND p.store_id= @store_id AND p.status='published' AND v.active AND v.price_minor>0
  AND b.on_hand>b.reserved AND (p.unit<>'dona' OR b.on_hand-b.reserved>=1)) AS available;
+
+-- name: SetDeliveryRate :execrows
+UPDATE tezroq.stores SET delivery_rates= @rates::jsonb
+WHERE organization_id= @organization_id AND id= @store_id;

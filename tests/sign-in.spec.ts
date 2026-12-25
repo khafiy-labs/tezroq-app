@@ -601,10 +601,10 @@ test("an owner invites a seller and revokes the invitation", async ({
 		role: "seller",
 		branch_ids: ["b1"],
 	});
-	await page.getByRole("button", { name: "Bekor qilish" }).click();
-	await expect(page.getByRole("button", { name: "Bekor qilish" })).toHaveCount(
-		0,
-	);
+	await page.getByRole("button", { name: "Taklifni qaytarib olish" }).click();
+	await expect(
+		page.getByRole("button", { name: "Taklifni qaytarib olish" }),
+	).toHaveCount(0);
 	expect(calls).toContain("DELETE staff/invitations/i1");
 });
 

@@ -112,7 +112,7 @@ func (e editor) setDeliveryRate(ctx context.Context, c rateChange) (any, error) 
 		return nil, api.NewProblem(e.r, "policy", 409, "ADVANCED_DELIVERY_RATE")
 	}
 	raw, _ := json.Marshal(map[string]int64{"Flat": amount})
-	if n, err := q.SetDeliveryRate(ctx, dbsql.SetDeliveryRateParams{OrganizationID: e.org, StoreID: e.shop, Rates: raw}); err != nil {
+	if n, err := store.SaveDeliveryConfiguration(ctx, e.tx, e.org, e.shop, raw); err != nil {
 		return nil, err
 	} else if n != 1 {
 		return nil, api.NewProblem(e.r, "policy", 404, "")

@@ -1019,7 +1019,7 @@ test("a large photo is cut to the shape of a card before the upload", async ({
 		const dialog = page.getByRole("dialog", { name: "Rasmni qirqing" });
 		if (photo === photos[0]) {
 			// A cancelled image never leaves the browser.
-			await dialog.getByRole("button", { name: "Bekor qilish" }).click();
+			await dialog.getByRole("button", { name: "Yopish" }).click();
 			await expect(dialog).toHaveCount(0);
 			await expect(item(page, photo.name)).toHaveCount(0);
 			await files(page).setInputFiles({ ...photo, buffer });

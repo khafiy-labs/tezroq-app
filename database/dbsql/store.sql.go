@@ -565,6 +565,25 @@ func (q *Queries) Now(ctx context.Context) (time.Time, error) {
 	return now, err
 }
 
+const SetDeliveryRate = `-- name: SetDeliveryRate :execrows
+UPDATE tezroq.stores SET delivery_rates= $1::jsonb
+WHERE organization_id= $2 AND id= $3
+`
+
+type SetDeliveryRateParams struct {
+	Rates          json.RawMessage `json:"rates"`
+	OrganizationID string          `json:"organization_id"`
+	StoreID        string          `json:"store_id"`
+}
+
+func (q *Queries) SetDeliveryRate(ctx context.Context, arg SetDeliveryRateParams) (int64, error) {
+	result, err := q.db.Exec(ctx, SetDeliveryRate, arg.Rates, arg.OrganizationID, arg.StoreID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const SetShopSlug = `-- name: SetShopSlug :exec
 SELECT set_config('app.shop_slug',$1::text,true)
 `

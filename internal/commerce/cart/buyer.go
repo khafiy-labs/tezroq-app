@@ -29,6 +29,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/organization"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/plan"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
@@ -374,20 +375,14 @@ func shopInfo(r *http.Request, t pgx.Tx, h store.Handler, slug string) (result, 
 		return nil, shop, err
 	}
 	if err == nil {
-		var answers struct {
-			Industry    string `json:"industry"`
-			Preparation string `json:"preparation"`
-			Date        *bool  `json:"date"`
-		}
+		var answers organization.Answers
 		if json.Unmarshal(setup.Answers, &answers) == nil {
-			switch answers.Industry {
-			case "clothing", "confectionery", "cosmetics", "flowers", "furniture", "other":
-				out["industry"] = answers.Industry
+			category, date := answers.BuyerPresentation()
+			if category != "" {
+				out["industry"] = category
 			}
-			if answers.Date != nil {
-				out["ask_date"] = *answers.Date
-			} else if answers.Preparation == "ready" && (answers.Industry == "clothing" || answers.Industry == "cosmetics") {
-				out["ask_date"] = false
+			if date != nil {
+				out["ask_date"] = *date
 			}
 		}
 	}

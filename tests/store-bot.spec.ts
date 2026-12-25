@@ -320,13 +320,13 @@ test("the limits count characters and stop the save", async ({ page }) => {
 		// The long text stays for the employee to shorten.
 		await expect(input).toHaveValue("я".repeat(limit + 1));
 		await expect(save).toBeDisabled();
-		await button(page, "Bekor qilish").click();
+		await button(page, "Yopish").click();
 	}
 	for (const input of [name, menu]) {
 		await input.fill("  ");
 		await expect(page.getByText("Maydonni to‘ldiring")).toBeVisible();
 		await expect(save).toBeDisabled();
-		await button(page, "Bekor qilish").click();
+		await button(page, "Yopish").click();
 	}
 	expect(bodies).toEqual([]);
 });

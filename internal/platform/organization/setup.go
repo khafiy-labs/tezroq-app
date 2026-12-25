@@ -56,6 +56,24 @@ func (a Answers) Missing() []string {
 	return a.fields(func(_, value string) bool { return value == "" })
 }
 
+// BuyerPresentation derives only the allowlisted, non-private presentation
+// fields from setup choices. Ready-stock defaults live with the business
+// setup configuration; core checkout does not branch on industry.
+var readyAskDate = map[string]bool{"clothing": false, "cosmetics": false}
+
+func (a Answers) BuyerPresentation() (string, *bool) {
+	if !slices.Contains(choices["industry"], a.Industry) {
+		return "", a.Date
+	}
+	if a.Date != nil || a.Preparation != "ready" {
+		return a.Industry, a.Date
+	}
+	if value, ok := readyAskDate[a.Industry]; ok {
+		return a.Industry, &value
+	}
+	return a.Industry, nil
+}
+
 // closed is the first settings version of a new store. The owner opens the
 // store with the switch in the store design.
 const closed = `{"template":{},"store":{},"category":{},"product":{},"variant":{},"storefront":{"color":"#b83a14","logo":"","open":false,"require_name":true,"require_phone":true,"product_link":""}}`
