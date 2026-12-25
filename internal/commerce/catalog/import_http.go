@@ -18,6 +18,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/plan"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
 
@@ -35,12 +36,15 @@ type importPreview struct {
 	Issues  []importIssue `json:"issues"`
 	Current []importState `json:"current"`
 	Token   string        `json:"token,omitempty"`
+	// Plan is the first limit that refuses this import now.
+	Plan *plan.Refusal `json:"plan,omitempty"`
 }
 
 func importRoute(router chi.Router, h store.Handler) {
-	limiter := api.NewLimiter(2)
+	// An update of prices and stock does not wait for the imports of new products.
+	creates, updates := api.NewLimiter(2), api.NewLimiter(2)
 	for _, action := range []string{"preview", "commit"} {
-		router.Post("/api/v1/stores/{store_id}/catalog-import/"+action, limiter.Wrap("catalog", "RATE_LIMITED", func(w http.ResponseWriter, r *http.Request) {
+		serve := func(w http.ResponseWriter, r *http.Request) {
 			// Do not hold a database connection while a slow client uploads.
 			if r.Header.Get("Origin") != h.Origin || h.Origin == "" {
 				(&api.Error{Status: 403, Code: "INVALID_ORIGIN"}).WriteError(w)
@@ -63,11 +67,11 @@ func importRoute(router chi.Router, h store.Handler) {
 				if err := store.Scope(ctx, tx, user, s.OrganizationID, s.StoreID); err != nil {
 					return nil, failure(r, nil, err)
 				}
-				a := Writer{tx, s.OrganizationID, s.StoreID, user}
-				member, err := access.Load(ctx, tx, a.org, a.shop, user)
+				member, err := access.Load(ctx, tx, s.OrganizationID, s.StoreID, user)
 				if err != nil {
 					return nil, failure(r, nil, err)
 				}
+				a := Writer{tx, s.OrganizationID, s.StoreID, user, member}
 				if !member.Allows(access.CatalogWrite) {
 					return nil, failure(r, nil, forbidden)
 				}
@@ -78,6 +82,11 @@ func importRoute(router chi.Router, h store.Handler) {
 					return nil, importFailure(r, err)
 				}
 				if action == "preview" {
+					if mode == "create" && result.Token != "" {
+						if result.Plan, err = a.importLimit(ctx, result.Rows); err != nil {
+							return nil, importFailure(r, err)
+						}
+					}
 					return result, nil
 				}
 				if result.Token == "" || q.Get("token") != result.Token {
@@ -88,7 +97,14 @@ func importRoute(router chi.Router, h store.Handler) {
 				}
 				return map[string]any{"rows": len(result.Rows), "mode": mode}, nil
 			})
-		}))
+		}
+		router.Post("/api/v1/stores/{store_id}/catalog-import/"+action, func(w http.ResponseWriter, r *http.Request) {
+			limiter := creates
+			if r.URL.Query().Get("mode") == "update" {
+				limiter = updates
+			}
+			limiter.Wrap("catalog", "RATE_LIMITED", serve)(w, r)
+		})
 	}
 }
 
@@ -221,6 +237,12 @@ func (a Writer) applyImport(ctx context.Context, p importPreview, mode, category
 		}
 		return nil
 	}
+	// These locks come before the lock of the store in Create. Nothing else takes both.
+	for _, action := range []plan.Action{plan.ImportJob, plan.ImportRows} {
+		if err := a.permit(ctx, action, len(p.Rows), ""); err != nil {
+			return err
+		}
+	}
 	groups := map[string][]importRow{}
 	var keys []string
 	for _, row := range p.Rows {
@@ -252,5 +274,22 @@ func (a Writer) applyImport(ctx context.Context, p importPreview, mode, category
 			}
 		}
 	}
-	return nil
+	return plan.CountImport(ctx, a.tx, len(p.Rows))
+}
+
+// importLimit finds the first limit that refuses the new rows.
+func (a Writer) importLimit(ctx context.Context, rows []importRow) (*plan.Refusal, error) {
+	products := map[string]bool{}
+	for _, row := range rows {
+		products[row.Group] = true
+	}
+	for _, check := range []plan.Check{
+		{Action: plan.ImportJob, Units: int64(len(rows))}, {Action: plan.ImportRows, Units: int64(len(rows))},
+		{Action: plan.AddProduct, Units: int64(len(products))}, {Action: plan.AddSKU, Units: int64(len(rows))},
+	} {
+		if refused, err := plan.Preview(ctx, a.tx, a.org, a.shop, check); refused != nil || err != nil {
+			return refused, err
+		}
+	}
+	return nil, nil
 }

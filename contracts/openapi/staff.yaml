@@ -151,7 +151,7 @@ paths:
           content: {application/json: {schema: {$ref: '#/components/schemas/Member'}}}
         '403': {description: INVALID_ORIGIN or FORBIDDEN, $ref: '#/components/responses/Error'}
         '404': {description: MEMBER_NOT_FOUND, $ref: '#/components/responses/Error'}
-        '409': {description: 'LAST_OWNER, STORE_LIMIT (the member already owns another store) or STORE_NOT_SELECTED', $ref: '#/components/responses/Error'}
+        '409': {description: 'LAST_OWNER, STORE_LIMIT (the member already owns another store), LIMIT_REACHED (an unblocked member needs a place in the plan) or STORE_NOT_SELECTED', $ref: '#/components/responses/Error'}
         '422': {description: 'INVALID_STAFF with field role, branch_ids or blocked', $ref: '#/components/responses/Error'}
     delete:
       operationId: removeMember
@@ -181,4 +181,4 @@ paths:
         '200': {description: '{store: Settings, role}'}
         '401': {$ref: '#/components/responses/Error'}
         '404': {description: 'INVITATION_NOT_FOUND: unknown, used, revoked, expired or for another email', $ref: '#/components/responses/Error'}
-        '409': {description: 'ALREADY_MEMBER or STORE_LIMIT (an owner invitation for an account that already owns another store. The invitation stays open)', $ref: '#/components/responses/Error'}
+        '409': {description: 'ALREADY_MEMBER, STAFF_LIMIT (the store has no place for a member. The invitation stays open) or STORE_LIMIT (an owner invitation for an account that already owns another store. The invitation stays open)', $ref: '#/components/responses/Error'}

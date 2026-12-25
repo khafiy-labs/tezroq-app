@@ -17,7 +17,15 @@ paths:
           application/octet-stream:
             schema: {type: string, format: binary}
       responses:
-        '200': {description: Bounded preview with row issues and confirmation token only when valid; no writes}
+        '200':
+          description: Bounded preview with row issues and confirmation token only when valid; no writes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: {type: string}
+                  plan: {$ref: '#/components/schemas/PlanRefusal'}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/catalog-import/commit:
     parameters:
@@ -34,7 +42,7 @@ paths:
           application/octet-stream:
             schema: {type: string, format: binary}
       responses:
-        '200': {description: All rows committed atomically; created products remain drafts}
+        '200': {description: All rows committed atomically; created products remain drafts. Only created rows count in the plan}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/products:
     parameters:
@@ -305,7 +313,7 @@ components:
     session: {type: apiKey, in: cookie, name: __Host-session}
   responses:
     Error:
-      description: Authentication (401), permission (403), missing (404), conflict including PRICE_CHANGED with current quote, SKU_TAKEN with the SKU in fields and PRICE_REQUIRED for a published product without a price in a direct store (409), invalid input or product limit (422), busy storefront (429)
+      description: Authentication (401), permission, suspended store or a feature that the plan does not include (403), missing (404), conflict including LIMIT_REACHED for a full plan, PRICE_CHANGED with current quote, SKU_TAKEN with the SKU in fields and PRICE_REQUIRED for a published product without a price in a direct store (409), invalid input or product limit (422), busy storefront (429)
       content:
         application/json:
           schema:
@@ -325,7 +333,18 @@ components:
                       properties:
                         path: {type: string, description: Field name, example: sku}
                         value: {type: string, description: SKU that is already in use, example: SHIRT-M}
+              plan: {$ref: '#/components/schemas/PlanRefusal'}
   schemas:
+    PlanRefusal:
+      type: object
+      description: Only with FEATURE_NOT_ENTITLED and LIMIT_REACHED, and only for a seller
+      required: [metric, used, limit, reset_at, allowed_action]
+      properties:
+        metric: {type: string, examples: [products, skus, categories, product_images, import_rows, import_job_rows]}
+        used: {type: integer}
+        limit: {type: integer, description: 0 means that the plan does not include the feature}
+        reset_at: {type: [string, 'null'], format: date-time, description: Start of the next month in Asia/Tashkent for a monthly limit}
+        allowed_action: {type: string, examples: [archive_product, deactivate_variant, delete_category, delete_image, split_import, request_plan]}
     ShowcaseCategory:
       type: object
       properties:

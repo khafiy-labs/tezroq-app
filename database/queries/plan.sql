@@ -76,3 +76,6 @@ SELECT coalesce(tezroq.platform_plan_change(@store_id::uuid,@operation::text,@ch
 
 -- name: GetPlatformPlan :one
 SELECT tezroq.platform_store_plan(@store_id::uuid,sqlc.narg(at)::timestamptz)::jsonb AS plan;
+
+-- name: CountImportRows :exec
+SELECT tezroq.count_import_rows(gen_random_uuid(),@added::bigint);

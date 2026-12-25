@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/catalog"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/operator"
@@ -30,6 +32,9 @@ type planWorld struct {
 	t                  *testing.T
 	super, api, worker *pgxpool.Pool
 	router             chi.Router
+	media              *receiptBucket
+	mu                 sync.Mutex
+	invited            map[string]string
 }
 
 var planSessions = map[string][3]string{
@@ -45,11 +50,18 @@ func newPlanWorld(t *testing.T) *planWorld {
 		t.Fatal(err)
 	}
 	planFixture(t, super)
-	w := &planWorld{t: t, super: super, api: open(API), worker: open(Worker), router: chi.NewRouter()}
+	w := &planWorld{t: t, super: super, api: open(API), worker: open(Worker), router: chi.NewRouter(),
+		media: &receiptBucket{data: map[string][]byte{}}, invited: map[string]string{}}
 	w.router.Use(middleware.RequestID)
-	stores := store.Handler{DB: w.api, Origin: origin, Invite: func(string, string) error { return nil }}
+	stores := store.Handler{DB: w.api, Origin: origin, Media: w.media, Invite: func(to, token string) error {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.invited[to] = token
+		return nil
+	}}
 	stores.Register(w.router)
 	request.Register(w.router, stores)
+	catalog.Register(w.router, stores)
 	operator.Register(w.router, stores, "/admin/", &bot.Service{})
 	for name, s := range planSessions {
 		sum := sha256.Sum256([]byte(name))

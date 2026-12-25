@@ -26,3 +26,6 @@ FROM tezroq.products p JOIN tezroq.stores s ON (s.organization_id,s.id)=(p.organ
 LEFT JOIN tezroq.variants v ON (v.organization_id,v.store_id,v.product_id)=(p.organization_id,p.store_id,p.id) AND v.active
 WHERE p.organization_id= @organization_id AND p.store_id= @store_id AND p.id=ANY(@ids::uuid[])
 GROUP BY p.organization_id,p.store_id,p.id,s.currency,p.description,p.characteristics;
+
+-- name: IsVariantActive :one
+SELECT active FROM tezroq.variants WHERE organization_id= @organization_id AND store_id= @store_id AND id= @id;

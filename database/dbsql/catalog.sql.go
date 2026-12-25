@@ -29,6 +29,23 @@ func (q *Queries) GetSalesPath(ctx context.Context, arg GetSalesPathParams) (str
 	return path, err
 }
 
+const IsVariantActive = `-- name: IsVariantActive :one
+SELECT active FROM tezroq.variants WHERE organization_id= $1 AND store_id= $2 AND id= $3
+`
+
+type IsVariantActiveParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+	ID             string `json:"id"`
+}
+
+func (q *Queries) IsVariantActive(ctx context.Context, arg IsVariantActiveParams) (bool, error) {
+	row := q.db.QueryRow(ctx, IsVariantActive, arg.OrganizationID, arg.StoreID, arg.ID)
+	var active bool
+	err := row.Scan(&active)
+	return active, err
+}
+
 const LacksPrice = `-- name: LacksPrice :one
 SELECT EXISTS (
  SELECT 1 FROM tezroq.variants v JOIN tezroq.products p ON (p.organization_id,p.store_id,p.id)=(v.organization_id,v.store_id,v.product_id)

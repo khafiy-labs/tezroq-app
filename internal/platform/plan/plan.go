@@ -119,8 +119,10 @@ func (e *Refusal) WriteError(w http.ResponseWriter) { e.Problem().WriteError(w) 
 // and the member from the session, never from the request body.
 type Check struct {
 	Action Action
-	// Member is nil for a verified buyer.
+	// Member is nil for a verified buyer and for an invited person.
 	Member *access.Member
+	// Invited means that a valid invitation gives the permission.
+	Invited bool
 	// Unconfigured and Unavailable are the state of the store and of the service.
 	Unconfigured, Unavailable bool
 	// Units is the number of new places. Zero means one.
@@ -135,7 +137,7 @@ func (c Check) factors(r rule, known, frozen bool) Factors {
 		Platform:    !frozen,
 		Entitled:    true,
 		Configured:  !c.Unconfigured,
-		Permitted:   c.Member == nil && r.buyer || c.Member != nil && c.Member.Allows(r.permission),
+		Permitted:   c.Member == nil && (r.buyer || c.Invited && c.Action == AddStaff) || c.Member != nil && c.Member.Allows(r.permission),
 		Operational: !c.Unavailable,
 	}
 }
@@ -209,6 +211,30 @@ func capacity(ctx context.Context, tx pgx.Tx, r rule, c Check) error {
 		e.ResetAt = &now.ResetAt
 	}
 	return e
+}
+
+// Preview returns the refusal that Authorize gives now in the enforce mode. It
+// takes no lock and counts nothing, so only Authorize protects the action.
+func Preview(ctx context.Context, tx pgx.Tx, org, shop string, c Check) (*Refusal, error) {
+	r, known := rules[c.Action]
+	if !known {
+		return nil, ErrDenied
+	}
+	gate, err := dbsql.New(tx).GetPlanGate(ctx, dbsql.GetPlanGateParams{Metric: r.metric, OrganizationID: org, StoreID: shop})
+	if err != nil || gate.Mode != enforce {
+		return nil, err
+	}
+	err = capacity(ctx, tx, r, c)
+	var refused *Refusal
+	if errors.As(err, &refused) {
+		return refused, nil
+	}
+	return nil, err
+}
+
+// CountImport records the rows that an import created in this transaction.
+func CountImport(ctx context.Context, tx pgx.Tx, rows int) error {
+	return dbsql.New(tx).CountImportRows(ctx, int64(rows))
 }
 
 // Includes reports whether the plan has the action at all. It is for a screen.

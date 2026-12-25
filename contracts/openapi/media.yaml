@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Seller media
   version: 1.0.0
-  description: Active store, media.write and upload ownership required. POST requires LOGIN_ORIGIN. Reservations expire after 24 hours. Signed links expire after five minutes.
+  description: Active store, media.write and upload ownership required. POST requires LOGIN_ORIGIN. Reservations expire after 24 hours. A file that no product and no category uses any more expires after one hour. Signed links expire after five minutes.
 servers: [{url: /api/v1}]
 security: [{seller: []}]
 components:
@@ -25,10 +25,27 @@ components:
               url: {type: string, format: uri}
               preview_url: {type: string, format: uri}
     Error: &error
-      description: Session (401), permission or origin (403), store or ownership (404), state (409), invalid image (422), storage (503)
+      description: Session (401), permission, origin or a suspended store (403), store or ownership (404), state or LIMIT_REACHED for a full plan (409), invalid image (422), storage (503)
       content:
         application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: {type: object, required: [code], properties: {code: {type: string}}}
+              plan: {$ref: '#/components/schemas/PlanRefusal'}
           example: {error: {code: FORBIDDEN}}
+  schemas:
+    PlanRefusal:
+      type: object
+      description: Only with FEATURE_NOT_ENTITLED and LIMIT_REACHED, and only for a seller
+      required: [metric, used, limit, reset_at, allowed_action]
+      properties:
+        metric: {type: string, examples: [storage_bytes]}
+        used: {type: integer}
+        limit: {type: integer, description: 0 means that the plan does not include the feature}
+        reset_at: {type: [string, 'null'], format: date-time, description: Start of the next month in Asia/Tashkent for a monthly limit}
+        allowed_action: {type: string, examples: [delete_image, request_plan]}
 paths:
   /stores/{store_id}/media/uploads:
     post:

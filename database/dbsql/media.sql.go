@@ -119,7 +119,7 @@ func (q *Queries) KeepUpload(ctx context.Context, arg KeepUploadParams) (int64, 
 }
 
 const LeaseUpload = `-- name: LeaseUpload :one
-UPDATE tezroq.media SET uploading_until=clock_timestamp()+interval '2 minutes' WHERE id= $1
+UPDATE tezroq.media SET uploading_until=clock_timestamp()+interval '2 minutes',bytes=NULL WHERE id= $1
 RETURNING uploading_until::timestamptz AS lease
 `
 
@@ -148,7 +148,7 @@ func (q *Queries) LockUpload(ctx context.Context, id string) (LockUploadRow, err
 }
 
 const ReleaseUpload = `-- name: ReleaseUpload :exec
-UPDATE tezroq.media SET uploading_until=NULL WHERE id= $1 AND uploading_until= $2::timestamptz
+UPDATE tezroq.media SET uploading_until=NULL,bytes=NULL WHERE id= $1 AND uploading_until= $2::timestamptz
 `
 
 type ReleaseUploadParams struct {
@@ -162,8 +162,8 @@ func (q *Queries) ReleaseUpload(ctx context.Context, arg ReleaseUploadParams) er
 }
 
 const ReserveLeasedUpload = `-- name: ReserveLeasedUpload :one
-INSERT INTO tezroq.media(organization_id,store_id,owner_id,expires_at,uploading_until)
-VALUES ($1,$2,$3,clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 minutes')
+INSERT INTO tezroq.media(organization_id,store_id,owner_id,purpose,bytes,expires_at,uploading_until)
+VALUES ($1,$2,$3,'receipt',$4::bigint,clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 minutes')
 RETURNING id::text,uploading_until::timestamptz AS lease
 `
 
@@ -171,6 +171,7 @@ type ReserveLeasedUploadParams struct {
 	OrganizationID string `json:"organization_id"`
 	StoreID        string `json:"store_id"`
 	OwnerID        string `json:"owner_id"`
+	Bytes          int64  `json:"bytes"`
 }
 
 type ReserveLeasedUploadRow struct {
@@ -179,7 +180,12 @@ type ReserveLeasedUploadRow struct {
 }
 
 func (q *Queries) ReserveLeasedUpload(ctx context.Context, arg ReserveLeasedUploadParams) (ReserveLeasedUploadRow, error) {
-	row := q.db.QueryRow(ctx, ReserveLeasedUpload, arg.OrganizationID, arg.StoreID, arg.OwnerID)
+	row := q.db.QueryRow(ctx, ReserveLeasedUpload,
+		arg.OrganizationID,
+		arg.StoreID,
+		arg.OwnerID,
+		arg.Bytes,
+	)
 	var i ReserveLeasedUploadRow
 	err := row.Scan(&i.ID, &i.Lease)
 	return i, err
@@ -200,6 +206,26 @@ func (q *Queries) ReserveUpload(ctx context.Context, arg ReserveUploadParams) (s
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const ReserveUploadBytes = `-- name: ReserveUploadBytes :execrows
+UPDATE tezroq.media SET bytes= $1::bigint
+WHERE id= $2 AND uploading_until= $3::timestamptz AND uploading_until>clock_timestamp() AND expires_at>clock_timestamp()
+`
+
+type ReserveUploadBytesParams struct {
+	Bytes int64     `json:"bytes"`
+	ID    string    `json:"id"`
+	Lease time.Time `json:"lease"`
+}
+
+// The size of the checked file takes its place before the file is stored.
+func (q *Queries) ReserveUploadBytes(ctx context.Context, arg ReserveUploadBytesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, ReserveUploadBytes, arg.Bytes, arg.ID, arg.Lease)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const TakeExpiredMedia = `-- name: TakeExpiredMedia :one

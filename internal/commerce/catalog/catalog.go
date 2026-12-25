@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/plan"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
@@ -21,6 +22,7 @@ type Writer struct {
 	tx        pgx.Tx
 	org, shop string
 	actor     string
+	member    access.Member
 }
 
 func Open(ctx context.Context, tx pgx.Tx, actor, org, shop string) (Writer, error) {
@@ -34,7 +36,15 @@ func Open(ctx context.Context, tx pgx.Tx, actor, org, shop string) (Writer, erro
 	if !m.Allows(access.CatalogWrite) {
 		return Writer{}, errors.New("catalog.write required")
 	}
-	return Writer{tx, org, shop, actor}, tenant.Actor(ctx, tx, actor)
+	return Writer{tx, org, shop, actor, m}, tenant.Actor(ctx, tx, actor)
+}
+
+// permit asks the plan for new places before the records exist.
+func (w Writer) permit(ctx context.Context, action plan.Action, units int, product string) error {
+	if units == 0 {
+		return nil
+	}
+	return plan.Authorize(ctx, w.tx, w.org, w.shop, plan.Check{Action: action, Member: &w.member, Units: int64(units), Source: product})
 }
 
 type Variant struct {
@@ -110,6 +120,9 @@ func cleanCharacteristics(list []Characteristic) ([]Characteristic, error) {
 }
 
 func (w Writer) Category(ctx context.Context, name string, parent *string) (string, error) {
+	if err := w.permit(ctx, plan.AddCategory, 1, ""); err != nil {
+		return "", err
+	}
 	var id string
 	err := w.tx.QueryRow(ctx, `INSERT INTO tezroq.categories(organization_id,store_id,name,parent_id)
  VALUES($1,$2,$3,$4) RETURNING id`, w.org, w.shop, name, parent).Scan(&id)
@@ -130,6 +143,15 @@ func (w Writer) Create(ctx context.Context, p Product) (string, error) {
 	}
 	if err := store.ConsumeProduct(ctx, w.tx, w.org, w.shop); err != nil {
 		return "", err
+	}
+	// The locks of the plan follow the lock of the store, in the order of the metrics.
+	for _, places := range []struct {
+		action plan.Action
+		units  int
+	}{{plan.AddImage, len(p.Images)}, {plan.AddProduct, 1}, {plan.AddSKU, len(p.Variants)}} {
+		if err := w.permit(ctx, places.action, places.units, ""); err != nil {
+			return "", err
+		}
 	}
 	var id string
 	err = w.tx.QueryRow(ctx, `INSERT INTO tezroq.products(organization_id,store_id,category_id,name,unit,description,characteristics)

@@ -59,6 +59,20 @@ A new store gets the Free plan in the signup transaction. An older store needs t
 
 A second run adds nothing. The plan limits stay off until `tezroq.plan_rollout` has a row for the metric.
 
+### Plan usage
+
+The transaction that takes a place checks the limit and holds a lock for the store and the metric.
+
+- An archived product gives its place back, and its variants give theirs. A draft takes a place.
+- A simple product has one variant. An inactive variant takes no place.
+- An open invitation takes a place until it expires. An unblocked member needs a place again.
+- An upload takes its measured size before the file goes to the storage. A failed upload gives it back.
+- A file that no product and no category uses expires after one hour. Then the media cleanup deletes it.
+- A receipt of a buyer takes no place. A file from before migration 107 has no size and takes no place.
+- An import counts the rows that it created. A preview, a refused file and an update of prices count nothing.
+
+The limits `stores.product_limit` and `stores.monthly_product_limit` still work and still count each created product.
+
 ### Plan requests
 
 The owner of a store sends a request for contact with the routes of `contracts/openapi/plan.yaml`.

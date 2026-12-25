@@ -53,6 +53,15 @@ func (q *Queries) ChangeStorePlan(ctx context.Context, arg ChangeStorePlanParams
 	return outcome, err
 }
 
+const CountImportRows = `-- name: CountImportRows :exec
+SELECT tezroq.count_import_rows(gen_random_uuid(),$1::bigint)
+`
+
+func (q *Queries) CountImportRows(ctx context.Context, added int64) error {
+	_, err := q.db.Exec(ctx, CountImportRows, added)
+	return err
+}
+
 const CountPlanRequests = `-- name: CountPlanRequests :one
 SELECT count(*) FILTER (WHERE created_at>clock_timestamp()-interval '1 day') AS recent,
  count(*) FILTER (WHERE closed_at IS NULL) AS open FROM tezroq.plan_requests

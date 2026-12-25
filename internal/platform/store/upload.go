@@ -78,7 +78,7 @@ func (u *Upload) Reserve(ctx context.Context, tx pgx.Tx, org, storeID string) er
 	if err := tenant.Actor(ctx, tx, u.owner); err != nil {
 		return err
 	}
-	row, err := dbsql.New(tx).ReserveLeasedUpload(ctx, dbsql.ReserveLeasedUploadParams{OrganizationID: org, StoreID: storeID, OwnerID: u.owner})
+	row, err := dbsql.New(tx).ReserveLeasedUpload(ctx, dbsql.ReserveLeasedUploadParams{OrganizationID: org, StoreID: storeID, OwnerID: u.owner, Bytes: int64(len(u.data))})
 	u.ID, u.lease = row.ID, row.Lease
 	u.key = org + "/" + storeID + "/" + u.ID
 	return err

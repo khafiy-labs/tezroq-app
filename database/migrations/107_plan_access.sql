@@ -1,4 +1,52 @@
 -- +goose Up
+-- The size lets the plan count the files of the catalog. An older file has no
+-- size, so it does not count.
+ALTER TABLE tezroq.media ADD COLUMN bytes bigint, ADD COLUMN purpose text NOT NULL DEFAULT 'catalog';
+ALTER TABLE tezroq.media ADD CONSTRAINT media_bytes CHECK(bytes>0) NOT VALID;
+ALTER TABLE tezroq.media ADD CONSTRAINT media_purpose CHECK(purpose IN ('catalog','receipt')) NOT VALID;
+ALTER TABLE tezroq.media VALIDATE CONSTRAINT media_bytes;
+ALTER TABLE tezroq.media VALIDATE CONSTRAINT media_purpose;
+COMMENT ON COLUMN tezroq.media.bytes IS 'Size of the original file. The upload reserves it before the file is stored';
+COMMENT ON COLUMN tezroq.media.purpose IS 'A receipt of a buyer takes no place in the plan';
+GRANT UPDATE(bytes) ON tezroq.media TO tezroq_api;
+ALTER TABLE tezroq.media NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE tezroq.payment_attempts NO FORCE ROW LEVEL SECURITY;
+UPDATE tezroq.media m SET purpose='receipt' FROM tezroq.payment_attempts a
+WHERE (a.organization_id,a.store_id,a.receipt_id)=(m.organization_id,m.store_id,m.id);
+ALTER TABLE tezroq.payment_attempts FORCE ROW LEVEL SECURITY;
+ALTER TABLE tezroq.media FORCE ROW LEVEL SECURITY;
+CREATE POLICY plan_usage ON tezroq.media FOR SELECT TO tezroq_migrate USING(true);
+-- The cleanup keeps its own condition for a file with an expiry.
+CREATE POLICY unused ON tezroq.media FOR UPDATE TO tezroq_migrate USING(expires_at IS NULL) WITH CHECK(true);
+
+-- A file that no record uses expires in one hour, and the cleanup deletes it.
+-- The row lock comes first. Then the check sees each committed use of the file.
+-- +goose StatementBegin
+CREATE FUNCTION tezroq.expire_unused_media() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+ IF OLD.media_id IS NULL OR TG_OP='UPDATE' AND NEW.media_id IS NOT DISTINCT FROM OLD.media_id THEN RETURN NULL; END IF;
+ PERFORM FROM tezroq.media WHERE organization_id=OLD.organization_id AND store_id=OLD.store_id AND id=OLD.media_id
+  AND expires_at IS NULL AND bytes IS NOT NULL AND purpose='catalog' FOR UPDATE;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ IF EXISTS(SELECT FROM tezroq.product_media WHERE organization_id=OLD.organization_id AND store_id=OLD.store_id AND media_id=OLD.media_id)
+ OR EXISTS(SELECT FROM tezroq.categories WHERE organization_id=OLD.organization_id AND store_id=OLD.store_id AND media_id=OLD.media_id)
+ OR EXISTS(SELECT FROM tezroq.orders WHERE organization_id=OLD.organization_id AND store_id=OLD.store_id AND OLD.media_id=ANY(media_ids))
+ OR EXISTS(SELECT FROM tezroq.payment_attempts WHERE organization_id=OLD.organization_id AND store_id=OLD.store_id AND receipt_id=OLD.media_id)
+ OR EXISTS(SELECT FROM tezroq.store_bots WHERE organization_id=OLD.organization_id AND store_id=OLD.store_id AND photo_media=OLD.media_id)
+ OR EXISTS(SELECT FROM tezroq.settings_versions WHERE organization_id=OLD.organization_id AND store_id=OLD.store_id
+  AND layers->'storefront'->>'logo_media'=OLD.media_id::text) THEN RETURN NULL; END IF;
+ UPDATE tezroq.media SET expires_at=clock_timestamp()+interval '1 hour'
+ WHERE organization_id=OLD.organization_id AND store_id=OLD.store_id AND id=OLD.media_id;
+ RETURN NULL;
+END $$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION tezroq.expire_unused_media FROM PUBLIC,tezroq_api,tezroq_worker;
+CREATE TRIGGER unused_media AFTER DELETE OR UPDATE OF media_id ON tezroq.product_media
+ FOR EACH ROW EXECUTE FUNCTION tezroq.expire_unused_media();
+CREATE TRIGGER unused_media AFTER DELETE OR UPDATE OF media_id ON tezroq.categories
+ FOR EACH ROW EXECUTE FUNCTION tezroq.expire_unused_media();
+
 -- Each function reads the store from the tenant context. Without a context the
 -- answer is empty, and the caller refuses the action.
 CREATE FUNCTION tezroq.plan_month(moment timestamptz) RETURNS date
@@ -79,6 +127,9 @@ BEGIN
   WHEN 'import_rows' THEN (SELECT coalesce(sum(e.delta),0) FROM tezroq.plan_usage_events e WHERE e.organization_id=org AND e.store_id=shop
     AND e.metric='import_rows' AND e.period=tezroq.plan_month(moment))
   WHEN 'import_job_rows' THEN 0
+  -- An upload counts from its reservation. A lease that ends gives the place back.
+  WHEN 'storage_bytes' THEN (SELECT coalesce(sum(m.bytes),0) FROM tezroq.media m WHERE m.organization_id=org AND m.store_id=shop
+    AND m.purpose='catalog' AND (m.expires_at IS NULL OR m.expires_at>moment) AND (m.mime IS NOT NULL OR m.uploading_until>moment))
  END;
 END $$;
 -- +goose StatementEnd
@@ -91,9 +142,33 @@ LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
  ON CONFLICT(organization_id,store_id,metric,period) DO UPDATE SET shadow_refused=u.shadow_refused+1
 $$;
 -- +goose StatementEnd
+
+-- One new source counts once. The events of one import have one source.
+-- +goose StatementBegin
+CREATE FUNCTION tezroq.count_import_rows(source uuid,added bigint) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE
+ org uuid := current_setting('app.organization_id')::uuid;
+ shop uuid := current_setting('app.store_id')::uuid;
+ month date := tezroq.plan_month(clock_timestamp());
+BEGIN
+ IF added IS NULL OR added<1 OR added>100 THEN RAISE invalid_parameter_value; END IF;
+ INSERT INTO tezroq.plan_usage(organization_id,store_id,metric,period) VALUES(org,shop,'import_rows',month) ON CONFLICT DO NOTHING;
+ INSERT INTO tezroq.plan_usage_events(organization_id,store_id,metric,period,kind,source_id,delta)
+ VALUES(org,shop,'import_rows',month,'count',source,added);
+END $$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION tezroq.count_import_rows FROM PUBLIC,tezroq_worker;
+GRANT EXECUTE ON FUNCTION tezroq.count_import_rows TO tezroq_api;
 REVOKE ALL ON FUNCTION tezroq.plan_month,tezroq.plan_access_until,tezroq.store_plan,tezroq.plan_limit,tezroq.plan_used,tezroq.note_plan_refusal FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION tezroq.plan_month,tezroq.plan_access_until,tezroq.store_plan,tezroq.plan_limit,tezroq.plan_used TO tezroq_api,tezroq_worker;
 GRANT EXECUTE ON FUNCTION tezroq.note_plan_refusal TO tezroq_api;
 
 -- +goose Down
+DROP TRIGGER unused_media ON tezroq.categories;
+DROP TRIGGER unused_media ON tezroq.product_media;
+DROP FUNCTION tezroq.expire_unused_media,tezroq.count_import_rows;
+DROP POLICY unused ON tezroq.media;
+DROP POLICY plan_usage ON tezroq.media;
+ALTER TABLE tezroq.media DROP COLUMN purpose, DROP COLUMN bytes;
 DROP FUNCTION tezroq.note_plan_refusal,tezroq.plan_used,tezroq.plan_limit,tezroq.store_plan,tezroq.plan_access_until,tezroq.plan_month;
