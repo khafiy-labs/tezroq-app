@@ -7,6 +7,7 @@ import { Button, buttonVariants } from "./button";
 import { cn } from "./cn";
 import { controlClass, FormField } from "./components";
 import { useLoading } from "./loader";
+import { Steps, useOnboarding } from "./onboarding";
 import {
 	ApiError,
 	type MyStores,
@@ -289,6 +290,10 @@ export function StoreSetup({
 }) {
 	const id = store?.store_id ?? "";
 	const query = useSetup(id, !!id);
+	const address = useOnboarding(
+		store ?? { store_id: "", organization_id: "", name: "", active: false },
+		!!store,
+	);
 	useLoading(!!id && query.isPending);
 	if (!store) return <Screens employee={employee} ru={ru} />;
 	if (query.error && !query.data)
@@ -300,7 +305,14 @@ export function StoreSetup({
 			/>
 		);
 	if (!query.data) return null;
-	return <Screens store={store} saved={query.data} ru={ru} />;
+	return (
+		<Screens
+			store={store}
+			saved={query.data}
+			ru={ru}
+			extended={address.data?.enabled === true}
+		/>
+	);
 }
 
 function Screens({
@@ -308,9 +320,11 @@ function Screens({
 	saved,
 	employee,
 	ru,
+	extended = false,
 }: {
 	store?: Store;
 	saved?: Setup;
+	extended?: boolean;
 	employee?: boolean;
 	ru: boolean;
 }) {
@@ -585,6 +599,7 @@ function Screens({
 				});
 			}}
 		>
+			{extended && <Steps step={1} ru={ru} />}
 			<div className="grid gap-1">
 				<span className="type-small text-muted">
 					{ru ? `Шаг ${screen} из 3` : `${screen} / 3-qadam`}
@@ -629,7 +644,7 @@ function Screens({
 					disabled={save.isPending}
 					aria-busy={save.isPending}
 				>
-					{screen === 3
+					{screen === 3 && !extended
 						? ru
 							? "Перейти в панель"
 							: "Panelga o‘tish"

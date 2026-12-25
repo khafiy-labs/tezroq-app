@@ -6,6 +6,7 @@ import { cn } from "./cn";
 import { Select } from "./components";
 
 import { NavIcon } from "./icons";
+import { OnboardingGate } from "./onboarding";
 import { mayLeave } from "./leave";
 import { useLoading } from "./loader";
 import { NextStep } from "./sales-state";
@@ -159,10 +160,12 @@ export function StorePanel({
 	if (store.setup === "pending" && editable && !create)
 		return <StoreSetup key={store.store_id} ru={lang === "ru"} store={store} />;
 	return (
-		<section key={store.store_id}>
-			{editable && !create && <NextStep store={store} ru={lang === "ru"} />}
-			<Dashboard store={store} lang={lang} t={t} create={create} />
-		</section>
+		<OnboardingGate key={store.store_id} store={store} ru={lang === "ru"}>
+			<section key={store.store_id}>
+				{editable && !create && <NextStep store={store} ru={lang === "ru"} />}
+				<Dashboard store={store} lang={lang} t={t} create={create} />
+			</section>
+		</OnboardingGate>
 	);
 }
 

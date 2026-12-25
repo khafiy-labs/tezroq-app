@@ -7,6 +7,7 @@ import { controlClass, FormField, Select } from "./components";
 import { initials } from "./format";
 import { ImagePicker, useOneImage } from "./image-picker";
 import { useLoading } from "./loader";
+import { AddressSettings, useOnboarding } from "./onboarding";
 import { Card } from "./product-form";
 import {
 	ApiError,
@@ -57,7 +58,12 @@ export function StorePage({
 				editable && listed && "xl:grid-cols-[minmax(0,1fr)_23.75rem]",
 			)}
 		>
-			{editable && <StoreForm store={store} ru={ru} onDirty={setDirty} />}
+			{editable && (
+				<div className="grid gap-4 min-w-0">
+					<StoreForm store={store} ru={ru} onDirty={setDirty} />
+					<AddressSettings store={store} ru={ru} />
+				</div>
+			)}
 			{listed && (
 				<div className="min-w-0 max-xl:order-first">
 					{store && stores.length === 1 ? (
@@ -217,6 +223,7 @@ function StoreForm({
 		},
 	});
 	const front = useStorefront(store);
+	const onboarding = useOnboarding(store);
 	const bot = useStoreBot(store);
 	useLoading(details.isPending || bot.isPending);
 	const error = details.error ?? front.query.error;
@@ -236,6 +243,8 @@ function StoreForm({
 	return (
 		<Fields
 			saved={details.data}
+			addressLocked={onboarding.data?.address_set === true}
+			brandedAddress={onboarding.data?.enabled === true}
 			front={front}
 			bot={bot.data?.bot}
 			upload={store.permissions?.includes("media.write") ?? true}
@@ -247,6 +256,8 @@ function StoreForm({
 
 function Fields({
 	saved,
+	addressLocked,
+	brandedAddress,
 	front,
 	bot,
 	upload,
@@ -254,6 +265,8 @@ function Fields({
 	onDirty,
 }: {
 	saved: Details;
+	addressLocked: boolean;
+	brandedAddress: boolean;
 	front: ReturnType<typeof useStorefront>;
 	bot?: Bot | null;
 	/** The employee can upload images. */
@@ -440,35 +453,40 @@ function Fields({
 						)}
 					</FormField>
 					<div className="grid min-w-0 items-start gap-4 md:grid-cols-2">
-						<FormField
-							label={ru ? "Адрес в ссылке" : "Havola nomi"}
-							required
-							error={slugError}
-							hint={
-								"slug" in changes
-									? ru
-										? "После сохранения старые ссылки на магазин перестанут работать"
-										: "Saqlangach, do‘konning eski havolalari ishlamay qoladi"
-									: ru
-										? "Латинские буквы, цифры и дефис"
-										: "Lotin harflari, raqam va chiziqcha"
-							}
-						>
-							{(props) => (
-								<input
-									{...props}
-									className={controlClass}
-									name="slug"
-									maxLength={63}
-									autoCapitalize="none"
-									autoComplete="off"
-									spellCheck={false}
-									required
-									value={shown.slug}
-									onChange={(e) => set({ slug: e.target.value.toLowerCase() })}
-								/>
-							)}
-						</FormField>
+						{!brandedAddress && (
+							<FormField
+								label={ru ? "Адрес в ссылке" : "Havola nomi"}
+								required
+								error={slugError}
+								hint={
+									"slug" in changes
+										? ru
+											? "После сохранения старые ссылки на магазин перестанут работать"
+											: "Saqlangach, do‘konning eski havolalari ishlamay qoladi"
+										: ru
+											? "Латинские буквы, цифры и дефис"
+											: "Lotin harflari, raqam va chiziqcha"
+								}
+							>
+								{(props) => (
+									<input
+										{...props}
+										className={controlClass}
+										name="slug"
+										maxLength={63}
+										autoCapitalize="none"
+										autoComplete="off"
+										spellCheck={false}
+										required
+										value={shown.slug}
+										disabled={addressLocked}
+										onChange={(e) =>
+											set({ slug: e.target.value.toLowerCase() })
+										}
+									/>
+								)}
+							</FormField>
+						)}
 						<FormField
 							label={ru ? "Часовой пояс" : "Vaqt zonasi"}
 							hint={

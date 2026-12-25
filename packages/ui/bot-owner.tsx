@@ -35,7 +35,7 @@ const send = <T,>(path: string, method: string, body?: object) =>
 		body: body && JSON.stringify(body),
 	});
 
-function Token({
+export function Token({
 	store,
 	ru,
 	...props
@@ -155,13 +155,20 @@ type ManagedRequest = {
 };
 type ManagedAnswer = { enabled: boolean; request: ManagedRequest | null };
 
-function ManagedCreate({ store, ru }: { store: Store; ru: boolean }) {
+export function ManagedCreate({ store, ru }: { store: Store; ru: boolean }) {
 	const t = translate(ru);
 	const client = useQueryClient();
 	const path = `${botPath(store)}/managed`;
 	const queryKey = ["managed-bot", store.store_id];
 	const [name, setName] = useState(store.name.slice(0, 64));
-	const [username, setUsername] = useState("");
+	const [username, setUsername] = useState(
+		() =>
+			(store.slug ?? store.name)
+				.toLowerCase()
+				.replace(/[^a-z0-9_]/g, "_")
+				.slice(0, 25)
+				.replace(/^_+|_+$/g, "") + "_bot",
+	);
 	// The short-lived link and proof stay in this component, not storage or
 	// a mutation cache. A reload can cancel and create a fresh request.
 	const [proof, setProof] = useState<ManagedRequest>();

@@ -334,6 +334,16 @@ func (h Handler) get(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// SetAddress changes the store's public name inside an already authorized,
+// scoped and locked store transaction. The database preserves historical
+// addresses and rejects changes after a permanent claim.
+func SetAddress(ctx context.Context, tx pgx.Tx, org, shop, slug string) error {
+	if !slugPattern.MatchString(slug) || doubleHyphen.MatchString(slug) {
+		return &api.Error{Status: 422, Code: "INVALID_SETTING", Field: "slug"}
+	}
+	return dbsql.New(tx).UpdateStore(ctx, dbsql.UpdateStoreParams{OrganizationID: org, ID: shop, Slug: &slug})
+}
+
 func (h Handler) update(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		// Expected is the store the client shows. Another tab can switch the
@@ -383,6 +393,8 @@ func (h Handler) update(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case pg.Code == "23505" && pg.ConstraintName == "stores_slug":
 				return nil, &api.Error{Status: 409, Code: "SLUG_TAKEN", Field: "slug"}
+			case pg.Code == "23514" && pg.ConstraintName == "store_address_locked":
+				return nil, &api.Error{Status: 409, Code: "ADDRESS_LOCKED", Field: "slug"}
 			case pg.Code == "23514" && pg.ColumnName == "time_zone":
 				return nil, &api.Error{Status: 422, Code: "INVALID_SETTING", Field: "time_zone"}
 			}

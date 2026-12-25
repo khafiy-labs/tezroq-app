@@ -150,7 +150,9 @@ for (const width of [390, 1440]) {
 		const check = card.getByRole("button", { name: "Botni tekshirish" });
 		const connect = card.getByRole("button", { name: "Ulash", exact: true });
 		await expect(card.getByText("/newbot")).toBeVisible();
-		await expect(card.getByText(/webhook’ni almashtiradi/)).toBeVisible();
+		const warning = card.getByText(/xabar yetkazish sozlamasini/);
+		await expect(warning).toBeVisible();
+		await expect(warning).toContainText("u xizmat xabar olmay qoladi");
 		await expect(field).toHaveAttribute("type", "password");
 		await expect(field).toHaveAttribute("autocomplete", "off");
 		await expect(check).toBeDisabled();

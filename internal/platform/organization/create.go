@@ -205,6 +205,9 @@ func provision(ctx context.Context, tx pgx.Tx, user, name string, ids result, an
 	if err = q.AddStoreSetup(ctx, dbsql.AddStoreSetupParams{OrganizationID: org, StoreID: store, Answers: raw}); err != nil {
 		return err
 	}
+	if err = q.NewStoreOnboarding(ctx, dbsql.NewStoreOnboardingParams{OrganizationID: org, StoreID: store}); err != nil {
+		return err
+	}
 	if _, err = q.AddSettingsVersion(ctx, closedSettings(ids, user)); err != nil {
 		return err
 	}

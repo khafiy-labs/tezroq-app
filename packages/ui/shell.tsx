@@ -1,3 +1,4 @@
+import { useOnboarding } from "./onboarding";
 import { Dialog } from "@base-ui/react/dialog";
 import {
 	QueryClient,
@@ -233,6 +234,16 @@ export function mount(
 			void navigate({ to: "/sign-in", replace: true });
 		}, [leave, navigate]);
 		const store = known?.find((s) => s.active);
+		const onboarding = useOnboarding(
+			store ?? { store_id: "", organization_id: "", name: "", active: false },
+			admin && !signedOut && page === "home" && !!store,
+		);
+		const wizard =
+			page === "home" &&
+			!!store &&
+			onboarding.data?.enabled === true &&
+			onboarding.data.required &&
+			!onboarding.data.complete;
 		const permissions = store?.permissions;
 		const support = store?.support_until;
 		const change = useSwitchStore();
@@ -319,6 +330,49 @@ export function mount(
 					{!telegram && language("app-language")}
 					{!telegram && theme}
 				</SignInPage>
+			);
+		if (wizard)
+			return (
+				<div className="min-h-dvh bg-canvas">
+					<header className="sticky top-0 z-20 flex min-h-16 items-center gap-2 border-b border-divider bg-panel px-4 md:px-8">
+						<img src={logo} alt="Tijoratchi" className="w-28 dark:hidden" />
+						<img
+							src={logoDark}
+							alt="Tijoratchi"
+							className="hidden w-28 dark:block"
+						/>
+						<div className="ms-auto flex items-center gap-2">
+							{!telegram && language("setup-language")}
+							{!telegram && theme}
+							<Account
+								ru={lang === "ru"}
+								platform={stores.data?.platform_path}
+								trigger={
+									<Button
+										variant="secondary"
+										className="size-(--size-tap) p-0"
+									/>
+								}
+							>
+								<span className="sr-only">
+									{lang === "ru" ? "Аккаунт" : "Hisob"}
+								</span>
+								<NavIcon name="account" />
+							</Account>
+						</div>
+					</header>
+					<main
+						id="content"
+						className="mx-auto w-full max-w-xl px-4 py-6 md:px-6 md:py-12"
+					>
+						<StorePanel
+							lang={lang}
+							t={t}
+							create={false}
+							switching={switching || !!pick}
+						/>
+					</main>
+				</div>
 			);
 		return (
 			<div
