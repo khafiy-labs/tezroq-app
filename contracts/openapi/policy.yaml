@@ -217,7 +217,7 @@ components:
         application/json:
           schema:
             type: object
-            required: [version, state, path, accepts, steps, missing, unchecked, open_work, sections]
+            required: [version, state, path, accepts, questions, steps, missing, unchecked, open_work, sections]
             properties:
               version: {type: integer, description: Zero when nobody changed the state yet}
               state: {type: string, enum: [draft, inquiries_only, live, paused]}
@@ -227,9 +227,25 @@ components:
                 description: What works now. It is false also in a live store when a service that it needs does not work
                 required: [inquiries, offers, orders]
                 properties:
-                  inquiries: {type: boolean}
+                  inquiries: {type: boolean, description: True only when the status of questions is open}
                   offers: {type: boolean}
                   orders: {type: boolean}
+              questions:
+                type: object
+                description: Why the store takes no new question. The Mini App and the bots use the same fact
+                required: [status, issue]
+                properties:
+                  status:
+                    type: string
+                    enum: [open, closed, unavailable]
+                    description: >
+                      open - a new question comes in now. closed - the state or the sales policy takes no new questions.
+                      unavailable - the owner takes questions, but the service that brings them does not work
+                  issue:
+                    type: string
+                    description: >
+                      The reason of unavailable, or empty. STORE_SUSPENDED comes with closed. CHAT_DISABLED - the platform has the messages off.
+                      BOT_NOT_CONNECTED, BOT_CONNECTING or an error of the bot, for example BOT_TOKEN_REVOKED
               steps: {type: array, items: {$ref: '#/components/schemas/Step'}}
               missing:
                 type: object

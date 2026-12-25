@@ -243,7 +243,7 @@ export function ShopShell({
 						children
 					)}
 				</main>
-				<div className="pointer-events-none sticky bottom-0 z-20 -mx-1 flex shrink-0 flex-col items-center gap-2.5 pb-[calc(max(env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))+0.75rem)]">
+				<div className="pointer-events-none sticky bottom-0 z-20 -mx-1 flex shrink-0 flex-col items-center gap-2.5 pb-[calc(max(env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))+0.75rem)] group-has-[[data-question=open],[data-question]:focus-within]/shop:invisible">
 					<div ref={setSlot} className="w-full empty:hidden" />
 					{(missing || (tab >= 0 && !(product && path === "/"))) && (
 						<nav

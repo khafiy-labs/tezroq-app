@@ -156,6 +156,21 @@ The text is plain. The API sends it to Telegram without a parse mode, and a clie
 A new general question needs a store that takes questions ([states](payments.md#opening-of-a-store)) or a tester.
 Otherwise the bot tells the buyer that the message was not sent. A question about an order and an open conversation always continue.
 
+### Who takes a new question
+
+`policy.LoadQuestions` decides whether a store takes a new question now. The panel, the Mini App and the bots use this one fact.
+
+| `questions.status` | Meaning | `questions.issue` |
+| --- | --- | --- |
+| `open` | A new question comes in. | empty |
+| `closed` | The state or the sales policy takes no questions. | empty, or `STORE_SUSPENDED` |
+| `unavailable` | The owner takes questions, but the service does not work. | `CHAT_DISABLED`, `BOT_NOT_CONNECTED`, `BOT_CONNECTING` or the error of the bot |
+
+- `GET S/sales-state` returns `questions`. **Xabarlar** and **Savdo holati** show the reason and the next step of the seller.
+- `GET /api/v1/shop/{slug}` returns only `inquiries`, because a buyer does not need the reason. If it is false, the catalog and the cart show no question button.
+- A refused question gets 409 `STORE_CLOSED` for `closed` and 409 `CHAT_DISABLED` for `unavailable`. The Mini App keeps the text of the buyer until it closes.
+- If Telegram refuses the token of a store bot, the API records `BOT_TOKEN_REVOKED`. New questions stop until the bot has a new token.
+
 An answer goes to the bot of the newest message from the buyer. An answer with a quote goes only to the bot of that message.
 The table `tezroq.chat_messages` is the queue. The API saves the message first, and a loop in the API sends it. The worker does not.
 

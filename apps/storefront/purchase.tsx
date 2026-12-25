@@ -11,13 +11,13 @@ import { Action, Message, ProductImage } from "@tezroq/ui/storefront";
 import { webApp } from "@tezroq/ui/telegram";
 import { useEffect, useState } from "react";
 import { BuyerError, canOrder, readShop, type Shop } from "./buyer";
+import { ChatInquiry, useQuestion } from "./chat";
 import { Checkout, pickupPoint } from "./checkout";
-import { ChatInquiry } from "./chat";
-import { BuyerQuoteInbox } from "./quote-offers";
 import { Confirm } from "./confirm";
 import { OrderHistory, OrderStatus } from "./order";
 import type { AddressPin } from "./point";
 import type { Profile } from "./profile";
+import { BuyerQuoteInbox } from "./quote-offers";
 
 export type Line = {
 	id: string;
@@ -152,6 +152,7 @@ export function useBasket(slug: string) {
 	const [volatile, setVolatile] = useState(false);
 	// Image URLs expire, so the device does not keep them with the lines.
 	const [images, setImages] = useState<Images>({});
+	const question = useQuestion();
 	useEffect(() => {
 		if (!slug) return;
 		try {
@@ -215,6 +216,7 @@ export function useBasket(slug: string) {
 		lines,
 		inquiry,
 		setInquiry,
+		question,
 		replace,
 		add,
 		drafts,
@@ -314,13 +316,8 @@ export function LineList({
 	);
 }
 
-function Cart({ basket, ru, go, slug, store }: Props) {
+function Cart({ basket, ru, go, slug, store, reloadStore }: Props) {
 	const { lines } = basket;
-	const question =
-		canOrder &&
-		(store?.consultation ||
-			store?.state === "inquiries_only" ||
-			store?.sales_path === "quote");
 	const onlyQuestion =
 		store?.sales_path === "quote" || store?.state === "inquiries_only";
 	const update = (line: Line, qty: number) =>
@@ -400,11 +397,14 @@ function Cart({ basket, ru, go, slug, store }: Props) {
 						: "Telegram akkauntingiz aniqlanmadi, shuning uchun faqat qoralama saqlanadi. Buyurtma berish uchun do‘kon havolasini Telegramda qayta oching."}
 				</p>
 			)}
-			{question && (
+			{canOrder && (
 				<ChatInquiry
 					slug={slug}
 					ru={ru}
 					lines={lines}
+					question={basket.question}
+					available={!!store?.inquiries}
+					onStoreChange={reloadStore}
 					primary={onlyQuestion}
 					quote={
 						store?.sales_path === "quote" && store?.state !== "inquiries_only"
@@ -671,6 +671,7 @@ export function Flow(props: Props) {
 	if (
 		!lines.length &&
 		online &&
+		(props.store?.inquiries || basket.question.stopped) &&
 		(props.store?.sales_path === "quote" ||
 			props.store?.state === "inquiries_only")
 	)
@@ -681,6 +682,9 @@ export function Flow(props: Props) {
 					slug={slug}
 					ru={ru}
 					lines={[]}
+					question={basket.question}
+					available={!!props.store.inquiries}
+					onStoreChange={props.reloadStore}
 					primary
 					quote={
 						props.store?.sales_path === "quote" &&

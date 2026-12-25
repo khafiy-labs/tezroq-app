@@ -19,6 +19,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
 
@@ -232,6 +233,8 @@ type linked struct {
 	fresh bool
 	// orders are the open orders of the buyer, newest first.
 	orders []string
+	// asks is whether the store takes a message without an order.
+	asks bool
 }
 
 // decide never guesses. Only a recent selection of the buyer, or the only
@@ -251,7 +254,13 @@ func decide(list []linked) Route {
 		p.Order = strings.Join(list[0].orders, "")
 		return Route{Place: &p}
 	}
-	return Route{Choices: choices(list)}
+	if out := choices(list); len(out) > 0 {
+		return Route{Choices: out}
+	}
+	// No store takes a message, and Receive says so.
+	p := list[0].Place
+	p.Order = ""
+	return Route{Place: &p}
 }
 
 func choices(list []linked) (out []Place) {
@@ -260,8 +269,10 @@ func choices(list []linked) (out []Place) {
 		for _, p.Order = range l.orders {
 			out = append(out, p)
 		}
-		p.Order = ""
-		out = append(out, p)
+		if l.asks {
+			p.Order = ""
+			out = append(out, p)
+		}
 	}
 	return out
 }
@@ -272,8 +283,8 @@ func Find(ctx context.Context, tx pgx.Tx, c Sender) (Route, error) {
 	return decide(list), err
 }
 
-// Choices returns every place that the sender can write to, also when one is
-// already selected.
+// Choices returns every place that takes a message of the sender now, also when
+// one is already selected.
 func Choices(ctx context.Context, tx pgx.Tx, c Sender) ([]Place, error) {
 	list, err := places(ctx, tx, c, true)
 	return choices(list), err
@@ -309,6 +320,13 @@ func places(ctx context.Context, tx pgx.Tx, c Sender, all bool) ([]linked, error
 			break
 		}
 		if l.orders, err = open(ctx, tx, l.org, l.Shop, c.account()); err != nil {
+			return nil, err
+		}
+		sales, err := store.LoadSales(ctx, tx, l.org, l.Shop)
+		if err != nil {
+			return nil, err
+		}
+		if l.asks, err = asks(ctx, tx, c, l.Place, sales); err != nil {
 			return nil, err
 		}
 	}
