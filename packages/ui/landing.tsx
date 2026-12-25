@@ -12,7 +12,8 @@ import {
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import collection from "./assets/forma.webp?url";
-import logoLight from "./assets/tijoratchi-wordmark-primary.svg";
+import hero from "./assets/selgo-hero.svg";
+import logoLight from "./assets/selgo-wordmark-primary.svg";
 import { cn } from "./cn";
 import { initials } from "./format";
 
@@ -20,7 +21,7 @@ import { initials } from "./format";
 type Text = [string, string];
 
 const colors: { name: Text; hex: string; on: string }[] = [
-	{ name: ["Olovrang", "Оранжевый"], hex: "#ff6a3a", on: "#15161a" },
+	{ name: ["Indigo", "Индиго"], hex: "var(--selgo-600)", on: "#ffffff" },
 	{ name: ["Yashil", "Зелёный"], hex: "#166a57", on: "#ffffff" },
 	{ name: ["Ko‘k", "Синий"], hex: "#1f5fd6", on: "#ffffff" },
 	{ name: ["Binafsha", "Фиолетовый"], hex: "#6b3fd4", on: "#ffffff" },
@@ -127,14 +128,14 @@ const cardTitle =
 const card = "rounded-3xl p-6 sm:p-9";
 const move = "transition-colors duration-300 motion-reduce:transition-none";
 // The page has fixed colors, so the focus ring does not follow the theme.
-const onDark = "[&_:focus-visible]:outline-orange-500";
+const onDark = "[&_:focus-visible]:outline-selgo-300";
 const onLight = "[&_:focus-visible]:outline-gray-950";
 
 function OpenStore({ children }: { children: ReactNode }) {
 	return (
 		<Link
 			to="/sign-in"
-			className="relative inline-flex min-h-14 items-center justify-center gap-4 rounded-full bg-orange-500 px-7 font-bold text-gray-950 transition-[background-color,scale] hover:bg-orange-400 motion-safe:active:scale-97"
+			className="relative inline-flex min-h-14 items-center justify-center gap-4 rounded-full bg-selgo-600 px-7 font-bold text-white transition-[background-color,scale] hover:bg-selgo-700 motion-safe:active:scale-97"
 		>
 			{children} <ArrowUpRight aria-hidden="true" size={21} />
 		</Link>
@@ -162,7 +163,7 @@ function Phone({
 					"Ваш магазин в Telegram: товары, цены и корзина",
 				][i]
 			}
-			className="relative w-[74%] max-w-66 rotate-[7deg] rounded-[2.3rem] border-2 border-gray-600 bg-[#121212] p-1.5 shadow-[4px_2px_0_#242021,12px_16px_18px_#58180055,52px_48px_45px_#66190088] sm:w-66"
+			className="relative w-[74%] max-w-66 rotate-[7deg] rounded-[2.3rem] border-2 border-gray-600 bg-[#121212] p-1.5 shadow-[4px_2px_0_#19152e,12px_16px_18px_#13094555,52px_48px_45px_#16085088] sm:w-66"
 		>
 			<div className="rounded-[1.85rem] bg-white px-3 pb-3 pt-2 text-[11px]/tight text-gray-950">
 				<div className="relative mb-4 flex items-center justify-between px-2 text-[10px] font-bold">
@@ -241,7 +242,7 @@ export function Landing({
 	const quiet =
 		"inline-flex min-h-11.5 cursor-pointer items-center rounded-full px-4 font-semibold whitespace-nowrap transition-colors sm:px-5";
 	return (
-		<div className="min-h-dvh overflow-x-clip bg-[#fcfbf8] text-lg/[1.55] text-gray-950">
+		<div className="min-h-dvh overflow-x-clip bg-white text-lg/[1.55] text-gray-950">
 			<div className={cn("pt-(--tg-safe-top)", onLight)}>
 				<header
 					className={cn(
@@ -249,11 +250,7 @@ export function Landing({
 						"flex h-18 items-center justify-between gap-2 border-b border-gray-200 sm:h-22 text-base",
 					)}
 				>
-					<img
-						src={logoLight}
-						alt="Tijoratchi"
-						className="h-auto w-33 sm:w-44"
-					/>
+					<img src={logoLight} alt="Selgo" className="h-auto w-33 sm:w-44" />
 					<nav
 						aria-label={t("Sahifa bo‘limlari", "Разделы страницы")}
 						className="hidden gap-9 font-medium lg:flex"
@@ -309,7 +306,7 @@ export function Landing({
 							)}
 							<span
 								aria-hidden="true"
-								className="ms-1 inline-block size-[0.14em] rounded-[20%] bg-orange-500"
+								className="ms-1 inline-block size-[0.14em] rounded-[20%] bg-selgo-600"
 							/>
 						</h1>
 						<p className="max-w-120 text-lg text-gray-700 sm:text-xl">
@@ -361,10 +358,10 @@ export function Landing({
 							</fieldset>
 						</div>
 					</div>
-					<div className="relative isolate flex min-w-0 items-center justify-center overflow-hidden rounded-3xl bg-[linear-gradient(125deg,#ff884c,#f45418_48%,#aa2a08)] pt-10 pb-21 sm:pt-14 sm:pb-24">
+					<div className="relative isolate flex min-w-0 items-center justify-center overflow-hidden rounded-3xl bg-[linear-gradient(125deg,var(--selgo-400),var(--selgo-600)_48%,var(--selgo-900))] pt-10 pb-21 sm:pt-14 sm:pb-24">
 						<div
 							aria-hidden="true"
-							className="absolute -bottom-1/4 -left-1/4 -z-10 h-2/5 w-[150%] -rotate-6 bg-[linear-gradient(110deg,#ffb078,#ff682c_55%,#b8310c)] shadow-[0_-1px_0_#ffffff66]"
+							className="absolute -bottom-1/4 -left-1/4 -z-10 h-2/5 w-[150%] -rotate-6 bg-[linear-gradient(110deg,var(--selgo-300),var(--selgo-500)_55%,var(--selgo-800))] shadow-[0_-1px_0_#ffffff66]"
 						/>
 						<Phone name={name.trim() || "Forma"} color={color} i={i} />
 						<div
@@ -398,7 +395,7 @@ export function Landing({
 						>
 							<span
 								aria-hidden="true"
-								className="font-bold tracking-[-0.045em] text-[2.5rem]/none text-orange-500"
+								className="font-bold tracking-[-0.045em] text-[2.5rem]/none text-selgo-600"
 							>
 								0{n + 1}
 							</span>
@@ -453,7 +450,7 @@ export function Landing({
 													n < 1
 														? "bg-white"
 														: n === 1
-															? "border-6 border-orange-500"
+															? "border-6 border-selgo-300"
 															: "border-2 border-gray-500",
 												)}
 											/>
@@ -513,7 +510,7 @@ export function Landing({
 						<div
 							className={cn(
 								card,
-								"flex flex-col justify-between gap-7 bg-[#ffdfcf] lg:col-span-5",
+								"flex flex-col justify-between gap-7 bg-selgo-100 lg:col-span-5",
 							)}
 						>
 							<div className="flex flex-col gap-3">
@@ -622,21 +619,12 @@ export function Landing({
 			</section>
 
 			<section className={cn(wide, onDark, "pb-8")}>
-				<div className="relative flex flex-col items-start gap-6 overflow-hidden rounded-[2.25rem] bg-gray-950 px-6 py-10 text-white sm:p-18">
-					<svg
-						aria-hidden="true"
-						viewBox="-34.2 -700 756.1 700"
-						className="absolute top-1/2 right-20 hidden w-74.5 -translate-y-1/2 lg:block"
-					>
-						<path
-							d="M9.76 -607.74Q9.76 -587.73 22.94 -574.79Q36.12 -561.85 56.14 -561.85H273.85V-280H457.88V-561.85H675.59Q695.61 -561.85 708.79 -574.79Q721.97 -587.73 721.97 -607.74V-653.63Q721.97 -673.64 708.79 -686.82Q695.61 -700 675.59 -700H56.14Q36.12 -700 22.94 -686.82Q9.76 -673.64 9.76 -653.63Z"
-							className="fill-white"
-						/>
-						<path
-							d="M457.88 -244C457.88 -97.6 353.08 0 195.88 0H9.83C-14.47 0 -34.17 -19.7 -34.17 -44V-92C-34.17 -116.3 -14.47 -136 9.83 -136H155.85C229.01 -136 273.85 -177.04 273.85 -244Z"
-							className="fill-orange-500"
-						/>
-					</svg>
+				<div className="relative flex flex-col items-start gap-6 overflow-hidden rounded-[2.25rem] bg-selgo-950 px-6 py-10 text-white sm:p-18">
+					<img
+						src={hero}
+						alt=""
+						className="absolute top-1/2 right-20 hidden w-72 -translate-y-1/2 lg:block"
+					/>
 					<h2 className="relative max-w-140 font-bold tracking-[-0.045em] text-3xl/[1.12] text-balance sm:text-5xl/[1.12]">
 						{t("Do‘koningizni bugun oching", "Откройте свой магазин сегодня")}
 					</h2>
@@ -657,12 +645,12 @@ export function Landing({
 					"flex flex-wrap items-center justify-between gap-4 pt-6 pb-12 text-base text-gray-700",
 				)}
 			>
-				<img src={logoLight} alt="Tijoratchi" className="h-auto w-44" />
+				<img src={logoLight} alt="Selgo" className="h-auto w-44" />
 				<a
-					href="https://tijoratchi.uz"
+					href="/"
 					className="inline-flex min-h-11 items-center font-medium underline-offset-5 hover:underline"
 				>
-					tijoratchi.uz
+					{t("Bosh sahifa", "Главная")}
 				</a>
 			</footer>
 		</div>

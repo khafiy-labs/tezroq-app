@@ -44,8 +44,8 @@ export const connectProblems: Record<string, [string, string] | undefined> = {
 		"Telegram не принял этот токен. Скопируйте его из BotFather целиком и вставьте ещё раз",
 	],
 	BOT_TAKEN: [
-		"Bu bot band: u boshqa do‘konga ulangan yoki Tezroqning umumiy boti. Boshqa bot yarating",
-		"Этот бот занят: он подключён к другому магазину или это общий бот Tezroq. Создайте другого бота",
+		"Bu bot band: u boshqa do‘konga ulangan yoki Selgoning umumiy boti. Boshqa bot yarating",
+		"Этот бот занят: он подключён к другому магазину или это общий бот Selgo. Создайте другого бота",
 	],
 	BOT_UNAVAILABLE: [
 		"Telegram javob bermadi. Birozdan keyin qayta urining",

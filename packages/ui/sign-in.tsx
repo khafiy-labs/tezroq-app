@@ -1,9 +1,8 @@
 import { useRouter } from "@tanstack/react-router";
 import { ArrowRight, Check, Mail, MailCheck } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import logo from "./assets/tijoratchi-wordmark-reverse.svg";
-import pattern from "./assets/tijoratchi-pattern.svg";
-import symbol from "./assets/tijoratchi-symbol.svg";
+import logo from "./assets/selgo-wordmark-reverse.svg";
+import symbol from "./assets/selgo-symbol.svg";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { controlClass, fieldLabel } from "./components";
@@ -202,19 +201,16 @@ export function SignInPage({
 
 	return (
 		<div className="grid min-h-dvh grid-rows-[auto_1fr] bg-canvas lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:grid-rows-1">
-			<aside
-				className="flex min-w-0 flex-col bg-gray-950 px-5 pt-[calc(var(--tg-safe-top,0px)+0.875rem)] pb-3.5 text-white lg:px-14 lg:py-12"
-				style={{ backgroundImage: `url("${pattern}")` }}
-			>
+			<aside className="flex min-w-0 flex-col bg-selgo-600 px-5 pt-[calc(var(--tg-safe-top,0px)+0.875rem)] pb-3.5 text-white lg:px-14 lg:py-12">
 				<img
 					src={logo}
-					alt="Tijoratchi"
+					alt="Selgo"
 					className="h-auto w-36 self-start lg:w-64"
 				/>
 				<div className="my-auto hidden lg:block">
-					<p className="m-0 font-display text-5xl leading-[1.08]">
+					<p className="m-0 font-display text-5xl font-bold tracking-tight leading-[1.08]">
 						{ru ? "От чата" : "Chatdan"}
-						<span className="block text-orange-500">
+						<span className="block text-selgo-200">
 							{ru ? "до заказа." : "buyurtmagacha."}
 						</span>
 					</p>
@@ -230,18 +226,14 @@ export function SignInPage({
 					aria-hidden="true"
 					className="absolute inset-0 -z-10 bg-radial-[at_100%_100%] from-accent-soft to-transparent to-60%"
 				/>
-				<div
-					aria-hidden="true"
-					className="absolute inset-0 -z-10 bg-ink opacity-40"
-					style={{
-						maskImage: `url("${pattern}"), radial-gradient(circle at 50% 50%, transparent 20rem, #000 42rem)`,
-						maskComposite: "intersect",
-					}}
-				/>
 				<div className="flex justify-end gap-3">{children}</div>
 				<div className="mx-auto grid w-full max-w-110 content-start gap-6 lg:content-center">
 					<div className="grid gap-5 rounded-lg border border-divider bg-panel p-5 shadow-pop sm:p-8">
-						<img src={symbol} alt="" className="hidden size-11 lg:block" />
+						<img
+							src={symbol}
+							alt=""
+							className="hidden size-11 lg:block dark:brightness-0 dark:invert"
+						/>
 						<div>
 							<h1 className="m-0 type-title-lg text-ink">
 								{ru ? "Добро пожаловать" : "Xush kelibsiz"}

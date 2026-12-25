@@ -140,8 +140,8 @@ const items: Record<string, [string, string]> = {
 };
 export const reasons: Record<string, [string, string]> = {
 	BOT_TOKEN_REVOKED: [
-		"Bot tokeni ishlamayapti. Uni yangilash uchun Tezroq bilan bog‘laning.",
-		"Токен бота не работает. Чтобы обновить его, свяжитесь с Tezroq.",
+		"Bot tokeni ishlamayapti. Uni yangilash uchun Selgo bilan bog‘laning.",
+		"Токен бота не работает. Чтобы обновить его, свяжитесь с Selgo.",
 	],
 	BOT_RATE_LIMITED: [
 		"Telegram tez-tez o‘zgartirishni vaqtincha chekladi.",
@@ -295,8 +295,8 @@ export function StoreBotPage({ store, ru }: { store: Store; ru: boolean }) {
 							? "Его подключает владелец магазина."
 							: "Uni do‘kon egasi ulaydi."
 						: ru
-							? "Чтобы подключить его, свяжитесь с Tezroq."
-							: "Ulash uchun Tezroq bilan bog‘laning."
+							? "Чтобы подключить его, свяжитесь с Selgo."
+							: "Ulash uchun Selgo bilan bog‘laning."
 				}
 			/>
 		</Card>

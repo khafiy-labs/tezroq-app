@@ -95,8 +95,8 @@ const reasons: Record<string, [string, string]> = {
 	],
 	BOT_DISCONNECTED: ["Do‘kon boti uzilgan.", "Бот магазина отключён."],
 	BOT_TOKEN_REVOKED: [
-		"Bot tokeni ishlamayapti. Tezroq bilan bog‘laning.",
-		"Токен бота не работает. Свяжитесь с Tezroq.",
+		"Bot tokeni ishlamayapti. Selgo bilan bog‘laning.",
+		"Токен бота не работает. Свяжитесь с Selgo.",
 	],
 	BOT_RATE_LIMITED: [
 		"Telegram so‘rovlarni vaqtincha chekladi.",

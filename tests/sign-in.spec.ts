@@ -314,7 +314,7 @@ for (const width of [1440, 1024, 768, 390, 360])
 		await page.goto(`${origin}/admin`);
 		const title = page.getByRole("heading", { level: 1 });
 		await expect(title).toHaveText("Do‘koningiz endi Telegramda");
-		await expect(page).toHaveTitle("Tijoratchi: Telegramdagi do‘koningiz");
+		await expect(page).toHaveTitle("Selgo: Telegramdagi do‘koningiz");
 		await expect(page.locator("[data-loader]")).toBeHidden();
 		await expect(page.getByRole("img", { name: /Telegramdagi/ })).toContainText(
 			"Forma",
