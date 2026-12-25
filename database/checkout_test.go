@@ -1189,6 +1189,20 @@ func checkCheckout(t *testing.T, dsn string) {
 				t.Fatal(w.Code, w.Body)
 			}
 		}
+		var receipts struct {
+			Items []struct {
+				OrderID string `json:"order_id"`
+			}
+			Numbers map[string]int64 `json:"order_numbers"`
+		}
+		if w := call("GET", "journal?kind=receipt", "", ""); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &receipts) != nil || len(receipts.Items) == 0 {
+			t.Fatal(w.Code, w.Body)
+		}
+		for _, item := range receipts.Items {
+			if receipts.Numbers[item.OrderID] < 1001 {
+				t.Fatalf("the journal has no number for the order %q: %v", item.OrderID, receipts.Numbers)
+			}
+		}
 		checkMoney("GET", "journal?kind=wrong", "", "", 422)
 		if w := call("GET", "inventory?all=true&stock=out&limit=100&warehouse_id="+warehouse, "", ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"image_url"`) {
 			t.Fatal(w.Code, w.Body)

@@ -183,6 +183,7 @@ const answers: Record<string, (params: URLSearchParams) => unknown> = {
 		],
 	}),
 	"/journal": (params) => ({
+		order_numbers: { [id(1)]: 1001, [id(2)]: 1002 },
 		items: [
 			["receipt", "cash", "advance", id(1), null],
 			["expense", "expense", "cash", null, "Ijara"],
@@ -200,7 +201,6 @@ const answers: Record<string, (params: URLSearchParams) => unknown> = {
 				debit,
 				credit,
 				order_id,
-				order_number: order_id && 1000 + Number(String(order_id).slice(-12)),
 				reason,
 				created_at: at(23, i),
 				currency: "UZS",

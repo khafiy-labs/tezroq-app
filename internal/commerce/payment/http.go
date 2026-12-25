@@ -290,11 +290,6 @@ func (rec Recorder) journal(r *http.Request, tx pgx.Tx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, item := range items {
-		item["order_number"] = nil
-		if id, ok := item["order_id"].(string); ok {
-			item["order_number"] = numbers[id]
-		}
-	}
-	return map[string]any{"items": items, "next_cursor": next}, nil
+	// The contract closes the entry for new fields, so the page has the numbers.
+	return map[string]any{"items": items, "order_numbers": numbers, "next_cursor": next}, nil
 }

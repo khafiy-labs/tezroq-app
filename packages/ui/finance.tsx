@@ -28,10 +28,13 @@ type Entry = {
 	currency: string;
 	amount_minor: string;
 	order_id?: string | null;
-	order_number?: number | null;
 	reason?: string | null;
 };
-type Page = { items: Entry[]; next_cursor?: string | null };
+type Page = {
+	items: Entry[];
+	order_numbers?: Record<string, number>;
+	next_cursor?: string | null;
+};
 type Kind = "" | "receipt" | "expense" | "refund";
 type Mode = "simple" | "ledger";
 
@@ -115,6 +118,7 @@ export function Journal({
 				money(entry),
 			].some((value) => value.toLowerCase().includes(text)),
 	);
+	const numbers = journal.data?.order_numbers ?? {};
 	const next = journal.data?.next_cursor ?? "";
 	const head = "px-3 py-2.5 text-start type-caption whitespace-nowrap";
 	const cell = "min-w-0 sm:px-3 sm:py-3";
@@ -253,14 +257,14 @@ export function Journal({
 													{permissions.includes("order.read") ? (
 														<OrderLink
 															id={entry.order_id}
-															number={entry.order_number}
+															number={numbers[entry.order_id]}
 															path={`stores/${encodeURIComponent(id)}/orders`}
 															ru={ru}
 															editable={permissions.includes("order.update")}
 															payable={permissions.includes("finance.record")}
 														/>
 													) : (
-														orderNumber(entry.order_number, entry.order_id)
+														orderNumber(numbers[entry.order_id], entry.order_id)
 													)}
 												</>
 											) : (
