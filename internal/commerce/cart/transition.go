@@ -97,6 +97,17 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 	if err != nil {
 		return 0, err
 	}
+	// An unresolved external claim cannot be cancelled/completed by the
+	// generic status button. No automatic external dispatch is implemented.
+	if e.Status == "completed" || e.Status == "cancelled" || e.Assignee != "" {
+		active, err := activeExternalCourier(ctx, t, org, shop, e.OrderID)
+		if err != nil {
+			return 0, err
+		}
+		if active {
+			return 409, nil
+		}
+	}
 	// Internal courier assignment and custody can only change through the
 	// dedicated lifecycle. A generic status button cannot consume stock twice.
 	if courier != nil {

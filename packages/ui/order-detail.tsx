@@ -63,6 +63,7 @@ type Line = {
 };
 type OrderDetail = {
 	courier?: CourierTask | null;
+	external_delivery_state?: "uncertain" | "booked";
 	courier_options?: CourierOption[];
 	courier_cash?: CourierCash[];
 	work?: OrderWork;
@@ -1501,6 +1502,17 @@ function Customer({
 				))}
 			</dl>
 			<DeliveryPoint location={order.location} ru={ru} />
+			{order.delivery &&
+				order.status === "ready" &&
+				!order.courier &&
+				!order.external_delivery_state &&
+				editable && (
+					<p className="m-0 type-small text-muted">
+						{ru
+							? "Карта нужна для проверки маршрута. Курьер не вызван. Подтвердите заказ в выбранной службе самостоятельно и завершите заказ только после фактической доставки."
+							: "Xarita yo‘nalishni tekshirish uchun. Kuryer chaqirilmagan. Yetkazuvchi xizmatida chaqiruvni o‘zingiz tasdiqlang, buyurtmani esa mijoz olgandan keyin yakunlang."}
+					</p>
+				)}
 			{/* The API changes the address only before the confirmation. */}
 			{editable && order.delivery && order.status === "pending" && (
 				<AddressEditor
@@ -1643,7 +1655,7 @@ export function OrderDrawer({
 									editable={editable}
 									done={done}
 								/>
-								{order.delivery && (
+								{order.delivery && !order.external_delivery_state && (
 									<CourierPanel
 										key={order.version}
 										path={address.replace("/orders/", "/deliveries/")}
@@ -1726,13 +1738,21 @@ export function OrderDrawer({
 					</div>
 					{editable && order && steps[order.status] && (
 						<div className="border-t border-divider bg-panel px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] sm:px-6">
-							<OrderActions
-								key={order.version}
-								order={order}
-								path={address}
-								ru={ru}
-								done={done}
-							/>
+							{order.external_delivery_state ? (
+								<output className="block type-small text-warning">
+									{ru
+										? "Тестовый внешний вызов ещё не завершён. Не вызывайте другого курьера, пока не проверен исходный запрос."
+										: "Tashqi kuryer sinov so‘rovi yakunlanmagan. Asl so‘rov tekshirilmaguncha boshqa kuryer chaqirmang."}
+								</output>
+							) : (
+								<OrderActions
+									key={order.version}
+									order={order}
+									path={address}
+									ru={ru}
+									done={done}
+								/>
+							)}
 						</div>
 					)}
 				</Dialog.Popup>

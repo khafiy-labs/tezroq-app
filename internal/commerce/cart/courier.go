@@ -103,6 +103,13 @@ func (s Service) CourierAction(ctx context.Context, t pgx.Tx, actor, key, id str
 	next := ""
 	switch b.Action {
 	case "assign":
+		active, err := activeExternalCourier(ctx, t, org, shop, id)
+		if err != nil {
+			return 0, err
+		}
+		if active {
+			return 409, nil
+		}
 		if o.Status != "ready" || v != nil && v.Status != "assigned" && v.Status != "on_road" {
 			return 409, nil
 		}

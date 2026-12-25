@@ -18,7 +18,12 @@ import { ApiError, request } from "./session";
 export function pinOf(location?: DeliveryLocation | null): Pin | undefined {
 	if (!location || location.status === "unconfirmed") return undefined;
 	const { lat, lng, source = "manual", accuracy } = location;
-	return lat === undefined || lng === undefined
+	return typeof lat !== "number" ||
+		typeof lng !== "number" ||
+		!Number.isFinite(lat) ||
+		!Number.isFinite(lng) ||
+		Math.abs(lat) > 90 ||
+		Math.abs(lng) > 180
 		? undefined
 		: { lat, lng, source, accuracy };
 }
