@@ -126,6 +126,92 @@ store has one with the same name.
 Down of migration 120 removes the keys and the translations. The categories stay with
 the name of the seller.
 
+## Draft of the typed values
+
+The flow saves what the owner types, before the step saves its real data. The draft
+comes back after a refresh, the browser button Back, a new login, on another device
+and after the return from Telegram.
+
+`tezroq.opening_drafts` has one row for an account before its store, and one row for
+each draft store. The creation of the store moves the row in the same transaction.
+The draft has its own table for two reasons. The key of `store_setups` is a store, and
+the draft is older than the store. Also, each save would add a row to the audit log.
+The launch deletes the draft.
+
+| Request | Who |
+|---|---|
+| `GET`, `PUT /api/v1/setup/draft` | An account that can still create a store |
+| `GET`, `PUT /api/v1/stores/{store_id}/setup/draft` | The owner of the store. An employee and a platform admin with support access get 403 |
+
+`GET` always gives the four sections `store`, `product`, `sales` and `telegram`, each
+with `version` and `values`. A section that nobody saved has version 0 and `{}`. `PUT`
+replaces the values of one section:
+
+```json
+{"section": "telegram", "expected_version": 3, "values": {"mode": "new", "name": "Atlas"}}
+```
+
+| Code | Meaning |
+|---|---|
+| 409 `STALE_DRAFT` | Another window or device saved a newer version. The server changes nothing |
+| 409 `SETUP_COMPLETED` | The store is launched |
+| 409 `STORE_LIMIT` | The account already has its store. Use the draft of the store |
+| 413 `DRAFT_TOO_LARGE` | The section is over its limit: 4 KiB, 32 KiB, 8 KiB and 2 KiB |
+| 422 `INVALID_FIELD` | An unknown field, a wrong value, or a text that looks like a bot token |
+
+- A repeated `PUT` with the same values gives 200 and changes nothing.
+- The values can be incomplete. The step checks them when it saves the real data.
+- A token is never in the draft, in the browser storage, in an error or in a log.
+- The server deletes an uploaded image that no product uses for one day. The form
+  then asks for the image again.
+- A new business type can delete the category of the draft. The form then asks for
+  the category again.
+
+### Use the draft in a step
+
+`packages/ui/opening/draft.tsx` has the hook and the state. `DraftArea` in
+`opening.tsx` gives the draft to each step. It also shows the state of the save, so a
+step does not show its own.
+
+```tsx
+const { value, set, flush, retry, clear, status } = useDraft("sales");
+```
+
+| Part | Use |
+|---|---|
+| `value` | The typed values. An absent field is not touched, so show the saved value of the store |
+| `set(change)` | Merges the change. It saves after 0.8 seconds, when the focus leaves a field, and before a change of the step. `undefined` removes a field |
+| `flush()` | Saves now. If it gives false, do not send the real data |
+| `clear()` | Call it after the step saved its real data |
+| `retry()` | Saves again after a failure |
+| `status` | `saved`, `saving`, `offline`, `failed`, `refused` or `conflict` |
+
+In a conflict the older window shows a message with a button. The button loads the
+newer values and mounts the step again. The older window never overwrites them.
+
+To add a field, do these steps:
+
+1. Add the field to its struct and its check in `internal/commerce/setup/fields.go`.
+2. Add the field to `contracts/openapi/setup.yaml`.
+3. Add the field to its type in `packages/ui/opening/draft.tsx`.
+
+Do not change the meaning of a field, because old drafts have it. No migration is
+necessary.
+
+### No copies
+
+| Data | What prevents a second one |
+|---|---|
+| Store | `key` of the account draft is the `Idempotency-Key` of `POST /api/v1/organizations`. It gives one store, also with another name |
+| Product | `request_key` of the product section. The server gives `product_id` when the key created a product |
+| First stock | The key `opening:<variant ID>` of the stock movement |
+| Bot | The managed bot request and the connection of the bot have their own rules in [bots.md](bots.md) |
+
+### Back out migration 119
+
+Use the previous images and keep the migration. The previous API ignores the table.
+Down of 119 deletes the drafts. The stores, products and answers stay.
+
 ## Old drafts
 
 An old draft continues with its saved values.
@@ -170,6 +256,7 @@ question there. Do not close it before KHA-201 removes the tests.
 | `opening.tsx` | The query, the selection of the step, the addresses of the flow |
 | `frame.tsx` | The header, the step list, and the title, content and action of a step |
 | `state.ts` | Types, query keys, requests and redirects |
+| `draft.tsx` | The typed values: the save, the state and the hook `useDraft` |
 | `answers.tsx` | The questions of step 1. `sales-terms.tsx` also uses the choices |
 | `step-store.tsx` | Step 1, and the creation of the store |
 | `step-product.tsx` | Step 2. It opens the product form of the panel |

@@ -525,7 +525,7 @@ function DraftState({ draft, ru }: { draft: OpeningDraft; ru: boolean }) {
 							: "w-full border-border bg-warning-soft text-ink shadow-card",
 					)}
 				>
-					<span className="flex min-w-0 flex-[1_1_12rem] items-center gap-2">
+					<span className="flex min-w-0 flex-[1_1_11rem] items-center gap-2">
 						<Icon
 							aria-hidden="true"
 							size={16}
