@@ -1438,7 +1438,7 @@ for (const width of [390, 1440])
 			await expect(dialog).toContainText("Mijoz so‘ragan sana");
 			await expect(dialog).toContainText("Kelishilgan muddat");
 			await expect(
-				dialog.getByRole("button", { name: "Tayyor", exact: true }),
+				dialog.getByRole("button", { name: "Tayyor deb belgilash" }),
 			).toBeDisabled();
 			await dialog.getByRole("button", { name: "Ishni boshlash" }).click();
 			await dialog
@@ -1461,7 +1461,7 @@ for (const width of [390, 1440])
 				.click();
 			await dialog.getByRole("button", { name: "Tekshiruvdan o‘tdi" }).click();
 			await expect(
-				dialog.getByRole("button", { name: "Tayyor", exact: true }),
+				dialog.getByRole("button", { name: "Tayyor deb belgilash" }),
 			).toBeEnabled();
 			await dialog.getByText("Tayyorlash tarixi", { exact: true }).click();
 			await expect(dialog).toContainText("O‘lchamni tekshiring");

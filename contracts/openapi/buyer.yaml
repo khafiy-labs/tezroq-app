@@ -136,6 +136,7 @@ paths:
                         created_at: {type: string, format: date-time}
                         lines: {$ref: '#/components/schemas/Lines'}
                         payment: {$ref: '#/components/schemas/PaymentSummary'}
+                        handed_over_at: {type: [string, 'null'], format: date-time, description: Time when the buyer received the order. The status stays ready until the completion}
                   next_cursor: {type: [string, 'null']}
         default: {$ref: '#/components/responses/Error'}
   /shop/{slug}/me/orders/{id}:
@@ -194,6 +195,8 @@ paths:
                       overdue_at: {type: [string, 'null'], format: date-time}
                       handed_at: {type: [string, 'null'], format: date-time}
                       cancelled_at: {type: [string, 'null'], format: date-time}
+                  handed_over_at: {type: [string, 'null'], format: date-time, description: Time when the buyer received the order. The status stays ready until the completion}
+                  quick_ready: {type: boolean, description: 'True when each line is ready stock, so the order needs no preparation stage'}
                   hold_time_zone: {type: string, description: Store IANA time zone for displaying the deadline}
                   comment: {type: [string, 'null']}
                   history:
