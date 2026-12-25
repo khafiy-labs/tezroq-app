@@ -180,7 +180,7 @@ func checkLaunchFlow(t *testing.T, p *pgxpool.Pool, url string, firstSale bool) 
 	at("store", "FINISH_REQUIRED", "ADDRESS_REQUIRED")
 	call("owner", "POST", seat+"/setup/finish", `{"expected_version":2}`, 200)
 	at("store", "ADDRESS_REQUIRED")
-	call("owner", "POST", seat+"/onboarding", `{"action":"claim","slug":"launch-atlas"}`, 200)
+	call("owner", "POST", seat+"/onboarding/v2", `{"action":"claim","slug":"launch-atlas"}`, 200)
 	at("product", "PRODUCT_REQUIRED")
 
 	category := id(call("owner", "POST", seat+"/categories", `{"name":"Futbolkalar"}`, 201), "id")
@@ -251,7 +251,7 @@ func checkLaunchFlow(t *testing.T, p *pgxpool.Pool, url string, firstSale bool) 
 		launched(user, false)
 	}
 	call("seller", "GET", seat+"/setup", "", 403)
-	call("manager", "POST", seat+"/sales-state", `{"expected_version":0,"state":"live"}`, 403)
+	call("manager", "POST", seat+"/sales-state/v2", `{"expected_version":0,"state":"live"}`, 403)
 
 	// The runtime cannot launch a store by hand.
 	tx, err := p.Begin(ctx)
@@ -271,8 +271,8 @@ func checkLaunchFlow(t *testing.T, p *pgxpool.Pool, url string, firstSale bool) 
 		}
 		return fmt.Sprint(v)
 	}
-	call("owner", "POST", seat+"/sales-state", `{"expected_version":`+version()+`,"state":"inquiries_only"}`, 422, "STORE_NOT_READY")
-	call("owner", "POST", seat+"/sales-state", `{"expected_version":`+version()+`,"state":"live"}`, 422, "STORE_NOT_READY", `"product"`)
+	call("owner", "POST", seat+"/sales-state/v2", `{"expected_version":`+version()+`,"state":"inquiries_only"}`, 422, "STORE_NOT_READY")
+	call("owner", "POST", seat+"/sales-state/v2", `{"expected_version":`+version()+`,"state":"live"}`, 422, "STORE_NOT_READY", `"product"`)
 	var warehouse string
 	if err := admin.QueryRow(ctx, "SELECT id::text FROM tezroq.warehouses WHERE store_id=$1 AND is_default", shop).Scan(&warehouse); err != nil {
 		t.Fatal(err)
@@ -281,18 +281,28 @@ func checkLaunchFlow(t *testing.T, p *pgxpool.Pool, url string, firstSale bool) 
 
 	// A direct API call cannot bypass the setup or configured address.
 	exec("UPDATE tezroq.store_onboarding SET address_at=NULL WHERE store_id=$1", shop)
-	call("owner", "POST", seat+"/sales-state", `{"expected_version":`+version()+`,"state":"live"}`, 422, "STORE_NOT_READY", `"store_setup"`)
+	legacy := call("owner", "GET", seat+"/sales-state", "", 200, `"key":"sales_policy"`)
+	if strings.Contains(legacy, `"key":"store_setup"`) || strings.Contains(legacy, `"key":"chat"`) {
+		t.Fatal("legacy sales-state exposed new enum keys", legacy)
+	}
+	call("owner", "POST", seat+"/sales-state", `{"expected_version":`+version()+`,"state":"live"}`, 422, "STORE_NOT_READY", `"sales_policy"`)
+
+	call("owner", "POST", seat+"/sales-state/v2", `{"expected_version":`+version()+`,"state":"live"}`, 422, "STORE_NOT_READY", `"store_setup"`)
 	exec("UPDATE tezroq.store_onboarding SET address_at=now() WHERE store_id=$1", shop)
 	exec("UPDATE tezroq.store_setups SET completed_at=NULL WHERE store_id=$1", shop)
-	call("owner", "POST", seat+"/sales-state", `{"expected_version":`+version()+`,"state":"live"}`, 422, "STORE_NOT_READY", `"store_setup"`)
+	call("owner", "POST", seat+"/sales-state/v2", `{"expected_version":`+version()+`,"state":"live"}`, 422, "STORE_NOT_READY", `"store_setup"`)
 	exec("UPDATE tezroq.store_setups SET completed_at=now() WHERE store_id=$1", shop)
-	call("owner", "POST", seat+"/sales-state", `{"expected_version":`+version()+`,"state":"live"}`, 200, `"state":"live"`)
+	call("owner", "POST", seat+"/sales-state/v2", `{"expected_version":`+version()+`,"state":"live"}`, 200, `"state":"live"`)
 	var fake int
 	if err := admin.QueryRow(ctx, "SELECT count(*) FROM tezroq.bot_test_orders WHERE store_id=$1", shop).Scan(&fake); err != nil || fake != 0 {
 		t.Fatal("launch created fake trial", fake, err)
 	}
 
-	call("owner", "GET", seat+"/onboarding", "", 200, `"public_url":"https://launch-atlas.example.org"`)
+	call("owner", "GET", seat+"/onboarding/v2", "", 200, `"public_url":"https://launch-atlas.example.org"`)
+	if got := call("owner", "GET", seat+"/onboarding", "", 200); strings.Contains(got, "public_url") {
+		t.Fatal("legacy onboarding exposed unknown field", got)
+	}
+
 	public := call("owner", "GET", "shop/launch-atlas", "", 200, `"industry":"flowers"`)
 	if strings.Contains(public, `"answers"`) || strings.Contains(public, `"completed_at"`) {
 		t.Fatal("private setup leaked", public)
@@ -311,8 +321,8 @@ func checkLaunchFlow(t *testing.T, p *pgxpool.Pool, url string, firstSale bool) 
 	}
 
 	// A pause and a broken bot do not return the store to the flow.
-	call("owner", "POST", seat+"/sales-state", `{"expected_version":`+version()+`,"state":"paused"}`, 200)
-	if got := call("owner", "GET", seat+"/onboarding", "", 200); strings.Contains(got, "public_url") {
+	call("owner", "POST", seat+"/sales-state/v2", `{"expected_version":`+version()+`,"state":"paused"}`, 200)
+	if got := call("owner", "GET", seat+"/onboarding/v2", "", 200); strings.Contains(got, "public_url") {
 		t.Fatal("paused shop exposes public URL")
 	}
 	exec(`DELETE FROM tezroq.store_bots WHERE store_id=$1`, shop)

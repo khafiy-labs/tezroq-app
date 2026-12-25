@@ -76,7 +76,7 @@ async function open(
 					actions: {},
 				},
 			});
-		if (path === "sales-state" && method === "POST") {
+		if (path === "sales-state/v2" && method === "POST") {
 			const body = route.request().postDataJSON();
 			store.calls.push(["state", body]);
 			if (store.refusal) {
@@ -90,12 +90,12 @@ async function open(
 				state: body.state as State,
 			};
 		}
-		if (path === "sales-state/sections") {
+		if (path === "sales-state/v2/sections") {
 			const body = route.request().postDataJSON();
 			store.calls.push(["sections", body]);
 			store.options = { ...store.options, hidden: body.hidden };
 		}
-		if (path.startsWith("sales-state"))
+		if (path.startsWith("sales-state/v2"))
 			return route.fulfill({ json: salesState(store.options) });
 		return route.fulfill({ status: 404, json: {} });
 	});
@@ -387,7 +387,7 @@ test("a draft of another owner names its first action", async ({ page }) => {
 test("a store that sells without a problem has no reminder", async ({
 	page,
 }) => {
-	const answer = page.waitForResponse("**/sales-state");
+	const answer = page.waitForResponse("**/sales-state/v2");
 	await open(page, { path_: "" });
 	await answer;
 	await expect(page.getByText("E’tibor talab qiladi")).toBeVisible();

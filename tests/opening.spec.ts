@@ -689,7 +689,7 @@ test("success omits any link if the authorized link is no longer available", asy
 }) => {
 	const state = draft("launch");
 	await serve(page, state);
-	await page.route("**/onboarding", async (route) => {
+	await page.route("**/onboarding/v2", async (route) => {
 		if (!state.launched) return route.fallback();
 		return route.fulfill({
 			json: {

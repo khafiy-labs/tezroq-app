@@ -73,7 +73,7 @@ test.beforeEach(async ({ page }) => {
 		if (pathname.endsWith("/plan")) return route.fulfill({ json: storePlan() });
 		if (pathname.endsWith("/plan/requests"))
 			return route.fulfill({ json: { requests: [] } });
-		if (pathname.endsWith("/sales-state"))
+		if (pathname.endsWith("/sales-state/v2"))
 			return route.fulfill({ json: salesState() });
 		if (pathname.endsWith("/settings"))
 			return route.fulfill({ json: { layers: {} } });

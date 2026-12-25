@@ -25,3 +25,7 @@ G02 mahalliy brauzer natijasi: 263 sinovdan 250 tasi birinchi urinishda o‘tdi.
 ## Migratsiya va orqaga qaytish
 
 B23 migratsiyalari 113, 114, 116, 117, 119, 120, 121, 122 tartibida (`database/migrations`). Yangi kodni faqat barcha CI tekshiruvlari o‘tgandan keyin main’ga birlashtirish mumkin. Bu PR VPSga deploy qilmaydi; sinov bazalari disposable. Pilotdan oldin alohida DB backup va restore rehearsal, eski main release artefakti, migrator va dastur versiyasi mosligi tekshiriladi. Agar asl foydalanuvchi ma’lumotlari yoki savdo paydo bo‘lsa, ustun/jadval o‘chiradigan Down migratsiyalarni shunchaki avtomatik ishlatmang: ishga tushirishni to‘xtatib, tasdiqlangan backup va yozuvlar mosligini tekshiring, forward fix afzal. Mijozsiz test bazasida migratsiya rollback sinovlari qo‘llanadi. Real savdo ma’lumotini tiklash yoki o‘chirish bu ishga kirmaydi.
+
+## API mosligi
+
+Eski yopiq JSON shartnomalari saqlanadi: `/onboarding` javobida yangi `public_url` yo‘q; `/sales-state` yangi qadamlarni eski ma’lum kalitlarga moslaydi, lekin ochilish talablarini yumshatmaydi. Yangilangan panel `/onboarding/v2`, `/sales-state/v2` va `/sales-state/v2/sections` bilan ishlaydi. Bu yo‘llar bir xil server ruxsatlari va tranzaksiyalarini ishlatadi. PostgreSQL launch acceptance eski yo‘ldan ham tayyor bo‘lmagan do‘konni ochishga ruxsat berilmasligini tekshiradi. Redocly 2.97.0 va oasdiff 1.46.0 bo‘yicha o‘zgargan shartnomalar xatosiz; eski mijozlarning yopiq javob sxemalari saqlangan.

@@ -150,6 +150,8 @@ func Register(r chi.Router, stores store.Handler, base, central string, botEnabl
 	slots := api.NewLimiter(32)
 	r.Get(path, slots.Wrap("onboarding", "", h.serve))
 	r.Post(path, slots.Wrap("onboarding", "", h.serve))
+	r.Get(path+"/v2", slots.Wrap("onboarding", "", h.serve))
+	r.Post(path+"/v2", slots.Wrap("onboarding", "", h.serve))
 }
 
 func (h handler) serve(w http.ResponseWriter, r *http.Request) {
@@ -163,7 +165,13 @@ func (h handler) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	h.stores.SellerStatus(w, r, write, 200, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
+	h.stores.SellerStatus(w, r, write, 200, func(tx pgx.Tx, user string, s *login.Seller) (out any, err error) {
+		defer func() {
+			if state, ok := out.(State); ok && !strings.HasSuffix(r.URL.Path, "/v2") {
+				state.PublicURL = ""
+				out = state
+			}
+		}()
 		ctx := r.Context()
 		if s.StoreID != chi.URLParam(r, "store_id") {
 			return nil, problem(404, "STORE_NOT_FOUND")

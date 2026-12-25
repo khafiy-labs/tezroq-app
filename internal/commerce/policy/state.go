@@ -57,11 +57,32 @@ func registerState(router chi.Router, h store.Handler, slots api.Limiter, chat, 
 	for _, route := range []struct {
 		method, path string
 		action       access.Action
+		v2           bool
 	}{
-		{"GET", "", access.StoreRead}, {"POST", "", access.StoreSalesManage}, {"PUT", "/sections", access.StoreSettingsUpdate},
+		{"GET", "", access.StoreRead, false}, {"POST", "", access.StoreSalesManage, false}, {"PUT", "/sections", access.StoreSettingsUpdate, false},
+		{"GET", "", access.StoreRead, true}, {"POST", "", access.StoreSalesManage, true}, {"PUT", "/sections", access.StoreSettingsUpdate, true},
 	} {
-		router.MethodFunc(route.method, "/api/v1/stores/{store_id}/sales-state"+route.path, slots.Wrap("policy", "", func(w http.ResponseWriter, r *http.Request) {
-			h.SellerStatus(w, r, route.method != http.MethodGet, http.StatusOK, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
+		prefix := "/api/v1/stores/{store_id}/sales-state"
+		if route.v2 {
+			prefix += "/v2"
+		}
+		router.MethodFunc(route.method, prefix+route.path, slots.Wrap("policy", "", func(w http.ResponseWriter, r *http.Request) {
+			h.SellerStatus(w, r, route.method != http.MethodGet, http.StatusOK, func(tx pgx.Tx, user string, s *login.Seller) (out any, err error) {
+				defer func() {
+					if !route.v2 {
+						if view, ok := out.(stateView); ok {
+							out = view.legacy()
+						}
+						if problem, ok := err.(api.Problem); ok && problem.Code == "STORE_NOT_READY" {
+							for _, field := range problem.Fields {
+								if f, ok := field.(map[string]string); ok {
+									f["path"] = legacyStep(f["path"])
+								}
+							}
+							err = problem
+						}
+					}
+				}()
 				ctx := r.Context()
 				if s.StoreID != chi.URLParam(r, "store_id") {
 					return nil, api.NewProblem(r, "policy", http.StatusNotFound, "")
@@ -99,6 +120,61 @@ func registerState(router chi.Router, h store.Handler, slots api.Limiter, chat, 
 			})
 		}))
 	}
+}
+
+// The v1 wire contract has a closed set of step keys. Preserve its shape
+// while still reporting blockers under the corresponding legacy step.
+func legacyStep(key string) string {
+	switch key {
+	case "store_setup":
+		return "sales_policy"
+	case "chat":
+		return "bot"
+	default:
+		return key
+	}
+}
+
+func (v stateView) legacy() stateView {
+	original := v.Steps
+	v.Steps = []step{}
+	for _, s := range original {
+		if legacyStep(s.Key) == s.Key {
+			v.Steps = append(v.Steps, s)
+		}
+	}
+	for _, s := range original {
+		key := legacyStep(s.Key)
+		if key == s.Key || s.Status == stepReady {
+			continue
+		}
+		for i := range v.Steps {
+			target := &v.Steps[i]
+			if target.Key != key {
+				continue
+			}
+			if target.Status == stepReady {
+				target.Status = s.Status
+			}
+			target.Issues = append(append([]Issue{}, target.Issues...), s.Issues...)
+			target.For = append([]string{}, target.For...)
+			for _, state := range s.For {
+				if !slices.Contains(target.For, state) {
+					target.For = append(target.For, state)
+				}
+			}
+		}
+	}
+	for state, keys := range v.Missing {
+		mapped := []string{}
+		for _, key := range keys {
+			if key = legacyStep(key); !slices.Contains(mapped, key) {
+				mapped = append(mapped, key)
+			}
+		}
+		v.Missing[state] = mapped
+	}
+	return v
 }
 
 type stateEditor struct {

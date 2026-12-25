@@ -45,7 +45,7 @@ async function serve(
 					})),
 				},
 			});
-		if (path.endsWith("/sales-state"))
+		if (path.endsWith("/sales-state/v2"))
 			return route.fulfill({ json: salesState() });
 		const rows = Array.from({ length: 6 }, (_, i) => ({
 			order_id: `${path.split("/")[1]}-order-${i}`,

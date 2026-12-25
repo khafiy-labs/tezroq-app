@@ -28,7 +28,7 @@ type State = {
 const t = (ru: boolean, uz: string, russian: string) => (ru ? russian : uz);
 const key = (s: Store) => ["store-onboarding", s.store_id];
 const path = (s: Store) =>
-	`stores/${encodeURIComponent(s.store_id)}/onboarding`;
+	`stores/${encodeURIComponent(s.store_id)}/onboarding/v2`;
 const owner = (s: Store) => s.role === "owner" && !s.support_until;
 const valid = (v: string) =>
 	/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(v) && !v.includes("--");

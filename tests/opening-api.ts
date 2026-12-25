@@ -230,9 +230,9 @@ export async function serve(page: Page, s: Server) {
 			"store",
 			"setup",
 			"setup/finish",
-			"onboarding",
+			"onboarding/v2",
 			"settings",
-			"sales-state",
+			"sales-state/v2",
 			"dashboard",
 		];
 		const refuse = (status: number, code: string) =>
@@ -354,7 +354,7 @@ export async function serve(page: Page, s: Server) {
 			};
 			return answer(setup());
 		}
-		if (own === "onboarding") {
+		if (own === "onboarding/v2") {
 			if (write) {
 				s.slug = body.slug;
 				s.addressSet = true;
@@ -457,7 +457,7 @@ export async function serve(page: Page, s: Server) {
 				},
 			});
 		}
-		if (own === "sales-state") {
+		if (own === "sales-state/v2") {
 			if (write) {
 				s.launches.push(body);
 				if (s.refusal) {

@@ -62,7 +62,8 @@ export type SalesState = {
 };
 
 export const salesStateKey = (id: string) => ["sales-state", id];
-const pathOf = (id: string) => `stores/${encodeURIComponent(id)}/sales-state`;
+const pathOf = (id: string) =>
+	`stores/${encodeURIComponent(id)}/sales-state/v2`;
 export function useSalesState(
 	store: Store,
 	enabled = true,

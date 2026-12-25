@@ -135,7 +135,7 @@ async function admin(page: Page, permissions = all) {
 			api.active = JSON.parse(sent.body).store_id;
 			return json({});
 		}
-		if (path.endsWith("/sales-state"))
+		if (path.endsWith("/sales-state/v2"))
 			return json({
 				state: api.offerMode ? "live" : "paused",
 				path: api.offerMode ? "quote" : "direct",

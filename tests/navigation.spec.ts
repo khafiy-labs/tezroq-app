@@ -81,7 +81,7 @@ for (const width of [360, 390, 768, 1440]) {
 						],
 					},
 				});
-			if (path.endsWith("/sales-state"))
+			if (path.endsWith("/sales-state/v2"))
 				return route.fulfill({ json: salesState() });
 			if (path.endsWith("/dashboard"))
 				return route.fulfill({
