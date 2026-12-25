@@ -185,6 +185,49 @@ func TestPlanUpgrade(t *testing.T) {
 	planCount(t, super, 1, "SELECT count(*) FROM tezroq.store_plan_grants WHERE source='operator'")
 }
 
+// All plan migrations go down and up again without a change of the schema.
+func TestPlanMigrationCycle(t *testing.T) {
+	provider, super, open := planDatabase(t)
+	ctx := t.Context()
+	schema := func() string {
+		t.Helper()
+		var sum string
+		if err := super.QueryRow(ctx, `SELECT md5(concat_ws('/',
+ (SELECT string_agg(table_name||column_name||data_type||is_nullable||coalesce(column_default,''),',' ORDER BY table_name,column_name) FROM information_schema.columns WHERE table_schema='tezroq'),
+ (SELECT string_agg(conrelid::regclass||conname||pg_get_constraintdef(oid),',' ORDER BY conrelid::regclass::text,conname) FROM pg_constraint WHERE connamespace='tezroq'::regnamespace),
+ (SELECT string_agg(indexdef,',' ORDER BY indexname) FROM pg_indexes WHERE schemaname='tezroq'),
+ (SELECT string_agg(p::text,',' ORDER BY p::text) FROM pg_policies p),
+ (SELECT string_agg(tgrelid::regclass||pg_get_triggerdef(oid),',' ORDER BY tgrelid::regclass::text,tgname) FROM pg_trigger WHERE NOT tgisinternal),
+ (SELECT string_agg(pg_get_functiondef(oid)||coalesce(array_to_string(ARRAY(SELECT a::text FROM unnest(proacl) a ORDER BY 1),','),''),',' ORDER BY proname,pg_get_function_identity_arguments(oid)) FROM pg_proc WHERE pronamespace='tezroq'::regnamespace)))`).Scan(&sum); err != nil {
+			t.Fatal(err)
+		}
+		return sum
+	}
+	if _, err := provider.UpTo(ctx, 105); err != nil {
+		t.Fatal(err)
+	}
+	planFixture(t, super)
+	before := schema()
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	after := schema()
+	planCount(t, open(Migrator), 2, "SELECT count(*) FROM tezroq.backfill_free_plans(true)")
+	if _, err := provider.DownTo(ctx, 105); err != nil {
+		t.Fatal(err)
+	}
+	if schema() != before {
+		t.Error("the rollback left a change of the schema")
+	}
+	planCount(t, super, 2, "SELECT count(*) FROM tezroq.stores")
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if schema() != after {
+		t.Error("the second upgrade made another schema")
+	}
+}
+
 func TestPlanModel(t *testing.T) {
 	provider, super, open := planDatabase(t)
 	ctx := t.Context()

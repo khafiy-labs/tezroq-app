@@ -1,6 +1,6 @@
 # Tarif va limitlar: threat model
 
-Bu hujjat [ADR-002](adr/ADR-002.md) uchun tahdid, nazorat va qabul testlarini belgilaydi. “Hozirgi holat” ustuni `70b6b97` commitidagi kodga asoslangan. “Nazorat” va “Qabul testi” ustunlari B22 vazifalari uchun talab: ular hali bajarilmagan. KHA-183 har bir qatorni bajarilgan test bilan bog‘laydi.
+Bu hujjat [ADR-002](adr/ADR-002.md) uchun tahdid, nazorat va qabul testlarini belgilaydi. “Hozirgi holat” ustuni `70b6b97` commitidagi kodga asoslangan. “Nazorat” va “Qabul testi” ustunlari B22 vazifalari uchun talab. [Dalillar hujjati](plans-evidence.md) har bir qatorni bajariladigan test bilan bog‘laydi.
 
 ## Himoya qilinadigan narsalar
 
