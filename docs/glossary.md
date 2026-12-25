@@ -285,7 +285,7 @@ pnpm exec playwright test -c tests/playwright.config.ts --project=desktop tests/
 
 ### Pending lists
 
-The files `tests/glossary/KHA-210.json` and `KHA-211.json` contain the old phrases that each issue must replace. A list has the path of a file and the names of the phrases, without line numbers.
+The file `tests/glossary/KHA-210.json` contains the old phrases that KHA-210 must replace. The list has the path of a file and the names of the phrases, without line numbers.
 
 1. Replace all texts with the phrase in the file. The message of the check gives an example of the new term.
 2. Select the text for the context from this document.
