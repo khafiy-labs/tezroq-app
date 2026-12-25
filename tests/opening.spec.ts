@@ -381,3 +381,32 @@ test("desktop Later flushes the draft and leaves without opening the panel", asy
 	});
 	await expect(page.getByRole("link", { name: "Buyurtmalar" })).toHaveCount(0);
 });
+
+test("desktop opening remains readable in Russian dark mode", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1024, height: 768 });
+	await page.addInitScript(() => {
+		localStorage.setItem("tezroq:lang", "ru");
+		localStorage.setItem("tezroq:theme", "dark");
+	});
+	await serve(page, draft("product"));
+	await page.goto(origin);
+	await expect(
+		page.getByRole("heading", { name: "Первый товар" }),
+	).toBeVisible();
+	await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+	expect(
+		await page
+			.locator("[data-opening-content]")
+			.evaluate((el) => el.scrollWidth - el.clientWidth),
+	).toBe(0);
+	await page.getByRole("textbox", { name: "Название", exact: true }).focus();
+	await expect(
+		page.getByRole("textbox", { name: "Название", exact: true }),
+	).toBeFocused();
+	if (process.env.SCREENSHOTS)
+		await page.screenshot({
+			path: `${process.env.SCREENSHOTS}/recovery-190-desktop.png`,
+		});
+});
