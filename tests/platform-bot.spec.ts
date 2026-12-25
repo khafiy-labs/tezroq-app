@@ -323,6 +323,10 @@ test("each refusal has its own message and the token is gone", async ({
 		await expect(alert).toContainText(text);
 		await expect(card.getByText(text)).toHaveCount(1);
 		await expect(field).toHaveValue("");
+		// The key of a passing problem is correct, so the person pastes it again.
+		await expect(
+			alert.getByText("Kalit saqlanmadi, uni qayta qo‘ying."),
+		).toHaveCount(answer.status === 429 || text.includes("javob") ? 1 : 0);
 		messages.add(await alert.innerText());
 	}
 	expect(messages.size).toBe(5);

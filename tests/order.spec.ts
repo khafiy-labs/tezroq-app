@@ -662,6 +662,37 @@ for (const [code, title, next] of [
 		expect(state.orders).toHaveLength(1);
 	});
 
+for (const [questions, text] of [
+	[false, "Bu hududga yetkazish narxi hali yo‘q. Boshqa usulni tanlang."],
+	[
+		true,
+		"Bu hududga yetkazish narxi hali yo‘q. Boshqa usulni tanlang yoki do‘konga yozing.",
+	],
+] as const)
+	test(`a zone without a price says what to do, questions ${questions ? "open" : "closed"}`, async ({
+		page,
+	}) => {
+		const state = await shop(page);
+		state.consultation = questions;
+		state.replies.push({
+			status: 422,
+			json: {
+				error: { code: "INVALID_FIELD", fields: [{ path: "delivery" }] },
+			},
+		});
+		await review(page);
+		await send(page).click();
+		const alert = page.getByRole("alert");
+		await expect(alert).toContainText("Yetkazish narxi yo‘q");
+		await expect(alert).toContainText(text);
+		await expect(send(page)).toBeDisabled();
+		await alert.getByRole("button", { name: "Boshqa usulni tanlash" }).click();
+		await expect(page).toHaveURL(`${origin}/checkout`);
+		await expect(page.getByLabel("Yetkazish manzili")).toHaveValue(
+			"Chilonzor 9",
+		);
+	});
+
 test("a store without a place for an order takes an inquiry", async ({
 	page,
 }) => {

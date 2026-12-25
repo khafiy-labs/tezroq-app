@@ -719,7 +719,7 @@ test("variants without values or names stop the save", async ({ page }) => {
 	await page.getByLabel("Xususiyat nomi").last().fill("O‘lcham");
 	await page.getByRole("switch", { name: "Oq S" }).uncheck();
 	await button(page, "Qoralama saqlash").click();
-	await expect(page.getByText("Kamida bitta variantni yoqing")).toBeVisible();
+	await expect(page.getByText("Qaysi rang va o‘lcham sotuvda ekanini belgilang.")).toBeVisible();
 	expect(writes()).toEqual([]);
 });
 

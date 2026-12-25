@@ -920,7 +920,7 @@ test("an offer with delivery needs a real phone", async ({ page }, info) => {
 	await expect(wrong).toBeVisible();
 	await phone.fill("90 123-45-68");
 	await submit.click();
-	await expect(section.getByRole("status")).toContainText("Taklif saqlandi");
+	await expect(section.getByRole("status")).toContainText("Narx taklifi saqlandi");
 	expect(api.quote.agreement.phone).toBe("90 123-45-68");
 });
 
