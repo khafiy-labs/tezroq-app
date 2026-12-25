@@ -71,21 +71,29 @@ const json = (method: string, body: unknown, headers?: HeadersInit) => ({
 	headers: { "Content-Type": "application/json", ...headers },
 	body: JSON.stringify(body),
 });
-/** A retry with the same key and body returns the same store. */
+/** The language of the names of the starter categories. */
+const localeOf = (ru: boolean) => (ru ? "ru" : "uz-Latn");
+/** A retry with the same key and body returns the same store, also in the other language. */
 export const createStore = (
 	body: { name: string; industry: Industry },
 	key: string,
+	ru: boolean,
 ) =>
 	request<{ store_id: string }>(
 		"organizations",
-		json("POST", body, { "Idempotency-Key": key }),
+		json("POST", { ...body, locale: localeOf(ru) }, { "Idempotency-Key": key }),
 	);
 export const renameStore = (id: string, name: string) =>
 	request("store", json("PATCH", { name, expected_store_id: id }));
-export const saveAnswers = (id: string, version: number, answers: Answers) =>
+export const saveAnswers = (
+	id: string,
+	version: number,
+	answers: Answers,
+	ru: boolean,
+) =>
 	request<Setup>(
 		setupPath(id),
-		json("PUT", { expected_version: version, answers }),
+		json("PUT", { expected_version: version, answers, locale: localeOf(ru) }),
 	);
 export const finishAnswers = (id: string, version: number) =>
 	request<Setup>(
