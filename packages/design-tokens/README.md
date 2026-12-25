@@ -1,6 +1,6 @@
 # Design tokens
 
-`tokens.json` is the only place where colours, type, spacing, radii and shadows are defined. Values come from the [Tijoratchi brand canvas](https://claude.ai/artifact/5edcxTeDuuVjNNnUVKRb6f). Headings use Days One. All other text uses Onest. This file is the source of truth: change tokens here first, then update the Tezroq design-system reference from it, never the other way round.
+Edit the Selgo palette and font stacks in `tokens.json`. Seller and platform dashboards use [Inter Variable](https://github.com/rsms/inter/blob/master/docs/font-files/InterVariable.woff2), served locally under the [SIL Open Font License](fonts/Inter-LICENSE.txt). The storefront keeps Days One and Onest, with seller-selected colours taking precedence.
 
 Packages: `@tezroq/design-tokens` (this folder), `@tezroq/ui` (components, imports `@tezroq/design-tokens/theme.css`) and `@tezroq/i18n`. Apps import only these package names, never relative `../../packages/...` paths.
 

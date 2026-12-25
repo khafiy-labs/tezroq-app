@@ -5,8 +5,22 @@
 @source "../ui";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
+/* Local variable font includes both Latin and Cyrillic. */
+@font-face {
+	font-family: "Inter";
+	font-style: normal;
+	font-weight: 100 900;
+	font-display: swap;
+	src: url("./fonts/InterVariable.woff2") format("woff2");
+}
+
 /* Both dashboards use compact geometry; storefront stays unchanged. */
 :root:is([data-app="admin"], [data-app="platform"]) {
+	--font-sans: var(--font-dashboard);
+	--font-display: var(--font-dashboard);
+	--button-primary: var(--accent);
+	--button-primary-hover: var(--accent-hover);
+	--button-primary-active: var(--accent-active);
 	--radius-xs: 4px;
 	--radius-sm: 6px;
 	--radius-md: 8px;
@@ -26,11 +40,11 @@
 		--button-text: 14px;
 	}
 }
-/* The full accent is too bright for a button on the dark canvas. The contrast stays above 4.5:1. */
-:root:is([data-app="admin"], [data-app="platform"])[data-theme="dark"] {
-	--button-primary: #d65f3a;
-	--button-primary-hover: #e06a45;
-	--button-primary-active: #d25d38;
+/* Inter needs a stronger heading weight than the storefront display face. */
+:root:is([data-app="admin"], [data-app="platform"])
+	:where(.type-display, .type-title-lg, .type-title, .type-heading) {
+	font-weight: 650;
+	letter-spacing: -0.025em;
 }
 
 /* Page defaults only. Every screen styles itself with token utilities. */

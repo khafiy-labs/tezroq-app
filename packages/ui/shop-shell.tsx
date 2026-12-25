@@ -12,8 +12,8 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
-import logo from "./assets/tijoratchi-wordmark-primary.svg";
-import logoDark from "./assets/tijoratchi-wordmark-reverse.svg";
+import logo from "./assets/selgo-wordmark-primary.svg";
+import logoDark from "./assets/selgo-wordmark-reverse.svg";
 import { cn } from "./cn";
 import { NavIcon } from "./icons";
 
@@ -185,12 +185,12 @@ export function ShopShell({
 					<header className="flex h-14 shrink-0 items-center gap-2 pb-3">
 						<img
 							src={logo}
-							alt="Tijoratchi"
+							alt="Selgo"
 							className="me-auto h-auto w-33 dark:hidden"
 						/>
 						<img
 							src={logoDark}
-							alt="Tijoratchi"
+							alt="Selgo"
 							className="me-auto hidden h-auto w-33 dark:block"
 						/>
 						<button

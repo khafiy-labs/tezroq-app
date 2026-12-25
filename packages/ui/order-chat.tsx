@@ -36,8 +36,8 @@ export const states: Record<string, [string, string, string, string]> = {
 const failures: Record<string, [string, string]> = {
 	BOT_BLOCKED: ["Mijoz botni bloklagan.", "Клиент заблокировал бота."],
 	BOT_TOKEN_REVOKED: [
-		"Bot tokeni ishlamayapti. Tezroq bilan bog‘laning.",
-		"Токен бота не работает. Свяжитесь с Tezroq.",
+		"Bot tokeni ishlamayapti. Selgo bilan bog‘laning.",
+		"Токен бота не работает. Свяжитесь с Selgo.",
 	],
 	BOT_RATE_LIMITED: [
 		"Telegram so‘rovlarni vaqtincha chekladi. Keyinroq urining.",

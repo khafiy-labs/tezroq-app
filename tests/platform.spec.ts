@@ -118,6 +118,8 @@ for (const width of [360, 1440]) {
 		});
 		await page.goto(origin + "/platform/");
 		await expect(page.getByText("▲ +25%")).toBeVisible();
+		await expect(page).toHaveTitle(/Selgo/);
+		await expect(page.locator("main h1")).toHaveCSS("font-family", /^Inter,/);
 		const day = page.getByRole("button", { name: /^09\.03: 125.000/ });
 		await day.hover();
 		await expect(page.getByText("09.03 · 2 ta buyurtma")).toBeVisible();

@@ -1,8 +1,8 @@
 {
-	"name": "Tijoratchi",
-	"short_name": "Tijoratchi",
-	"theme_color": "#15161A",
-	"background_color": "#15161A",
+	"name": "Selgo",
+	"short_name": "Selgo",
+	"theme_color": "#3415C9",
+	"background_color": "#3415C9",
 	"icons": [
 		{
 			"src": "app-icon-192.png",

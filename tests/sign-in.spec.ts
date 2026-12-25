@@ -314,7 +314,7 @@ for (const width of [1440, 1024, 768, 390, 360])
 		await page.goto(`${origin}/admin`);
 		const title = page.getByRole("heading", { level: 1 });
 		await expect(title).toHaveText("Do‘koningiz endi Telegramda");
-		await expect(page).toHaveTitle("Tijoratchi: Telegramdagi do‘koningiz");
+		await expect(page).toHaveTitle("Selgo: Telegramdagi do‘koningiz");
 		await expect(page.locator("[data-loader]")).toBeHidden();
 		await expect(page.getByRole("img", { name: /Telegramdagi/ })).toContainText(
 			"Forma",
@@ -325,6 +325,19 @@ for (const width of [1440, 1024, 768, 390, 360])
 		await expect(phone).toContainText("Atlas Moda");
 		await expect(phone).toContainText("AM");
 		await page.getByRole("button", { name: "Yashil" }).click();
+		await expect(phone.getByText("AM", { exact: true })).toHaveCSS(
+			"background-color",
+			"rgb(22, 106, 87)",
+		);
+		const tour = page.getByRole("group", { name: "Do‘kon namoyishi" });
+		await tour.getByRole("button", { name: "Savat" }).click();
+		await expect(phone).toContainText("Olib ketish");
+		await expect(phone).toContainText("240 000 so‘m");
+		await tour.getByRole("button", { name: "Buyurtma" }).click();
+		await expect(phone).toContainText("Tayyorlanmoqda");
+		await expect(phone).toContainText("Atlas Moda");
+		await tour.getByRole("button", { name: "Vitrina" }).click();
+		await expect(phone).toContainText("Krossovka");
 		await expect(phone.getByText("AM", { exact: true })).toHaveCSS(
 			"background-color",
 			"rgb(22, 106, 87)",
@@ -340,6 +353,10 @@ for (const width of [1440, 1024, 768, 390, 360])
 		});
 		await page.getByRole("button", { name: "Русский" }).first().click();
 		await expect(title).toHaveText("Ваш магазин теперь в Telegram");
+		await page.getByRole("button", { name: "Заказ", exact: true }).click();
+		await expect(page.getByRole("img", { name: /Ваш магазин/ })).toContainText(
+			"Готовится",
+		);
 		await expect(page.getByRole("button", { name: "Зелёный" })).toHaveAttribute(
 			"aria-pressed",
 			"true",
