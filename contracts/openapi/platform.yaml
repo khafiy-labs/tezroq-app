@@ -365,6 +365,9 @@ components:
         photo_media: {type: string, description: Always empty}
         has_photo: {type: boolean, description: Also true when Telegram does not say it}
   responses:
+    Error:
+      description: The operation names each code of its statuses
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
     Bot:
       description: Bot of the store. Null without a bot
       content:
