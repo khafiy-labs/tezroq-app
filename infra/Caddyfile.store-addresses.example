@@ -1,0 +1,8 @@
+# OPTIONAL, disabled until the owner has approved a base domain and the
+# operator has provisioned its wildcard DNS and TLS certificate.
+# Import this only alongside the canonical admin configuration; if that host
+# is within the wildcard, Caddy's more specific host remains authoritative.
+*.{$STORE_BASE_DOMAIN} {
+ tls {$STORE_WILDCARD_CERT} {$STORE_WILDCARD_KEY}
+ reverse_proxy {$TEZROQ_API_UPSTREAM}
+}

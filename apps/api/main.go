@@ -16,6 +16,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/modules/quote"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/onboarding"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/operator"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/organization"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
@@ -164,7 +165,7 @@ func main() {
 		startup.Go(&tasks, stop, func() { loop(ctx) })
 	}
 	routes(handler, &svc, stores, bots, chats, api)
-	server := newServer(ctx, handler)
+	server := newServer(ctx, onboarding.PublicHosts(handler, pool, api.domain, origin, bots.Enabled()))
 
 	startup.Go(&tasks, stop, func() {
 		<-ctx.Done()
@@ -195,6 +196,12 @@ func routes(r chi.Router, svc *login.Service, stores store.Handler, bots *bot.Se
 	quote.Register(r, stores)
 	policy.Register(r, stores, chats.Enabled())
 	setup.Register(r, stores)
+	central, _ := url.Parse(api.origin)
+	hostname := ""
+	if central != nil {
+		hostname = central.Hostname()
+	}
+	onboarding.Register(r, stores, api.domain, hostname, bots.Enabled())
 	inventory.Register(r, stores)
 	payment.Register(r, stores, api.sandbox, api.payments...)
 	operator.Register(r, stores, api.admin, bots)
@@ -214,11 +221,11 @@ func newServer(ctx context.Context, h http.Handler) *http.Server {
 var adminPath = regexp.MustCompile(`^/([a-z0-9-]+/)*$`)
 
 type apiConfig struct {
-	origin, admin, platform, storefront, bot, secret string
-	proxies                                          []netip.Prefix
-	providers                                        map[string]login.Provider
-	bucket                                           *integrations.Bucket
-	sandbox                                          payment.Sandbox
+	origin, admin, platform, storefront, bot, secret, domain string
+	proxies                                                  []netip.Prefix
+	providers                                                map[string]login.Provider
+	bucket                                                   *integrations.Bucket
+	sandbox                                                  payment.Sandbox
 	// payments are the sandbox connections of payment providers.
 	payments []payment.Connection
 	// chat turns on the buyer chats of the bots.
@@ -233,6 +240,9 @@ func loadAPI(ctx context.Context, c startup.Config) (apiConfig, error) {
 	u, e := url.Parse(a.origin)
 	if a.origin != "" && (e != nil || u.Host == "" || a.origin != "https://"+u.Host && (c.Env != "local" || u.Hostname() != "localhost" || a.origin != "http://"+u.Host)) || a.origin == "" && c.Send != nil {
 		return a, errors.New("invalid LOGIN_ORIGIN")
+	}
+	if a.domain, e = onboarding.Domain(os.Getenv("STORE_BASE_DOMAIN"), a.origin); e != nil {
+		return a, e
 	}
 	if a.admin = os.Getenv("ADMIN_PATH"); a.admin == "" {
 		a.admin = "/"

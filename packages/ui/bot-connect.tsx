@@ -217,8 +217,8 @@ export function TokenForm<Answer>({
 			<FormField
 				label={t("Bot tokeni", "Токен бота")}
 				hint={t(
-					"Bot boshqa xizmatda ishlatilayotgan bo‘lsa, ulash u yerdagi webhook’ni almashtiradi va u xizmat xabar olmay qoladi.",
-					"Если бот уже работает в другом сервисе, подключение заменит его webhook, и тот сервис перестанет получать сообщения.",
+					"Bot boshqa xizmatda ishlatilayotgan bo‘lsa, ulash u yerdagi xabar yetkazish sozlamasini almashtiradi va u xizmat xabar olmay qoladi.",
+					"Если бот уже работает в другом сервисе, подключение изменит настройки доставки сообщений, и тот сервис перестанет получать сообщения.",
 				)}
 			>
 				{(props) => (
@@ -314,7 +314,7 @@ function Review({
 						{foreign
 							? t(
 									`Bot hozir boshqa xizmatga ulangan${host}. Ulash u yerdagi webhook’ni almashtiradi va u xizmat xabar olmay qoladi.`,
-									`Бот сейчас подключён к другому сервису${host}. Подключение заменит его webhook, и тот сервис перестанет получать сообщения.`,
+									`Бот сейчас подключён к другому сервису${host}. Подключение изменит настройки доставки сообщений, и тот сервис перестанет получать сообщения.`,
 								)
 							: t(
 									"Botda eski sozlamalar bor. Belgilanmagan matn va rasm o‘zgarmaydi.",

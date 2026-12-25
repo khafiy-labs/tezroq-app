@@ -383,6 +383,8 @@ func (h Handler) update(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case pg.Code == "23505" && pg.ConstraintName == "stores_slug":
 				return nil, &api.Error{Status: 409, Code: "SLUG_TAKEN", Field: "slug"}
+			case pg.Code == "23514" && pg.ConstraintName == "store_address_locked":
+				return nil, &api.Error{Status: 409, Code: "ADDRESS_LOCKED", Field: "slug"}
 			case pg.Code == "23514" && pg.ColumnName == "time_zone":
 				return nil, &api.Error{Status: 422, Code: "INVALID_SETTING", Field: "time_zone"}
 			}
