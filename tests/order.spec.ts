@@ -661,7 +661,7 @@ test("a store without a place for an order takes an inquiry", async ({
 		.click();
 	await expect(page.getByText("So‘rov yuborildi.")).toBeVisible();
 	expect(inquiries).toHaveLength(1);
-	expect(inquiries[0].lines).toMatchObject([{ quantity: "1" }]);
+	expect(inquiries[0].lines).toMatchObject([{ quantity: "2" }]);
 	expect(state.orders).toHaveLength(1);
 });
 

@@ -121,7 +121,7 @@ components:
       required: [version, price_minor, currency, limits, stores, revision, created_at, created_by, published_at, published_by]
       properties:
         version: {type: integer}
-        price_minor: {type: integer, description: Price of one month. It is information, and no payment follows from it}
+        price_minor: {type: integer, description: "Price of one month. It is information, and no payment follows from it"}
         currency: {type: string, enum: [UZS]}
         limits: {$ref: '#/components/schemas/PlanLimits'}
         stores: {type: integer, description: Stores that use this version now}
