@@ -486,3 +486,81 @@ test("recommended answers fill omissions and do not overwrite a manual choice", 
 			date: false,
 		});
 });
+
+for (const [industry, preparation, purchase, variants, date] of [
+	["clothing", "ready", "self", true, false],
+	["confectionery", "made", "quote", true, true],
+	["cosmetics", "ready", "self", true, false],
+	["flowers", "both", "both", true, true],
+	["furniture", "made", "quote", false, true],
+	["other", "ready", "self", false, false],
+] as const) {
+	test(`recommendations respect business type: ${industry}`, async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 390, height: 780 });
+		const s = draft("store", { answers: { industry } });
+		await serve(page, s);
+		await page.goto(origin);
+		await button(page, "Tavsiyalarni qo‘llash").click();
+		await expect
+			.poll(() => s.typed.store.values)
+			.toMatchObject({ preparation, purchase, variants, date });
+		expect(await overflow(page)).toBe(0);
+	});
+}
+
+test("recommendations keep an explicit no choice", async ({ page }) => {
+	const s = draft("store", {
+		answers: { industry: "clothing", variants: false, date: false },
+	});
+	await serve(page, s);
+	await page.goto(origin);
+	await button(page, "Tavsiyalarni qo‘llash").click();
+	await expect
+		.poll(() => s.typed.store.values)
+		.toMatchObject({ preparation: "ready", purchase: "self" });
+	expect(s.typed.store.values.variants).toBeUndefined();
+	await expect(
+		page.getByRole("radio", { name: "Hozircha kerak emas" }).first(),
+	).toBeChecked();
+});
+
+for (const [industry, uz, ru] of [
+	["clothing", ["Rang", "O‘lcham"], ["Цвет", "Размер"]],
+	["confectionery", ["Vazn", "Ta’m"], ["Вес", "Вкус"]],
+	["cosmetics", ["Rang", "Hajm"], ["Цвет", "Объём"]],
+	["flowers", ["Rang", "Hajm"], ["Цвет", "Объём"]],
+] as const) {
+	for (const language of ["uz", "ru"] as const) {
+		test(`suggested attributes ${industry} ${language}`, async ({ page }) => {
+			await page.setViewportSize({
+				width: language === "uz" ? 360 : 1440,
+				height: 840,
+			});
+			if (language === "ru")
+				await page.addInitScript(() =>
+					localStorage.setItem("tezroq:lang", "ru"),
+				);
+			await serve(
+				page,
+				draft("product", {
+					answers: {
+						industry,
+						preparation: "ready",
+						purchase: "self",
+						variants: true,
+					},
+				}),
+			);
+			await page.goto(origin);
+			const fields = page.getByRole("textbox", {
+				name: language === "uz" ? "Xususiyat nomi" : "Название свойства",
+			});
+			await expect(fields).toHaveCount(2);
+			await expect(fields.nth(0)).toHaveValue((language === "uz" ? uz : ru)[0]);
+			await expect(fields.nth(1)).toHaveValue((language === "uz" ? uz : ru)[1]);
+			expect(await overflow(page)).toBe(0);
+		});
+	}
+}
