@@ -13,7 +13,7 @@ import {
 	serve,
 } from "./opening-api";
 import { pickup, sells } from "./options-mock";
-import { overflow, shirt, shot } from "./product-api";
+import { overflow, shot } from "./product-api";
 import { mockTelegram } from "./telegram-mock";
 
 const underAdmin = "node_modules/.admin-main";
@@ -168,6 +168,12 @@ for (const layout of layouts)
 					page.getByText("При первом входе он создаётся сам"),
 				).toBeVisible();
 				expect(await overflow(page)).toBe(0);
+				await page.evaluate(() =>
+					Promise.all(document.getAnimations().map((a) => a.finished)),
+				);
+				await expect(
+					page.getByRole("banner").getByRole("link", { name: "Войти" }),
+				).toHaveCSS("color", "rgb(236, 238, 241)");
 				await shot(page, `main-ru-dark-${width}`);
 				await page
 					.getByRole("banner")
@@ -244,12 +250,9 @@ for (const layout of layouts)
 			v.state.launched = true;
 			await page.goto(origin);
 			await panelHome(page, v);
+			expect(visited.filter((url) => /sign-in/.test(url))).toEqual([]);
 			await page.goto(`${origin}${layout.panel}sign-in`);
 			await panelHome(page, v);
-			visited.pop();
-			expect(
-				visited.filter((url) => url.endsWith("/sign-in")).length,
-			).toBeLessThanOrEqual(1);
 		});
 
 		test("the page finds a login of another tab", async ({ page }) => {
@@ -272,7 +275,8 @@ for (const layout of layouts)
 			await page.goto(origin);
 			await login(page).click();
 			await provider(page, "Google").click();
-			await panelHome(page, v);
+			await at(page, "");
+			await expect(page.getByRole("banner")).toContainText("Bahor");
 
 			v.active = false;
 			await page.goto(origin);

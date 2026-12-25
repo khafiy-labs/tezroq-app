@@ -91,14 +91,14 @@ export function rememberPage() {
 function ownPage(page: string) {
 	const base = import.meta.env.BASE_URL;
 	// A browser reads a backslash as "/" and drops control characters.
-	if (/[\\\s\p{Cc}]/u.test(page)) return;
+	if (!page.startsWith(base) || /[\\\s\p{Cc}]/u.test(page)) return;
 	const { origin, pathname, search, hash } = new URL(page, location.origin);
 	const path = decodeURIComponent(pathname);
 	if (
 		origin !== location.origin ||
 		!pathname.startsWith(base) ||
 		/\/\/|[\\\p{Cc}]/u.test(path) ||
-		path === base + "sign-in"
+		path === `${base}sign-in`
 	)
 		return;
 	return pathname + search + hash;
