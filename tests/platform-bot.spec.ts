@@ -152,7 +152,9 @@ for (const width of [390, 1440]) {
 		await expect(card.getByText("/newbot")).toBeVisible();
 		const warning = card.getByText(/bot xabarlarini olmay qoladi/);
 		await expect(warning).toBeVisible();
-		await expect(warning).toContainText("u xizmat bot xabarlarini olmay qoladi");
+		await expect(warning).toContainText(
+			"u xizmat bot xabarlarini olmay qoladi",
+		);
 		await expect(field).toHaveAttribute("type", "password");
 		await expect(field).toHaveAttribute("autocomplete", "off");
 		await expect(check).toBeDisabled();
