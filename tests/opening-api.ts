@@ -1,5 +1,6 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import {
+	type Call,
 	origin,
 	type Product,
 	serve as serveProducts,
@@ -75,6 +76,16 @@ const other = {
 	permissions: ["order.read", "catalog.read"],
 };
 
+type Typed = Record<
+	(typeof stepNames)[number],
+	{ version: number; values: Record<string, unknown> }
+>;
+export const draftKey = "00000000-1870-4000-8000-0000000000aa";
+const emptyDraft = () =>
+	Object.fromEntries(
+		stepNames.map((step) => [step, { version: 0, values: {} }]),
+	) as Typed;
+
 /** A server with an account that has no store. */
 export const fresh = () => ({
 	name: "",
@@ -111,6 +122,16 @@ export const fresh = () => ({
 	/** Statuses of the next writes. "lost" saves and loses the answer. */
 	replies: [] as (number | "lost")[],
 	refusal: undefined as [number, string] | undefined,
+	/** The typed values of the account, and then of its store. */
+	typed: emptyDraft(),
+	/** Statuses of the next saves of the draft. "lost" saves and loses the answer. */
+	draftReplies: [] as (number | "lost")[],
+	/** Every saved section with its values. */
+	drafts: [] as { section: string; values: object }[],
+	requests: new Map<string, { raw: string; id: string }>(),
+	receipts: new Map<string, string>(),
+	/** Runs after a request of the product API. "lost" drops its answer. */
+	after: undefined as ((call: Call) => "lost" | undefined) | undefined,
 	errors: [] as string[],
 });
 export type Server = ReturnType<typeof fresh>;
@@ -183,6 +204,9 @@ export async function serve(page: Page, s: Server) {
 	const { errors } = await serveProducts(page, {
 		permissions: owner,
 		products: s.products,
+		requests: s.requests,
+		receipts: s.receipts,
+		after: (call) => s.after?.(call),
 	});
 	s.errors = errors;
 	await page.route(`${origin}/api/v1/**`, async (route) => {
@@ -246,9 +270,46 @@ export async function serve(page: Page, s: Server) {
 					],
 				},
 			});
+		// The rules of internal/commerce/setup/draft.go. database/opening_draft_test.go checks the real ones.
+		if (name === "setup/draft" || own === "setup/draft") {
+			const account = name === "setup/draft";
+			let lost = false;
+			if (write) {
+				const next = s.draftReplies.shift();
+				if (typeof next === "number") return route.fulfill({ status: next });
+				lost = next === "lost";
+				if (account && s.name) return refuse(409, "STORE_LIMIT");
+				if (s.launched) return refuse(409, "SETUP_COMPLETED");
+				if (/\d{5,}:[\w-]{30,}/.test(request.postData() ?? ""))
+					return refuse(422, "INVALID_FIELD");
+				const { section, expected_version: expected, values } = body;
+				const step = section as keyof Typed;
+				const now = s.typed[step];
+				const same = JSON.stringify(now.values) === JSON.stringify(values);
+				if (!(same && now.version >= expected)) {
+					if (now.version !== expected) return refuse(409, "STALE_DRAFT");
+					s.typed[step] = { version: expected + 1, values };
+					s.drafts.push({ section, values });
+				}
+			}
+			if (lost) return route.abort();
+			const used = account && s.name ? emptyDraft() : s.typed;
+			const made = s.requests.get(String(used.product.values.request_key));
+			return route.fulfill({
+				json: {
+					...(account && !s.name && used.store.version && { key: draftKey }),
+					sections: {
+						...used,
+						product: { ...used.product, ...(made && { product_id: made.id }) },
+					},
+				},
+			});
+		}
 		if (name === "organizations") {
 			s.created.push({ body, key: request.headers()["idempotency-key"] });
 			if (!s.name) {
+				const { name: _, industry, ...rest } = s.typed.store.values;
+				s.typed.store = { version: s.typed.store.version + 1, values: rest };
 				s.name = body.name;
 				s.version = 1;
 				s.answers = { industry: body.industry };

@@ -188,8 +188,11 @@ export class OpeningDraft {
 		return request<Answer>(this.path);
 	}
 	private take(step: StepKey, answer: Answer) {
-		const { version = 0, values = {}, product_id } =
-			answer.sections?.[step] ?? {};
+		const {
+			version = 0,
+			values = {},
+			product_id,
+		} = answer.sections?.[step] ?? {};
 		const section = this.sections[step];
 		clearTimeout(section.timer);
 		const text = textOf(values);
@@ -422,17 +425,19 @@ export function DraftArea({
 		};
 		window.addEventListener("online", save);
 		window.addEventListener("pagehide", save);
+		document.addEventListener("focusout", save);
 		document.addEventListener("visibilitychange", hide);
 		return () => {
 			window.removeEventListener("online", save);
 			window.removeEventListener("pagehide", save);
+			document.removeEventListener("focusout", save);
 			document.removeEventListener("visibilitychange", hide);
 		};
 	}, [draft]);
 	return (
 		<Current value={draft}>
 			<DraftState draft={draft} ru={ru} />
-			<div onBlur={() => void draft.flushAll()}>{children}</div>
+			{children}
 			{asked && (
 				<ConfirmDialog
 					title={ru ? "Выйти без сохранения?" : "Saqlamasdan chiqasizmi?"}

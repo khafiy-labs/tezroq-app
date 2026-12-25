@@ -278,7 +278,12 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 	const place = useRef<HTMLDivElement>(null);
 	const front = useStorefront(store);
 	const typed = useDraft("store");
-	const { name = store.name, address: slug, logo_media, ...edits } = typed.value;
+	const {
+		name = store.name,
+		address: slug,
+		logo_media,
+		...edits
+	} = typed.value;
 	const image = useOneImage(id, logo_media);
 	const address = useOnboarding(store);
 	useLoading(address.isPending);

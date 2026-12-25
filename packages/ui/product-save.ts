@@ -72,6 +72,19 @@ export class PriceError extends Error {
 		super();
 	}
 }
+/** The opening flow recorded another first quantity of the variant earlier. */
+export const stockRecorded = "STOCK_RECORDED";
+/**
+ * The opening flow creates its first product with a key that the server keeps,
+ * so a refresh, another window and a lost answer do not make a second product.
+ */
+export type KeptRequest = {
+	key: () => string;
+	/** ID of the product that the key created. */
+	find: () => Promise<string | undefined>;
+	/** Changes the key, because the product of the old one is gone. */
+	renew: () => Promise<void>;
+};
 /** Another employee saved the same part of the product after this form read it. */
 export const versionConflict = "VERSION_CONFLICT";
 
@@ -286,6 +299,7 @@ export class ProductSave {
 	constructor(
 		private readonly store: string,
 		product?: Detail,
+		private readonly kept?: KeptRequest,
 	) {
 		this.root = `stores/${encodeURIComponent(store)}/`;
 		if (product) {
@@ -374,7 +388,7 @@ export class ProductSave {
 		this.touched.clear();
 	}
 
-	private async create(draft: ProductDraft) {
+	private async create(draft: ProductDraft, renewed = false): Promise<void> {
 		const { name, category, unit, images } = draft;
 		const { description, characteristics } = draft;
 		const variants = draft.variants.map(({ sku, barcode, options }) => ({
@@ -396,7 +410,9 @@ export class ProductSave {
 		const lost = this.attempt;
 		// The server can have the product of the lost answer. Its key finds it.
 		const attempt =
-			lost?.body === body ? lost : { key: crypto.randomUUID(), body };
+			lost?.body === body
+				? lost
+				: { key: this.kept?.key() ?? crypto.randomUUID(), body };
 		for (const request of lost && lost !== attempt
 			? [lost, attempt]
 			: [attempt]) {
@@ -408,6 +424,19 @@ export class ProductSave {
 				this.id = created.id;
 				return;
 			} catch (error) {
+				if (
+					this.kept &&
+					error instanceof ApiError &&
+					error.code === "IDEMPOTENCY_KEY_REUSED"
+				) {
+					// An earlier visit sent other content. The next requests change its product.
+					const id = await this.kept.find();
+					this.attempt = undefined;
+					if (!id && renewed) throw error;
+					if (!id) return this.renew(draft);
+					this.id = id;
+					return;
+				}
 				// A repeat that is stopped before the search of its key (401, 403, 429)
 				// says nothing about the first request.
 				const known =
@@ -418,6 +447,23 @@ export class ProductSave {
 				if (known) this.attempt = undefined;
 				if (!known || request === attempt) throw error;
 			}
+		}
+	}
+
+	private async renew(draft: ProductDraft) {
+		this.id = "";
+		await this.kept?.renew();
+		await this.create(draft, true);
+	}
+	private async created(draft: ProductDraft) {
+		try {
+			return await this.detail();
+		} catch (error) {
+			// The key also gives the ID of a product that somebody deleted.
+			if (!this.kept || !(error instanceof ApiError && error.status === 404))
+				throw error;
+			await this.renew(draft);
+			return this.detail();
 		}
 	}
 
@@ -622,7 +668,8 @@ export class ProductSave {
 			if (!wish.stock || receipt?.state === "done") return;
 			receipt = {
 				state: "sent",
-				key: crypto.randomUUID(),
+				// The flow records the first quantity of a variant one time.
+				key: this.kept ? `opening:${variant}` : crypto.randomUUID(),
 				body: JSON.stringify({
 					warehouse_id: wish.stock.warehouse,
 					variant_id: variant,
@@ -640,7 +687,11 @@ export class ProductSave {
 		} catch (error) {
 			// 409 can mean that the first request is still in progress. A repeat that is
 			// stopped before the stock check (401, 403, 429) says nothing about the first one.
-			const { status } = error as ApiError;
+			const { status, code } = error as ApiError;
+			if (this.kept && code === "CONFLICT") {
+				receipt.state = "done";
+				throw new ApiError(409, stockRecorded);
+			}
 			if (
 				repeat ? [404, 422].includes(status) : refused(error) && status !== 409
 			)
@@ -657,7 +708,7 @@ export class ProductSave {
 		onStep("product");
 		if (!this.id) await this.create(draft);
 		if (this.base) await this.settle();
-		else this.base = await this.detail();
+		else this.base = await this.created(draft);
 		const wasDraft = this.status === "draft";
 		try {
 			await this.write(this.base, draft, publish, onStep);

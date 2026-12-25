@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { canOpen } from "./admin";
 import { Button } from "./button";
 import { cn } from "./cn";
@@ -16,6 +16,7 @@ import {
 import { Switch } from "./inputs";
 import { useLoading } from "./loader";
 import { Choices, purchases } from "./opening/answers";
+import type { DraftOf, SalesDraft } from "./opening/draft";
 import type { Purchase } from "./opening/state";
 import { Card } from "./product-form";
 import {
@@ -314,14 +315,54 @@ function termsOf(form: Form, cells: Cells, methods: Method[]): Terms {
 	};
 }
 
+/** The edits as fields of the opening draft. */
+function toDraft(edits: Partial<Form>, cells: Cells): SalesDraft {
+	const payments = Object.entries(cells).map(([key, cell]) => {
+		const [fulfillment, method] = key.split(":");
+		const { timing, percent, amount } = cell;
+		return { fulfillment, method, timing, percent, amount_minor: amount };
+	});
+	return {
+		pickup: edits.pickup,
+		delivery: edits.delivery,
+		pickup_address: edits.address,
+		pickup_hours: edits.hours,
+		payments: payments.length ? payments : undefined,
+	};
+}
+function fromDraft(draft: SalesDraft = {}): [Partial<Form>, Cells] {
+	const typed = {
+		pickup: draft.pickup,
+		delivery: draft.delivery,
+		address: draft.pickup_address,
+		hours: draft.pickup_hours,
+	};
+	return [
+		Object.fromEntries(
+			Object.entries(typed).filter(([, value]) => value !== undefined),
+		),
+		Object.fromEntries(
+			(draft.payments ?? []).map(
+				({ fulfillment, method, timing, percent, amount_minor }) => [
+					`${fulfillment}:${method}`,
+					{ timing: timing as Cell["timing"], percent, amount: amount_minor },
+				],
+			),
+		),
+	];
+}
+
 /** Mount it with the store ID as the key. */
 export function SalesTermsPage({
 	store,
 	ru,
 	onDone,
+	typed,
 }: {
 	store: Store;
 	ru: boolean;
+	/** The opening flow keeps the edits on the server. */
+	typed?: DraftOf<"sales">;
 	/** The opening flow uses the form as a step. It calls this when the terms work. */
 	onDone?: () => void;
 }) {
@@ -348,6 +389,7 @@ export function SalesTermsPage({
 			policy={policy.data}
 			ru={ru}
 			onDone={onDone}
+			typed={typed}
 		/>
 	);
 }
@@ -358,7 +400,9 @@ function Fields({
 	policy,
 	ru,
 	onDone,
+	typed,
 }: {
+	typed?: DraftOf<"sales">;
 	store: Store;
 	front: ReturnType<typeof useStorefront>;
 	policy: SalesPolicy;
@@ -379,8 +423,14 @@ function Fields({
 	};
 	const savedCells = cellsOf(terms);
 	// Only the edits stay here, so a newer version from the server shows its other values.
-	const [edits, setEdits] = useState<Partial<Form>>({});
-	const [cellEdits, setCellEdits] = useState<Cells>({});
+	const [restored] = useState(() => fromDraft(typed?.value));
+	const [edits, setEdits] = useState<Partial<Form>>(restored[0]);
+	const [cellEdits, setCellEdits] = useState<Cells>(restored[1]);
+	const keepEdits = typed?.set;
+	useEffect(
+		() => keepEdits?.(toDraft(edits, cellEdits)),
+		[keepEdits, edits, cellEdits],
+	);
 	const [deadlineEdits, setDeadlineEdits] = useState<
 		Partial<Record<keyof Deadlines, Typed>>
 	>({});
@@ -468,6 +518,7 @@ function Fields({
 		client.setQueryData(policyKey(id), result);
 	const save = useMutation({
 		mutationFn: async (activate: boolean) => {
+			if (typed && !(await typed.flush())) throw new ApiError(0);
 			// The terms need the address, so it goes first.
 			if (Object.keys(point).length) await front.save(point);
 			let result = policy;
@@ -498,6 +549,7 @@ function Fields({
 			setCellEdits({});
 			setDeadlineEdits({});
 			setChecked(false);
+			typed?.clear();
 			if (!result.draft) onDone?.();
 		},
 		onError: (failure) => {

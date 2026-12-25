@@ -45,6 +45,7 @@ import {
 	ProductSave,
 	type SaveStep,
 	savedOptions,
+	stockRecorded,
 	versionConflict,
 } from "./product-save";
 import { ProductShare } from "./product-share";
@@ -56,9 +57,11 @@ import {
 	type Extra,
 	empty,
 	filledCharacteristics,
+	fromDraft,
 	mergeValues,
 	rowsOf,
 	sameValues,
+	toDraft,
 	toValues,
 	type Values,
 	withSavedCodes,
@@ -77,7 +80,7 @@ import {
 import { ProductBadge, type ProductStatus } from "./products";
 import { useSalesPolicy } from "./sales-policy";
 import { ApiError, request, type Store, useOnline } from "./session";
-import { StepSaved, useSetup } from "./opening/state";
+import { StepProduct, StepSaved, useSetup } from "./opening/state";
 import { useProductLink } from "./settings";
 import { LockedNotice, Notice, OfflineBanner } from "./states";
 import { useClosingConfirmation } from "./telegram";
@@ -113,6 +116,8 @@ export const uz = {
 	stockHint: (warehouse: string) => `Ixtiyoriy. Ombor: ${warehouse}`,
 	stockSent: "Omborga yozilgan",
 	stockUnknown: "Javob kelmadi. Shu qoldiq qayta yuboriladi",
+	stockRecorded:
+		"Qoldiq avvalroq omborga yozilgan. Uni keyin «Qoldiq» bo‘limida o‘zgartirasiz. Mahsulotni qayta saqlang",
 	noWarehouse: "Qoldiq yozish uchun ombor yo‘q",
 	warehouse: "Ombor",
 	pickWarehouse: "Omborni tanlang",
@@ -250,6 +255,8 @@ export const ru: typeof uz = {
 	stockHint: (warehouse) => `Необязательно. Склад: ${warehouse}`,
 	stockSent: "Записано на склад",
 	stockUnknown: "Ответ не получен. Этот остаток будет отправлен ещё раз",
+	stockRecorded:
+		"Остаток уже записан на склад. Изменить его можно позже в разделе «Остатки». Сохраните товар ещё раз",
 	noWarehouse: "Нет склада, на который можно записать остаток",
 	warehouse: "Склад",
 	pickWarehouse: "Выберите склад",
@@ -488,6 +495,7 @@ export function failure(error: unknown, t: Copy) {
 	if (error.status === 0) return t.offline;
 	if (error.plan) return limitText(error.plan, t === ru);
 	if (error.code === "SKU_TAKEN") return t.skuTaken;
+	if (error.code === stockRecorded) return t.stockRecorded;
 	if (error.status === 404) return t.gone;
 	if (error.code === "PRICE_REQUIRED") return t.needPrice;
 	if (error.code === "UNUSUAL_VARIANTS") return t.unusual;
@@ -592,7 +600,9 @@ export function ProductHeading({
 }
 /** Stays below the header while the page scrolls. */
 export function NoInternet({ t }: { t: Copy }) {
-	if (useOnline()) return null;
+	const online = useOnline();
+	// The opening flow has its own state of the connection.
+	if (useContext(StepProduct) || online) return null;
 	return (
 		<div className="sticky top-(--bar) z-20 -mx-4 -mt-4 mb-4 md:-mx-6 md:-mt-6 xl:-mx-8 xl:-mt-8">
 			<OfflineBanner>{t.noInternet}</OfflineBanner>
@@ -638,9 +648,24 @@ export function ProductForm({
 	const t = russian ? ru : uz;
 	const root = `stores/${encodeURIComponent(store.store_id)}/`;
 	const canWrite = !!store.permissions?.includes("catalog.write");
-	// The warehouse page changes the stock of a saved product.
+	const flow = useContext(StepProduct);
+	/** What the owner typed in an earlier visit of the opening flow. */
+	const [restored] = useState(() =>
+		flow?.value.name === undefined ? undefined : flow.value,
+	);
+	const [stockWaited] = useState(
+		() =>
+			!!restored &&
+			(!!restored.stock ||
+				Object.values(restored.variants?.edits ?? {}).some(
+					({ stock }) => stock,
+				)),
+	);
+	// The warehouse page changes the stock of a saved product. A visit that ended
+	// between the product and its stock continues here.
 	const canStock =
-		!product && !!store.permissions?.includes("inventory.adjust");
+		(!product || stockWaited) &&
+		!!store.permissions?.includes("inventory.adjust");
 	const canUpload = !!store.permissions?.includes("media.write");
 	const client = useQueryClient();
 	const stepSaved = useContext(StepSaved);
@@ -653,15 +678,20 @@ export function ProductForm({
 	/** The seller and the buyer agree the price later. An older server has no policy. */
 	const agreed = policy.data?.active?.terms.path === "quote";
 	const online = useOnline();
-	const [typed, setTyped] = useState<Values>(initial ?? blank);
-	const [save] = useState(() => new ProductSave(store.store_id, product));
+	const [typed, setTyped] = useState<Values>(() =>
+		restored ? fromDraft(initial ?? blank, restored) : (initial ?? blank),
+	);
+	const [save] = useState(
+		() => new ProductSave(store.store_id, product, flow?.request),
+	);
 	const shopLink = useProductLink(
 		store,
 		save.status === "published" ? (save.id ?? "") : "",
 	);
 	const [queue] = useState(() => {
 		const images = new ImageQueue(store.store_id);
-		if (product) images.load(mediaOf(product));
+		if (restored?.images) images.load(restored.images);
+		else if (product) images.load(mediaOf(product));
 		return images;
 	});
 	const images = useSyncExternalStore(queue.subscribe, queue.snapshot);
@@ -754,7 +784,7 @@ export function ProductForm({
 		[...draft.images].sort().join() !== [...savedImages].sort().join();
 	/** Leaving loses something. An upload is not a part of the product yet. */
 	const unsaved = dirty || !!uploading;
-	const guarded = unsaved || saving;
+	const guarded = (flow ? !!uploading : unsaved) || saving;
 	const blocker = useBlocker({
 		shouldBlockFn: ({ current, next }) =>
 			guarded && current.pathname !== next.pathname,
@@ -822,10 +852,32 @@ export function ProductForm({
 		}));
 	}
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the restored images of the first render.
 	useEffect(() => {
-		if (canUpload) queue.loadPreviews();
+		if (canUpload)
+			queue.loadPreviews(
+				restored?.images?.filter((id) => !savedImages.includes(id)),
+			);
 		return () => queue.clear();
 	}, [queue, canUpload]);
+	const typedImages = draft.images.join();
+	// biome-ignore lint/correctness/useExhaustiveDependencies: only a change of the form goes to the draft.
+	useEffect(() => {
+		if (!flow || saving) return;
+		if (dirty) flow.keep(toDraft(typed, draft.images));
+		else if (flow.value.name !== undefined) flow.clear();
+	}, [typed, typedImages, dirty, saving]);
+	// A change of the business type can delete the category of the draft.
+	const lostCategory =
+		!!flow &&
+		!!typed.category &&
+		typed.category === restored?.category &&
+		categories.isSuccess &&
+		!categories.isFetching &&
+		categories.data.every(({ id }) => id !== typed.category);
+	useEffect(() => {
+		if (lostCategory) setTyped((now) => ({ ...now, category: "" }));
+	}, [lostCategory]);
 	// Nothing is unsaved after the save, so the employee can go.
 	useEffect(() => {
 		if (leaving && !guarded) leaving.proceed();
@@ -873,6 +925,8 @@ export function ProductForm({
 		setTakenSku("");
 		const wasDraft = !isLive;
 		try {
+			// The key of the product must be on the server before the product.
+			if (flow && !(await flow.flush())) return false;
 			await save.run(draft, publish, setStep);
 			const complete = withSavedCodes(typed, save.variants);
 			setTyped(complete);
@@ -1140,9 +1194,11 @@ export function ProductForm({
 			: priceError && !isLive
 				? t.allPrices
 				: dirty && (saved || ready)
-					? isLive && product && save.status === "published"
-						? t.liveNote
-						: t.unsaved
+					? flow
+						? ""
+						: isLive && product && save.status === "published"
+							? t.liveNote
+							: t.unsaved
 					: saved
 						? isLive || !done
 							? t.noChanges

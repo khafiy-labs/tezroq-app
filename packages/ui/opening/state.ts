@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { createContext } from "react";
+import type { KeptRequest } from "../product-save";
 import { request, type Store } from "../session";
+import type { DraftOf } from "./draft";
 
 export type Industry =
 	| "clothing"
@@ -130,3 +132,13 @@ export function redirectOf(page: string, path: string, stores: Store[]) {
 
 /** Set while a step of the flow shows a page of the panel. A save calls it. */
 export const StepSaved = createContext<(() => void) | undefined>(undefined);
+
+/** The product form reads and keeps its typed values here while it is a step. */
+export const StepProduct = createContext<
+	| (DraftOf<"product"> & {
+			/** Adds the key or the ID of the product to the typed values. */
+			keep: (typed: DraftOf<"product">["value"]) => void;
+			request: KeptRequest;
+	  })
+	| undefined
+>(undefined);
