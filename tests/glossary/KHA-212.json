@@ -1,0 +1,52 @@
+{
+	"apps/storefront/chat.tsx": ["Bron", "Bekor qilish"],
+	"apps/storefront/main.tsx": ["404"],
+	"apps/storefront/order.tsx": ["Bron", "Avans"],
+	"apps/storefront/payment.tsx": ["Avans"],
+	"apps/storefront/problems.ts": ["Mini App", "Sessiya"],
+	"apps/storefront/purchase.tsx": ["Bron"],
+	"apps/storefront/quote-offers.tsx": ["Bron", "Avans"],
+	"internal/commerce/chat/event_notices.go": ["Mini App"],
+	"internal/commerce/chat/inquiries.go": ["Bitta til"],
+	"internal/integrations/webhook/managed.go": ["Token", "Username"],
+	"internal/integrations/webhook/start.go": ["Xaridor"],
+	"internal/integrations/webhook/telegram.go": ["Bitta til"],
+	"internal/platform/login/page.go": ["Adminka"],
+	"packages/ui/account.tsx": ["Bekor qilish"],
+	"packages/ui/bot-connect.tsx": [
+		"Bekor qilish",
+		"Token",
+		"Webhook",
+		"Username"
+	],
+	"packages/ui/bot-owner.tsx": ["Bekor qilish", "Token", "Username", "Xaridor"],
+	"packages/ui/categories.tsx": ["Server"],
+	"packages/ui/chats.tsx": [
+		"Bekor qilish",
+		"Token",
+		"Server",
+		"Navbatga qo‘yildi",
+		"Xaridor"
+	],
+	"packages/ui/courier.tsx": ["Xato yuz berdi"],
+	"packages/ui/customer.tsx": ["Username"],
+	"packages/ui/order-chat.tsx": ["Token", "Mini App"],
+	"packages/ui/order-detail.tsx": ["Xato yuz berdi"],
+	"packages/ui/product-form.tsx": ["Server"],
+	"packages/ui/seller-quote.tsx": ["Navbatga qo‘yildi"],
+	"packages/ui/sign-in.tsx": ["Adminka"],
+	"packages/ui/stock-dialog.tsx": ["Server"],
+	"packages/ui/store-bot.tsx": [
+		"Token",
+		"Webhook",
+		"Username",
+		"Mini App",
+		"Sinxronlash",
+		"/start",
+		"Xato yuz berdi",
+		"Xaridor"
+	],
+	"packages/ui/store-form.tsx": ["Mini App"],
+	"packages/ui/stores.tsx": ["Xato yuz berdi"],
+	"packages/ui/support.tsx": ["Adminka"]
+}
