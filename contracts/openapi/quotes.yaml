@@ -54,7 +54,7 @@ components:
         version: {type: integer}
         status: {type: string}
         valid_until: {type: string, format: date-time}
-        agreement: {type: object, description: Immutable server-resolved lines, exact total and due, agreed delivery and payment method, optional buyer requested date distinct from negotiated ready date, policy and method versions}
+        agreement: {type: object, description: "Immutable server-resolved lines, exact total and due, agreed delivery and payment method, optional buyer requested date distinct from negotiated ready date, policy and method versions"}
         order_id: {type: [string, 'null'], format: uuid}
     Error:
       type: object

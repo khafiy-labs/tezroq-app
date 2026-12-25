@@ -128,8 +128,8 @@ async function open(
 				},
 			});
 		}
-		if (path === "sales-policy") return route.fulfill({ json: view() });
-		if (path === "sales-policy/draft") {
+		if (path === "sales-policy/v2") return route.fulfill({ json: view() });
+		if (path === "sales-policy/v2/draft") {
 			if (state.stale) {
 				state.version++;
 				state.active = policy(state.version, state.stale);
@@ -140,7 +140,7 @@ async function open(
 			state.draft = policy(++state.version, body.terms);
 			return route.fulfill({ json: view() });
 		}
-		if (path === "sales-policy/activate") {
+		if (path === "sales-policy/v2/activate") {
 			if (body.expected_version !== state.version || !state.draft)
 				return fail(409, { code: "STALE_CONFIG" });
 			state.active = state.draft;
@@ -209,7 +209,7 @@ for (const width of [360, 1440])
 				}),
 			],
 			[
-				"PUT sales-policy/draft",
+				"PUT sales-policy/v2/draft",
 				{
 					expected_version: 2,
 					terms: {
@@ -227,7 +227,7 @@ for (const width of [360, 1440])
 					},
 				},
 			],
-			["POST sales-policy/activate", { expected_version: 3 }],
+			["POST sales-policy/v2/activate", { expected_version: 3 }],
 		]);
 	});
 
@@ -261,8 +261,8 @@ test("equal rules of both ways are one rule, and a fixed advance stays", async (
 	});
 	// The point did not change, so the settings stay as they are.
 	expect(state.calls.map(([call]) => call)).toEqual([
-		"PUT sales-policy/draft",
-		"POST sales-policy/activate",
+		"PUT sales-policy/v2/draft",
+		"POST sales-policy/v2/activate",
 	]);
 });
 
@@ -307,7 +307,9 @@ test("terms that cannot work stay a draft and tell why", async ({ page }) => {
 		notice.getByRole("link", { name: "Mahsulotlarni ochish" }),
 	).toHaveAttribute("href", "/products");
 	expect(state.active?.terms.path).toBe("quote");
-	expect(state.calls.map(([call]) => call)).toEqual(["PUT sales-policy/draft"]);
+	expect(state.calls.map(([call]) => call)).toEqual([
+		"PUT sales-policy/v2/draft",
+	]);
 
 	// The seller adds the price on another page and comes back.
 	priced = true;

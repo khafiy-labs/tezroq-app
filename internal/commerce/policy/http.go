@@ -28,7 +28,15 @@ type change struct {
 func Register(router chi.Router, h store.Handler, chat bool) {
 	slots := api.NewLimiter(64)
 	registerState(router, h, slots, chat)
-	for _, route := range []struct{ method, path string }{{"GET", ""}, {"PUT", "/draft"}, {"POST", "/activate"}} {
+	// The original response has a closed Terms schema. Keep it compatible
+	// for existing clients; the versioned route includes deadline settings.
+	for _, route := range []struct {
+		method, path string
+		legacy       bool
+	}{
+		{"GET", "", true}, {"PUT", "/draft", true}, {"POST", "/activate", true},
+		{"GET", "/v2", false}, {"PUT", "/v2/draft", false}, {"POST", "/v2/activate", false},
+	} {
 		router.MethodFunc(route.method, "/api/v1/stores/{store_id}/sales-policy"+route.path, slots.Wrap("policy", "", func(w http.ResponseWriter, r *http.Request) {
 			write := route.method != http.MethodGet
 			h.SellerStatus(w, r, write, http.StatusOK, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
@@ -43,7 +51,7 @@ func Register(router chi.Router, h store.Handler, chat bool) {
 				if err := store.Active(ctx, tx, user, s, action); err != nil {
 					return nil, err
 				}
-				e := editor{r, tx, s.OrganizationID, s.StoreID, user}
+				e := editor{r: r, tx: tx, org: s.OrganizationID, shop: s.StoreID, user: user, legacy: route.legacy}
 				if !write {
 					return e.view(ctx)
 				}
@@ -60,6 +68,9 @@ func Register(router chi.Router, h store.Handler, chat bool) {
 					return nil, e.invalid("terms")
 				}
 				if c.Terms != nil {
+					if route.legacy && c.Terms.Deadlines != nil {
+						return nil, e.invalid("terms.deadlines")
+					}
 					return e.save(ctx, *c.Expected, *c.Terms)
 				}
 				return e.activate(ctx, *c.Expected)
@@ -72,6 +83,7 @@ type editor struct {
 	r               *http.Request
 	tx              pgx.Tx
 	org, shop, user string
+	legacy          bool
 }
 
 func (e editor) invalid(path string) error {
@@ -177,6 +189,12 @@ func (e editor) view(ctx context.Context) (any, error) {
 	}
 	if latest.Version > active.Version {
 		out.Draft = &latest
+	}
+	if e.legacy {
+		// Only the response copies are stripped. A legacy save without
+		// deadlines still preserves the existing immutable configuration.
+		active.Terms.Deadlines = nil
+		latest.Terms.Deadlines = nil
 	}
 	return out, nil
 }

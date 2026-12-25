@@ -61,9 +61,9 @@ export type SalesPolicy = {
 	};
 };
 
-export const policyKey = (id: string) => ["sales-policy", id];
+export const policyKey = (id: string) => ["sales-policy-v2", id];
 export const policyPath = (id: string) =>
-	`stores/${encodeURIComponent(id)}/sales-policy`;
+	`stores/${encodeURIComponent(id)}/sales-policy/v2`;
 export function useSalesPolicy(store: Store, enabled = true) {
 	return useQuery({
 		queryKey: policyKey(store.store_id),

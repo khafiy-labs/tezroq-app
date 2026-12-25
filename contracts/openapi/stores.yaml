@@ -386,7 +386,7 @@ paths:
                         sales_minor: {type: string, description: 'Recognized handovers, in minor units'}
                         receipts_minor: {type: string, description: 'Gross receipts, in minor units'}
                         orders: {type: string, description: Count of newly created orders}
-                        inquiries: {type: string, description: Count of distinct inquiries, not quote revisions}
+                        inquiries: {type: string, description: "Count of distinct inquiries, not quote revisions"}
                         order_value_minor: {type: string, description: Frozen value of newly created orders}
                         payment_count: {type: string, description: Count of actual confirmed receipts}
                         net_receipts_minor: {type: string, description: Actual receipts less executed refunds including reversals}
@@ -402,7 +402,7 @@ paths:
                         sales_minor: {type: string, description: 'Recognized handovers, in minor units'}
                         receipts_minor: {type: string, description: 'Gross receipts, in minor units'}
                         orders: {type: string, description: Count of newly created orders}
-                        inquiries: {type: string, description: Count of distinct inquiries, not quote revisions}
+                        inquiries: {type: string, description: "Count of distinct inquiries, not quote revisions"}
                         order_value_minor: {type: string, description: Frozen value of newly created orders}
                         payment_count: {type: string, description: Count of actual confirmed receipts}
                         net_receipts_minor: {type: string, description: Actual receipts less executed refunds including reversals}
@@ -415,8 +415,8 @@ paths:
                       properties:
                         kind: {type: string, enum: [receipt, retry, confirm, hold_overdue, prepare, production_review, pickup, pickup_overdue, delivery, finish, uncertain, refund, return_stock, cash_settle, inquiry, chat, courier]}
                         id: {type: string}
-                        order_id: {type: string, description: Authorized order reference, empty for a conversation or courier-only task}
-                        due: {type: string, format: date-time, description: Deadline when known, otherwise the task time}
+                        order_id: {type: string, description: "Authorized order reference, empty for a conversation or courier-only task"}
+                        due: {type: string, format: date-time, description: "Deadline when known, otherwise the task time"}
                         count: {type: integer, description: Full count of this kind within the authorized scope}
                   actions:
                     type: object
@@ -499,8 +499,8 @@ paths:
                   day: {type: string, format: date}
                   currency: {type: string}
                   inquiries: {type: integer, description: Price requests created in period}
-                  orders: {type: integer, description: Orders created, including cancelled}
-                  order_value_minor: {type: string, description: Gross value of created orders, not revenue}
+                  orders: {type: integer, description: "Orders created, including cancelled"}
+                  order_value_minor: {type: string, description: "Gross value of created orders, not revenue"}
                   completed_orders: {type: integer, description: Orders explicitly completed in period}
                   payment_count: {type: integer, description: Confirmed immutable receipts in period}
                   sales_minor: {type: string, description: Physical handovers recognized in period}
@@ -542,8 +542,8 @@ paths:
                   to: {type: string, format: date}
                   currency: {type: string}
                   inquiries: {type: integer, description: Price requests created in period}
-                  orders: {type: integer, description: Orders created, including cancelled}
-                  order_value_minor: {type: string, description: Gross value of created orders, not revenue}
+                  orders: {type: integer, description: "Orders created, including cancelled"}
+                  order_value_minor: {type: string, description: "Gross value of created orders, not revenue"}
                   completed_orders: {type: integer, description: Orders explicitly completed in period}
                   payment_count: {type: integer, description: Confirmed immutable receipts in period}
                   sales_minor: {type: string, description: Physical handovers recognized in period}

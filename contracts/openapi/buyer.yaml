@@ -183,7 +183,7 @@ paths:
                     type: [string, 'null']
                     format: date-time
                     description: Current active cash hold; may be extended by the seller. Null when not active
-                  delivery_status: {type: string, enum: [assigned, on_road, delivered, failed, returning, returned, cancelled], description: Optional internal delivery status, without courier identity or cash custody}
+                  delivery_status: {type: string, enum: [assigned, on_road, delivered, failed, returning, returned, cancelled], description: "Optional internal delivery status, without courier identity or cash custody"}
                   pickup:
                     type: [object, 'null']
                     description: Pickup fulfillment separate from order and payment state. A handover does not itself complete payment
@@ -419,7 +419,7 @@ components:
         refund_due_minor: {type: string, description: Actual net receipts above payable amount}
         payment_deadline: {type: [string, 'null'], format: date-time}
         payment_expired: {type: boolean, description: Unpaid ordinary transfer deadline elapsed; do not send another payment}
-        retry_blocked: {type: boolean, description: Prior rejection is unresolved, retry exhausted or time elapsed}
+        retry_blocked: {type: boolean, description: "Prior rejection is unresolved, retry exhausted or time elapsed"}
         retry_until: {type: [string, 'null'], format: date-time}
         retry_verified: {type: boolean, description: No incoming funds verified for the rejection}
         remaining_minor: {type: string, description: Total remaining debt independently of immediate required amount}
@@ -445,7 +445,7 @@ components:
         refund_due_minor: {type: string, description: Actual net receipts above payable amount}
         payment_deadline: {type: [string, 'null'], format: date-time}
         payment_expired: {type: boolean, description: Unpaid ordinary transfer deadline elapsed; do not send another payment}
-        retry_blocked: {type: boolean, description: Prior rejection is unresolved, retry exhausted or time elapsed}
+        retry_blocked: {type: boolean, description: "Prior rejection is unresolved, retry exhausted or time elapsed"}
         retry_until: {type: [string, 'null'], format: date-time}
         retry_verified: {type: boolean, description: No incoming funds verified for the rejection}
         remaining_minor: {type: string, description: Total remaining debt independently of immediate required amount}

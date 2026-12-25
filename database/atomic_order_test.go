@@ -503,9 +503,25 @@ func checkAtomicOrder(t *testing.T, dsn string) {
 		t.Fatal("D05 default cash hold is not 24h")
 	}
 	policyBody := `{"expected_version":1,"terms":{"path":"direct","consultation":false,"pickup":true,"delivery":false,"payments":[{"method":"cash","timing":"receipt","fulfillments":["pickup"]}],"deadlines":{"cash_hold_minutes":60,"transfer_minutes":15,"receipt_review_minutes":1440,"quote_minutes":4320,"individual_payment_minutes":1440,"pickup_minutes":2880}}}`
-	expect(seller, "PUT", seat+"/sales-policy/draft", "", strings.Replace(policyBody, `"cash_hold_minutes":60`, `"cash_hold_minutes":0`, 1), 422)
-	expect(seller, "PUT", seat+"/sales-policy/draft", "", policyBody, 200, `"cash_hold_minutes":60`)
-	expect(seller, "POST", seat+"/sales-policy/activate", "", `{"expected_version":2}`, 200, `"cash_hold_minutes":60`)
+	expect(seller, "PUT", seat+"/sales-policy/v2/draft", "", strings.Replace(policyBody, `"cash_hold_minutes":60`, `"cash_hold_minutes":0`, 1), 422)
+	expect(seller, "PUT", seat+"/sales-policy/draft", "", policyBody, 422, "terms.deadlines")
+	expect(seller, "PUT", seat+"/sales-policy/v2/draft", "", policyBody, 200, `"cash_hold_minutes":60`)
+	expect(seller, "POST", seat+"/sales-policy/v2/activate", "", `{"expected_version":2}`, 200, `"cash_hold_minutes":60`)
+	// The closed v1 Terms schema must remain valid even with non-default
+	// deadlines. An old editor's save must not silently reset those values.
+	legacy := func(body string) {
+		t.Helper()
+		if strings.Contains(body, `"deadlines"`) {
+			t.Fatal("legacy policy response contains v2 deadlines")
+		}
+	}
+	legacy(expect(seller, "GET", seat+"/sales-policy", "", "", 200))
+	expect(seller, "GET", seat+"/sales-policy/v2", "", "", 200, `"cash_hold_minutes":60`)
+	expect(caller{cookie: "atom-ikki"}, "GET", seat+"/sales-policy/v2", "", "", 404)
+	legacy(expect(seller, "PUT", seat+"/sales-policy/draft", "", `{"expected_version":2,"terms":{"path":"direct","consultation":false,"pickup":true,"delivery":false,"payments":[{"method":"cash","timing":"receipt","fulfillments":["pickup"]}]}}`, 200))
+	expect(seller, "GET", seat+"/sales-policy/v2", "", "", 200, `"cash_hold_minutes":60`, `"draft":{"version":3`)
+	legacy(expect(seller, "POST", seat+"/sales-policy/activate", "", `{"expected_version":3}`, 200))
+	expect(seller, "GET", seat+"/sales-policy/v2", "", "", 200, `"cash_hold_minutes":60`, `"active":{"version":3`)
 	orderFor := func(key string) string {
 		return placed(expect(guest, "POST", "shop/atom"+checkout, key, quote(guest, "atom", shop, "", "kamar 1"), 201))
 	}
