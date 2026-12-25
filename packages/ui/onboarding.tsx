@@ -65,30 +65,24 @@ function addressProblem(e: unknown, ru: boolean) {
 		"Не сохранено. Введённое осталось на странице, повторите.",
 	);
 }
-function remember(s: Store) {
-	return `tezroq:onboarding-address:${s.store_id}`;
-}
-function initial(s: Store, state: State) {
-	try {
-		return localStorage.getItem(remember(s)) ?? state.suggested;
-	} catch {
-		return state.suggested;
-	}
-}
 /** Selects and saves the address of the store. It is not a part of another form. */
 export function Address({
 	store,
 	state,
 	ru,
-	onDone,
+	typed,
+	onType,
 }: {
 	store: Store;
 	state: State;
 	ru: boolean;
-	onDone?: () => void;
+	/** The address that the owner typed in an earlier visit. */
+	typed?: string;
+	/** Gets each change, and undefined after the save. */
+	onType?: (slug: string | undefined) => void;
 }) {
 	const client = useQueryClient();
-	const [slug, setSlug] = useState(() => initial(store, state));
+	const [slug, setSlug] = useState(typed ?? state.suggested);
 	const [checked, setChecked] = useState(slug);
 	const [copied, setCopied] = useState(false);
 	const sales = useSalesState(store, state.address_set);
@@ -125,10 +119,7 @@ export function Address({
 						),
 					},
 			);
-			try {
-				localStorage.removeItem(remember(store));
-			} catch {}
-			onDone?.();
+			onType?.(undefined);
 		},
 		onError: () => {
 			void client.invalidateQueries({ queryKey: key(store) });
@@ -138,9 +129,7 @@ export function Address({
 		setSlug(v.toLowerCase());
 		setCopied(false);
 		save.reset();
-		try {
-			localStorage.setItem(remember(store), v.toLowerCase());
-		} catch {}
+		onType?.(v.toLowerCase());
 	};
 	const value = state.address_set ? state.slug : slug;
 	const url = `https://${value}.${state.domain}`;

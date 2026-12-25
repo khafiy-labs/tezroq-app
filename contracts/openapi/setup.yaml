@@ -65,13 +65,109 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Setup'}
         default: {$ref: '#/components/responses/Error'}
+  /setup/draft:
+    get:
+      summary: Typed values of the opening flow before the store exists (no pagination)
+      description: >
+        Each device of the account gets the same draft. An account that typed nothing gets four empty sections and no key.
+      responses:
+        '200': {$ref: '#/components/responses/Draft'}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      summary: Save one section of the draft of the account
+      description: >
+        The body and the versions are the same as in the draft of a store. An account at its store limit gets
+        409 STORE_LIMIT. The creation of the store moves the draft to the store in one transaction. It removes the name
+        and the industry that the store has now, and the version of the store section grows by one.
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody: {$ref: '#/components/requestBodies/Draft'}
+      responses:
+        '200': {$ref: '#/components/responses/Draft'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/setup/draft:
+    parameters: [{$ref: '#/components/parameters/Store'}]
+    get:
+      summary: Typed values of the opening flow of a store (no pagination)
+      description: >
+        Only for the owner of the store. An employee and a platform admin with support access get 403. The launch
+        deletes the draft, and then the four sections are empty.
+      responses:
+        '200': {$ref: '#/components/responses/Draft'}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      summary: Save one section of the draft of a store
+      description: >
+        Only for the owner of the store. The values replace all values of the section. expected_version is the version
+        of the section in the last answer. Another version gets 409 STALE_DRAFT and changes nothing. A repeat of the
+        same values after a lost answer changes nothing and gets 200. An unknown field, a wrong value and a text that
+        looks like a bot token get 422 INVALID_FIELD. A section over its size gets 413 DRAFT_TOO_LARGE. The sizes are
+        4 KiB for store, 32 KiB for product, 8 KiB for sales and 2 KiB for telegram. A launched store gets
+        409 SETUP_COMPLETED.
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody: {$ref: '#/components/requestBodies/Draft'}
+      responses:
+        '200': {$ref: '#/components/responses/Draft'}
+        default: {$ref: '#/components/responses/Error'}
 components:
+  requestBodies:
+    Draft:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [section, expected_version, values]
+            properties:
+              section: {type: string, enum: [store, product, sales, telegram]}
+              expected_version: {type: integer, minimum: 0, description: Version of the section in the last answer. Zero for a section that nobody saved}
+              values:
+                description: The schema of the section, that is StoreDraft, ProductDraft, SalesDraft or TelegramDraft
+                anyOf:
+                  - {$ref: '#/components/schemas/StoreDraft'}
+                  - {$ref: '#/components/schemas/ProductDraft'}
+                  - {$ref: '#/components/schemas/SalesDraft'}
+                  - {$ref: '#/components/schemas/TelegramDraft'}
+          example:
+            section: store
+            expected_version: 0
+            values: {name: Atlas, industry: clothing}
   securitySchemes:
     session: {type: apiKey, in: cookie, name: __Host-session}
   parameters:
     Store: {name: store_id, in: path, required: true, description: The selected store of the session. Another store gets 404, schema: {type: string, format: uuid}}
     Origin: {name: Origin, in: header, required: true, description: Must equal LOGIN_ORIGIN, schema: {type: string}}
   responses:
+    Draft:
+      description: The whole draft after the request
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [sections]
+            properties:
+              key:
+                type: string
+                format: uuid
+                description: >
+                  Idempotency-Key for POST /organizations. It opens one store for the account, whatever name the request has.
+                  Only a saved draft of an account without a store has it
+              sections:
+                type: object
+                description: Always the four sections. A section that nobody saved has version 0 and no values
+                required: [store, product, sales, telegram]
+                properties:
+                  store: {$ref: '#/components/schemas/DraftSection'}
+                  product: {$ref: '#/components/schemas/DraftSection'}
+                  sales: {$ref: '#/components/schemas/DraftSection'}
+                  telegram: {$ref: '#/components/schemas/DraftSection'}
+          example:
+            key: 0b8f3c1e-7a0d-4a55-9f5e-1d2c3b4a5968
+            sections:
+              store: {version: 1, values: {name: Atlas, industry: clothing}}
+              product: {version: 0, values: {}}
+              sales: {version: 0, values: {}}
+              telegram: {version: 0, values: {}}
     Setup:
       description: Saved answers and the steps of the opening flow
       content:
@@ -108,7 +204,7 @@ components:
     Error:
       description: >
         INVALID_JSON (400), UNAUTHORIZED (401), FORBIDDEN, INVALID_ORIGIN or STORE_SUSPENDED (403), NOT_FOUND (404), STALE_SETUP,
-        SETUP_COMPLETED, CONFLICT or STORE_NOT_SELECTED (409), INVALID_FIELD or SETUP_INCOMPLETE (422), TOO_MANY_REQUESTS (429)
+        STALE_DRAFT, SETUP_COMPLETED, STORE_LIMIT, CONFLICT or STORE_NOT_SELECTED (409), DRAFT_TOO_LARGE (413), INVALID_FIELD or SETUP_INCOMPLETE (422), TOO_MANY_REQUESTS (429)
       content:
         application/json:
           schema:
@@ -125,6 +221,90 @@ components:
                     type: array
                     items: {type: object, properties: {path: {type: string, example: purchase}}}
   schemas:
+    DraftSection:
+      type: object
+      required: [version, values]
+      properties:
+        version: {type: integer, minimum: 0}
+        values: {type: object, description: 'StoreDraft, ProductDraft, SalesDraft or TelegramDraft. The values can be incomplete'}
+        product_id: {type: string, format: uuid, description: Only in the product section. The product that a request with request_key as its Idempotency-Key created}
+    StoreDraft:
+      type: object
+      description: An absent field means that the owner did not touch it. This is true for each schema of a section
+      additionalProperties: false
+      properties:
+        name: {type: string, maxLength: 120}
+        industry: {type: string, enum: ['', clothing, confectionery, cosmetics, flowers, furniture, other]}
+        preparation: {type: string, enum: ['', ready, made, both]}
+        variants: {type: boolean}
+        date: {type: boolean}
+        purchase: {type: string, enum: ['', self, quote, both]}
+        address: {type: string, maxLength: 63}
+        logo_media: {type: string, description: ID of an uploaded image. Empty when the owner removed the logo}
+    ProductDraft:
+      type: object
+      additionalProperties: false
+      properties:
+        request_key: {type: string, format: uuid, description: Idempotency-Key of the request that creates the product}
+        product_id: {type: string, description: The saved product that the owner changes. Empty for a new product}
+        name: {type: string, maxLength: 500}
+        category: {type: string, description: ID of a category or an empty text}
+        unit: {type: string, maxLength: 40}
+        price: {type: string, maxLength: 40, description: As the owner typed it}
+        stock: {type: string, maxLength: 40, description: As the owner typed it}
+        warehouse: {type: string, description: ID of a warehouse or an empty text}
+        description: {type: string, maxLength: 5000}
+        sku: {type: string, maxLength: 200}
+        barcode: {type: string, maxLength: 200}
+        images: {type: array, items: {type: string, format: uuid}, description: Uploaded images in their order. The server deletes an image without a product after one day}
+        characteristics:
+          type: array
+          items: {type: object, additionalProperties: false, properties: {name: {type: string, maxLength: 100}, value: {type: string, maxLength: 500}}}
+        extras:
+          type: array
+          items: {type: object, additionalProperties: false, properties: {name: {type: string, maxLength: 200}, price: {type: string, maxLength: 40}, per_line: {type: boolean}}}
+        variants:
+          type: object
+          additionalProperties: false
+          properties:
+            'on': {type: boolean}
+            attributes:
+              type: array
+              items: {type: object, additionalProperties: false, properties: {key: {type: string}, name: {type: string}, values: {type: array, items: {type: string}}}}
+            edits:
+              type: object
+              description: The changed cells by the key of the row
+              additionalProperties:
+                type: object
+                additionalProperties: false
+                properties: {'off': {type: boolean}, sku: {type: string}, barcode: {type: string}, price: {type: string}, stock: {type: string}}
+    SalesDraft:
+      type: object
+      additionalProperties: false
+      properties:
+        pickup: {type: boolean}
+        delivery: {type: boolean}
+        pickup_address: {type: string, maxLength: 200}
+        pickup_hours: {type: string, maxLength: 100}
+        payments:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              fulfillment: {type: string, enum: [pickup, delivery]}
+              method: {type: string, enum: [cash, transfer, click]}
+              timing: {type: string, enum: ['', receipt, full, advance], description: Empty when the owner does not take this method}
+              percent: {type: string, maxLength: 2}
+              amount_minor: {type: string, maxLength: 20}
+    TelegramDraft:
+      type: object
+      description: No field for a token. The server refuses a token in each field
+      additionalProperties: false
+      properties:
+        mode: {type: string, enum: [new, existing]}
+        name: {type: string, maxLength: 64}
+        username: {type: string, maxLength: 33}
     Step:
       type: object
       required: [key, ready, issues]

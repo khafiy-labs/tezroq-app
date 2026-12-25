@@ -32,6 +32,7 @@ import {
 	useStoreBot,
 } from "../store-bot";
 import { Failure } from "../stores";
+import { useDraft } from "./draft";
 import { StepBody } from "./frame";
 import type { StepProps } from "./state";
 
@@ -39,6 +40,7 @@ import type { StepProps } from "./state";
 export function TelegramStep({ store, setup, ru, refresh }: StepProps) {
 	const client = useQueryClient();
 	const query = useStoreBot(store);
+	const typed = useDraft("telegram");
 	const [cleaned, setCleaned] = useState<boolean>();
 	const connected = !!setup.steps.find(({ key }) => key === "telegram")?.ready;
 	useLoading(query.isPending);
@@ -93,6 +95,7 @@ export function TelegramStep({ store, setup, ru, refresh }: StepProps) {
 					cleaned={cleaned}
 					ru={ru}
 					managed={answer.managed_enabled === true}
+					typed={typed}
 				/>
 			) : (
 				answer && (

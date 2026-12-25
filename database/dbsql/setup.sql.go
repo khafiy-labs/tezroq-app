@@ -11,6 +11,22 @@ import (
 	"time"
 )
 
+const AddOpeningDraft = `-- name: AddOpeningDraft :exec
+INSERT INTO tezroq.opening_drafts(user_id,organization_id,store_id) VALUES ($1,$2,$3)
+ON CONFLICT DO NOTHING
+`
+
+type AddOpeningDraftParams struct {
+	UserID         string  `json:"user_id"`
+	OrganizationID *string `json:"organization_id"`
+	StoreID        *string `json:"store_id"`
+}
+
+func (q *Queries) AddOpeningDraft(ctx context.Context, arg AddOpeningDraftParams) error {
+	_, err := q.db.Exec(ctx, AddOpeningDraft, arg.UserID, arg.OrganizationID, arg.StoreID)
+	return err
+}
+
 const AddStoreSetup = `-- name: AddStoreSetup :exec
 INSERT INTO tezroq.store_setups(organization_id,store_id,answers) VALUES ($1,$2,$3)
 `
@@ -24,6 +40,25 @@ type AddStoreSetupParams struct {
 func (q *Queries) AddStoreSetup(ctx context.Context, arg AddStoreSetupParams) error {
 	_, err := q.db.Exec(ctx, AddStoreSetup, arg.OrganizationID, arg.StoreID, arg.Answers)
 	return err
+}
+
+const FindRequestedProduct = `-- name: FindRequestedProduct :one
+SELECT p.id::text AS id FROM tezroq.product_requests r JOIN tezroq.products p ON (p.organization_id,p.store_id,p.id)=(r.organization_id,r.store_id,r.product_id)
+WHERE r.organization_id= $1 AND r.store_id= $2 AND r.key= $3 AND p.status<>'archived' LIMIT 1
+`
+
+type FindRequestedProductParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+	Key            string `json:"key"`
+}
+
+// The product that a request with the key of the draft created.
+func (q *Queries) FindRequestedProduct(ctx context.Context, arg FindRequestedProductParams) (string, error) {
+	row := q.db.QueryRow(ctx, FindRequestedProduct, arg.OrganizationID, arg.StoreID, arg.Key)
+	var id string
+	err := row.Scan(&id)
+	return id, err
 }
 
 const FinishStoreSetup = `-- name: FinishStoreSetup :execrows
@@ -43,6 +78,31 @@ func (q *Queries) FinishStoreSetup(ctx context.Context, arg FinishStoreSetupPara
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const GetOpeningDraft = `-- name: GetOpeningDraft :one
+SELECT creation_key::text AS creation_key,sections FROM tezroq.opening_drafts
+WHERE ($1::uuid IS NULL AND store_id IS NULL AND user_id= $2)
+ OR (organization_id=$3::uuid AND store_id=$1::uuid)
+`
+
+type GetOpeningDraftParams struct {
+	StoreID        *string `json:"store_id"`
+	UserID         string  `json:"user_id"`
+	OrganizationID *string `json:"organization_id"`
+}
+
+type GetOpeningDraftRow struct {
+	CreationKey string          `json:"creation_key"`
+	Sections    json.RawMessage `json:"sections"`
+}
+
+// A draft without a store belongs to the account, and each other one to its store.
+func (q *Queries) GetOpeningDraft(ctx context.Context, arg GetOpeningDraftParams) (GetOpeningDraftRow, error) {
+	row := q.db.QueryRow(ctx, GetOpeningDraft, arg.StoreID, arg.UserID, arg.OrganizationID)
+	var i GetOpeningDraftRow
+	err := row.Scan(&i.CreationKey, &i.Sections)
+	return i, err
 }
 
 const GetOpeningFacts = `-- name: GetOpeningFacts :one
@@ -97,6 +157,66 @@ func (q *Queries) GetStoreSetup(ctx context.Context, arg GetStoreSetupParams) (G
 		&i.LaunchedAt,
 	)
 	return i, err
+}
+
+const HoldOpenSetup = `-- name: HoldOpenSetup :one
+SELECT version FROM tezroq.store_setups
+WHERE organization_id= $1 AND store_id= $2 AND launched_at IS NULL FOR SHARE
+`
+
+type HoldOpenSetupParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+}
+
+// The launch waits for this lock, and then it deletes the draft.
+func (q *Queries) HoldOpenSetup(ctx context.Context, arg HoldOpenSetupParams) (int64, error) {
+	row := q.db.QueryRow(ctx, HoldOpenSetup, arg.OrganizationID, arg.StoreID)
+	var version int64
+	err := row.Scan(&version)
+	return version, err
+}
+
+const LockOpeningDraft = `-- name: LockOpeningDraft :one
+SELECT id::text AS id,sections FROM tezroq.opening_drafts
+WHERE ($1::uuid IS NULL AND store_id IS NULL AND user_id= $2)
+ OR (organization_id=$3::uuid AND store_id=$1::uuid) FOR UPDATE
+`
+
+type LockOpeningDraftParams struct {
+	StoreID        *string `json:"store_id"`
+	UserID         string  `json:"user_id"`
+	OrganizationID *string `json:"organization_id"`
+}
+
+type LockOpeningDraftRow struct {
+	ID       string          `json:"id"`
+	Sections json.RawMessage `json:"sections"`
+}
+
+func (q *Queries) LockOpeningDraft(ctx context.Context, arg LockOpeningDraftParams) (LockOpeningDraftRow, error) {
+	row := q.db.QueryRow(ctx, LockOpeningDraft, arg.StoreID, arg.UserID, arg.OrganizationID)
+	var i LockOpeningDraftRow
+	err := row.Scan(&i.ID, &i.Sections)
+	return i, err
+}
+
+const SaveOpeningDraft = `-- name: SaveOpeningDraft :execrows
+UPDATE tezroq.opening_drafts SET sections=jsonb_set(sections,ARRAY[$1::text],$2::jsonb),updated_at=now() WHERE id= $3
+`
+
+type SaveOpeningDraftParams struct {
+	Section string          `json:"section"`
+	Content json.RawMessage `json:"content"`
+	ID      string          `json:"id"`
+}
+
+func (q *Queries) SaveOpeningDraft(ctx context.Context, arg SaveOpeningDraftParams) (int64, error) {
+	result, err := q.db.Exec(ctx, SaveOpeningDraft, arg.Section, arg.Content, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const SaveStoreSetup = `-- name: SaveStoreSetup :execrows

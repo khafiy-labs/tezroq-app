@@ -1,6 +1,7 @@
 // What only the owner of the store does with its bot: connect, replace, disconnect and test.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
+import type { DraftOf } from "./opening/draft";
 import {
 	type BotPreview,
 	NewBotSteps,
@@ -75,14 +76,22 @@ export function ConnectBot({
 	cleaned,
 	ru,
 	managed = false,
+	typed,
 }: {
 	store: Store;
 	cleaned?: boolean;
 	ru: boolean;
 	managed?: boolean;
+	/** The opening flow keeps the choice and the names. It never gets the token. */
+	typed?: DraftOf<"telegram">;
 }) {
 	const t = translate(ru);
-	const [manual, setManual] = useState(!managed);
+	const mode = typed?.value.mode;
+	const [manual, setManual] = useState(mode ? mode === "existing" : !managed);
+	const choose = (mode: "new" | "existing") => {
+		setManual(mode === "existing");
+		typed?.set({ mode });
+	};
 	return (
 		<Card
 			title={t("Botingizni ulang", "Подключите своего бота")}
@@ -112,20 +121,20 @@ export function ConnectBot({
 					<div className="flex flex-wrap gap-2">
 						<Button
 							variant={manual ? "secondary" : "primary"}
-							onClick={() => setManual(false)}
+							onClick={() => choose("new")}
 						>
 							{t("Yangi bot yaratish", "Создать нового бота")}
 						</Button>
 						<Button
 							variant={manual ? "primary" : "secondary"}
-							onClick={() => setManual(true)}
+							onClick={() => choose("existing")}
 						>
 							{t("Mavjud botni ulash", "Подключить существующего")}
 						</Button>
 					</div>
 				)}
 				{managed && !manual ? (
-					<ManagedCreate store={store} ru={ru} />
+					<ManagedCreate store={store} ru={ru} typed={typed} />
 				) : (
 					<>
 						<NewBotSteps ru={ru} />
@@ -155,14 +164,25 @@ type ManagedRequest = {
 };
 type ManagedAnswer = { enabled: boolean; request: ManagedRequest | null };
 
-export function ManagedCreate({ store, ru }: { store: Store; ru: boolean }) {
+export function ManagedCreate({
+	store,
+	ru,
+	typed,
+}: {
+	store: Store;
+	ru: boolean;
+	typed?: DraftOf<"telegram">;
+}) {
 	const t = translate(ru);
 	const client = useQueryClient();
 	const path = `${botPath(store)}/managed`;
 	const queryKey = ["managed-bot", store.store_id];
-	const [name, setName] = useState(store.name.slice(0, 64));
+	const [name, setName] = useState(
+		typed?.value.name ?? store.name.slice(0, 64),
+	);
 	const [username, setUsername] = useState(
 		() =>
+			typed?.value.username ??
 			(store.slug ?? store.name)
 				.toLowerCase()
 				.replace(/[^a-z0-9_]/g, "_")
@@ -295,7 +315,10 @@ export function ManagedCreate({ store, ru }: { store: Store; ru: boolean }) {
 								className={controlClass}
 								value={name}
 								maxLength={64}
-								onChange={(e) => setName(e.target.value)}
+								onChange={(e) => {
+									setName(e.target.value);
+									typed?.set({ name: e.target.value });
+								}}
 							/>
 						)}
 					</FormField>
@@ -313,7 +336,10 @@ export function ManagedCreate({ store, ru }: { store: Store; ru: boolean }) {
 								value={username}
 								maxLength={33}
 								placeholder="atlas_bot"
-								onChange={(e) => setUsername(e.target.value)}
+								onChange={(e) => {
+									setUsername(e.target.value);
+									typed?.set({ username: e.target.value });
+								}}
 							/>
 						)}
 					</FormField>

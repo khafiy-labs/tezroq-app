@@ -1,4 +1,5 @@
 import { formatMoney, moneyText, parseMoney } from "./format";
+import type { ProductDraft } from "./opening/draft";
 import {
 	characteristicsKey,
 	combinationKey,
@@ -167,6 +168,57 @@ export function toValues(product: Detail): Values | undefined {
 	const table = variantValues(variants);
 	return table && { ...values, ...table };
 }
+
+/** The form as fields of the opening draft. */
+export function toDraft(values: Values, images: string[]): ProductDraft {
+	const { extras, characteristics, variants, ...texts } = values;
+	return {
+		...texts,
+		images,
+		characteristics: characteristics.map(({ name, value }) => ({
+			name,
+			value,
+		})),
+		extras: extras.map(({ name, price, perLine }) => ({
+			name,
+			price,
+			per_line: perLine,
+		})),
+		variants,
+	};
+}
+/** The form with the fields of the opening draft over it. */
+export function fromDraft(form: Values, draft: ProductDraft): Values {
+	const { extras, characteristics } = draft;
+	const texts = Object.fromEntries(
+		textFields.map((key) => [key, draft[key] ?? form[key]]),
+	) as Pick<Values, (typeof textFields)[number]>;
+	return {
+		...texts,
+		variants: draft.variants ?? form.variants,
+		characteristics:
+			characteristics?.map((item, i) => ({ ...item, key: `typed-${i}` })) ??
+			form.characteristics,
+		extras:
+			extras?.map(({ name, price, per_line }, i) => ({
+				key: `typed-${i}`,
+				name,
+				price,
+				perLine: per_line,
+			})) ?? form.extras,
+	};
+}
+const textFields = [
+	"name",
+	"category",
+	"unit",
+	"sku",
+	"barcode",
+	"price",
+	"stock",
+	"warehouse",
+	"description",
+] as const;
 
 /** The form with the codes that the server gave to the empty fields. */
 export function withSavedCodes(values: Values, saved: SavedVariant[]): Values {

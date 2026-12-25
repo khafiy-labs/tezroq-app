@@ -45,6 +45,7 @@ type change struct {
 // Register mounts the setup routes of the seller panel. addresses reports
 // whether each store needs an address of its own.
 func Register(router chi.Router, h store.Handler, addresses bool) {
+	registerDraft(router, h)
 	slots := api.NewLimiter(64)
 	for _, route := range []struct{ method, path string }{{"GET", ""}, {"PUT", ""}, {"POST", "/finish"}} {
 		router.MethodFunc(route.method, "/api/v1/stores/{store_id}/setup"+route.path, slots.Wrap("setup", "", func(w http.ResponseWriter, r *http.Request) {

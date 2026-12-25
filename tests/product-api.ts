@@ -136,6 +136,9 @@ export async function serve(
 		path?: "direct" | "quote";
 		/** The owner asked for variants in the first questions. */
 		variants?: boolean;
+		/** Answers of the requests with a key. Two pages of one store share them. */
+		requests?: Map<string, { raw: string; id: string }>;
+		receipts?: Map<string, string>;
 		/** The Telegram bot of the store. A status refuses the request. */
 		bot?: { username: string; has_main_app: boolean } | number | null;
 		/** Runs after the change. "lost" drops the answer. */
@@ -155,11 +158,12 @@ export async function serve(
 		version: "1",
 		...item,
 	}));
-	const receipts = new Map<string, string>();
+	const receipts = options.receipts ?? new Map<string, string>();
 	/** Reserved media, and true after the upload. */
 	const media = new Map<string, boolean>();
 	/** Products of the requests with an Idempotency-Key. */
-	const requests = new Map<string, { raw: string; id: string }>();
+	const requests =
+		options.requests ?? new Map<string, { raw: string; id: string }>();
 	let next = 0;
 	let codes = 0;
 	const created = (

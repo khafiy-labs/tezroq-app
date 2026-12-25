@@ -100,7 +100,7 @@ func TestOrderCreatorsAskThePlan(t *testing.T) {
 // call the owner's Go functions. Subpackages belong to their module.
 var tableOwners = map[string]string{
 	"platform/login":        "users identities sessions login_links",
-	"platform/organization": "organizations stores branches warehouses memberships store_creations store_setups store_onboarding settings_versions",
+	"platform/organization": "organizations stores branches warehouses memberships store_creations store_setups store_onboarding settings_versions opening_drafts",
 	// The store package manages what the organization package provisions.
 	"platform/store": "stores memberships member_scopes invitations settings_versions quota_usage media sales_exports sales_states",
 	// The organization package provisions the onboarding row; only onboarding progresses it.
@@ -115,8 +115,8 @@ var tableOwners = map[string]string{
 	"commerce/chat":       "buyer_chats buyer_notice_events chat_links chat_conversations chat_messages chat_photos",
 	"commerce/payment":    "payments refund_holds disbursements payment_methods payment_attempts receipt_reviews provider_transactions transfer_retry_grants",
 	"commerce/policy":     "sales_policies store_panels",
-	// The organization package adds the row together with the store.
-	"commerce/setup":       "store_setups",
+	// The organization package adds the setup together with the store, and gives it the draft.
+	"commerce/setup":       "store_setups opening_drafts",
 	"modules/quote":        "quotes quote_versions production_tasks production_task_history",
 	"integrations/webhook": "telegram_updates",
 }

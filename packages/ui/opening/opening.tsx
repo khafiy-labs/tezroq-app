@@ -1,12 +1,15 @@
 // The one flow that opens a new store. docs/store-onboarding.md has the rules.
+import { useQueryClient } from "@tanstack/react-query";
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import { useLoading } from "../loader";
 import { ApiError, type Store } from "../session";
 import { Failure } from "../stores";
+import { DraftArea, useOpeningDraft } from "./draft";
 import { StepList } from "./frame";
 import { Launched } from "./launched";
 import {
 	isOwn,
+	setupKey,
 	type StepKey,
 	type StepProps,
 	stepKeys,
@@ -46,31 +49,50 @@ export function Opening({
 	ru: boolean;
 }) {
 	const navigate = useNavigate();
+	const client = useQueryClient();
 	const store = active && isOwn(active) ? active : undefined;
 	const query = useSetup(store?.store_id ?? "", !!store);
-	useLoading(!!store && query.isPending);
+	const opened = store?.launched === true;
+	const draft = useOpeningDraft(
+		store
+			? `stores/${encodeURIComponent(store.store_id)}/setup/draft`
+			: "setup/draft",
+		!opened,
+		async () => {
+			if (store)
+				await client.invalidateQueries({ queryKey: setupKey(store.store_id) });
+			await client.invalidateQueries({ queryKey: ["my-stores"] });
+		},
+	);
+	const waiting = !opened && !draft.ready && !draft.error;
+	useLoading((!!store && query.isPending) || waiting);
 	const asked = path.split("/")[2] ?? "";
-	if (!store)
-		return asked && asked !== "store" ? (
-			<Navigate to="/open" replace />
-		) : (
+	const failure = (error: Error, retry: () => unknown) => (
+		<Failure
+			error={error}
+			lang={ru ? "ru" : "uz-Latn"}
+			retry={() => void retry()}
+		/>
+	);
+	if (!store) {
+		if (asked && asked !== "store") return <Navigate to="/open" replace />;
+		if (draft.error) return failure(draft.error, draft.open);
+		if (!draft.ready) return null;
+		return (
 			<>
 				<StepList step="store" current="store" ru={ru} />
-				<NewStore employee={!!active} ru={ru} />
+				<DraftArea draft={draft} step="store" ru={ru}>
+					<NewStore key={draft.revision} employee={!!active} ru={ru} />
+				</DraftArea>
 			</>
 		);
+	}
 	const setup = query.data;
 	if (!setup) {
 		// A store older than the flow has no setup.
 		if (query.error instanceof ApiError && query.error.status === 404)
 			return <Navigate to="/" replace />;
-		return query.error ? (
-			<Failure
-				error={query.error}
-				lang={ru ? "ru" : "uz-Latn"}
-				retry={() => void query.refetch()}
-			/>
-		) : null;
+		return query.error ? failure(query.error, query.refetch) : null;
 	}
 	if (setup.launched_at)
 		return asked === "done" ? (
@@ -82,6 +104,8 @@ export function Opening({
 	const at = stepKeys.indexOf(asked as StepKey);
 	if (at < 0 || at > stepKeys.indexOf(current))
 		return <Navigate to={`/open/${current}`} replace />;
+	if (draft.error) return failure(draft.error, draft.open);
+	if (!draft.ready) return null;
 	const step = stepKeys[at];
 	const Step = pages[step];
 	const refresh = async () => {
@@ -91,20 +115,22 @@ export function Opening({
 	return (
 		<>
 			<StepList step={step} current={current} steps={setup.steps} ru={ru} />
-			<Step
-				key={step}
-				store={store}
-				setup={setup}
-				ru={ru}
-				refresh={refresh}
-				next={async () => {
-					const fresh = await refresh();
-					const ready = !!fresh?.steps.find(({ key }) => key === step)?.ready;
-					if (ready && at + 1 < stepKeys.length)
-						await navigate({ to: `/open/${stepKeys[at + 1]}` });
-					return ready;
-				}}
-			/>
+			<DraftArea draft={draft} step={step} ru={ru}>
+				<Step
+					key={`${step}:${draft.revision}`}
+					store={store}
+					setup={setup}
+					ru={ru}
+					refresh={refresh}
+					next={async () => {
+						const fresh = await refresh();
+						const ready = !!fresh?.steps.find(({ key }) => key === step)?.ready;
+						if (ready && at + 1 < stepKeys.length)
+							await navigate({ to: `/open/${stepKeys[at + 1]}` });
+						return ready;
+					}}
+				/>
+			</DraftArea>
 		</>
 	);
 }
