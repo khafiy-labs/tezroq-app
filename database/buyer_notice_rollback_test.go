@@ -57,12 +57,13 @@ func TestBuyerNoticeClaimRollback(t *testing.T) {
 	must(execOK(super.Exec(ctx, `INSERT INTO tezroq.reservations(organization_id,store_id,id,actor_id,batch_hash,expires_at) VALUES($1,$2,$3,$4,decode(repeat('ab',32),'hex'),now()+interval '1 hour')`, org, shop, order, actor)))
 	must(execOK(super.Exec(ctx, `INSERT INTO tezroq.orders(organization_id,store_id,id,actor_id,request_key,request_hash,reservation_id,contact,currency,total) VALUES($1,$2,$3,$4,'fixture',decode(repeat('ab',32),'hex'),$3,'fixture','UZS',100)`, org, shop, order, actor)))
 	must(execOK(super.Exec(ctx, `INSERT INTO tezroq.buyer_notice_events(organization_id,store_id,event_key,kind,order_id,telegram_id,actor_id) VALUES($1,$2,'created:fixture','created',$3,'8101',$4)`, org, shop, order, actor)))
+	// Migration 116 adds orders.number, and its rollback removes this column.
 	snapshot := func() (string, string, string) {
 		t.Helper()
 		var events, orders, holds string
 		must(super.QueryRow(ctx, `SELECT
  (SELECT jsonb_agg(to_jsonb(x))::text FROM tezroq.buyer_notice_events x),
- (SELECT jsonb_agg(to_jsonb(x))::text FROM tezroq.orders x),
+ (SELECT jsonb_agg(to_jsonb(x)-'number')::text FROM tezroq.orders x),
  (SELECT jsonb_agg(to_jsonb(x))::text FROM tezroq.reservations x)`).Scan(&events, &orders, &holds))
 		return events, orders, holds
 	}

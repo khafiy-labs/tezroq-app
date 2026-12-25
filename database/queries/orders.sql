@@ -108,7 +108,7 @@ WITH page AS MATERIALIZED (
  AND (@assignee::text='' OR (SELECT h.assignee::text FROM tezroq.order_history h
  WHERE (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id) ORDER BY h.version DESC LIMIT 1)= @assignee::text)
  AND (@search::text='' OR (@search::text LIKE '#_%' OR length(@search::text)>=6) AND strpos(o.id::text,lower(ltrim(@search::text,'#')))>0 OR o.number=sqlc.narg(number)::bigint
- OR @customers::bool AND (strpos(lower(o.recipient_name),lower(@search::text))>0 OR strpos(o.contact,@search::text)>0 OR strpos(o.recipient_phone,@search::text)>0
+ OR @customers::bool AND (strpos(lower(o.recipient_name),lower(@search::text))>0 OR strpos(lower(o.contact),lower(@search::text))>0 OR strpos(o.recipient_phone,@search::text)>0
  OR EXISTS (SELECT FROM tezroq.customer_orders l JOIN tezroq.customers c ON (c.organization_id,c.id)=(l.organization_id,l.customer_id)
  WHERE (l.organization_id,l.store_id,l.order_id)=(o.organization_id,o.store_id,o.id) AND strpos(lower(c.display_name),lower(@search::text))>0)))
  AND (@status::text='' OR o.status= @status::text) AND (sqlc.narg(cursor)::uuid IS NULL OR (made.created_at,o.id)<(
@@ -136,7 +136,7 @@ AND (@branches::uuid[] IS NULL OR o.branch_id=ANY(@branches::uuid[]))
 AND (@assignee::text='' OR (SELECT h.assignee::text FROM tezroq.order_history h
 WHERE (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id) ORDER BY h.version DESC LIMIT 1)= @assignee::text)
 AND (@search::text='' OR (@search::text LIKE '#_%' OR length(@search::text)>=6) AND strpos(o.id::text,lower(ltrim(@search::text,'#')))>0 OR o.number=sqlc.narg(number)::bigint
-OR @customers::bool AND (strpos(lower(o.recipient_name),lower(@search::text))>0 OR strpos(o.contact,@search::text)>0 OR strpos(o.recipient_phone,@search::text)>0
+OR @customers::bool AND (strpos(lower(o.recipient_name),lower(@search::text))>0 OR strpos(lower(o.contact),lower(@search::text))>0 OR strpos(o.recipient_phone,@search::text)>0
 OR EXISTS (SELECT FROM tezroq.customer_orders l JOIN tezroq.customers c ON (c.organization_id,c.id)=(l.organization_id,l.customer_id)
 WHERE (l.organization_id,l.store_id,l.order_id)=(o.organization_id,o.store_id,o.id) AND strpos(lower(c.display_name),lower(@search::text))>0)))
 GROUP BY o.status;

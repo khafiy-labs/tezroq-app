@@ -25,10 +25,10 @@ var (
 	// A country code of one to three digits before zeros only.
 	zeros = regexp.MustCompile(`^\+[1-9][0-9]{0,2}0+$`)
 )
-var separators = strings.NewReplacer(" ", "", "-", "", "(", "", ")", "", "\t", "")
+var separators = strings.NewReplacer(" ", "", "\u00a0", "", "-", "", "(", "", ")", "", "\t", "")
 
 // NormalizePhone checks a typed phone and returns the format that the database
-// stores. apps/storefront/phone.ts repeats these rules. Do not check a stored
+// stores. packages/ui/phone.ts repeats these rules. Do not check a stored
 // phone with it: an old order can have a phone that these rules refuse.
 func NormalizePhone(raw string) (string, error) {
 	n := separators.Replace(strings.TrimSpace(raw))

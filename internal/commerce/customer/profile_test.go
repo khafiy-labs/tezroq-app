@@ -3,7 +3,7 @@ package customer
 import "testing"
 
 func TestNormalizePhone(t *testing.T) {
-	for _, s := range []string{"(90) 000-00-00", "998900000000", "00 998 90 000 00 00", "+998900000000"} {
+	for _, s := range []string{"(90) 000-00-00", "90\u00a0000 00 00", "998900000000", "00 998 90 000 00 00", "+998900000000"} {
 		if n, e := NormalizePhone(s); e != nil || n != "+998900000000" {
 			t.Fatal("normalization failed")
 		}

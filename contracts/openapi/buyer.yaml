@@ -130,6 +130,7 @@ paths:
                       type: object
                       properties:
                         order_id: {type: string, format: uuid}
+                        order_number: {type: integer, example: 1001, description: Number of the order in this store. The first order has 1001}
                         status: {$ref: '#/components/schemas/Status'}
                         currency: {type: string}
                         total_minor: {type: string}
@@ -154,6 +155,10 @@ paths:
                 type: object
                 properties:
                   order_id: {type: string, format: uuid}
+                  order_number: {type: integer, example: 1001, description: Number of the order in this store. The first order has 1001}
+                  orderer: {$ref: '#/components/schemas/Person'}
+                  recipient: {$ref: '#/components/schemas/Person'}
+                  other_recipient: {type: boolean, description: True when another person receives the order. Otherwise recipient is the orderer}
                   status: {$ref: '#/components/schemas/Status'}
                   currency: {type: string}
                   total_minor: {type: string}
@@ -310,7 +315,9 @@ components:
         ORDER_UNAVAILABLE (the store takes no new order now, so offer an inquiry), ORDER_CLOSED, NOTHING_DUE,
         RECEIPT_ALREADY_SENT, ATTEMPT_CLOSED, AMOUNT_CHANGED,
         IDEMPOTENCY_KEY_REUSED or REQUEST_IN_PROGRESS (409), INVALID_FIELD, INVALID_IMAGE or
-        INVALID_REQUEST (422), TOO_MANY_ORDERS, UPLOAD_LIMIT or RATE_LIMITED (429), MEDIA_UNAVAILABLE (503)
+        INVALID_REQUEST (422), TOO_MANY_ORDERS, UPLOAD_LIMIT or RATE_LIMITED (429), MEDIA_UNAVAILABLE (503).
+        The path in fields names the field of INVALID_FIELD, for example phone or recipient.phone. A phone needs the full
+        format, and a number with only zeros is refused
       content:
         application/json:
           schema:
@@ -526,6 +533,12 @@ components:
               address: {type: string, description: Empty when the person only had pickup orders}
               zone: {type: string}
               location: {$ref: '#/components/schemas/SavedLocation'}
+    Person:
+      type: object
+      required: [name, phone]
+      properties:
+        name: {type: string, description: Empty when nobody typed a name}
+        phone: {type: string, description: Empty when nobody typed a phone, example: '+998901234567'}
     OrderID: {type: object, required: [order_id], properties: {order_id: {type: string, format: uuid}}}
     Lines:
       type: array

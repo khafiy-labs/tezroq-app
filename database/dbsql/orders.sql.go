@@ -154,7 +154,7 @@ AND ($3::uuid[] IS NULL OR o.branch_id=ANY($3::uuid[]))
 AND ($4::text='' OR (SELECT h.assignee::text FROM tezroq.order_history h
 WHERE (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id) ORDER BY h.version DESC LIMIT 1)= $4::text)
 AND ($5::text='' OR ($5::text LIKE '#_%' OR length($5::text)>=6) AND strpos(o.id::text,lower(ltrim($5::text,'#')))>0 OR o.number=$6::bigint
-OR $7::bool AND (strpos(lower(o.recipient_name),lower($5::text))>0 OR strpos(o.contact,$5::text)>0 OR strpos(o.recipient_phone,$5::text)>0
+OR $7::bool AND (strpos(lower(o.recipient_name),lower($5::text))>0 OR strpos(lower(o.contact),lower($5::text))>0 OR strpos(o.recipient_phone,$5::text)>0
 OR EXISTS (SELECT FROM tezroq.customer_orders l JOIN tezroq.customers c ON (c.organization_id,c.id)=(l.organization_id,l.customer_id)
 WHERE (l.organization_id,l.store_id,l.order_id)=(o.organization_id,o.store_id,o.id) AND strpos(lower(c.display_name),lower($5::text))>0)))
 GROUP BY o.status
@@ -840,7 +840,7 @@ WITH page AS MATERIALIZED (
  AND ($5::text='' OR (SELECT h.assignee::text FROM tezroq.order_history h
  WHERE (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id) ORDER BY h.version DESC LIMIT 1)= $5::text)
  AND ($6::text='' OR ($6::text LIKE '#_%' OR length($6::text)>=6) AND strpos(o.id::text,lower(ltrim($6::text,'#')))>0 OR o.number=$7::bigint
- OR $1::bool AND (strpos(lower(o.recipient_name),lower($6::text))>0 OR strpos(o.contact,$6::text)>0 OR strpos(o.recipient_phone,$6::text)>0
+ OR $1::bool AND (strpos(lower(o.recipient_name),lower($6::text))>0 OR strpos(lower(o.contact),lower($6::text))>0 OR strpos(o.recipient_phone,$6::text)>0
  OR EXISTS (SELECT FROM tezroq.customer_orders l JOIN tezroq.customers c ON (c.organization_id,c.id)=(l.organization_id,l.customer_id)
  WHERE (l.organization_id,l.store_id,l.order_id)=(o.organization_id,o.store_id,o.id) AND strpos(lower(c.display_name),lower($6::text))>0)))
  AND ($8::text='' OR o.status= $8::text) AND ($9::uuid IS NULL OR (made.created_at,o.id)<(

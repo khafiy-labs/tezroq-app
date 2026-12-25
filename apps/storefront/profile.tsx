@@ -3,7 +3,7 @@ import type { Pin } from "@tezroq/ui/geo";
 import { requestContact, sharesContact } from "@tezroq/ui/telegram";
 import { useEffect, useRef, useState } from "react";
 import { asError, buyerRequest, canOrder } from "./buyer";
-import { samePerson, samePhone } from "./phone";
+import { samePerson, samePhone } from "@tezroq/ui/phone";
 import { type AddressPin, pinFits, recipientOf } from "./point";
 import { problemText } from "./problems";
 import type { Form, useBasket } from "./purchase";

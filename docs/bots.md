@@ -177,7 +177,7 @@ The table `tezroq.chat_messages` is the queue. The API saves the message first, 
 
 The admin page **Xabarlar** needs `chat.read`. To write, close or repeat, an account also needs `chat.write`.
 The page shows `sent` as "Telegram qabul qildi", never as read. Before it repeats an `uncertain` message, it warns about a possible duplicate.
-Search takes the name of the buyer or an order number with at least 6 characters.
+Search takes the name of the buyer, the order number (`№1001`, `#1001` or `1001`), or at least 6 characters of the order ID.
 The events of the store are only a signal. After each signal and each reconnect, the page loads the missing messages and the newest page again.
 Without events, it asks every 30 seconds.
 
@@ -187,6 +187,8 @@ An order opens its conversation with **Mijozga yozish**. A chat never changes th
 
 - The buyer writes normal messages. When there are more orders, the bot asks which one the message is about.
 - `/menu` shows the choice again.
+- A message shows the number of the order in its store, for example `№1001`. The panel and the Mini App show the same number. Links use the order ID.
+- If another person receives the order, the notice names the orderer and the recipient on two lines.
 - When an order becomes confirmed, ready or cancelled, the bot tells the buyer once, in Uzbek and Russian.
   It writes only to a buyer who opened the bot, and it does not give the cancel reason.
   A repeated request for the same change sends nothing, also when the chats were off during the change.

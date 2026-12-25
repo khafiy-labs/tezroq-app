@@ -33,12 +33,14 @@ test.beforeEach(async ({ page }) => {
 					orders: [
 						{
 							order_id: "abc",
+							order_number: 1001,
 							currency: "UZS",
 							total_minor: "24500000",
 							status: "draft",
 						},
 						{
 							order_id: "xyz",
+							order_number: 1002,
 							currency: "UZS",
 							total_minor: "350000",
 							status: "completed",
@@ -47,7 +49,7 @@ test.beforeEach(async ({ page }) => {
 						(row) =>
 							(!searchParams.has("status") ||
 								row.status === searchParams.get("status")) &&
-							row.order_id.includes(searchParams.get("q") ?? ""),
+							String(row.order_number).includes(searchParams.get("q") ?? ""),
 					),
 				},
 			});
@@ -191,12 +193,12 @@ test("the journal names each operation and account", async ({ page }) => {
 test("filter orders and page through customers", async ({ page }) => {
 	await page.goto(origin + "/orders");
 	await expect(page.locator("tbody")).toContainText(/245\s000\sso‘m/);
-	await page.getByText("#abc").click();
+	await page.getByText("№1001").click();
 	await expect(page.getByRole("dialog")).toContainText("Atlas");
 	await page.keyboard.press("Escape");
 	await page.getByRole("button", { name: /Yakunlangan/ }).click();
 	await expect(page.locator("tbody tr")).toHaveCount(1);
-	await page.getByRole("searchbox").fill("abc");
+	await page.getByRole("searchbox").fill("1001");
 	await expect(page.getByText("Natija topilmadi")).toBeVisible();
 	await page.goto(origin + "/customers");
 	await page.getByText("Keyingi").click();

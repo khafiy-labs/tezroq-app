@@ -46,7 +46,15 @@ const failures: Record<string, [string, string]> = {
 };
 
 /** Shows whether a bot can write to the buyer. It never claims that a message was read. */
-export function OrderChat({ path, ru }: { path: string; ru: boolean }) {
+export function OrderChat({
+	path,
+	number,
+	ru,
+}: {
+	path: string;
+	number?: number;
+	ru: boolean;
+}) {
 	const i = ru ? 1 : 0;
 	const client = useQueryClient();
 	const navigate = useNavigate();
@@ -61,6 +69,7 @@ export function OrderChat({ path, ru }: { path: string; ru: boolean }) {
 					chat: conversation_id,
 					// The path is "stores/{id}/orders/{id}/chat".
 					order: decodeURIComponent(path.split("/")[3]),
+					number,
 				},
 			}),
 	});

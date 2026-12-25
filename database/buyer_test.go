@@ -232,7 +232,7 @@ func checkBuyer(t *testing.T, dsn string) {
 	const recipient = `"recipient":{"name":"Vali","phone":"+998901112244"}`
 	exec("UPDATE tezroq.customers SET display_name='Profil' WHERE id=(SELECT customer_id FROM tezroq.customer_orders WHERE order_id=$1)", id)
 	expect(seller, "GET", "stores/"+shop+"/orders", "", "", 200, id, `"order_number":1001`, `"customer_name":"Ali"`, `"recipient_name":"Vali"`)
-	for _, search := range []string{"1001", "%E2%84%961001", "%231001", "%23" + id[28:], "Vali", "901112244"} {
+	for _, search := range []string{"1001", "%E2%84%961001", "%231001", "%23" + id[28:], "Vali", "ali,", "901112244"} {
 		expect(seller, "GET", "stores/"+shop+"/orders?q="+search, "", "", 200, id, `"pending":1`)
 	}
 	for _, search := range []string{"1002", "%E2%84%96100", "%231"} {

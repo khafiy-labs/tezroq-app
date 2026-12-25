@@ -694,6 +694,11 @@ export function mount(
 												order={
 													new URLSearchParams(searchStr).get("order") ?? ""
 												}
+												number={
+													Number(
+														new URLSearchParams(searchStr).get("number"),
+													) || undefined
+												}
 											/>
 										)
 									) : (

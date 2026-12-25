@@ -80,6 +80,7 @@ paths:
                         combination: {type: array, items: {type: string}, description: Option names and values in pairs}
                         image_url: {type: string, description: First picture of the product or an empty text}
                         order_id: {type: [string, 'null'], description: The order that holds the stock}
+                        order_number: {type: [integer, 'null'], example: 1001, description: Number of this order in the store. Null without an order}
                         order_status: {type: [string, 'null']}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/inventory/stock-reviews:
@@ -107,6 +108,7 @@ paths:
                       type: object
                       properties:
                         order_id: {type: string}
+                        order_number: {type: integer, example: 1001, description: Number of the order in this store. The first order has 1001}
                         stock_review_at: {type: string}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/inventory/warehouses:
