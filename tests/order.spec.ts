@@ -1,4 +1,10 @@
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import {
+	type BrowserContext,
+	expect,
+	type Locator,
+	type Page,
+	test,
+} from "@playwright/test";
 import {
 	cash,
 	delivery as deliver,
@@ -80,6 +86,10 @@ async function shop(
 		salesPath: "direct",
 		inquiries: [] as { key: string; body: Record<string, unknown> }[],
 		inquiryLost: false,
+		/** The store takes no question, whatever its terms say. */
+		silent: false,
+		/** Refuses the next questions with this code. */
+		inquiryRefused: undefined as string | undefined,
 		quoteOffer: undefined as any,
 		quoteAccepts: [] as number[],
 		quoteStaleOnce: false,
@@ -162,6 +172,11 @@ async function shop(
 					...sells(...(ways ?? (delivery ? [pickup, zoned] : [pickup]))),
 					consultation: state.consultation,
 					sales_path: state.salesPath,
+					inquiries:
+						!state.silent &&
+						(state.consultation ||
+							state.salesPath === "quote" ||
+							state.state === "inquiries_only"),
 				},
 			});
 		expect(request.headers()["x-telegram-user"]).toBe(String(user));
@@ -175,6 +190,11 @@ async function shop(
 				key: request.headers()["idempotency-key"] ?? "",
 				body: request.postDataJSON(),
 			});
+			if (state.inquiryRefused)
+				return route.fulfill({
+					status: 409,
+					json: { error: { code: state.inquiryRefused, fields: [] } },
+				});
 			if (state.inquiryLost) {
 				state.inquiryLost = false;
 				return route.abort();
@@ -624,6 +644,7 @@ for (const [code, title, next] of [
 ])
 	test(`${code} tells the buyer what to do`, async ({ page }) => {
 		const state = await shop(page);
+		state.consultation = true;
 		state.replies.push({
 			status: 409,
 			json: { error: { code, fields: [] } },
@@ -641,6 +662,7 @@ test("a store without a place for an order takes an inquiry", async ({
 	page,
 }) => {
 	const state = await shop(page);
+	state.consultation = true;
 	const inquiries: Record<string, unknown>[] = [];
 	await page.route("**/me/chat/inquiries", (route) => {
 		inquiries.push(route.request().postDataJSON());
@@ -1162,6 +1184,166 @@ test("quote and inquiries-only do not show checkout action", async ({
 	await expect(
 		page.getByRole("button", { name: "Rasmiylashtirish" }),
 	).toHaveCount(0);
+});
+
+const ask = (page: Page) =>
+	page.getByRole("button", { name: "Savol berish", exact: true });
+/** The control is on the screen and no other element is over its middle. */
+const uncovered = (control: Locator) =>
+	control.evaluate((element) => {
+		const { x, y, width, height } = element.getBoundingClientRect();
+		const top = document.elementFromPoint(x + width / 2, y + height / 2);
+		return !!top && element.contains(top);
+	});
+async function fillCart(page: Page) {
+	await page.goto(`${origin}/?tgWebAppStartParam=atlas_${id}`);
+	await page.getByText("XL").click();
+	await page.getByText("Savatchaga qo‘shish").click();
+	await page.getByText("Savatchani ochish").click();
+}
+
+test("a store that takes no questions has no button for them", async ({
+	page,
+}) => {
+	const state = await shop(page, { delivery: false });
+	state.consultation = true;
+	await page.goto(`${origin}/?tgWebAppStartParam=atlas`);
+	await expect(ask(page)).toBeVisible();
+	state.silent = true;
+	await fillCart(page);
+	await expect(
+		page.getByRole("button", { name: "Rasmiylashtirish" }),
+	).toBeVisible();
+	await expect(ask(page)).toHaveCount(0);
+	await page.goto(`${origin}/?tgWebAppStartParam=atlas`);
+	await expect(page.getByRole("searchbox")).toBeVisible();
+	await expect(ask(page)).toHaveCount(0);
+
+	// A store that sells only by an answer explains it and offers no form.
+	state.state = "inquiries_only";
+	state.open = false;
+	await page.reload();
+	await expect(
+		page.getByText("Do‘kon hozir buyurtma va savol qabul qilmayapti."),
+	).toBeVisible();
+	await expect(ask(page)).toHaveCount(0);
+	await page.getByRole("link", { name: "Savatcha" }).click();
+	await expect(
+		page.getByText("Do‘kon hozir so‘rov qabul qilmayapti."),
+	).toBeVisible();
+	await expect(page.getByLabel("Savolingiz")).toHaveCount(0);
+	expect(state.inquiries).toHaveLength(0);
+});
+
+for (const code of ["STORE_CLOSED", "CHAT_DISABLED"])
+	test(`the text of an open question stays after ${code}`, async ({ page }) => {
+		const state = await shop(page, { delivery: false });
+		state.consultation = true;
+		await page.goto(`${origin}/?tgWebAppStartParam=atlas`);
+		await ask(page).click();
+		const text = page.getByLabel("Savolingiz");
+		await text.fill("Shanbaga ulguradimi?");
+		state.silent = true;
+		state.inquiryRefused = code;
+		await page.getByRole("button", { name: "So‘rov yuborish" }).click();
+		await expect(page.getByRole("alert")).toContainText(
+			"Do‘kon hozir savol qabul qilmayapti. Matningiz o‘chmadi",
+		);
+		await expect(text).toHaveValue("Shanbaga ulguradimi?");
+		// The other pages have no button, and the text waits in the catalog.
+		await page.getByRole("button", { name: "Bekor qilish" }).waitFor();
+		await page.evaluate(() => history.pushState({}, "", "/history"));
+		await page.evaluate(() => dispatchEvent(new PopStateEvent("popstate")));
+		await expect(text).toHaveCount(0);
+		await page.goBack();
+		await expect(text).toHaveValue("Shanbaga ulguradimi?");
+		// The same question goes out once the service works.
+		state.silent = false;
+		state.inquiryRefused = undefined;
+		await page.getByRole("button", { name: "Qayta yuborish" }).click();
+		await expect(
+			page.getByRole("status").filter({ hasText: "So‘rov yuborildi" }),
+		).toBeVisible();
+		expect(state.inquiries).toHaveLength(2);
+		expect(state.inquiries[0]).toEqual(state.inquiries[1]);
+	});
+
+for (const [width, height] of [
+	[320, 420],
+	[360, 400],
+	[1440, 900],
+])
+	test(`nothing covers an open question ${width}x${height}`, async ({
+		page,
+	}, info) => {
+		await page.setViewportSize({ width, height: 800 });
+		const state = await shop(page, { delivery: false });
+		state.consultation = true;
+		await fillCart(page);
+		const order = page.getByRole("button", { name: "Rasmiylashtirish" });
+		const menu = page.getByRole("navigation");
+		await expect(order).toBeVisible();
+		await ask(page).click();
+		const text = page.getByLabel("Savolingiz");
+		await expect(text).toBeFocused();
+		await expect(order).toBeHidden();
+		await expect(menu).toBeHidden();
+		// The keyboard of the phone takes the lower part of the screen.
+		await page.setViewportSize({ width, height });
+		await expect.poll(() => uncovered(text)).toBe(true);
+		const send = page.getByRole("button", { name: "So‘rov yuborish" });
+		await text.fill("Yetkazib berasizmi?");
+		await expect.poll(() => uncovered(send)).toBe(true);
+		await page.screenshot({ path: info.outputPath("question.png") });
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth),
+		).toBe(width);
+		await page.getByRole("button", { name: "Bekor qilish" }).click();
+		await expect(order).toBeVisible();
+		await expect(menu).toBeVisible();
+	});
+
+test("the form of a quote store hides the menu only during the input", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 360, height: 800 });
+	const state = await shop(page, { delivery: false });
+	state.salesPath = "quote";
+	await fillCart(page);
+	const text = page.getByLabel("Savolingiz");
+	const menu = page.getByRole("navigation");
+	await expect(menu).toBeVisible();
+	await text.focus();
+	await page.setViewportSize({ width: 360, height: 400 });
+	await expect(menu).toBeHidden();
+	await expect.poll(() => uncovered(text)).toBe(true);
+	await expect
+		.poll(() =>
+			uncovered(page.getByRole("button", { name: "So‘rov yuborish" })),
+		)
+		.toBe(true);
+	await text.blur();
+	await expect(menu).toBeVisible();
+});
+
+test("a failed order without questions does not ask for a request", async ({
+	page,
+}) => {
+	const state = await shop(page, { delivery: false });
+	state.preview = {
+		status: 409,
+		json: { error: { code: "ORDER_UNAVAILABLE", fields: [] } },
+	};
+	await fillCart(page);
+	await contact(page, false);
+	await expect(page.getByRole("alert")).toContainText(
+		"Buyurtma hozir qabul qilinmaydi",
+	);
+	await expect(page.getByLabel("Savolingiz")).toHaveCount(0);
+	state.consultation = true;
+	await page.getByRole("button", { name: "Qayta tekshirish" }).click();
+	await expect(page.getByRole("alert")).toContainText("So‘rov qoldiring");
+	await expect(page.getByLabel("Savolingiz")).toBeVisible();
 });
 
 for (const width of [360, 390, 1440])

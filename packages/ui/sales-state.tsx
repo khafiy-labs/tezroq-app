@@ -50,6 +50,8 @@ export type SalesState = {
 	path: "direct" | "quote";
 	/** What works now. The state is what the owner selected. */
 	accepts: { inquiries: boolean; offers: boolean; orders: boolean };
+	/** Whether a new question comes in now, and why not. An older API does not send it. */
+	questions?: { status: "open" | "closed" | "unavailable"; issue: string };
 	steps: Step[];
 	missing: Record<"inquiries_only" | "live", StepKey[]>;
 	/** What the platform cannot check yet. It is never ready. An older API does not send it. */
@@ -269,6 +271,157 @@ const workText = (work: Work, ru: boolean, skip?: keyof Work) =>
 			ru ? `${rus}: ${work[key]}` : `${work[key]} ${uz}`,
 		)
 		.join(", ");
+
+type Help = {
+	status: "closed" | "unavailable";
+	title: Text;
+	text: Text;
+	/** Where the store fixes it. Null when only the platform can. */
+	action: { to: string; label: Text; needs?: string } | null;
+};
+const botCheck: Help["action"] = {
+	to: "/bot",
+	label: ["Botni tekshirish", "Проверить бота"],
+};
+const silent: Record<string, Pick<Help, "text" | "action"> | undefined> = {
+	CHAT_DISABLED: {
+		text: [
+			"Xabarlar xizmati hozir ishlamayapti. Tezroq bilan bog‘laning.",
+			"Сервис сообщений сейчас не работает. Свяжитесь с Tezroq.",
+		],
+		action: null,
+	},
+	BOT_NOT_CONNECTED: {
+		text: [
+			"Xaridor savolni Telegram bot orqali yozadi, lekin do‘konga bot ulanmagan.",
+			"Покупатель пишет через Telegram-бота, но бот к магазину не подключён.",
+		],
+		action: {
+			to: "/bot",
+			label: ["Telegram botni ulash", "Подключить Telegram-бота"],
+		},
+	},
+	BOT_CONNECTING: {
+		text: [
+			"Bot Telegramga hali to‘liq ulanmagan.",
+			"Бот ещё не полностью подключён к Telegram.",
+		],
+		action: botCheck,
+	},
+	BOT_TOKEN_REVOKED: {
+		text: [
+			"Bot tokeni ishlamayapti. Bot sahifasida yangi token kiriting.",
+			"Токен бота не работает. Укажите новый на странице бота.",
+		],
+		action: {
+			to: "/bot",
+			label: ["Tokenni almashtirish", "Заменить токен"],
+		},
+	},
+	BOT_WEBHOOK_FOREIGN: {
+		text: [
+			"Bot boshqa xizmatga ulangan, shuning uchun xabarlar bu yerga kelmaydi.",
+			"Бот подключён к другому сервису, поэтому сообщения сюда не приходят.",
+		],
+		action: botCheck,
+	},
+};
+/** Why the store takes no new question and what to do. Null when it takes them. */
+export function questionHelp(data?: SalesState): Help | null {
+	const { status, issue } = data?.questions ?? { status: "open", issue: "" };
+	if (!data || status === "open") return null;
+	if (status === "unavailable")
+		return {
+			status,
+			title: ["Savollar kelmayapti", "Вопросы не приходят"],
+			...(silent[issue] ?? {
+				text: [
+					"Bot bilan aloqa yo‘q. Bot sahifasida holatini tekshiring.",
+					"Нет связи с ботом. Проверьте его состояние на странице бота.",
+				],
+				action: botCheck,
+			}),
+		};
+	const closed = {
+		status,
+		title: ["Savollar yopiq", "Вопросы закрыты"] satisfies Text,
+	};
+	if (issue === "STORE_SUSPENDED")
+		return {
+			...closed,
+			text: [
+				"Do‘kon to‘xtatilgan, shuning uchun yangi savol kelmaydi.",
+				"Магазин приостановлен, поэтому новые вопросы не приходят.",
+			],
+			action: null,
+		};
+	if (data.state === "draft")
+		return {
+			...closed,
+			text: [
+				"Do‘kon hali ochilmagan. Savollar do‘kon ochilganda keladi.",
+				"Магазин ещё не открыт. Вопросы начнут приходить после открытия.",
+			],
+			action: {
+				to: "/sales",
+				label: ["Do‘konni ochish", "Открыть магазин"],
+				needs: "store.sales_manage",
+			},
+		};
+	if (data.state === "paused")
+		return {
+			...closed,
+			text: [
+				"Do‘kon vaqtincha yopiq. Boshlangan yozishmalar davom etadi.",
+				"Магазин временно закрыт. Начатые переписки продолжаются.",
+			],
+			action: {
+				to: "/sales",
+				label: ["Savdoni qayta ochish", "Снова открыть продажи"],
+				needs: "store.sales_manage",
+			},
+		};
+	return {
+		...closed,
+		text: [
+			"Savdo shartlarida savol qabul qilish o‘chirilgan. Boshlangan yozishmalar davom etadi.",
+			"В условиях продажи приём вопросов выключен. Начатые переписки продолжаются.",
+		],
+		action: {
+			to: "/terms",
+			label: ["Savdo shartlarini o‘zgartirish", "Изменить условия продажи"],
+		},
+	};
+}
+/** The next step of `questionHelp`, or whom to ask without the permission. */
+export function QuestionAction({
+	help: { action },
+	store: { permissions },
+	ru,
+	className,
+}: {
+	help: Help;
+	store: Store;
+	ru: boolean;
+	className?: string;
+}) {
+	if (!action) return null;
+	const i = ru ? 1 : 0;
+	const allowed =
+		canOpen(action.to.slice(1), permissions) &&
+		(!action.needs || !permissions || permissions.includes(action.needs));
+	return allowed ? (
+		<Link to={action.to} className={className}>
+			{action.label[i]}
+		</Link>
+	) : (
+		<span className="type-small text-muted">
+			{ru
+				? "Это может исправить владелец магазина. Сообщите ему."
+				: "Buni do‘kon egasi to‘g‘rilaydi. Unga xabar bering."}
+		</span>
+	);
+}
 
 const linkButton = (variant: "primary" | "secondary") =>
 	cn(
@@ -535,6 +688,7 @@ function Control({
 			keeps +
 			offers,
 	};
+	const help = questionHelp(data);
 	const accepts = (
 		[
 			["orders", "Buyurtma", "Заказы", !quote],
@@ -566,18 +720,44 @@ function Control({
 				{accepts.map(([key, uz, rus]) => (
 					<li key={key} className="flex items-center gap-2">
 						<span className="text-ink">{ru ? rus : uz}</span>{" "}
-						<StatusBadge tone={data.accepts[key] ? "success" : "neutral"}>
-							{data.accepts[key]
-								? ru
-									? "Принимаем"
-									: "Qabul qilinadi"
-								: ru
-									? "Закрыто"
-									: "Yopiq"}
-						</StatusBadge>
+						{key === "inquiries" && help?.status === "unavailable" ? (
+							<StatusBadge tone="danger">
+								{statuses.unavailable.name[i]}
+							</StatusBadge>
+						) : (
+							<StatusBadge tone={data.accepts[key] ? "success" : "neutral"}>
+								{data.accepts[key]
+									? ru
+										? "Принимаем"
+										: "Qabul qilinadi"
+									: ru
+										? "Закрыто"
+										: "Yopiq"}
+							</StatusBadge>
+						)}
 					</li>
 				))}
 			</ul>
+			{help && help.action?.to !== "/sales" && (
+				<div
+					className={cn(
+						"grid justify-items-start type-small",
+						help.status === "unavailable" ? "text-danger" : "text-muted",
+					)}
+				>
+					<span>
+						<strong>{help.title[i]}.</strong> {help.text[i]}
+					</span>
+					{help.action?.to !== next?.to && (
+						<QuestionAction
+							help={help}
+							store={store}
+							ru={ru}
+							className="flex min-h-(--size-tap) items-center font-semibold text-link"
+						/>
+					)}
+				</div>
+			)}
 			{work.orders + work.offers + work.questions > 0 && (
 				<p className="m-0 type-small text-muted">
 					{ru ? "Не закончено: " : "Yakunlash kerak: "}
@@ -760,6 +940,7 @@ function Sections({
 	const shown = data.sections.filter(({ key }) =>
 		canOpen(key, store.permissions),
 	);
+	const help = questionHelp(data);
 	if (!shown.length) return null;
 	const toggle = (key: string, visible: boolean) =>
 		hide.mutate(
@@ -793,13 +974,16 @@ function Sections({
 								</Link>
 								{new_work !== null && (
 									<span className="type-small text-muted">
-										{new_work
-											? ru
-												? "Новая работа принимается"
-												: "Yangi ish qabul qilinadi"
-											: ru
-												? "Новая работа выключена"
-												: "Yangi ish uchun o‘chirilgan"}
+										{key === "messages" &&
+										(help?.status === "unavailable" || (help && new_work))
+											? help.title[ru ? 1 : 0]
+											: new_work
+												? ru
+													? "Новая работа принимается"
+													: "Yangi ish qabul qilinadi"
+												: ru
+													? "Новая работа выключена"
+													: "Yangi ish uchun o‘chirilgan"}
 										{" · "}
 										<Link to="/terms" className="text-link">
 											{extra.terms[ru ? 1 : 0]}

@@ -1,10 +1,13 @@
 import { Action, quietAction } from "@tezroq/ui/storefront";
 import { webApp } from "@tezroq/ui/telegram";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { asError, type BuyerError, buyerRequest } from "./buyer";
-import { problemText } from "./problems";
+import { problemText, questionText, takesNoQuestions } from "./problems";
 
 type Chat = { enabled: boolean; state: string };
+
+const label =
+	"grid scroll-mt-[calc(var(--tg-safe-top,0px)+0.75rem)] gap-1 text-sm";
 
 /** Opens the bot for this order. A bot cannot write to a buyer who did not open it. */
 export function ChatLink({
@@ -86,30 +89,74 @@ export function ChatLink({
 	);
 }
 
+/**
+ * The question that the buyer writes. It lives as long as the open Mini App, so
+ * another page or a stopped service does not erase it.
+ */
+export function useQuestion() {
+	const [text, setText] = useState("");
+	const [date, setDate] = useState("");
+	/** The store refused this question, because it takes none now. */
+	const [stopped, setStopped] = useState(false);
+	const pending = useRef<{ body: string; key: string } | null>(null);
+	return { text, setText, date, setDate, stopped, setStopped, pending };
+}
+
 /** Buyer can ask without paying or reserving anything; retry keeps the same key. */
 export function ChatInquiry({
 	slug,
 	ru,
 	lines,
+	question,
+	available,
 	onSent,
+	onStoreChange,
 	primary = false,
 	quote = false,
 }: {
 	slug: string;
 	ru: boolean;
 	lines: { variant: string; qty: number }[];
+	question: ReturnType<typeof useQuestion>;
+	/** The store takes a new question now. An open form stays without it. */
+	available: boolean;
 	onSent: (id: string) => void;
+	/** The store does not take questions as this page knew it. */
+	onStoreChange: () => void;
 	primary?: boolean;
 	quote?: boolean;
 }) {
-	const [expanded, setExpanded] = useState(primary);
-	const [text, setText] = useState("");
-	const [requestedDate, setRequestedDate] = useState("");
+	const { text, setText, date, setDate, stopped, setStopped, pending } =
+		question;
+	// The catalog shows a refused question again. In the cart the order goes first.
+	const [expanded, setExpanded] = useState(stopped && !lines.length);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<BuyerError>();
 	const [sent, setSent] = useState(false);
-	const pending = useRef<{ body: string; key: string } | null>(null);
 	const sending = useRef(false);
+	const field = useRef<HTMLTextAreaElement>(null);
+	const section = useRef<HTMLElement>(null);
+	const asked = useRef(false);
+	useLayoutEffect(() => {
+		if (!expanded || !asked.current) return;
+		asked.current = false;
+		field.current?.focus({ preventScroll: true });
+		section.current?.scrollIntoView({ block: "nearest" });
+	}, [expanded]);
+	useEffect(() => {
+		const view = window.visualViewport;
+		let height = view?.height ?? 0;
+		// The keyboard takes a part of the screen after the focus.
+		const fit = () => {
+			const next = view?.height ?? 0;
+			const active = document.activeElement;
+			if (next < height && section.current?.contains(active))
+				active?.closest("label")?.scrollIntoView({ block: "start" });
+			height = next;
+		};
+		view?.addEventListener("resize", fit);
+		return () => view?.removeEventListener("resize", fit);
+	}, []);
 	async function send() {
 		if (sending.current) return;
 		sending.current = true;
@@ -117,7 +164,7 @@ export function ChatInquiry({
 		setError(undefined);
 		const body = JSON.stringify({
 			text: text.trim(),
-			...(quote && requestedDate ? { requested_date: requestedDate } : {}),
+			...(quote && date ? { requested_date: date } : {}),
 			lines: lines.map((l) => ({
 				variant_id: l.variant,
 				quantity: String(l.qty),
@@ -133,26 +180,51 @@ export function ChatInquiry({
 			onSent(result.id);
 			setSent(true);
 			setText("");
-			setRequestedDate("");
+			setDate("");
+			setStopped(false);
 			pending.current = null;
+			if (!available) onStoreChange();
 		} catch (e) {
-			setError(asError(e));
+			const problem = asError(e);
+			setError(problem);
+			if (takesNoQuestions(problem)) {
+				setStopped(true);
+				onStoreChange();
+			}
 		} finally {
 			sending.current = false;
 			setBusy(false);
 		}
 	}
-	if (!expanded && !primary)
+	const open = primary ? available || stopped || sent : expanded;
+	if (!open && !available)
+		return primary ? (
+			<output className="block rounded-md bg-warning-soft px-4 py-3 text-[15px]/5.5 font-medium text-warning">
+				{ru
+					? "Магазин сейчас не принимает запросы. Загляните позже."
+					: "Do‘kon hozir so‘rov qabul qilmayapti. Keyinroq kirib ko‘ring."}
+			</output>
+		) : null;
+	if (!open)
 		return (
 			<Action
 				className={quietAction + " border border-divider"}
-				onClick={() => setExpanded(true)}
+				onClick={() => {
+					asked.current = true;
+					setExpanded(true);
+				}}
 			>
 				{ru ? "Задать вопрос" : "Savol berish"}
 			</Action>
 		);
 	return (
-		<section className="grid gap-3 rounded-lg bg-panel p-4">
+		<section
+			ref={section}
+			// The shell hides its bottom bar, so nothing covers the form. The bar
+			// keeps its place, because a moved page can lose the click on a button.
+			data-question={sent ? undefined : primary ? "" : "open"}
+			className="grid scroll-my-3 gap-3 rounded-lg bg-panel p-4"
+		>
 			<strong>
 				{quote
 					? ru
@@ -181,9 +253,10 @@ export function ChatInquiry({
 							? "Это не заказ. Оплата и резерв не создаются."
 							: "Bu buyurtma emas. Hozir pul yechilmaydi va mahsulot band qilinmaydi."}
 					</p>
-					<label className="grid gap-1 text-sm">
+					<label className={label}>
 						{ru ? "Ваш вопрос" : "Savolingiz"}
 						<textarea
+							ref={field}
 							rows={3}
 							maxLength={2000}
 							value={text}
@@ -197,17 +270,17 @@ export function ChatInquiry({
 						/>
 					</label>
 					{quote && (
-						<label className="grid gap-1 text-sm">
+						<label className={label}>
 							{ru
 								? "Желаемая дата (необязательно)"
 								: "Xohlagan sana (ixtiyoriy)"}
 							<input
 								type="date"
-								value={requestedDate}
+								value={date}
 								min={new Date(Date.now() + 5 * 3600000)
 									.toISOString()
 									.slice(0, 10)}
-								onChange={(e) => setRequestedDate(e.target.value)}
+								onChange={(e) => setDate(e.target.value)}
 								className="min-w-0 w-full rounded-md border border-divider bg-panel p-3"
 							/>
 							<span className="text-xs text-muted">
@@ -217,9 +290,12 @@ export function ChatInquiry({
 							</span>
 						</label>
 					)}
-					{error && (
+					{(error || stopped) && (
 						<p role="alert" className="m-0 text-danger">
-							{problemText(error, ru)}
+							{questionText(
+								error ?? { code: "CHAT_DISABLED", status: 409 },
+								ru,
+							)}
 						</p>
 					)}
 					<Action
@@ -227,10 +303,23 @@ export function ChatInquiry({
 						disabled={!text.trim() && !lines.length}
 						onClick={() => void send()}
 					>
-						{ru ? "Отправить запрос" : "So‘rov yuborish"}
+						{stopped
+							? ru
+								? "Отправить снова"
+								: "Qayta yuborish"
+							: ru
+								? "Отправить запрос"
+								: "So‘rov yuborish"}
 					</Action>
 					{!primary && (
-						<Action className={quietAction} onClick={() => setExpanded(false)}>
+						<Action
+							className={quietAction}
+							onClick={() => {
+								setStopped(false);
+								setError(undefined);
+								setExpanded(false);
+							}}
+						>
 							{ru ? "Отмена" : "Bekor qilish"}
 						</Action>
 					)}

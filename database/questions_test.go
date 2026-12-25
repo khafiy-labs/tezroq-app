@@ -32,6 +32,8 @@ func checkQuestions(t *testing.T, dsn string) {
 		org, other    = "10000000-0000-4000-8000-000000204001", "10000000-0000-4000-8000-000000204002"
 		shop, foreign = "20000000-0000-4000-8000-000000204001", "20000000-0000-4000-8000-000000204002"
 		owner         = "30000000-0000-4000-8000-000000204001"
+		branch        = "d0000000-0000-4000-8000-000000204001"
+		warehouse     = "e0000000-0000-4000-8000-000000204001"
 		stranger      = "30000000-0000-4000-8000-000000204002"
 		token         = "9751:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 		renewed       = "9751:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -64,6 +66,8 @@ func checkQuestions(t *testing.T, dsn string) {
 		s, slug, user := []string{shop, foreign}[i], []string{"savol", "savol-ikki"}[i], []string{owner, stranger}[i]
 		exec(`INSERT INTO tezroq.organizations(id,name) VALUES ($1,$2)`, id, slug)
 		exec(`INSERT INTO tezroq.stores(organization_id,id,name,slug) VALUES ($1,$2,$3,$3)`, id, s, slug)
+		exec(`INSERT INTO tezroq.branches(organization_id,store_id,id,name) VALUES ($1,$2,$3,'Markaz')`, id, s, branch)
+		exec(`INSERT INTO tezroq.warehouses(organization_id,store_id,branch_id,id,name,is_default) VALUES ($1,$2,$3,$4,'Ombor',true)`, id, s, branch, warehouse)
 		exec(`INSERT INTO tezroq.users(id,email) VALUES ($1,$2)`, user, slug+"@example.org")
 		exec(`INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role) VALUES ($1,$2,$3,'owner')`, id, s, user)
 		h := sha256.Sum256([]byte(slug))
@@ -200,12 +204,6 @@ func checkQuestions(t *testing.T, dsn string) {
 			t.Fatalf("%s: stored %d questions, want %d", status, got, want)
 		}
 	}
-	version := 0
-	state := func(value string) {
-		t.Helper()
-		call(seller, "POST", seat+"/sales-state", "", fmt.Sprintf(`{"expected_version":%d,"state":%q}`, version, value), 200)
-		version++
-	}
 	terms := func(consultation bool) {
 		t.Helper()
 		exec(`INSERT INTO tezroq.sales_policies(organization_id,store_id,version,terms,actor_id,activated_at)
@@ -255,7 +253,7 @@ func checkQuestions(t *testing.T, dsn string) {
 
 	// The same fact in each state, and the open conversation goes on.
 	agree("open", "", "")
-	state("paused")
+	call(seller, "POST", seat+"/sales-state", "", `{"expected_version":0,"state":"paused"}`, 200)
 	agree("closed", "", "STORE_CLOSED")
 	call(buyer, "POST", asking, "q-1", question("Tort shanbaga tayyormi?"), 200, asked["id"].(string))
 	call(buyer, "POST", asking, "q-1", question("Boshqa matn"), 409, "IDEMPOTENCY_KEY_REUSED")
@@ -268,7 +266,9 @@ func checkQuestions(t *testing.T, dsn string) {
 	if delivered("Arzimaydi") != 1 {
 		t.Fatal("a paused store cannot answer an open conversation")
 	}
-	state("live")
+	exec(`INSERT INTO tezroq.sales_states(organization_id,store_id,version,state,actor_id) VALUES ($1,$2,2,'live',$3)`, org, shop, owner)
+	exec(`INSERT INTO tezroq.settings_versions(organization_id,store_id,version,schema_version,layers,actor_id)
+ SELECT organization_id,store_id,version+1,1,jsonb_set(layers,'{storefront,open}','true'),actor_id FROM tezroq.settings_versions WHERE store_id=$1 ORDER BY version DESC LIMIT 1`, shop)
 	agree("open", "", "")
 	terms(false)
 	agree("closed", "", "STORE_CLOSED")

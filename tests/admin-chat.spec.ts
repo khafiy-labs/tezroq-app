@@ -56,6 +56,8 @@ async function admin(page: Page, permissions = all) {
 		stream: false,
 		active: "shop",
 		offerMode: false,
+		/** More fields of the sales state. */
+		sales: {} as object,
 		calendar: false,
 		slots: [] as { id: string; starts_at: string; available: number }[],
 		quote: undefined as any,
@@ -126,6 +128,7 @@ async function admin(page: Page, permissions = all) {
 				state: api.offerMode ? "live" : "paused",
 				path: api.offerMode ? "quote" : "direct",
 				accepts: { offers: api.offerMode },
+				...api.sales,
 			});
 		if (path.includes("/quote-inquiries/")) {
 			if (method === "GET")
@@ -168,7 +171,11 @@ async function admin(page: Page, permissions = all) {
 		if (path === root) {
 			const q = (searchParams.get("q") ?? "").toLowerCase();
 			const status = searchParams.get("status");
-			const items = [chat(chatID, "Ali Valiyev"), chat(otherID, "Oybek")]
+			const items = (
+				api.messages.length
+					? [chat(chatID, "Ali Valiyev"), chat(otherID, "Oybek")]
+					: []
+			)
 				.filter((c) => c.customer.name.toLowerCase().includes(q))
 				.filter((c) => !status || c.status === status);
 			return json({
@@ -574,6 +581,99 @@ test("the inbox searches, filters and shows its empty and failed states", async 
 	await expect
 		.poll(() => api.sent.some((s) => s.path.includes("unread=true")))
 		.toBe(true);
+});
+
+const manager = [
+	...all,
+	"store.read",
+	"store.settings_update",
+	"store.sales_manage",
+];
+for (const [name, sales, title, action, to] of [
+	[
+		"a paused store",
+		{ state: "paused", questions: { status: "closed", issue: "" } },
+		"Savollar yopiq",
+		"Savdoni qayta ochish",
+		"/sales",
+	],
+	[
+		"terms without questions",
+		{ state: "live", questions: { status: "closed", issue: "" } },
+		"Savollar yopiq",
+		"Savdo shartlarini o‘zgartirish",
+		"/terms",
+	],
+	[
+		"a store without a bot",
+		{
+			state: "live",
+			questions: { status: "unavailable", issue: "BOT_NOT_CONNECTED" },
+		},
+		"Savollar kelmayapti",
+		"Telegram botni ulash",
+		"/bot",
+	],
+	[
+		"a revoked token",
+		{
+			state: "live",
+			questions: { status: "unavailable", issue: "BOT_TOKEN_REVOKED" },
+		},
+		"Savollar kelmayapti",
+		"Tokenni almashtirish",
+		"/bot",
+	],
+	[
+		"a working store",
+		{ state: "live", questions: { status: "open", issue: "" } },
+		"Hali xabar yo‘q",
+		"Botni ochish",
+		"/bot",
+	],
+] as const)
+	test(`the empty inbox names the next step for ${name}`, async ({
+		page,
+	}, info) => {
+		await page.setViewportSize({ width: 360, height: 800 });
+		const api = await admin(page, manager);
+		api.messages = [];
+		api.sales = sales;
+		await page.goto("http://chat.test/messages");
+		await expect(page.getByRole("heading", { name: title })).toBeVisible();
+		await expect(page.getByRole("link", { name: action })).toHaveAttribute(
+			"href",
+			to,
+		);
+		await page.screenshot({ path: info.outputPath("empty.png") });
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth),
+		).toBe(360);
+	});
+
+test("the inbox with messages says that new questions stopped", async ({
+	page,
+}) => {
+	const api = await admin(page);
+	api.sales = {
+		state: "live",
+		questions: { status: "unavailable", issue: "CHAT_DISABLED" },
+	};
+	await page.goto("http://chat.test/messages");
+	await expect(
+		page.getByText("Xabarlar xizmati hozir ishlamayapti."),
+	).toBeVisible();
+	await expect(page.getByRole("button", { name: /Ali Valiyev/ })).toBeVisible();
+	// A seller cannot open the page of the bot.
+	api.sales = {
+		state: "live",
+		questions: { status: "unavailable", issue: "BOT_TOKEN_REVOKED" },
+	};
+	await page.reload();
+	await expect(page.getByText("Buni do‘kon egasi to‘g‘rilaydi.")).toBeVisible();
+	await expect(
+		page.getByRole("link", { name: "Tokenni almashtirish" }),
+	).toHaveCount(0);
 });
 
 test("older messages load without a jump", async ({ page }) => {
