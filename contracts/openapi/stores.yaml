@@ -373,6 +373,7 @@ paths:
                 properties:
                   currency: {type: string, example: UZS}
                   orders: {type: boolean}
+                  has_orders: {type: boolean, description: Whether any real order exists; omitted without store-wide order.read}
                   finance: {type: boolean}
                   stock: {type: boolean}
                   trend:

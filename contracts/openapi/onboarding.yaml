@@ -26,6 +26,7 @@ components:
         bot_username: {type: string}
         bot_ready: {type: boolean, description: Stored menu and message delivery settings synchronized}
         main_app: {type: boolean, description: Telegram reports Main Mini App availability; does not establish end-to-end product link readiness}
+        public_url: {type: string, format: uri, description: Own live store link; omitted when it cannot be opened}
     Error:
       type: object
       required: [error]

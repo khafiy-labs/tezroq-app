@@ -9,7 +9,7 @@ import { useOnboarding } from "../onboarding";
 import { useSalesState } from "../sales-state";
 import type { MyStores, Store } from "../session";
 import { LinkActions, useStorefront } from "../settings";
-import { botLink, useStoreBot } from "../store-bot";
+import { Failure } from "../stores";
 import { Logo } from "../store-form";
 
 /** The success screen. The server already keeps the time of the launch. */
@@ -17,13 +17,13 @@ export function Launched({ store, ru }: { store: Store; ru: boolean }) {
 	const client = useQueryClient();
 	const sales = useSalesState(store);
 	const address = useOnboarding(store);
-	const bot = useStoreBot(store);
+
 	const front = useStorefront(store);
-	useLoading(sales.isPending || address.isPending || bot.isPending);
+	useLoading(sales.isPending || address.isPending);
 	// The panel opens only after the list of stores knows about the launch.
 	const stale = store.launched === false;
 	useEffect(() => {
-		if (!stale) return;
+		if (!stale || sales.data?.state !== "live") return;
 		client.setQueriesData<MyStores>(
 			{ queryKey: ["my-stores"] },
 			(data) =>
@@ -35,18 +35,23 @@ export function Launched({ store, ru }: { store: Store; ru: boolean }) {
 				},
 		);
 		void client.invalidateQueries({ queryKey: ["my-stores"] });
-	}, [client, stale, store.store_id]);
-	if (sales.isPending || address.isPending || bot.isPending) return null;
+	}, [client, stale, store.store_id, sales.data?.state]);
+	if (sales.isPending || address.isPending) return null;
+	if (sales.error || address.error)
+		return (
+			<Failure
+				error={(sales.error ?? address.error)!}
+				lang={ru ? "ru" : "uz-Latn"}
+				retry={() => {
+					void sales.refetch();
+					void address.refetch();
+				}}
+			/>
+		);
 	const state = sales.data?.state;
-	// A paused store has nothing to celebrate, and its link does not sell.
-	if (state === "paused" || state === "draft")
+	if (state !== "live" || store.suspended_reason)
 		return <Navigate to="/" replace />;
-	const own = address.data;
-	const link =
-		own?.enabled && own.address_set && own.bot_ready
-			? `https://${own.slug}.${own.domain}`
-			: botLink(bot.data?.bot, store.slug) ||
-				(bot.data?.bot ? `https://t.me/${bot.data.bot.username}` : "");
+	const link = address.data?.public_url ?? "";
 	return (
 		<section
 			aria-labelledby="step-title"
@@ -62,6 +67,13 @@ export function Launched({ store, ru }: { store: Store; ru: boolean }) {
 				className="size-22 rounded-md type-title"
 			/>
 			<strong className="type-heading text-ink">{store.name}</strong>
+			{!link && (
+				<p className="m-0 type-small text-muted">
+					{ru
+						? "Ссылку пока нельзя открыть. Проверьте подключение бота в панели."
+						: "Havola hozircha ochilmaydi. Panelda bot ulanishini tekshiring."}
+				</p>
+			)}
 			{link && (
 				<>
 					<span className="w-full rounded-sm bg-panel-sunken p-3 type-small break-all text-ink">
@@ -73,6 +85,17 @@ export function Launched({ store, ru }: { store: Store; ru: boolean }) {
 							open={ru ? "Открыть магазин" : "Do‘konni ochish"}
 							ru={ru}
 						/>
+						<a
+							className={cn(
+								buttonVariants({ variant: "secondary" }),
+								"no-underline",
+							)}
+							href={`https://t.me/share/url?url=${encodeURIComponent(link)}`}
+							target="_blank"
+							rel="noreferrer"
+						>
+							{ru ? "Поделиться в Telegram" : "Telegramda ulashish"}
+						</a>
 					</div>
 				</>
 			)}

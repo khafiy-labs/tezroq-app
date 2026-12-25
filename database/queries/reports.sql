@@ -112,3 +112,7 @@ VALUES (@organization_id,@store_id,@requester,@business_day) RETURNING id::text;
 -- name: GetSalesExport :one
 SELECT csv FROM tezroq.sales_exports
 WHERE organization_id= @organization_id AND store_id= @store_id AND requester= @requester AND id= @id;
+
+
+-- name: HasStoreOrders :one
+SELECT EXISTS (SELECT 1 FROM tezroq.orders WHERE organization_id= @organization_id AND store_id= @store_id) AS has_orders;

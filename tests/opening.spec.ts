@@ -635,3 +635,76 @@ test("seller category display uses interface language without changing saved nam
 		page.getByRole("button", { name: "Платья: изменить" }),
 	).toBeVisible();
 });
+
+test("success and first-sale guide share only the server's own Telegram link", async ({
+	page,
+	context,
+}) => {
+	const state = draft("launch", { bot: { ...bot, has_main_app: false } });
+	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+	await serve(page, state);
+	await page.goto(origin);
+	await button(page, "Do‘konni ishga tushirish").click();
+	await expect(heading(page)).toHaveText("Do‘koningiz ishga tushdi");
+	const own = "https://t.me/atlas_bot";
+	await expect(
+		page.getByRole("link", { name: "Do‘konni ochish" }),
+	).toHaveAttribute("href", own);
+	await expect(
+		page.getByRole("link", { name: "Telegramda ulashish" }),
+	).toHaveAttribute(
+		"href",
+		`https://t.me/share/url?url=${encodeURIComponent(own)}`,
+	);
+	await button(page, "Nusxalash").click();
+	await expect(button(page, "Nusxalandi")).toBeVisible();
+	await expect
+		.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+		.toBe(own);
+	await page.getByRole("link", { name: "Panelga o‘tish" }).click();
+	await expect(
+		page.getByRole("heading", { name: "Birinchi buyurtmagacha" }),
+	).toBeVisible();
+	await expect(
+		page.getByRole("link", { name: "Mahsulot qo‘shish", exact: true }),
+	).toBeVisible();
+	await expect(
+		page.getByRole("link", { name: "Buyurtmalarga o‘tish" }),
+	).toBeVisible();
+});
+
+test("success omits any link if the authorized link is no longer available", async ({
+	page,
+}) => {
+	const state = draft("launch");
+	await serve(page, state);
+	await page.route("**/onboarding", async (route) => {
+		if (!state.launched) return route.fallback();
+		return route.fulfill({
+			json: {
+				enabled: false,
+				required: false,
+				domain: "",
+				slug: "store-draft",
+				suggested: "atlas",
+				address_set: false,
+				complete: true,
+				skipped: false,
+				alternatives: [],
+				bot_ready: false,
+				main_app: false,
+				bot_username: "unconnected_bot",
+			},
+		});
+	});
+	await page.goto(origin);
+	await button(page, "Do‘konni ishga tushirish").click();
+	await expect(heading(page)).toHaveText("Do‘koningiz ishga tushdi");
+	await expect(page.getByText(/Havola hozircha ochilmaydi/)).toBeVisible();
+	await expect(page.getByRole("link", { name: "Do‘konni ochish" })).toHaveCount(
+		0,
+	);
+	await expect(
+		page.getByRole("link", { name: "Telegramda ulashish" }),
+	).toHaveCount(0);
+});

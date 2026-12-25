@@ -276,3 +276,19 @@ func (q *Queries) GetSalesExport(ctx context.Context, arg GetSalesExportParams) 
 	err := row.Scan(&csv)
 	return csv, err
 }
+
+const HasStoreOrders = `-- name: HasStoreOrders :one
+SELECT EXISTS (SELECT 1 FROM tezroq.orders WHERE organization_id= $1 AND store_id= $2) AS has_orders
+`
+
+type HasStoreOrdersParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+}
+
+func (q *Queries) HasStoreOrders(ctx context.Context, arg HasStoreOrdersParams) (bool, error) {
+	row := q.db.QueryRow(ctx, HasStoreOrders, arg.OrganizationID, arg.StoreID)
+	var has_orders bool
+	err := row.Scan(&has_orders)
+	return has_orders, err
+}

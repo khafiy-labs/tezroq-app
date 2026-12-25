@@ -385,6 +385,14 @@ export async function serve(page: Page, s: Server) {
 				}),
 				bot_ready: !!steps[3].ready,
 				main_app: !!s.bot?.has_main_app,
+				...(s.state === "live" && steps[3].ready && s.bot
+					? {
+							public_url:
+								s.domain && s.addressSet
+									? `https://${s.slug}.example.org`
+									: `https://t.me/${s.bot.username}${s.bot.has_main_app ? "?startapp=" + s.slug : ""}`,
+						}
+					: {}),
 			});
 		}
 		if (own === "settings") {
@@ -486,6 +494,7 @@ export async function serve(page: Page, s: Server) {
 			return route.fulfill({
 				json: {
 					items: [],
+					has_orders: false,
 					orders: true,
 					finance: false,
 					stock: false,

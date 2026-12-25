@@ -534,7 +534,15 @@ func (h Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"currency": settings.Currency, "items": visibleItems, "orders": orders, "finance": finance, "stock": stock, "actions": m.Permissions, "trend": trend, "trend_before": before, "work": work}, nil
+		out := map[string]any{"currency": settings.Currency, "items": visibleItems, "orders": orders, "finance": finance, "stock": stock, "actions": m.Permissions, "trend": trend, "trend_before": before, "work": work}
+		if orders {
+			hasOrders, err := dbsql.New(tx).HasStoreOrders(ctx, dbsql.HasStoreOrdersParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID})
+			if err != nil {
+				return nil, err
+			}
+			out["has_orders"] = hasOrders
+		}
+		return out, nil
 	})
 }
 

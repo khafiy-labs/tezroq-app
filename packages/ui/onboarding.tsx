@@ -23,6 +23,7 @@ type State = {
 	bot_username?: string;
 	bot_ready: boolean;
 	main_app: boolean;
+	public_url?: string;
 };
 const t = (ru: boolean, uz: string, russian: string) => (ru ? russian : uz);
 const key = (s: Store) => ["store-onboarding", s.store_id];

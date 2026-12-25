@@ -129,6 +129,7 @@ type State struct {
 	BotUsername  string   `json:"bot_username,omitempty"`
 	BotReady     bool     `json:"bot_ready"`
 	MainApp      bool     `json:"main_app"`
+	PublicURL    string   `json:"public_url,omitempty"`
 }
 type handler struct {
 	stores        store.Handler
@@ -285,7 +286,29 @@ func (h handler) read(ctx context.Context, q *dbsql.Queries, org, shop, name, sl
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return state, err
 	}
+	sales, err := q.GetSalesState(ctx, dbsql.GetSalesStateParams{OrganizationID: org, StoreID: shop})
+	if err != nil {
+		return state, err
+	}
+	state.PublicURL = h.publicURL(state, sales.State)
+
 	return state, nil
+}
+
+// publicURL uses the authorized store's own state only. An existing bot
+// with a ready menu gets its Telegram link, not an unrelated saved URL.
+func (h handler) publicURL(state State, sale string) string {
+	if sale != store.Live || !state.BotReady || !botName.MatchString(state.BotUsername) {
+		return ""
+	}
+	if state.Enabled && state.AddressSet && h.allowed(state.Slug) {
+		return "https://" + state.Slug + "." + state.Domain
+	}
+	link := "https://t.me/" + state.BotUsername
+	if state.MainApp && validLabel(state.Slug) {
+		link += "?startapp=" + url.QueryEscape(state.Slug)
+	}
+	return link
 }
 
 func (h handler) check(ctx context.Context, q *dbsql.Queries, state *State, raw string) error {

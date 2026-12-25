@@ -253,6 +253,7 @@ func checkLaunch(t *testing.T, p *pgxpool.Pool, url string) {
 		t.Fatal("launch created fake trial", fake, err)
 	}
 
+	call("owner", "GET", seat+"/onboarding", "", 200, `"public_url":"https://launch-atlas.example.org"`)
 	first := look()
 	if first.Launched == nil || first.Step != nil {
 		t.Fatalf("after the launch: %+v", first)
@@ -264,6 +265,9 @@ func checkLaunch(t *testing.T, p *pgxpool.Pool, url string) {
 
 	// A pause and a broken bot do not return the store to the flow.
 	call("owner", "POST", seat+"/sales-state", `{"expected_version":`+version()+`,"state":"paused"}`, 200)
+	if got := call("owner", "GET", seat+"/onboarding", "", 200); strings.Contains(got, "public_url") {
+		t.Fatal("paused shop exposes public URL")
+	}
 	exec(`DELETE FROM tezroq.store_bots WHERE store_id=$1`, shop)
 	if later := look(); later.Step != nil || later.Launched == nil || *later.Launched != *first.Launched {
 		t.Fatalf("after the pause: %+v", later)

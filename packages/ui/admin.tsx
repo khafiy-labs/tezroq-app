@@ -486,6 +486,7 @@ function WorkQueue({
 	);
 }
 export type Snapshot = {
+	has_orders?: boolean;
 	items: Item[];
 	work?: WorkItem[];
 	orders: boolean;

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Menu, Overview, type Snapshot } from "./admin";
+import { canOpen, Menu, Overview, type Snapshot } from "./admin";
 import { buttonVariants } from "./button";
 import { cn } from "./cn";
 import { Select } from "./components";
@@ -18,7 +18,9 @@ import {
 	useStores,
 	type useSwitchStore,
 } from "./session";
-import { canEditStore } from "./settings";
+import { canEditStore, LinkActions } from "./settings";
+import { useOnboarding } from "./onboarding";
+import { useSalesState } from "./sales-state";
 import { ErrorState } from "./states";
 
 export const errors: Record<number, [string, string]> = {
@@ -262,5 +264,98 @@ function Dashboard({
 				/>
 			</>
 		);
-	return <Overview create={create} ru={ru} data={query.data} store={store} />;
+	return (
+		<>
+			{!create &&
+				store.role === "owner" &&
+				!store.support_until &&
+				store.setup === "done" &&
+				store.launched &&
+				query.data.has_orders === false && <FirstSale store={store} ru={ru} />}
+			<Overview create={create} ru={ru} data={query.data} store={store} />
+		</>
+	);
+}
+
+function FirstSale({ store, ru }: { store: Store; ru: boolean }) {
+	const sales = useSalesState(store);
+	const state = useOnboarding(store);
+	if (sales.data?.state !== "live" || state.isPending || state.error)
+		return null;
+	const link = state.data?.public_url;
+	return (
+		<section className="my-4 grid gap-3 rounded-md border border-divider bg-panel p-4">
+			<h2 className="m-0 type-heading">
+				{ru ? "До первого заказа" : "Birinchi buyurtmagacha"}
+			</h2>
+			<p className="m-0 type-small text-muted">
+				{ru
+					? "Магазин открыт. Поделитесь ссылкой с покупателями и добавьте другие товары."
+					: "Do‘kon ochiq. Havolani xaridorlarga ulashing va boshqa mahsulotlarni qo‘shing."}
+			</p>
+			{link ? (
+				<div className="grid gap-2">
+					<span className="break-all type-small text-muted">{link}</span>
+					<div className="flex flex-wrap gap-2">
+						<LinkActions
+							href={link}
+							ru={ru}
+							open={ru ? "Открыть магазин" : "Do‘konni ochish"}
+						/>
+						<a
+							className={cn(
+								buttonVariants({ variant: "secondary" }),
+								"no-underline",
+							)}
+							href={`https://t.me/share/url?url=${encodeURIComponent(link)}`}
+							target="_blank"
+							rel="noreferrer"
+						>
+							{ru ? "Поделиться" : "Telegramda ulashish"}
+						</a>
+					</div>
+				</div>
+			) : (
+				<Link to="/bot" className="text-link type-small">
+					{ru ? "Проверить бота" : "Botni tekshirish"}
+				</Link>
+			)}
+			<div className="flex flex-wrap gap-2">
+				{store.permissions?.includes("catalog.write") && (
+					<Link
+						to="/products/new"
+						className={cn(
+							buttonVariants({ variant: "secondary" }),
+							"no-underline",
+						)}
+					>
+						{ru ? "Добавить товар" : "Mahsulot qo‘shish"}
+					</Link>
+				)}
+				{canOpen("orders", store.permissions) && (
+					<Link
+						to="/orders"
+						className={cn(
+							buttonVariants({ variant: "secondary" }),
+							"no-underline",
+						)}
+					>
+						{ru ? "К заказам" : "Buyurtmalarga o‘tish"}
+					</Link>
+				)}
+				{sales.data.accepts.inquiries &&
+					canOpen("messages", store.permissions) && (
+						<Link
+							to="/messages"
+							className={cn(
+								buttonVariants({ variant: "secondary" }),
+								"no-underline",
+							)}
+						>
+							{ru ? "К сообщениям" : "Xabarlarga o‘tish"}
+						</Link>
+					)}
+			</div>
+		</section>
+	);
 }
