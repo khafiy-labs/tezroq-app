@@ -124,6 +124,38 @@ func checkOnboarding(t *testing.T, p *pgxpool.Pool, url string) {
 	if w.Code != 404 {
 		t.Fatal("draft address public", w.Code)
 	}
+	// A real DB lookup in the fake shop must require an open state AND ready
+	// bot, not just a name. No provider requests are made.
+	var org, actor string
+	if err := admin.QueryRow(ctx, "SELECT organization_id::text,user_id::text FROM tezroq.memberships WHERE store_id=$1 AND role='owner'", ids[winner]).Scan(&org, &actor); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := admin.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("INSERT INTO tezroq.store_bots(organization_id,store_id,bot_id,username,token_cipher,menu_text,synced_at,pending) VALUES($1,$2,987654321,'atlas_onboarding_bot',decode('00','hex'),'Open',now(),ARRAY['menu'])", org, ids[winner])
+	exec("INSERT INTO tezroq.sales_states(organization_id,store_id,version,state,actor_id) VALUES($1,$2,1,'inquiries_only',$3)", org, ids[winner], actor)
+	hit := func(host, path string, enabled bool, want int, location string) {
+		t.Helper()
+		r := httptest.NewRequest("GET", "https://"+host+path, nil)
+		r.Header.Set("X-Forwarded-Host", "admin.example.org")
+		r.AddCookie(&http.Cookie{Name: "__Host-session", Value: "irrelevant"})
+		w := httptest.NewRecorder()
+		onboarding.PublicHosts(router, p, "example.org", "https://admin.example.org", enabled).ServeHTTP(w, r)
+		if w.Code != want || w.Header().Get("Location") != location || w.Header().Get("Set-Cookie") != "" {
+			t.Fatalf("wildcard %s%s: %d %q", host, path, w.Code, w.Header().Get("Location"))
+		}
+	}
+	hit("atlas-onboarding.example.org", "/", true, 404, "")
+	exec("UPDATE tezroq.store_bots SET pending='{}' WHERE store_id=$1", ids[winner])
+	hit("atlas-onboarding.example.org", "/?startapp=someone-else", true, 302, "https://t.me/atlas_onboarding_bot")
+	hit("atlas-onboarding.example.org", "/app/", true, 404, "")
+	hit("atlas-onboarding.example.org", "/", false, 404, "")
+	exec("INSERT INTO tezroq.sales_states(organization_id,store_id,version,state,actor_id) VALUES($1,$2,2,'paused',$3)", org, ids[winner], actor)
+	hit("atlas-onboarding.example.org", "/", true, 404, "")
 	// Registry has no API read grant, even as a seller.
 	if _, err = p.Exec(ctx, "SELECT * FROM tezroq.store_address_history"); err == nil {
 		t.Fatal("runtime exposed global registry")

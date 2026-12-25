@@ -6,6 +6,17 @@ CREATE TABLE tezroq.store_address_history (
 );
 REVOKE ALL ON tezroq.store_address_history FROM PUBLIC,tezroq_api,tezroq_worker;
 INSERT INTO tezroq.store_address_history(slug,store_id) SELECT slug,id FROM tezroq.stores;
+-- Earlier user-driven renames have allowlisted slug values in the audit log.
+-- Keep those abandoned addresses too, without exposing audit data to runtime.
+ALTER TABLE tezroq.audit_log NO FORCE ROW LEVEL SECURITY;
+INSERT INTO tezroq.store_address_history(slug,store_id)
+SELECT DISTINCT ON (former) former,store_id FROM (
+ SELECT store_id,diff->'slug'->>'before' AS former FROM tezroq.audit_log WHERE resource='stores'
+ UNION ALL
+ SELECT store_id,diff->'slug'->>'after' AS former FROM tezroq.audit_log WHERE resource='stores'
+) h WHERE former ~ '^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$' AND former !~ '--'
+ORDER BY former,store_id ON CONFLICT DO NOTHING;
+ALTER TABLE tezroq.audit_log FORCE ROW LEVEL SECURITY;
 
 CREATE TABLE tezroq.store_onboarding (
  organization_id uuid NOT NULL,
