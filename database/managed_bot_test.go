@@ -52,14 +52,16 @@ func checkManagedBot(t *testing.T, dsn string) {
 	pool, err := Open(ctx, u.String(), API, "2", 2*time.Second)
 	must(err)
 	defer pool.Close()
-	managerToken := "9400:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	candidateToken := "9401:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	telegram := &fakeTelegram{manager: "9400", managedNames: map[string]string{"9400": "manager_bot", "9401": "fixture_bot"}, managedTokens: map[int64]string{9401: candidateToken}, secrets: map[string]string{}, fail: map[string]int{}, hooks: map[string]string{}, menus: map[string]string{}}
-	svc := &bot.Service{DB: pool, Key: bot.NewKey(), Origin: origin, Shared: 9400, Transport: telegram}
+	// The webhook deduplicates update IDs globally per bot. Use bot IDs
+	// reserved for this fixture, not the 9400-series from chat_messages.
+	managerToken := "9660:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	candidateToken := "9661:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	telegram := &fakeTelegram{manager: "9660", managedNames: map[string]string{"9660": "manager_bot", "9661": "fixture_bot"}, managedTokens: map[int64]string{9661: candidateToken}, secrets: map[string]string{}, fail: map[string]int{}, hooks: map[string]string{}, menus: map[string]string{}}
+	svc := &bot.Service{DB: pool, Key: bot.NewKey(), Origin: origin, Shared: 9660, Transport: telegram}
 	stores := store.Handler{DB: pool, Origin: origin}
 	router := chi.NewRouter()
 	bot.Register(router, stores, svc)
-	router.Post("/api/v1/webhooks/telegram/{bot_ref}", webhook.Telegram(pool, "9400", "manager-secret", svc, nil))
+	router.Post("/api/v1/webhooks/telegram/{bot_ref}", webhook.Telegram(pool, "9660", "manager-secret", svc, nil))
 	root := "/api/v1/stores/" + shop + "/bot/managed"
 	send := func(cookie, method, path, body string, secret string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -135,7 +137,7 @@ func checkManagedBot(t *testing.T, dsn string) {
 		}
 		raw, err := json.Marshal(map[string]any{"update_id": update, "message": m})
 		must(err)
-		w := send("", "POST", "/api/v1/webhooks/telegram/9400", string(raw), secret)
+		w := send("", "POST", "/api/v1/webhooks/telegram/9660", string(raw), secret)
 		if secret != "manager-secret" {
 			if w.Code != 401 {
 				t.Fatal("wrong secret accepted")
@@ -162,7 +164,7 @@ func checkManagedBot(t *testing.T, dsn string) {
 	if strings.Contains(forward, "request_managed_bot") {
 		t.Fatal("link alone could create a bot")
 	}
-	if got := msg(8102, "", 9401, "fixture_bot", "manager-secret"); !strings.Contains(got, "mos kelmadi") {
+	if got := msg(8102, "", 9661, "fixture_bot", "manager-secret"); !strings.Contains(got, "mos kelmadi") {
 		t.Fatal("unproved sender accepted")
 	}
 	if got := msg(8101, req.Command, 0, "", "wrong-secret"); got != "" {
@@ -175,57 +177,57 @@ func checkManagedBot(t *testing.T, dsn string) {
 	if strings.Contains(msg(8102, req.Command, 0, "", "manager-secret"), "request_managed_bot") {
 		t.Fatal("wrong sender replayed proof")
 	}
-	if strings.Contains(msg(8102, "", 9401, "fixture_bot", "manager-secret"), "Bot yaratildi") {
+	if strings.Contains(msg(8102, "", 9661, "fixture_bot", "manager-secret"), "Bot yaratildi") {
 		t.Fatal("wrong owner accepted")
 	}
-	if strings.Contains(msg(8101, "", 9401, "other_bot", "manager-secret"), "Bot yaratildi") {
+	if strings.Contains(msg(8101, "", 9661, "other_bot", "manager-secret"), "Bot yaratildi") {
 		t.Fatal("wrong username accepted")
 	}
 	// Cancel after authentic candidate; no token request even if stale confirm follows.
-	if !strings.Contains(msg(8101, "", 9401, "fixture_bot", "manager-secret"), "Bot yaratildi") {
-		t.Fatal("candidate was not recorded")
+	if got := msg(8101, "", 9661, "fixture_bot", "manager-secret"); !strings.Contains(got, "Bot yaratildi") {
+		t.Fatalf("candidate was not recorded: %s", got)
 	}
 	call("managed-fixture-0", "DELETE", root, "", 200)
-	confirm := func(r *bot.ManagedRequest) string { return fmt.Sprintf(`{"id":%q,"bot_id":"9401"}`, r.ID) }
+	confirm := func(r *bot.ManagedRequest) string { return fmt.Sprintf(`{"id":%q,"bot_id":"9661"}`, r.ID) }
 	call("managed-fixture-0", "POST", root+"/confirm", confirm(req), 409, "MANAGED_EXPIRED")
 	if calls("getManagedBotToken") != 0 {
 		t.Fatal("candidate or cancellation fetched token")
 	}
 	req = start()
 	msg(8101, req.Command, 0, "", "manager-secret")
-	msg(8101, "", 9401, "fixture_bot", "manager-secret")
+	msg(8101, "", 9661, "fixture_bot", "manager-secret")
 	// A generic ownership update cannot bind a candidate, but a mismatch
 	// can cancel a pending one. No token was retrieved.
 	update++
-	raw := fmt.Sprintf(`{"update_id":%d,"managed_bot":{"user":{"id":8102},"bot":{"id":9401,"is_bot":true}}}`, update)
-	if w := send("", "POST", "/api/v1/webhooks/telegram/9400", raw, "manager-secret"); w.Code != 200 {
+	raw := fmt.Sprintf(`{"update_id":%d,"managed_bot":{"user":{"id":8102},"bot":{"id":9661,"is_bot":true}}}`, update)
+	if w := send("", "POST", "/api/v1/webhooks/telegram/9660", raw, "manager-secret"); w.Code != 200 {
 		t.Fatalf("ownership update: %d", w.Code)
 	}
 	call("managed-fixture-0", "POST", root+"/confirm", confirm(req), 409, "MANAGED_EXPIRED")
 	req = start()
 	msg(8101, req.Command, 0, "", "manager-secret")
-	msg(8101, "", 9401, "fixture_bot", "manager-secret")
+	msg(8101, "", 9661, "fixture_bot", "manager-secret")
 	state := call("managed-fixture-0", "GET", root, "", 200, `"state":"candidate"`)
 	if strings.Contains(state, req.Command) || strings.Contains(state, req.Link) {
 		t.Fatal("status leaked proof")
 	}
 	call("managed-fixture-1", "POST", root+"/confirm", confirm(req), 404)
-	call("managed-fixture-0", "POST", root+"/confirm", fmt.Sprintf(`{"id":%q,"bot_id":"9402"}`, req.ID), 409, "MANAGED_EXPIRED")
+	call("managed-fixture-0", "POST", root+"/confirm", fmt.Sprintf(`{"id":%q,"bot_id":"9662"}`, req.ID), 409, "MANAGED_EXPIRED")
 	if calls("getManagedBotToken") != 0 {
 		t.Fatal("wrong owner or bot fetched token")
 	}
 	// Foreign webhook is never silently taken over by tokenless confirmation.
-	telegram.hooks["9401"] = "https://other.example.org/secret"
+	telegram.hooks["9661"] = "https://other.example.org/secret"
 	call("managed-fixture-0", "POST", root+"/confirm", confirm(req), 409, "BOT_IN_USE")
 	if calls("setWebhook") != 0 {
 		t.Fatal("foreign webhook overwritten")
 	}
-	telegram.hooks["9401"] = ""
+	telegram.hooks["9661"] = ""
 	// Partial menu sync remains pending, not silently marked ready.
 	telegram.fail["setChatMenuButton"] = 500
-	call("managed-fixture-0", "POST", root+"/confirm", confirm(req), 200, `"bot_id":"9401"`, `"menu"`)
+	call("managed-fixture-0", "POST", root+"/confirm", confirm(req), 200, `"bot_id":"9661"`, `"menu"`)
 	before := calls("getManagedBotToken")
-	call("managed-fixture-0", "POST", root+"/confirm", confirm(req), 200, `"bot_id":"9401"`)
+	call("managed-fixture-0", "POST", root+"/confirm", confirm(req), 200, `"bot_id":"9661"`)
 	if calls("getManagedBotToken") != before {
 		t.Fatal("idempotent confirm fetched token again")
 	}
@@ -237,8 +239,8 @@ func checkManagedBot(t *testing.T, dsn string) {
 		t.Fatal("expected one encrypted managed bot")
 	}
 	update++
-	raw = fmt.Sprintf(`{"update_id":%d,"managed_bot":{"user":{"id":8102},"bot":{"id":9401,"is_bot":true}}}`, update)
-	if w := send("", "POST", "/api/v1/webhooks/telegram/9400", raw, "manager-secret"); w.Code != 200 {
+	raw = fmt.Sprintf(`{"update_id":%d,"managed_bot":{"user":{"id":8102},"bot":{"id":9661,"is_bot":true}}}`, update)
+	if w := send("", "POST", "/api/v1/webhooks/telegram/9660", raw, "manager-secret"); w.Code != 200 {
 		t.Fatalf("connected ownership update: %d", w.Code)
 	}
 	call("managed-fixture-0", "DELETE", root, "", 200)
