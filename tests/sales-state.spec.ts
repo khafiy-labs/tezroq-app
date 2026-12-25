@@ -131,26 +131,26 @@ for (const width of [360, 1440])
 		const now = card(page, "Hozirgi holat");
 		await expect(now).toContainText("Buyurtmalar ochiq");
 		await expect(now.getByRole("listitem")).toHaveText([
-			"Taklif Qabul qilinadi",
+			"Narx taklifi Qabul qilinadi",
 			"Savol Qabul qilinadi",
 		]);
 		await button(page, "Vaqtincha yopish").click();
 		await expect(dialog(page)).toContainText(
-			"Yangi buyurtma, savol va taklif qabul qilinmaydi. Ochiq ishlar davom etadi: 2 ta buyurtma, 3 ta savol. Javobsiz 1 ta taklifni qabul qilib bo‘lmaydi",
+			"Yangi buyurtma, savol va narx takliflari yopiq bo‘ladi. Ochiq ishlar davom etadi: 2 ta buyurtma, 3 ta savol. Mijozlar javobsiz 1 ta narx taklifini qabul qila olmaydi",
 		);
-		await dialog(page).getByRole("button", { name: "Bekor qilish" }).click();
+		await dialog(page).getByRole("button", { name: "Orqaga" }).click();
 		expect(store.calls).toEqual([]);
 		await button(page, "Vaqtincha yopish").click();
 		await dialog(page)
-			.getByRole("button", { name: "Yopish", exact: true })
+			.getByRole("button", { name: "Vaqtincha yopish", exact: true })
 			.click();
 		await expect(now).toContainText("Vaqtincha yopiq");
 		await expect(now.getByRole("listitem")).toHaveText([
-			"Taklif Yopiq",
+			"Narx taklifi Yopiq",
 			"Savol Yopiq",
 		]);
 		await expect(now).toContainText(
-			"Yakunlash kerak: 2 ta buyurtma, 1 ta javobsiz taklif, 3 ta savol",
+			"Yakunlash kerak: 2 ta buyurtma, 1 ta javobsiz narx taklifi, 3 ta savol",
 		);
 		expect(store.calls).toEqual([
 			["state", { expected_version: 1, state: "paused" }],
@@ -184,16 +184,16 @@ test("B05: a store opens only inquiries while money is not ready", async ({
 	await expect(
 		now.getByRole("link", { name: "Savdo shartlarini belgilash" }),
 	).toHaveAttribute("href", "/terms");
-	await button(page, "Faqat so‘rovlarni ochish").click();
+	await button(page, "Faqat savollarni ochish").click();
 	await expect(dialog(page)).toContainText(
-		"Yangi buyurtma, taklif va uning to‘lovi yopiq bo‘ladi",
+		"Yangi buyurtma, narx taklifi va ularning to‘lovi yopiq bo‘ladi",
 	);
 	await expect(dialog(page)).toContainText(
 		"maxfiylik shartlari tekshirilmagan",
 	);
 	await expect(dialog(page)).not.toContainText("Fiskal chek");
 	await dialog(page).getByRole("button", { name: "Ochish" }).click();
-	await expect(now).toContainText("So‘rovlar ochiq");
+	await expect(now).toContainText("Faqat savollar ochiq");
 	await expect(now.getByRole("listitem")).toHaveText([
 		"Buyurtma Yopiq",
 		"Savol Qabul qilinadi",
@@ -221,11 +221,11 @@ test("P7 pilot readiness remains unverified in Russian on mobile", async ({
 	);
 	await expect(dialog(page)).toContainText("фискальный чек и счёт для оплаты");
 	await expect(
-		dialog(page).getByRole("button", { name: "Отмена" }),
+		dialog(page).getByRole("button", { name: "Назад" }),
 	).toBeVisible();
 	expect(await overflow(page)).toBe(0);
 	await shot(page, "pilot-readiness-ru-390");
-	await dialog(page).getByRole("button", { name: "Отмена" }).click();
+	await dialog(page).getByRole("button", { name: "Назад" }).click();
 	expect(store.calls).toEqual([]);
 });
 
@@ -289,12 +289,12 @@ test("a refused change shows the reason and the state of the server", async ({
 	store.options = { ...store.options, version: 5 };
 	await button(page, "Vaqtincha yopish").click();
 	await dialog(page)
-		.getByRole("button", { name: "Yopish", exact: true })
+		.getByRole("button", { name: "Vaqtincha yopish", exact: true })
 		.click();
 	await expect(page.getByRole("alert")).toContainText("boshqa joyda o‘zgardi");
 	await button(page, "Vaqtincha yopish").click();
 	await dialog(page)
-		.getByRole("button", { name: "Yopish", exact: true })
+		.getByRole("button", { name: "Vaqtincha yopish", exact: true })
 		.click();
 	await expect(card(page, "Hozirgi holat")).toContainText("Vaqtincha yopiq");
 	expect(store.calls.map(([, body]) => body)).toEqual([

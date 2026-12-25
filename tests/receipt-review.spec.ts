@@ -86,14 +86,14 @@ for (const width of [360, 1440])
 		await expect(page.getByText(/Tekshiruv kechikdi/)).toBeVisible();
 		await page.getByRole("button", { name: "Chekni ko‘rish" }).click();
 		await expect(
-			page.getByRole("img", { name: "Xaridor yuborgan chek" }),
+			page.getByRole("img", { name: "Mijoz yuborgan chek" }),
 		).toBeVisible();
 		await expect(
-			page.getByRole("button", { name: "To‘lovni qayd etish" }),
+			page.getByRole("button", { name: "To‘lovni yozish" }),
 		).toBeDisabled();
-		await page.getByLabel("Bank tranzaksiya raqami").fill("TEST-123");
+		await page.getByLabel("Bank o‘tkazmasi raqami").fill("TEST-123");
 		await expect(
-			page.getByRole("button", { name: "To‘lovni qayd etish" }),
+			page.getByRole("button", { name: "To‘lovni yozish" }),
 		).toBeDisabled();
 		if (width === 360) {
 			await page
@@ -104,9 +104,7 @@ for (const width of [360, 1440])
 				page.getByRole("button", { name: "Chekni rad etish" }),
 			).toBeDisabled();
 			await page.getByLabel("Rad etish sababi").fill("Summa mos emas");
-			await page
-				.getByLabel(/Bank hisobida ushbu chek bo‘yicha pul tushmaganini/)
-				.check();
+			await page.getByLabel(/bu chek bo‘yicha pul kelmagan/).check();
 			await page.getByRole("button", { name: "Chekni rad etish" }).click();
 			await expect(
 				page.getByRole("status").filter({ hasText: "Chek rad etildi" }),
@@ -121,17 +119,19 @@ for (const width of [360, 1440])
 			]);
 		} else {
 			await page
-				.getByLabel("Bankka haqiqatan tushgan summa (so‘m)")
+				.getByLabel("Bankka haqiqatan kelgan summa (so‘m)")
 				.fill("32000");
-			await expect(page.getByText(/Haqiqiy summa hisoblanadi/)).toBeVisible();
+			await expect(
+				page.getByText(/Siz yozgan summa hisoblanadi/),
+			).toBeVisible();
 			await page
-				.getByLabel("Bank hisobida aynan shu summa tushganini tekshirdim.")
+				.getByLabel("Bank hisobini tekshirdim: aynan shu summa kelgan.")
 				.check();
-			await page.getByRole("button", { name: "To‘lovni qayd etish" }).click();
+			await page.getByRole("button", { name: "To‘lovni yozish" }).click();
 			await expect(
 				page
 					.getByRole("status")
-					.filter({ hasText: "Bron holatini tekshiring" }),
+					.filter({ hasText: "Mahsulot qoldig‘ini tekshiring" }),
 			).toBeVisible();
 			expect(writes).toEqual([
 				{

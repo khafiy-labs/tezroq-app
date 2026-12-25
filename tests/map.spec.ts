@@ -1287,24 +1287,31 @@ for (const width of [360, 390, 1440])
 			.getByRole("button", { name: "Biriktirish", exact: true })
 			.click();
 		await expect(
-			card.getByRole("button", { name: "Kuryerga berildi" }),
+			card.getByRole("button", { name: "Kuryerga berildi deb belgilash" }),
 		).toBeVisible();
 		await expect(
 			card.getByRole("button", { name: "Topshirildi", exact: true }),
 		).toHaveCount(0);
-		await card.getByRole("button", { name: "Kuryerga berildi" }).click();
-		await expect(card).toContainText("Ombordan bir marta chiqadi");
+		await card
+			.getByRole("button", { name: "Kuryerga berildi deb belgilash" })
+			.click();
+		await expect(card).toContainText("Mahsulotni kuryerga berdingizmi?");
 		await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
 		await expect(
-			card.getByRole("button", { name: "Mijozga topshirildi" }),
+			card.getByRole("button", { name: "Yetkazilganini belgilash" }),
 		).toBeVisible();
-		await card.getByRole("button", { name: "Yetkazilmadi" }).click();
+		await card
+			.getByRole("button", { name: "Yetkazilmaganini belgilash" })
+			.click();
 		await card.getByLabel("Sababi", { exact: true }).fill("Mijoz uyda yo‘q");
 		await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
-		await card.getByRole("button", { name: "Qaytmoqda", exact: true }).click();
+		await card
+			.getByRole("button", { name: "Do‘konga qaytishini belgilash" })
+			.click();
+		await expect(card).toContainText("Mahsulot do‘konga qaytyaptimi?");
 		await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
 		await expect(card).toContainText(
-			"Tovar omborda qabul qilinib tekshirilgachgina sotuvga qaytadi",
+			"Mahsulot omborda qabul qilinib tekshirilgach sotuvga qaytadi",
 		);
 		expect(s.actions.map((x) => x.body.action)).toEqual([
 			"assign",
@@ -1331,10 +1338,10 @@ test("courier collects cash after actual delivery", async ({ page }) => {
 	await page.goto(origin + "/delivery");
 	await button(page, /^#55555555/).click();
 	const card = page.getByRole("dialog");
-	await card.getByRole("button", { name: "Mijozga topshirildi" }).click();
+	await card.getByRole("button", { name: "Yetkazilganini belgilash" }).click();
 	await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
 	await expect(card.getByRole("link", { name: /998901115566/ })).toHaveCount(0);
-	await card.getByRole("button", { name: /Naqd pul olindi/ }).click();
+	await card.getByRole("button", { name: /Olingan naqd pulni yozish/ }).click();
 	await card.getByLabel("Haqiqatan olingan summa, so‘m").fill("150000");
 	await expect(
 		card.getByRole("button", { name: "Tasdiqlash", exact: true }),
@@ -1342,12 +1349,12 @@ test("courier collects cash after actual delivery", async ({ page }) => {
 	await card.getByLabel("Haqiqatan olingan summa, so‘m").fill("40000");
 	await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
 	await expect(
-		card.getByRole("button", { name: /Naqd pul olindi.*100/ }),
+		card.getByRole("button", { name: /Olingan naqd pulni yozish.*100/ }),
 	).toBeVisible();
-	await card.getByRole("button", { name: /Naqd pul olindi/ }).click();
+	await card.getByRole("button", { name: /Olingan naqd pulni yozish/ }).click();
 	await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
 	await expect(
-		card.getByRole("button", { name: /Naqd pul olindi/ }),
+		card.getByRole("button", { name: /Olingan naqd pulni yozish/ }),
 	).toHaveCount(0);
 	expect(s.actions.map((x) => x.body.action)).toEqual([
 		"deliver",
@@ -1391,7 +1398,7 @@ test("cashier settles an existing courier receipt without another buyer collecti
 	await button(page, /^#55555555/).click();
 	const card = page.getByRole("dialog");
 	await card.getByRole("button", { name: "Kassaga qabul qilish" }).click();
-	await expect(card).toContainText("Takroriy kirim yozilmaydi");
+	await expect(card).toContainText("Kirim ikkinchi marta yozilmaydi");
 	await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
 	await expect(card).toContainText("Kassaga qabul qilingan");
 	expect(s.actions.map((x) => x.body.action)).toEqual(["settle_cash"]);

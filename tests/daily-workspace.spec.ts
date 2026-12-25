@@ -486,9 +486,9 @@ test("a report has a period, a chart and a file", async ({ page }) => {
 	const asked = await open(page, "/reports");
 	await expect(page.getByRole("img", { name: /Savdo/ })).toBeVisible();
 	const counts = page.getByRole("region", { name: "Savdo natijalari" });
-	await expect(counts).toContainText(/Narx so‘rovlari\s*10/);
-	await expect(counts).toContainText(/Yaratilgan buyurtmalar\s*3/);
-	await expect(counts).toContainText(/Tasdiqlangan to‘lovlar\s*2/);
+	await expect(counts).toContainText(/Savollar\s*10/);
+	await expect(counts).toContainText(/Yangi buyurtmalar\s*3/);
+	await expect(counts).toContainText(/To‘lovlar soni\s*2/);
 	expect(asked).toContain("/reports/sales/range?from=2026-12-18&to=2026-12-24");
 	await expect(page.getByText("18-dek").first()).toBeVisible();
 	const waiting = page.waitForEvent("download");
@@ -908,7 +908,7 @@ test("late receipt reconciliation appears as an actionable dashboard task", asyn
 	});
 	await page.reload();
 	const heading = page.getByRole("heading", {
-		name: /To‘lov va zaxirani solishtirish/,
+		name: /To‘lov yoki qoldiqni tekshirish kerak/,
 	});
 	await expect(heading).toBeVisible();
 	await expect(page.getByText(/Qaytarilishi kerak: 96/)).toBeVisible();
@@ -1005,15 +1005,21 @@ for (const width of [360, 390, 1440])
 			await expect(
 				main.getByRole("heading", { name: "Bugungi ishlar", exact: true }),
 			).toBeVisible();
-			await expect(main.getByText("So‘rovlar", { exact: true })).toBeVisible();
+			await expect(main.getByText("Savollar", { exact: true })).toBeVisible();
 			await expect(
-				main.getByText("Buyurtma qiymati", { exact: true }),
+				main.getByText("Buyurtmalar summasi", { exact: true }),
 			).toBeVisible();
-			await expect(main.getByText("Sof tushum", { exact: true })).toBeVisible();
+			await expect(
+				main.getByText("Qaytarilgan puldan keyin qolgani", { exact: true }),
+			).toBeVisible();
 			await expect(main.getByText(/900\s000 so‘m/)).toBeVisible();
-			await main.getByRole("button", { name: /Bron muddati o‘tgan/ }).click();
+			await main
+				.getByRole("button", { name: /Band qilish vaqti tugagan/ })
+				.click();
 			await expect(main.getByText(/Muddat:/)).toBeVisible();
-			await main.getByRole("button", { name: /Tayyorlash 2/ }).click();
+			await main
+				.getByRole("button", { name: /Buyurtmani tayyorlash 2/ })
+				.click();
 			await main
 				.getByRole("button", { name: "#00000002", exact: true })
 				.first()
@@ -1041,7 +1047,9 @@ for (const width of [360, 390, 1440])
 			await expect(
 				main.getByRole("heading", { name: "Задачи на сегодня" }),
 			).toBeVisible();
-			await main.getByRole("button", { name: /Срок резерва истёк/ }).click();
+			await main
+				.getByRole("button", { name: /Время бронирования закончилось/ })
+				.click();
 			await expect(main.getByText(/Срок:/)).toBeVisible();
 			expect(
 				await page.evaluate(() => document.documentElement.scrollWidth),

@@ -721,12 +721,12 @@ test("the menus hide screens without a working API", async ({ page }) => {
 	});
 	await page.goto(`${origin}/admin/menu`);
 	await expect(
-		page.getByRole("navigation").getByRole("link", { name: "Tranzaksiyalar" }),
+		page.getByRole("navigation").getByRole("link", { name: "Pul harakati" }),
 	).toBeVisible();
 	for (const name of [
 		"Moliya",
 		"Manzillar",
-		"Refundlar",
+		"Pul qaytarish",
 		"Integratsiyalar",
 		"Tarif",
 	])

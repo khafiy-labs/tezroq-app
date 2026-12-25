@@ -782,15 +782,19 @@ test("individual advance preview has exact whole-som amounts and fixed choice on
 	await section.getByLabel("Bir dona narxi, so‘m").fill("100005");
 	await section.getByLabel("Manzil", { exact: true }).fill("Navoiy 1");
 	await section.getByLabel("To‘lov usuli").selectOption("transfer");
-	await section.getByLabel("To‘lov tartibi").selectOption("advance");
+	await section.getByLabel("Mijoz qachon to‘laydi?").selectOption("advance");
+	await expect(section.getByText("Hozir to‘lanadi")).toBeVisible();
+	await expect(section.getByText("Keyin to‘lanadi")).toBeVisible();
 	await expect(section.getByText(/30\s002/)).toBeVisible();
 	await expect(section.getByText(/70\s003/)).toBeVisible();
-	await section.getByLabel("Avans turi").selectOption("fixed");
-	await section.getByLabel("Avans, so‘m").fill("40000.50");
+	await section
+		.getByLabel("Oldindan to‘lov qanday hisoblanadi?")
+		.selectOption("fixed");
+	await section.getByLabel("Oldindan to‘lov, so‘m").fill("40000.50");
 	await expect(
 		section.getByRole("button", { name: "Taklif yuborish" }),
 	).toBeDisabled();
-	await section.getByLabel("Avans, so‘m").fill("40000");
+	await section.getByLabel("Oldindan to‘lov, so‘m").fill("40000");
 	await expect(section.getByText(/40\s000/)).toBeVisible();
 	await expect(section.getByText(/60\s005/)).toBeVisible();
 	await section.getByRole("button", { name: "Taklif yuborish" }).click();
