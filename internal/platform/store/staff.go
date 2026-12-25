@@ -20,6 +20,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/organization"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/plan"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
 
@@ -147,7 +148,7 @@ func checkBranches(ctx context.Context, tx pgx.Tx, s *login.Seller, role string,
 }
 
 func dedupe(ids []string) []string {
-	out := slices.Clone(ids)
+	out := append([]string{}, ids...)
 	slices.Sort(out)
 	return slices.Compact(out)
 }
@@ -240,6 +241,9 @@ func (h Handler) invite(w http.ResponseWriter, r *http.Request) {
 		}
 		if recent >= dailyInvitations {
 			return nil, errInvitationLimit
+		}
+		if err := plan.Authorize(ctx, tx, s.OrganizationID, s.StoreID, plan.Check{Action: plan.AddStaff, Member: &m}); err != nil {
+			return nil, err
 		}
 		raw := make([]byte, 32)
 		rand.Read(raw)

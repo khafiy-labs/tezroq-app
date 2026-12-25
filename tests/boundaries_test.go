@@ -128,7 +128,7 @@ func text(e ast.Expr) string {
 
 // generated lists the packages without SQL in Go. Their queries are in
 // database/queries. Add a package here after its conversion.
-var generated = []string{"platform/login", "platform/access", "platform/organization", "platform/store", "platform/onboarding", "commerce/cart", "commerce/policy", "commerce/setup"}
+var generated = []string{"platform/login", "platform/access", "platform/organization", "platform/store", "platform/onboarding", "platform/plan", "commerce/cart", "commerce/policy", "commerce/setup"}
 
 const dbsqlPath = "github.com/khafiy-labs/tezroq-app/database/dbsql"
 
