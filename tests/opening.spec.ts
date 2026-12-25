@@ -299,6 +299,8 @@ test("a quote store also selects a way to receive and to pay", async ({
 	await page.getByRole("switch", { name: "Olib ketish" }).check();
 	await page.getByLabel("Manzil").fill("Chilonzor 9");
 	await page.getByLabel("Ish vaqti").fill("9:00–20:00");
+	await expect(page.getByLabel("Naqd pul")).toHaveValue("receipt");
+	await page.getByLabel("Naqd pul").selectOption("");
 	await next(page).click();
 	await expect(
 		page.getByText("Kamida bitta to‘lov usulini tanlang"),

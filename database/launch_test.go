@@ -239,6 +239,14 @@ func checkLaunch(t *testing.T, p *pgxpool.Pool, url string) {
 		t.Fatal(err)
 	}
 	call("owner", "POST", seat+"/inventory/movements", fmt.Sprintf(`{"kind":"receipt","warehouse_id":%q,"variant_id":%q,"quantity":"5"}`, warehouse, row.Variants[0].ID), 201)
+
+	// A direct API call cannot bypass the setup or configured address.
+	exec("UPDATE tezroq.store_onboarding SET address_at=NULL WHERE store_id=$1", shop)
+	call("owner", "POST", seat+"/sales-state", `{"expected_version":`+version()+`,"state":"live"}`, 422, "STORE_NOT_READY", `"store_setup"`)
+	exec("UPDATE tezroq.store_onboarding SET address_at=now() WHERE store_id=$1", shop)
+	exec("UPDATE tezroq.store_setups SET completed_at=NULL WHERE store_id=$1", shop)
+	call("owner", "POST", seat+"/sales-state", `{"expected_version":`+version()+`,"state":"live"}`, 422, "STORE_NOT_READY", `"store_setup"`)
+	exec("UPDATE tezroq.store_setups SET completed_at=now() WHERE store_id=$1", shop)
 	call("owner", "POST", seat+"/sales-state", `{"expected_version":`+version()+`,"state":"live"}`, 200, `"state":"live"`)
 	var fake int
 	if err := admin.QueryRow(ctx, "SELECT count(*) FROM tezroq.bot_test_orders WHERE store_id=$1", shop).Scan(&fake); err != nil || fake != 0 {
