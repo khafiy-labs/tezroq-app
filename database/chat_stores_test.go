@@ -397,7 +397,7 @@ func checkTwoStores(t *testing.T, p, admin *pgxpool.Pool, run int) {
 	if more, err := chats.SendNext(ctx); err != nil || !more {
 		t.Fatalf("send the unpaid handover: %v %v", more, err)
 	}
-	if sent = transport.calls(); !strings.Contains(sent[len(sent)-1].text, "topshirildi. To‘lov kutilmoqda.\nЗаказ передан. Ожидается оплата.") {
+	if sent = transport.calls(); !strings.Contains(sent[len(sent)-1].text, "topshirildi. To‘lov kutilmoqda.\nЗаказ выдан. Ожидает оплаты.") {
 		t.Fatalf("wrong notice: %+v", sent[len(sent)-1])
 	}
 	// A failed optional write is isolated from the actual order transition.

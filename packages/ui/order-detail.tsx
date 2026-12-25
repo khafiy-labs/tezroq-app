@@ -18,18 +18,50 @@ import type { OrderWork, ProductionTask } from "./quote-model";
 import { dateTime, Thumb } from "./list";
 import { OrderChat } from "./order-chat";
 import { isPaid, OrderPayment } from "./order-payment";
+import {
+	handedOverAt,
+	type OrderFacts,
+	orderHistory,
+	orderStage,
+} from "./order-state";
 import { ApiError, request, requestAll } from "./session";
 import { Skeleton } from "./states";
 import { stockQuantity } from "./stock-dialog";
+import { orderEvents, useStoreEvents } from "./store-events";
 import { display, localized } from "./workspace";
 
 // The API completes an order only after the full payment.
-export const steps: Record<string, [string, string, string]> = {
+type Step = [status: string, uz: string, ru: string];
+const steps: Record<string, Step> = {
 	pending: ["confirmed", "Tasdiqlash", "Подтвердить"],
 	confirmed: ["processing", "Tayyorlashni boshlash", "Начать подготовку"],
-	processing: ["ready", "Tayyor", "Готов"],
+	processing: ["ready", "Tayyor deb belgilash", "Отметить готовым"],
 	ready: ["completed", "Topshirildi", "Выдан"],
 };
+/** The main next step of an order. The API decides if the member can take it now. */
+export function nextStep(
+	order: OrderFacts & {
+		/** The steps that the API permits. An older server sends none. */
+		next_actions?: string[];
+		quick_ready?: boolean;
+		courier?: { status: string } | null;
+	},
+): Step | undefined {
+	const { status, next_actions: allowed } = order;
+	if (status === "ready") {
+		if (handedOverAt(order) || order.courier?.status === "delivered")
+			return ["completed", "Yakunlash", "Завершить"];
+		if (order.pickup || allowed?.includes("handed_over"))
+			return ["handed_over", "Topshirildi", "Выдан"];
+	}
+	// Ready stock needs no preparation.
+	if (
+		status === "confirmed" &&
+		(allowed ? allowed.includes("ready") : order.quick_ready)
+	)
+		return steps.processing;
+	return steps[status];
+}
 const paymentStates: Record<string, [string, string, Tone]> = {
 	unpaid: ["To‘lanmagan", "Не оплачен", "neutral"],
 	pending_review: ["Chek tekshiruvda", "Чек на проверке", "warning"],
@@ -81,6 +113,8 @@ type OrderDetail = {
 	current_hold_expires_at?: string | null;
 	hold_time_zone?: string;
 	quick_ready?: boolean;
+	next_actions?: string[];
+	handed_over_at?: string | null;
 	pickup?: {
 		ready_at: string;
 		due_at: string;
@@ -383,7 +417,14 @@ function PickupPanel({
 	return (
 		<Part title={ru ? "Самовывоз" : "Olib ketish"}>
 			{pickup.handed_at ? (
-				<StatusBadge tone="success">{ru ? "Выдан" : "Topshirildi"}</StatusBadge>
+				<p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1">
+					<StatusBadge tone="success">
+						{localized("handed_over", ru)}
+					</StatusBadge>
+					<span className="type-small text-muted">
+						{displayTime(pickup.handed_at)}
+					</span>
+				</p>
 			) : pickup.cancelled_at ? (
 				<StatusBadge tone="neutral">
 					{ru ? "Отменён" : "Bekor qilingan"}
@@ -473,11 +514,8 @@ function OrderActions({
 	const sent = useRef({ body: "", key: "" });
 	const newPickup = order.status === "ready" && !!order.pickup;
 	const handed = !!order.pickup?.handed_at;
-	const step = newPickup
-		? handed
-			? ["completed", "Yakunlash", "Завершить"]
-			: ["handed_over", "Topshirildi", "Выдан"]
-		: steps[order.status];
+	const step = nextStep(order);
+	const allowed = order.next_actions;
 	async function move(status: string, why: string) {
 		const body = JSON.stringify({
 			expected_version: order.version,
@@ -518,9 +556,16 @@ function OrderActions({
 	const advance = order.required_advance_minor ?? "0";
 	const needsAdvance = BigInt(advance) > BigInt(order.paid_minor);
 	const notPrepared =
-		step?.[0] === "ready" &&
+		step[0] === "ready" &&
 		!!order.production &&
 		order.production.status !== "ready";
+	const cancellable = allowed
+		? allowed.includes("cancelled")
+		: !handed &&
+			(!order.courier ||
+				["assigned", "failed", "returning", "returned"].includes(
+					order.courier.status,
+				));
 	const needsTransfer =
 		order.status === "pending" &&
 		["transfer", "click"].includes(order.payment?.method ?? "") &&
@@ -641,40 +686,38 @@ function OrderActions({
 				<div className="flex flex-wrap gap-2">
 					{!courierPending && (
 						<Button
-							disabled={busy || cannotFinish || needsTransfer || notPrepared}
+							disabled={
+								busy ||
+								cannotFinish ||
+								needsTransfer ||
+								notPrepared ||
+								allowed?.includes(step[0]) === false
+							}
 							onClick={() => void move(step[0], "Admin panel")}
 						>
-							{order.courier?.status === "delivered" && order.status === "ready"
-								? ru
-									? "Завершить"
-									: "Yakunlash"
-								: step[ru ? 2 : 1]}
+							{step[ru ? 2 : 1]}
 						</Button>
 					)}
 					{order.status === "confirmed" &&
-						order.quick_ready &&
-						(!order.production || order.production.status === "ready") && (
+						step[0] === "ready" &&
+						allowed?.includes("processing") !== false && (
 							<Button
 								variant="secondary"
 								disabled={busy}
-								onClick={() => void move("ready", "Prepared product")}
+								onClick={() => void move("processing", "Admin panel")}
 							>
-								{ru ? "Уже готов" : "Tayyor mahsulot"}
+								{steps.confirmed[ru ? 2 : 1]}
 							</Button>
 						)}
-					{!handed &&
-						(!order.courier ||
-							["assigned", "failed", "returning", "returned"].includes(
-								order.courier.status,
-							)) && (
-							<Button
-								variant="secondary"
-								disabled={busy}
-								onClick={() => setCancelling(true)}
-							>
-								{ru ? "Отменить" : "Bekor qilish"}
-							</Button>
-						)}
+					{cancellable && (
+						<Button
+							variant="secondary"
+							disabled={busy}
+							onClick={() => setCancelling(true)}
+						>
+							{ru ? "Отменить" : "Bekor qilish"}
+						</Button>
+					)}
 				</div>
 			)}
 		</div>
@@ -1443,11 +1486,12 @@ function Payments({ order, ru }: { order: OrderDetail; ru: boolean }) {
 	);
 }
 function History({ order, ru }: { order: OrderDetail; ru: boolean }) {
-	if (!order.history?.length) return null;
+	const events = orderHistory(order);
+	if (!events.length) return null;
 	return (
 		<Part title={ru ? "История статусов" : "Holatlar tarixi"}>
 			<ol className="m-0 list-none p-0">
-				{[...order.history].reverse().map((event) => (
+				{events.reverse().map((event) => (
 					<li
 						key={event.at + event.status}
 						className="relative pb-4 ps-6 before:absolute before:start-[5px] before:top-1.5 before:size-2.5 before:rounded-full before:border-2 before:border-border before:bg-panel after:absolute after:start-[9.5px] after:top-5 after:bottom-0 after:w-px after:bg-divider first:before:border-accent first:before:bg-accent last:pb-0 last:after:hidden"
@@ -1528,6 +1572,33 @@ function Customer({
 		</Part>
 	);
 }
+/**
+ * The last answer stays on the screen when a refresh fails. It goes away only
+ * when the member lost the access or the record.
+ */
+export function shown<T>(query: { data?: T; error: unknown }) {
+	const { error } = query;
+	return error instanceof ApiError &&
+		[401, 403, 404, 409].includes(error.status)
+		? undefined
+		: query.data;
+}
+/** Says that the page shows older data. */
+export function StaleNote({ ru, retry }: { ru: boolean; retry: () => void }) {
+	return (
+		<div
+			role="alert"
+			className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-md bg-warning-soft px-3 py-2 type-small text-warning"
+		>
+			{ru
+				? "Не удалось обновить. Показаны прежние данные."
+				: "Yangilab bo‘lmadi. Avvalgi ma’lumot ko‘rsatilmoqda."}
+			<Button variant="secondary" size="sm" onClick={retry}>
+				{ru ? "Повторить" : "Qayta urinish"}
+			</Button>
+		</div>
+	);
+}
 type DrawerProps = {
 	id: string;
 	path: string;
@@ -1563,9 +1634,17 @@ export function OrderDrawer({
 		enabled: open,
 		retry: false,
 		gcTime: 0,
+		// The events cover the return to the page. A member of one branch gets none.
+		refetchOnWindowFocus: false,
+		refetchInterval: 30_000,
 		queryFn: ({ signal }) => request<OrderDetail>(address, { signal }),
 	});
-	const order = detail.isError ? undefined : detail.data;
+	useStoreEvents(
+		open ? decodeURIComponent(path.split("/")[1]) : undefined,
+		orderEvents,
+		() => void detail.refetch(),
+	);
+	const order = shown(detail);
 	const done = () => {
 		moved.current = true;
 		return detail.refetch();
@@ -1597,8 +1676,8 @@ export function OrderDrawer({
 									{ru ? "Заказ" : "Buyurtma"} #{id.slice(-8)}
 								</Dialog.Title>
 								{order?.status && (
-									<StatusBadge tone={toneOf(order.status)}>
-										{localized(order.status, ru)}
+									<StatusBadge tone={toneOf(orderStage(order))}>
+										{localized(orderStage(order), ru)}
 									</StatusBadge>
 								)}
 							</div>
@@ -1619,7 +1698,10 @@ export function OrderDrawer({
 						</Dialog.Close>
 					</div>
 					<div className="grid min-h-0 flex-1 content-start gap-6 overflow-y-auto p-4 sm:p-6">
-						{detail.isError ? (
+						{detail.isError && order && (
+							<StaleNote ru={ru} retry={() => void detail.refetch()} />
+						)}
+						{detail.isError && !order ? (
 							<div role="alert" className="grid justify-items-start gap-3">
 								{ru ? "Ошибка загрузки" : "Yuklashda xato"}
 								<Button

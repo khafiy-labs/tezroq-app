@@ -1,3 +1,9 @@
+import {
+	handedOverAt,
+	handedStages,
+	orderHistory,
+	orderStage,
+} from "@tezroq/ui/order-state";
 import type { OrderWork } from "@tezroq/ui/quote-model";
 import { ReceiptText, WifiOff } from "@tezroq/ui/buyer-controls";
 import { PageTitle } from "@tezroq/ui/shop-shell";
@@ -8,6 +14,7 @@ import {
 	quietAction,
 	TextSkeleton,
 } from "@tezroq/ui/storefront";
+import { onReturn } from "@tezroq/ui/telegram";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
 	asError,
@@ -47,7 +54,9 @@ type Order = {
 	total_minor: string;
 	created_at: string;
 	lines: Line[] | null;
-	payment?: Pick<OrderPayment, "method" | "status">;
+	/** The time when the buyer received the order. An older server sends none. */
+	handed_over_at?: string | null;
+	payment?: Pick<OrderPayment, "method" | "status" | "remaining_minor">;
 };
 type Detail = Omit<Order, "created_at" | "payment"> & {
 	work?: OrderWork;
@@ -63,6 +72,8 @@ type Detail = Omit<Order, "created_at" | "payment"> & {
 	pickup_point?: PickupPoint | null;
 	current_hold_expires_at?: string | null;
 	hold_time_zone?: string;
+	/** Ready stock needs no preparation. */
+	quick_ready?: boolean;
 	pickup?: {
 		due_at: string;
 		agreed_at?: string | null;
@@ -78,6 +89,11 @@ const statuses: Record<string, [string, string]> = {
 	confirmed: ["Tasdiqlandi", "Подтверждён"],
 	processing: ["Tayyorlanmoqda", "Готовится"],
 	ready: ["Tayyor", "Готов"],
+	handed_over: [handedStages.handed_over[0], handedStages.handed_over[1]],
+	handed_over_unpaid: [
+		handedStages.handed_over_unpaid[0],
+		handedStages.handed_over_unpaid[1],
+	],
 	completed: ["Yakunlandi", "Завершён"],
 	cancelled: ["Bekor qilindi", "Отменён"],
 };
@@ -130,6 +146,14 @@ const hints: Record<string, [string, string]> = {
 		"Магазин собирает ваш заказ.",
 	],
 	ready: ["Buyurtmani olib ketishingiz mumkin.", "Заказ можно забрать."],
+	handed_over: [
+		"Buyurtma topshirildi. Hisob-kitob yakunlanishi kutilmoqda.",
+		"Заказ выдан. Ожидаем завершения расчёта.",
+	],
+	handed_over_unpaid: [
+		"Buyurtma sizga topshirildi. Do‘kon to‘lovni hali tasdiqlamagan.",
+		"Заказ у вас. Магазин ещё не подтвердил оплату.",
+	],
 	completed: ["Xaridingiz uchun rahmat.", "Спасибо за покупку."],
 	cancelled: [
 		"Savol bo‘lsa, do‘kon bilan bog‘laning.",
@@ -139,6 +163,7 @@ const hints: Record<string, [string, string]> = {
 const flow = ["pending", "confirmed", "processing", "ready", "completed"];
 const tones: Record<string, "warning" | "muted" | "danger"> = {
 	pending: "warning",
+	handed_over_unpaid: "warning",
 	completed: "muted",
 	cancelled: "danger",
 };
@@ -250,6 +275,7 @@ export function OrderHistory({
 	// biome-ignore lint/correctness/useExhaustiveDependencies: read the first page once for the store
 	useEffect(() => {
 		void read(null);
+		return onReturn(() => void read(null));
 	}, [slug]);
 	if (!orders && error)
 		return (
@@ -293,8 +319,8 @@ export function OrderHistory({
 			{orders?.map((order) => (
 				<OrderCard
 					key={order.order_id}
-					tone={tones[order.status] ?? "success"}
-					status={statusText(order.status, ru)}
+					tone={tones[orderStage(order)] ?? "success"}
+					status={statusText(orderStage(order), ru)}
 					extra={paymentChip(order.payment, order.status, ru)}
 					names={namesOf(order.lines ?? [])}
 					date={time(order.created_at)}
@@ -331,9 +357,11 @@ export function OrderHistory({
 
 /** Past changes with their time, then the steps that are still ahead. */
 function Timeline({ order, ru }: { order: Detail; ru: boolean }) {
-	const past = order.history ?? [];
+	const past = orderHistory(order);
 	const ahead = flow.includes(order.status)
-		? flow.slice(flow.indexOf(order.status) + 1)
+		? flow
+				.slice(flow.indexOf(order.status) + 1)
+				.filter((step) => step !== "processing" || !order.quick_ready)
 		: [];
 	const steps = [
 		...past,
@@ -444,9 +472,11 @@ export function OrderStatus({
 		const timer = setInterval(() => {
 			if (document.visibilityState === "visible") void read();
 		}, refreshEvery);
+		const leave = onReturn(() => void read());
 		return () => {
 			live = false;
 			clearInterval(timer);
+			leave();
 		};
 	}, [id, slug, done, attempt]);
 	if (!id || error?.status === 404)
@@ -487,7 +517,9 @@ export function OrderStatus({
 	const courierStatus = order.delivery_status
 		? deliveryStates[order.delivery_status]
 		: undefined;
-	const courierReady = order.status === "ready" && courierStatus;
+	const stage = orderStage(order);
+	const handed = !!handedOverAt(order);
+	const courierReady = order.status === "ready" && !handed && courierStatus;
 	const place = order.delivery
 		? order.address
 		: pointText(order.pickup_point) || point || shopName;
@@ -507,18 +539,12 @@ export function OrderStatus({
 						{ru ? "Заказ" : "Buyurtma"} #{order.order_id.slice(-8)}
 					</span>
 					<h1 className="m-0 font-display text-2xl/7.5 font-normal">
-						{courierReady
-							? courierReady[ru ? 1 : 0]
-							: order.status === "ready" && order.pickup?.handed_at
-								? ru
-									? "Выдан"
-									: "Topshirildi"
-								: statusText(order.status, ru)}
+						{courierReady ? courierReady[ru ? 1 : 0] : statusText(stage, ru)}
 					</h1>
 					<p className="m-0 text-muted">
 						{courierReady
 							? courierReady[ru ? 3 : 2]
-							: order.status === "ready" && order.delivery
+							: stage === "ready" && order.delivery
 								? ru
 									? "Магазин доставит заказ по вашему адресу."
 									: "Do‘kon buyurtmani manzilingizga yetkazadi."
@@ -526,11 +552,7 @@ export function OrderStatus({
 									? ru
 										? "Магазин подтвердит заказ, когда проверит оплату."
 										: "Do‘kon to‘lovni tekshirgach, buyurtmani tasdiqlaydi."
-									: order.status === "ready" && order.pickup?.handed_at
-										? ru
-											? "Заказ выдан. Ожидаем завершения расчёта."
-											: "Buyurtma topshirildi. Hisob-kitob yakunlanishi kutilmoqda."
-										: hints[order.status]?.[ru ? 1 : 0]}
+									: hints[stage]?.[ru ? 1 : 0]}
 					</p>
 				</div>
 				{order.status === "cancelled" && courierStatus && (
@@ -554,24 +576,22 @@ export function OrderStatus({
 						)}
 					</p>
 				)}
-				{order.status === "ready" &&
-					order.pickup &&
-					!order.pickup.handed_at && (
-						<p className="m-0 text-muted">
-							{ru ? "Забрать до: " : "Olib ketish muddati: "}
-							{new Date(order.pickup.due_at).toLocaleString(
-								ru ? "ru-RU" : "uz-UZ",
-								{
-									timeZone: order.hold_time_zone || "Asia/Tashkent",
-									day: "2-digit",
-									month: "2-digit",
-									year: "numeric",
-									hour: "2-digit",
-									minute: "2-digit",
-								},
-							)}
-						</p>
-					)}
+				{order.status === "ready" && order.pickup && !handed && (
+					<p className="m-0 text-muted">
+						{ru ? "Забрать до: " : "Olib ketish muddati: "}
+						{new Date(order.pickup.due_at).toLocaleString(
+							ru ? "ru-RU" : "uz-UZ",
+							{
+								timeZone: order.hold_time_zone || "Asia/Tashkent",
+								day: "2-digit",
+								month: "2-digit",
+								year: "numeric",
+								hour: "2-digit",
+								minute: "2-digit",
+							},
+						)}
+					</p>
+				)}
 				<Timeline order={order} ru={ru} />
 				<ChatLink slug={slug} order={order.order_id} ru={ru} />
 				{order.payment?.provider_pending && (

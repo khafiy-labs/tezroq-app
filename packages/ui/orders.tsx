@@ -15,9 +15,17 @@ import {
 	useSettled,
 } from "./list";
 import { useLoading } from "./loader";
-import { OrderDrawer, PaymentBadge, steps } from "./order-detail";
+import {
+	nextStep,
+	OrderDrawer,
+	PaymentBadge,
+	shown,
+	StaleNote,
+} from "./order-detail";
+import { handedOverAt, orderStage } from "./order-state";
 import { ApiError, request, type Store } from "./session";
 import { EmptyState, ErrorState } from "./states";
+import { orderEvents, useStoreEvents } from "./store-events";
 import { display, localized } from "./workspace";
 
 type Row = {
@@ -32,7 +40,9 @@ type Row = {
 	item_count?: number;
 	pickup_handed_at?: string | null;
 	pickup_overdue_at?: string | null;
-	payment?: { status: string };
+	handed_over_at?: string | null;
+	next_actions?: string[];
+	payment?: { status: string; remaining_minor?: string };
 };
 type Page = {
 	orders: Row[];
@@ -114,6 +124,9 @@ export function Orders({
 		gcTime: 0,
 		placeholderData: (old, last) =>
 			last?.queryKey[1] === id ? old : undefined,
+		// The events cover the return to the page. A member of one branch gets none.
+		refetchOnWindowFocus: false,
+		refetchInterval: 30_000,
 		queryFn: ({ signal }) => {
 			if (!store) throw new ApiError(409);
 			const params = new URLSearchParams();
@@ -125,6 +138,11 @@ export function Orders({
 			});
 		},
 	});
+	useStoreEvents(
+		waiting ? undefined : store?.store_id,
+		orderEvents,
+		() => void orders.refetch(),
+	);
 	useLoading(waiting || orders.isPending);
 	// Only the first page has the counts, so the other pages keep them.
 	const [counted, setCounted] = useState<{
@@ -138,7 +156,8 @@ export function Orders({
 	const counts = counted?.key.startsWith(id + "\n")
 		? counted.counts
 		: undefined;
-	const rows = orders.data?.orders ?? [];
+	const page = shown(orders);
+	const rows = page?.orders ?? [];
 	const next = orders.data?.next_cursor ?? "";
 	const editable = !!store?.permissions?.includes("order.update");
 	const show = (row: Row) => {
@@ -179,7 +198,12 @@ export function Orders({
 					/>
 				</span>
 			</Toolbar>
-			{orders.isError ? (
+			{orders.isError && page && (
+				<div className="p-3">
+					<StaleNote ru={ru} retry={() => void orders.refetch()} />
+				</div>
+			)}
+			{orders.isError && !page ? (
 				<ListError
 					error={orders.error}
 					ru={ru}
@@ -240,12 +264,11 @@ export function Orders({
 					</thead>
 					<tbody>
 						{rows.map((row) => {
+							const stage = orderStage(row);
 							const step =
-								row.status === "ready" && row.pickup_handed_at
-									? row.payment?.status === "paid"
-										? ["completed", "Yakunlash", "Завершить"]
-										: ["payment", "Pulni tasdiqlash", "Подтвердить оплату"]
-									: steps[row.status];
+								stage === "handed_over_unpaid"
+									? ["payment", "Pulni tasdiqlash", "Подтвердить оплату"]
+									: nextStep(row);
 							const more = (row.item_count ?? 0) - 1;
 							const date = dateTime(row.created_at);
 							return (
@@ -289,12 +312,12 @@ export function Orders({
 										{date}
 									</td>
 									<td className={cn(cell, "max-md:order-2 max-md:text-end")}>
-										<StatusBadge tone={toneOf(row.status)}>
-											{localized(row.status, ru)}
+										<StatusBadge tone={toneOf(stage)}>
+											{localized(stage, ru)}
 										</StatusBadge>
 										{row.status === "ready" &&
 											row.pickup_overdue_at &&
-											!row.pickup_handed_at && (
+											!handedOverAt(row) && (
 												<span className="block type-small text-warning">
 													{ru ? "Срок прошёл" : "Muddat o‘tdi"}
 												</span>

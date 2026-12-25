@@ -23,12 +23,7 @@ import {
 	useState,
 } from "react";
 import { Button } from "./button";
-import {
-	type ChatPhoto,
-	type Message,
-	useChatEvents,
-	useThread,
-} from "./chat-sync";
+import { type ChatPhoto, type Message, useThread } from "./chat-sync";
 import { cn } from "./cn";
 import { ConfirmDialog, imageTypes } from "./components";
 import { NavIcon } from "./icons";
@@ -51,6 +46,7 @@ import {
 import { useBackButton } from "./telegram";
 import { SellerQuote } from "./seller-quote";
 import { useSalesState } from "./sales-state";
+import { chatEvents, useStoreEvents } from "./store-events";
 
 type Conversation = {
 	id: string;
@@ -189,7 +185,7 @@ export function Chats({
 		getNextPageParam: (page) => page.next_cursor,
 	});
 	const [changes, setChanges] = useState(0);
-	useChatEvents(store.store_id, () => {
+	useStoreEvents(store.store_id, chatEvents, () => {
 		void inbox.refetch();
 		setChanges((n) => n + 1);
 	});

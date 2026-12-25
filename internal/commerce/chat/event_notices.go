@@ -102,8 +102,8 @@ func eventNoticeText(shop, order, quote string, version int, kind string) string
 		"created":          {"Buyurtmangiz yaratildi. Keyingi qadamni Mini App’da ko‘ring.", "Заказ создан. Следующий шаг в мини-приложении."},
 		"payment":          {"Tasdiqlangan to‘lov qayd etildi. Qoldiqni Mini App’da tekshiring.", "Подтверждённый платёж записан. Остаток в мини-приложении."},
 		"receipt_rejected": {"Chek tasdiqlanmadi. Buyurtma holatini tekshiring.", "Чек не подтверждён. Проверьте статус заказа."},
-		"handover":         {"Buyurtma topshirildi. Xaridingiz uchun rahmat.", "Заказ передан. Спасибо за покупку."},
-		"handover_unpaid":  {"Buyurtma topshirildi. To‘lov kutilmoqda.", "Заказ передан. Ожидается оплата."},
+		"handover":         {"Buyurtma topshirildi. Xaridingiz uchun rahmat.", "Заказ выдан. Спасибо за покупку."},
+		"handover_unpaid":  {"Buyurtma topshirildi. To‘lov kutilmoqda.", "Заказ выдан. Ожидает оплаты."},
 	}[kind]
 	return shop + "\n" + number + " · " + words[0] + "\n" + words[1]
 }
