@@ -106,7 +106,9 @@ func checkProviders(t *testing.T, p *pgxpool.Pool, dsn string) {
 			t.Fatalf("start %d", w.Code)
 		}
 		target, _ := url.Parse(out.URL)
-		w = do("GET", "/api/v1/auth/"+provider+"/callback?code="+code+"&state="+target.Query().Get("state"), "", cookie(w, "__Host-login"), session)
+		// The API has no return address, so a foreign one in the request changes nothing.
+		const foreign = "&next=%2F%2Fevil.example&return=https%3A%2F%2Fevil.example&redirect_uri=%2F%5Cevil.example"
+		w = do("GET", "/api/v1/auth/"+provider+"/callback?code="+code+"&state="+target.Query().Get("state")+foreign, "", cookie(w, "__Host-login"), session)
 		want := origin + "/admin/sign-in"
 		if failure != "" {
 			want += "?error=" + failure

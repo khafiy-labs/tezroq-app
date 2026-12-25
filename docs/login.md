@@ -9,7 +9,7 @@ Never log request bodies or cookies.
 ## Seller session
 
 The admin panel has a separate login page at `ADMIN_PATH` + `sign-in`.
-Without a session, `ADMIN_PATH` shows a public page with links to the login page.
+Without a session, `ADMIN_PATH` shows a public page. See [the main address](#main-address).
 The seller logs in with an email link, Google or Telegram. All three methods open the same type of session.
 The seller requests an email link. The link works one time within ten minutes.
 The token stays in the URL fragment until the seller presses the button on `/login`.
@@ -17,6 +17,52 @@ The session cookie ends after 12 idle hours. The absolute limit is 30 days.
 The admin panel refreshes the cookie at most one time in 30 minutes, after a successful request.
 A Web Lock and a timestamp in `localStorage` coordinate the refresh between tabs.
 When the API answers 401, the admin panel opens the login page. After the login, it returns to the previous page.
+
+## Main address
+
+A person who opens the origin in a browser sees the public page of the panel. The page has two ways:
+
+- **Do‘kon ochish** opens `/open`. Without a session the login comes first, and then the flow continues.
+- **Kirish** opens the login page, and then the home page of the panel. The home page of a draft store is the flow.
+
+The first login creates the account, and the page says so. A person with a session does not see the public page.
+The server finds the step of the flow, so a login in another tab or on another device opens the same step. See
+[the opening of a new store](store-onboarding.md#redirects).
+
+A deployment can have one of two layouts. Both use the same public page.
+
+| Path | Panel at the root (default) | Mini App at the root |
+|---|---|---|
+| `ADMIN_PATH` | `/` | `/admin/` |
+| `STOREFRONT_PATH` | `/app/` | `/` |
+| Build of `apps/admin` | No option | `--base=/admin/` |
+| Build of `apps/storefront` | `--base=/app/ --outDir=dist-app` | No option |
+| `/` in a browser | The panel shows the public page | The Mini App sends the browser to `/admin/` |
+| `/` with a buyer link | The panel sends it to `/app/` | The Mini App opens it |
+
+A buyer link has `bot`, `startapp`, `tgWebAppStartParam` or the launch data of Telegram. Outside Telegram a buyer
+link shows that the store works only in Telegram, and it requests no data of the store.
+
+The proxy must obey these rules:
+
+- Send `/api/*`, `/login` and `/health/*` to the API.
+- Serve `index.html` of each application for the paths below its base that have no file. `/open`, `/sign-in` and
+  `/invite` need this rule.
+- Do not answer `/` with a redirect or a 404 of the proxy. The application must read the launch data of Telegram,
+  and a proxy does not get the fragment of the address.
+
+If the Mini App is at the root and the panel is not at `/admin/`, set `VITE_ADMIN_PATH` to `ADMIN_PATH` for the
+build of `apps/storefront`.
+
+### Return address
+
+The panel keeps the address of the page in `sessionStorage` during a login. The API and the login page read no
+return address from a request. After the login the panel opens the address only if it is a page below `ADMIN_PATH`
+on the same origin. An address with a different origin, a double slash, a backslash or a control character, also in
+an encoded form, opens the home page. The public page deletes an older address.
+
+The link in the email can open in another tab. That tab has no return address, so it opens the home page of the
+panel. The first tab returns to its page when it gets the focus.
 
 ## One store for each account
 
@@ -193,5 +239,5 @@ Deploy the API, admin, buyer, platform, and proxy routing as a coordinated
 release, not one by one. Preserve auth callback URLs and the session cookie's
 origin. On an existing pre-cutover host keep `ADMIN_PATH=/admin/`,
 `STOREFRONT_PATH=/`, and build the admin with `--base=/admin/` and platform
-with `VITE_ADMIN_PATH=/admin/` until all components are ready. Rollback restores
+and storefront with `VITE_ADMIN_PATH=/admin/` until all components are ready. Rollback restores
 the old bundles, path configuration and proxy rules together.

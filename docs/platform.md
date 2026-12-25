@@ -180,7 +180,7 @@ Each currency has its own totals. The panel does not convert currencies.
 | Variable | Used by | Default |
 | --- | --- | --- |
 | `PLATFORM_PATH` | API, for the link in the admin panel | `/platform/` |
-| `VITE_ADMIN_PATH` | Build of `apps/platform`, for the link to the login page | `/` |
+| `VITE_ADMIN_PATH` | Build of `apps/platform`, for the link to the login page. The build of `apps/storefront` also reads it. See [the main address](login.md#main-address) | `/` |
 
 `PLATFORM_PATH` must differ from `ADMIN_PATH`.
 The build of `apps/platform` has the fixed base `/platform/`. If you change `PLATFORM_PATH`, change `base` in `apps/platform/vite.config.mts` too.
