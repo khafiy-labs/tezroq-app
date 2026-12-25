@@ -11,6 +11,7 @@ import {
 import {
 	type ReactNode,
 	useCallback,
+	useContext,
 	useEffect,
 	useRef,
 	useState,
@@ -74,9 +75,9 @@ import {
 import { ProductBadge, type ProductStatus } from "./products";
 import { useSalesPolicy } from "./sales-policy";
 import { ApiError, request, type Store, useOnline } from "./session";
+import { StepSaved, useSetup } from "./opening/state";
 import { useProductLink } from "./settings";
 import { LockedNotice, Notice, OfflineBanner } from "./states";
-import { useSetup } from "./store-setup";
 import { useClosingConfirmation } from "./telegram";
 
 export const uz = {
@@ -562,6 +563,7 @@ export function LoadFailed({ t, retry }: { t: Copy; retry: () => void }) {
 }
 
 export function BackLink({ t }: { t: Copy }) {
+	if (useContext(StepSaved)) return null;
 	return (
 		<Link
 			to="/products"
@@ -660,6 +662,7 @@ export function ProductForm({
 		!product && !!store.permissions?.includes("inventory.adjust");
 	const canUpload = !!store.permissions?.includes("media.write");
 	const client = useQueryClient();
+	const stepSaved = useContext(StepSaved);
 	const [addCategory, setAddCategory] = useState(false);
 	const categoryCreated = useRef(false);
 	const categories = useCategories(store, canWrite);
@@ -897,6 +900,7 @@ export function ProductForm({
 			setRefreshed(undefined);
 			setDone(publish && wasDraft ? "published" : "saved");
 			requestAnimationFrame(() => message.current?.focus());
+			stepSaved?.();
 			return true;
 		} catch (e) {
 			if (e instanceof ApiError && e.code === versionConflict) {
@@ -958,7 +962,7 @@ export function ProductForm({
 				{shopLink && (
 					<ProductShare href={shopLink} ru={russian} name={saved?.name ?? ""} />
 				)}
-				{canWrite && save.base && (
+				{canWrite && save.base && !stepSaved && (
 					<ProductActions
 						store={store}
 						product={save.base}
@@ -1498,7 +1502,7 @@ export function ProductForm({
 							{!isLive && !agreed && !priced.every(Boolean) && (
 								<p className="m-0 type-small text-muted">
 									{t.noPriceYet}
-									{canOpen("terms", store.permissions) && (
+									{!stepSaved && canOpen("terms", store.permissions) && (
 										<>
 											{" "}
 											<Link to="/terms" className="text-link">

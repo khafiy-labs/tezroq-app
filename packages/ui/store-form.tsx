@@ -81,7 +81,8 @@ export function StorePage({
 	);
 }
 
-function Logo({
+/** The logo of the store, or the first letters of its name. */
+export function Logo({
 	name,
 	url,
 	className,

@@ -1,14 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { Menu, Overview, type Snapshot } from "./admin";
-import { Button } from "./button";
+import { buttonVariants } from "./button";
 import { cn } from "./cn";
 import { Select } from "./components";
 
 import { NavIcon } from "./icons";
-import { OnboardingGate } from "./onboarding";
 import { mayLeave } from "./leave";
 import { useLoading } from "./loader";
+import { isOwn } from "./opening/state";
 import { NextStep } from "./sales-state";
 import {
 	ApiError,
@@ -20,7 +20,6 @@ import {
 } from "./session";
 import { canEditStore } from "./settings";
 import { ErrorState } from "./states";
-import { StoreSetup } from "./store-setup";
 
 export const errors: Record<number, [string, string]> = {
 	401: ["Qayta kiring", "Войдите снова"],
@@ -145,9 +144,8 @@ export function StorePanel({
 		);
 	if (list.isPending) return null;
 	const { stores } = list.data;
-	if (!stores.length) return <StoreSetup ru={lang === "ru"} />;
 	const store = stores.find((s) => s.active);
-	if (switching) return null;
+	if (switching || !stores.length) return null;
 	if (!store)
 		return (
 			<p className="text-muted">
@@ -157,15 +155,11 @@ export function StorePanel({
 			</p>
 		);
 	const editable = canEditStore(store.permissions);
-	if (store.setup === "pending" && editable && !create)
-		return <StoreSetup key={store.store_id} ru={lang === "ru"} store={store} />;
 	return (
-		<OnboardingGate key={store.store_id} store={store} ru={lang === "ru"}>
-			<section key={store.store_id}>
-				{editable && !create && <NextStep store={store} ru={lang === "ru"} />}
-				<Dashboard store={store} lang={lang} t={t} create={create} />
-			</section>
-		</OnboardingGate>
+		<section key={store.store_id}>
+			{editable && !create && <NextStep store={store} ru={lang === "ru"} />}
+			<Dashboard store={store} lang={lang} t={t} create={create} />
+		</section>
 	);
 }
 
@@ -177,22 +171,19 @@ export function OwnStore({
 	stores: Store[];
 	lang: Language;
 }) {
-	const [open, setOpen] = useState(false);
-	// The temporary access of a platform admin is not an own store.
-	const owner = stores.some((s) => s.role === "owner" && !s.support_until);
 	const employee = stores.some((s) => s.role && s.role !== "owner");
-	if (owner || !employee) return null;
+	if (stores.some(isOwn) || !employee) return null;
 	return (
-		<div className="mb-4">
-			{open ? (
-				<StoreSetup ru={lang === "ru"} employee />
-			) : (
-				<Button variant="secondary" size="block" onClick={() => setOpen(true)}>
-					<NavIcon name="store" />
-					{lang === "ru" ? "Открыть свой магазин" : "O‘z do‘konimni ochish"}
-				</Button>
+		<Link
+			to="/open"
+			className={cn(
+				buttonVariants({ variant: "secondary", size: "block" }),
+				"mb-4 no-underline",
 			)}
-		</div>
+		>
+			<NavIcon name="store" />
+			{lang === "ru" ? "Открыть свой магазин" : "O‘z do‘konimni ochish"}
+		</Link>
 	);
 }
 function Dashboard({

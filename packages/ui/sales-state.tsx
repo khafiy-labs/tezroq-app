@@ -11,12 +11,11 @@ import { Card } from "./product-form";
 import { describe } from "./sales-terms";
 import { ApiError, request, type Store } from "./session";
 import { ownerReasons, reasons } from "./store-bot";
-import { type Industry, useSetup } from "./store-setup";
 import { Failure } from "./stores";
 
 type Text = [uz: string, ru: string];
 type State = "draft" | "inquiries_only" | "live" | "paused";
-type Target = Exclude<State, "draft">;
+export type Target = Exclude<State, "draft">;
 type StepKey =
 	| "product"
 	| "sales_policy"
@@ -60,14 +59,26 @@ export type SalesState = {
 
 export const salesStateKey = (id: string) => ["sales-state", id];
 const pathOf = (id: string) => `stores/${encodeURIComponent(id)}/sales-state`;
-export function useSalesState(store: Store, enabled = true) {
+export function useSalesState(
+	store: Store,
+	enabled = true,
+	/** Reads the state again after this time in milliseconds. */
+	interval: (data?: SalesState) => number | false = () => false,
+) {
 	return useQuery({
 		queryKey: salesStateKey(store.store_id),
 		queryFn: ({ signal }) =>
 			request<SalesState>(pathOf(store.store_id), { signal }),
 		enabled,
+		refetchInterval: (query) => interval(query.state.data),
 	});
 }
+/** The server refuses a version that is not the latest one. */
+export const changeState = (store: Store, version: number, state: Target) =>
+	request<SalesState>(
+		pathOf(store.store_id),
+		send("POST", { expected_version: version, state }),
+	);
 
 const states: Record<State, { name: Text; text: Text; tone: Tone }> = {
 	draft: {
@@ -111,7 +122,7 @@ const statuses: Record<Step["status"], { name: Text; tone: Tone }> = {
 	error: { name: ["Xato", "Ошибка"], tone: "danger" },
 	unavailable: { name: ["Ishlamayapti", "Не работает"], tone: "danger" },
 };
-const steps: Record<StepKey, { name: Text; text: Text }> = {
+export const steps: Record<StepKey, { name: Text; text: Text }> = {
 	product: {
 		name: ["Mahsulot", "Товар"],
 		text: [
@@ -148,32 +159,28 @@ const steps: Record<StepKey, { name: Text; text: Text }> = {
 		],
 	},
 };
-const sellerTerms: Record<"name" | "text" | "reason" | "warning", Text> = {
-	name: ["Sotuvchi va oferta", "Продавец и оферта"],
-	text: [
-		"Sotuvchi maqomi, oferta, maxfiylik, fiskal chek va to‘lov hisobi",
-		"Статус продавца, оферта, конфиденциальность, фискальный чек и счёт для оплаты",
-	],
-	reason: [
-		"Ilova buni hozircha tekshirmaydi. Faqat faol savdo yo‘liga tegishli talablarni ochishdan oldin tekshiring.",
-		"Приложение пока это не проверяет. До открытия проверьте требования для выбранного способа продажи.",
-	],
-	warning: [
-		"Sotuvchi ma’lumotlari va oferta ilovada tekshirilmagan. Fiskal chek va to‘lov hisobini ham ochishdan oldin tekshiring.",
-		"Данные продавца и оферта в приложении не проверены. Проверьте также фискальный чек и счёт для оплаты до открытия.",
-	],
-};
-const firstProduct: Partial<Record<Industry, Text>> = {
-	clothing: ["Birinchi modelni qo‘shish", "Добавить первую модель"],
-	cosmetics: ["Birinchi mahsulotni qo‘shish", "Добавить первый товар"],
-	flowers: ["Guldasta qo‘shish", "Добавить букет"],
-};
+export const sellerTerms: Record<"name" | "text" | "reason" | "warning", Text> =
+	{
+		name: ["Sotuvchi va oferta", "Продавец и оферта"],
+		text: [
+			"Sotuvchi maqomi, oferta, maxfiylik, fiskal chek va to‘lov hisobi",
+			"Статус продавца, оферта, конфиденциальность, фискальный чек и счёт для оплаты",
+		],
+		reason: [
+			"Ilova buni hozircha tekshirmaydi. Faqat faol savdo yo‘liga tegishli talablarni ochishdan oldin tekshiring.",
+			"Приложение пока это не проверяет. До открытия проверьте требования для выбранного способа продажи.",
+		],
+		warning: [
+			"Sotuvchi ma’lumotlari va oferta ilovada tekshirilmagan. Fiskal chek va to‘lov hisobini ham ochishdan oldin tekshiring.",
+			"Данные продавца и оферта в приложении не проверены. Проверьте также фискальный чек и счёт для оплаты до открытия.",
+		],
+	};
 
 /** Where the seller finishes the step. Null when the panel cannot help. */
-function actionOf(
-	{ key, status }: Step,
-	industry?: Industry,
-): { to: string; page: string; label: Text } | null {
+function actionOf({
+	key,
+	status,
+}: Step): { to: string; page: string; label: Text } | null {
 	switch (key) {
 		case "product":
 			return status === "progress"
@@ -185,10 +192,7 @@ function actionOf(
 				: {
 						to: "/products/new",
 						page: "products",
-						label: (industry && firstProduct[industry]) ?? [
-							"Mahsulot qo‘shish",
-							"Добавить товар",
-						],
+						label: ["Mahsulot qo‘shish", "Добавить товар"],
 					};
 		case "sales_policy":
 			return {
@@ -230,15 +234,15 @@ function actionOf(
 	}
 }
 /** The first step that opens the orders and has a page for this person. */
-function nextOf(data: SalesState, store: Store, industry?: Industry) {
+function nextOf(data: SalesState, store: Store) {
 	for (const step of data.steps) {
 		if (!data.missing.live.includes(step.key)) continue;
-		const action = actionOf(step, industry);
+		const action = actionOf(step);
 		if (action && canOpen(action.page, store.permissions)) return action;
 	}
 	return null;
 }
-function reasonOf(step: Step, ru: boolean) {
+export function reasonOf(step: Step, ru: boolean) {
 	const i = ru ? 1 : 0;
 	if (step.status === "unavailable")
 		return (
@@ -278,17 +282,16 @@ const linkButton = (variant: "primary" | "secondary") =>
 const sectionName = (key: Section["key"], ru: boolean) =>
 	extra[key][ru ? 1 : 0];
 
-/** What the seller does next. A store that sells without a problem shows nothing. */
+/**
+ * What the seller does next. A store that sells without a problem shows nothing,
+ * and packages/ui/opening leads the owner of a draft.
+ */
 export function NextStep({ store, ru }: { store: Store; ru: boolean }) {
 	const i = ru ? 1 : 0;
 	const { data, isPending } = useSalesState(store);
-	// The label of the first product follows the industry of the store.
-	const draft = data?.state === "draft" && !!store.setup;
-	const setup = useSetup(store.store_id, draft);
-	const waiting = isPending || (draft && setup.isPending);
 	// The card is above the other content, so the page waits for it.
-	useLoading(waiting);
-	if (!data || waiting) return null;
+	useLoading(isPending);
+	if (!data || data.state === "draft") return null;
 	const left = data.sections.filter(
 		({ key, hidden, open }) =>
 			hidden && open > 0 && canOpen(key, store.permissions),
@@ -296,7 +299,7 @@ export function NextStep({ store, ru }: { store: Store; ru: boolean }) {
 	const lacks = data.missing.live;
 	const quiet = data.state === "live" && !lacks.length;
 	if (quiet && !left.length) return null;
-	const next = nextOf(data, store, setup.data?.answers.industry);
+	const next = nextOf(data, store);
 	const later = data.steps
 		.filter(({ key }) => lacks.includes(key))
 		.slice(next ? 1 : 0)
@@ -309,11 +312,7 @@ export function NextStep({ store, ru }: { store: Store; ru: boolean }) {
 			<div className="grid gap-1">
 				<div className="flex flex-wrap items-center justify-between gap-2">
 					<h2 id="next-step" className="m-0 type-heading text-ink">
-						{data.state === "draft"
-							? ru
-								? "С чего начать"
-								: "Nimadan boshlaysiz"
-							: extra.sales[i]}
+						{extra.sales[i]}
 					</h2>
 					<StatusBadge tone={states[data.state].tone}>
 						{states[data.state].name[i]}
@@ -378,7 +377,6 @@ export function NextStep({ store, ru }: { store: Store; ru: boolean }) {
 /** Mount it with the store ID as the key. */
 export function SalesStatePage({ store, ru }: { store: Store; ru: boolean }) {
 	const query = useSalesState(store);
-	const setup = useSetup(store.store_id, !!store.setup);
 	useLoading(query.isPending);
 	if (query.error && !query.data)
 		return (
@@ -391,18 +389,8 @@ export function SalesStatePage({ store, ru }: { store: Store; ru: boolean }) {
 	if (!query.data) return null;
 	return (
 		<div className="grid max-w-4xl gap-4">
-			<Control
-				store={store}
-				data={query.data}
-				industry={setup.data?.answers.industry}
-				ru={ru}
-			/>
-			<Readiness
-				store={store}
-				data={query.data}
-				industry={setup.data?.answers.industry}
-				ru={ru}
-			/>
+			<Control store={store} data={query.data} ru={ru} />
+			<Readiness store={store} data={query.data} ru={ru} />
 			<Sections store={store} data={query.data} ru={ru} />
 		</div>
 	);
@@ -440,19 +428,17 @@ const failures: Record<string, Text> = {
 		"Состояние продаж меняет только владелец магазина",
 	],
 };
-const failureText = (error: Error, ru: boolean) =>
+export const failureText = (error: Error, ru: boolean) =>
 	(error instanceof ApiError && failures[error.code ?? ""]?.[ru ? 1 : 0]) ||
 	(ru ? "Не сохранено. Повторите попытку" : "Saqlanmadi. Qayta urinib ko‘ring");
 
 function Control({
 	store,
 	data,
-	industry,
 	ru,
 }: {
 	store: Store;
 	data: SalesState;
-	industry?: Industry;
 	ru: boolean;
 }) {
 	const i = ru ? 1 : 0;
@@ -463,11 +449,7 @@ function Control({
 	const quote = path === "quote";
 	const owner = store.permissions?.includes("store.sales_manage") ?? true;
 	const change = useMutation({
-		mutationFn: (next: Target) =>
-			request<SalesState>(
-				pathOf(store.store_id),
-				send("POST", { expected_version: data.version, state: next }),
-			),
+		mutationFn: (next: Target) => changeState(store, data.version, next),
 		onSuccess: keep,
 		onError: () =>
 			client.invalidateQueries({ queryKey: salesStateKey(store.store_id) }),
@@ -484,7 +466,7 @@ function Control({
 		paused: ["Vaqtincha yopish", "Временно закрыть"],
 	};
 	const ready = !missing.live.length;
-	const next = ready ? null : nextOf(data, store, industry);
+	const next = ready ? null : nextOf(data, store);
 	const targets: Target[] = [
 		...(ready && state !== "live" ? (["live"] as const) : []),
 		...(!missing.inquiries_only.length && state !== "inquiries_only"
@@ -640,12 +622,10 @@ function Control({
 function Readiness({
 	store,
 	data,
-	industry,
 	ru,
 }: {
 	store: Store;
 	data: SalesState;
-	industry?: Industry;
 	ru: boolean;
 }) {
 	const i = ru ? 1 : 0;
@@ -669,8 +649,7 @@ function Readiness({
 			<ul className="m-0 list-none p-0">
 				{shown.map((step) => {
 					const { name, text } = steps[step.key];
-					const action =
-						step.status === "ready" ? null : actionOf(step, industry);
+					const action = step.status === "ready" ? null : actionOf(step);
 					const reason = reasonOf(step, ru);
 					return (
 						<li
