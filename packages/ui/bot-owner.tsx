@@ -177,7 +177,7 @@ function CopyIdentity({
 	label: string;
 	ru: boolean;
 }) {
-	const [copied, setCopied] = useState(false);
+	const [copiedValue, setCopiedValue] = useState("");
 	return (
 		<Button
 			variant="secondary"
@@ -186,11 +186,15 @@ function CopyIdentity({
 			onClick={() =>
 				void navigator.clipboard
 					.writeText(value)
-					.then(() => setCopied(true))
-					.catch(() => setCopied(false))
+					.then(() => setCopiedValue(value))
+					.catch(() => setCopiedValue(""))
 			}
 		>
-			{copied ? (ru ? "Скопировано" : "Nusxalandi") : label}
+			{copiedValue && copiedValue === value
+				? ru
+					? "Скопировано"
+					: "Nusxalandi"
+				: label}
 		</Button>
 	);
 }

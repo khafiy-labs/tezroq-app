@@ -550,3 +550,60 @@ test("the older divergent payment settings require explicit unification", async 
 		}),
 	]);
 });
+
+test("manual Telegram creation and fresh bot consent are safe in opening", async ({
+	page,
+}) => {
+	const s = draft("telegram", { managed: false });
+	await serve(page, s);
+	const token = "987654321:" + "A".repeat(35);
+	const writes: unknown[] = [];
+	await page.route("**/bot/preview", (route) =>
+		route.fulfill({
+			json: {
+				username: "atlas_bot",
+				connected: false,
+				in_use: false,
+				has_webhook: false,
+				foreign_webhook: false,
+				revision: "test-revision",
+				current: {
+					name_uz: "Old name",
+					has_photo: true,
+					photo_data: "data:image/jpeg;base64,/9j/",
+				},
+				defaults: { name_uz: "Atlas", photo: "initials", menu_text: "Do‘kon" },
+			},
+		}),
+	);
+	await page.route("**/stores/*/bot", (route) => {
+		if (route.request().method() !== "PUT") return route.fallback();
+		writes.push(route.request().postDataJSON());
+		return route.fulfill({
+			status: 409,
+			json: { error: { code: "BOT_IN_USE" } },
+		});
+	});
+	await page.goto(origin);
+	await expect(page.getByRole("link", { name: "@BotFather" })).toBeVisible();
+	await page.getByLabel("Bot nomi").fill("Atlas do‘koni");
+	await page.getByLabel("Bot foydalanuvchi nomi").fill("atlas_market_bot");
+	await page.reload();
+	await expect(page.getByLabel("Bot foydalanuvchi nomi")).toHaveValue(
+		"atlas_market_bot",
+	);
+	await button(page, "Mavjud botni ulash").click();
+	await page.getByLabel("Bot kaliti").fill(token);
+	await button(page, "Botni tekshirish").click();
+	await expect(page.getByText("Hozir: Old name")).toBeVisible();
+	await expect(page.getByAltText("Botning hozirgi rasmi")).toBeVisible();
+	await expect(button(page, "Ulash")).toBeDisabled();
+	await page
+		.getByRole("checkbox", { name: /menyu tugmasi almashishiga roziman/ })
+		.check();
+	await button(page, "Ulash").click();
+	await expect.poll(() => writes.length).toBe(1);
+	expect(writes[0]).toMatchObject({ token, revision: "test-revision" });
+	await nothingStored(page, token);
+	expect(JSON.stringify(s.drafts)).not.toContain(token);
+});

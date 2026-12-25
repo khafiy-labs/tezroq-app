@@ -1,10 +1,13 @@
 package database
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -253,13 +256,25 @@ func checkBotOwner(t *testing.T, dsn string) {
 		t.Fatalf("%d calls to Telegram without a right", n)
 	}
 
+	// A guided opening must confirm the current preview even for a fresh bot.
+	exec(`INSERT INTO tezroq.store_setups(organization_id,store_id,answers) VALUES ($1,$2,'{}')`, org, shop)
+	call("bot-owner", "PUT", path, body, 409, "BOT_IN_USE")
+	if calls("setWebhook")+calls("setMyName")+calls("setChatMenuButton") != 0 {
+		t.Fatal("unconfirmed opening changed the bot")
+	}
+	exec(`DELETE FROM tezroq.store_setups WHERE organization_id=$1 AND store_id=$2`, org, shop)
+
 	// B10: the webhook of another service stays until the owner confirms it.
 	setHook(foreign)
-	telegram.profile = map[string]string{"getMyName": `{"name":"Eski bot"}`}
-	revision := preview("bot-owner", path, token, `"foreign_webhook":true`, `"webhook_host":"old.example.org"`, `"in_use":true`, `"connected":false`, "Eski bot")
+	var thumb bytes.Buffer
+	must(jpeg.Encode(&thumb, image.NewRGBA(image.Rect(0, 0, 16, 16)), nil))
+	telegram.thumbnail = thumb.Bytes()
+	profile := `{"total_count":1,"photos":[[{"file_id":"photo","file_unique_id":"stable","width":16,"height":16}]]}`
+	telegram.profile = map[string]string{"getMyName": `{"name":"Eski bot"}`, "getUserProfilePhotos": profile, "getFile": `{"file_path":"photos/p.jpg"}`}
+	revision := preview("bot-owner", path, token, `"foreign_webhook":true`, `"webhook_host":"old.example.org"`, `"in_use":true`, `"connected":false`, "Eski bot", "data:image/jpeg;base64,")
 	call("bot-owner", "PUT", path, body, 409, "BOT_IN_USE")
 	call("bot-owner", "PUT", path, `{"token":"`+token+`","confirm":true}`, 400)
-	telegram.profile = map[string]string{"getMyName": `{"name":"Boshqa nom"}`}
+	telegram.profile["getMyName"] = `{"name":"Boshqa nom"}`
 	call("bot-owner", "PUT", path, with(token, revision, ""), 409, "BOT_IN_USE")
 	if hook() != foreign || calls("setWebhook")+calls("setMyName")+calls("setChatMenuButton") != 0 {
 		t.Fatal("an unconfirmed connection changed the bot")
@@ -283,11 +298,18 @@ func checkBotOwner(t *testing.T, dsn string) {
 	}
 
 	// Another owner learns only that the bot is busy.
+	downloads := calls("downloadPhoto")
 	for _, x := range [][2]string{{"POST", other + "/preview"}, {"PUT", other}} {
 		if got := call("bot-other", x[0], x[1], body, 409, "BOT_TAKEN", `"store":""`); strings.Contains(got, "do‘koni") {
 			t.Fatal("the name of another store leaked")
 		}
 	}
+
+	if calls("downloadPhoto") != downloads {
+		t.Fatal("a taken bot's photo was requested")
+	}
+	delete(telegram.profile, "getUserProfilePhotos")
+	delete(telegram.profile, "getFile")
 
 	// The same rule holds for a new token of the connected bot.
 	setHook(foreign)
