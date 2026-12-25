@@ -122,9 +122,9 @@ type conversationView struct {
 	// Order is the newest order that a message names.
 	Order       *string `json:"order_id"`
 	OrderNumber *int64  `json:"order_number"`
-	Status  string  `json:"status"`
-	Unread  int     `json:"unread"`
-	LastSeq int64   `json:"last_seq,string"`
+	Status      string  `json:"status"`
+	Unread      int     `json:"unread"`
+	LastSeq     int64   `json:"last_seq,string"`
 	// Last is nil while the conversation has no message.
 	Last    *lastView  `json:"last_message"`
 	At      *time.Time `json:"last_message_at"`
@@ -384,17 +384,17 @@ type messageView struct {
 	Seq       int64  `json:"seq,string"`
 	Direction string `json:"direction"`
 	// Text is plain. A client must show it as text, never as HTML.
-	Text    string     `json:"text"`
-	Photo   *photoView `json:"photo"`
-	Order   *string    `json:"order_id"`
-	OrderNumber *int64 `json:"order_number"`
-	ReplyTo *string    `json:"reply_to"`
-	Actor   *string    `json:"actor_id"`
-	Status  string     `json:"status"`
-	Error   string     `json:"error"`
-	Retry   *time.Time `json:"next_attempt_at"`
-	Sent    *time.Time `json:"sent_at"`
-	Created time.Time  `json:"created_at"`
+	Text        string     `json:"text"`
+	Photo       *photoView `json:"photo"`
+	Order       *string    `json:"order_id"`
+	OrderNumber *int64     `json:"order_number"`
+	ReplyTo     *string    `json:"reply_to"`
+	Actor       *string    `json:"actor_id"`
+	Status      string     `json:"status"`
+	Error       string     `json:"error"`
+	Retry       *time.Time `json:"next_attempt_at"`
+	Sent        *time.Time `json:"sent_at"`
+	Created     time.Time  `json:"created_at"`
 	// Automatic is true for a notice about an order that no person wrote.
 	Automatic     bool            `json:"automatic"`
 	InquiryCart   json.RawMessage `json:"inquiry_cart,omitempty"`
