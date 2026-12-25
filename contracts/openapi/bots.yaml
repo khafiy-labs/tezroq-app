@@ -463,6 +463,7 @@ components:
         menu_text: {type: string}
         photo_media: {type: string, description: Always empty}
         has_photo: {type: boolean, description: Also true when Telegram does not say it}
+        photo_data: {type: string, description: Optional bounded JPEG data URI for authorized preview; no external address or token}
   responses:
     Bot:
       description: Bot of the store. Null without a bot

@@ -44,6 +44,7 @@ export function Token({
 	store: Store;
 	ru: boolean;
 	submit: string;
+	requireConsent?: boolean;
 	onDone?: () => void;
 	onCancel?: () => void;
 }) {
@@ -87,7 +88,9 @@ export function ConnectBot({
 }) {
 	const t = translate(ru);
 	const mode = typed?.value.mode;
-	const [manual, setManual] = useState(mode ? mode === "existing" : !managed);
+	const [manual, setManual] = useState(
+		mode ? mode === "existing" : !managed && !typed,
+	);
 	const choose = (mode: "new" | "existing") => {
 		setManual(mode === "existing");
 		typed?.set({ mode });
@@ -117,7 +120,7 @@ export function ConnectBot({
 						</span>
 					</Notice>
 				)}
-				{managed && (
+				{(managed || typed) && (
 					<div className="flex flex-wrap gap-2">
 						<Button
 							variant={manual ? "secondary" : "primary"}
@@ -137,12 +140,110 @@ export function ConnectBot({
 					<ManagedCreate store={store} ru={ru} typed={typed} />
 				) : (
 					<>
-						<NewBotSteps ru={ru} />
-						<Token store={store} ru={ru} submit={t("Ulash", "Подключить")} />
+						{!manual || !typed ? (
+							<>
+								{typed && (
+									<ManualIdentity store={store} ru={ru} typed={typed} />
+								)}
+								<NewBotSteps ru={ru} />
+							</>
+						) : (
+							<p className="m-0 type-small text-muted">
+								{t(
+									"BotFather’dan mavjud bot kalitini nusxalang.",
+									"Скопируйте ключ существующего бота из BotFather.",
+								)}
+							</p>
+						)}
+						<Token
+							store={store}
+							ru={ru}
+							requireConsent={!!typed}
+							submit={t("Ulash", "Подключить")}
+						/>
 					</>
 				)}
 			</div>
 		</Card>
+	);
+}
+
+function CopyIdentity({
+	value,
+	label,
+	ru,
+}: {
+	value: string;
+	label: string;
+	ru: boolean;
+}) {
+	const [copied, setCopied] = useState(false);
+	return (
+		<Button
+			variant="secondary"
+			size="sm"
+			disabled={!value.trim()}
+			onClick={() =>
+				void navigator.clipboard
+					.writeText(value)
+					.then(() => setCopied(true))
+					.catch(() => setCopied(false))
+			}
+		>
+			{copied ? (ru ? "Скопировано" : "Nusxalandi") : label}
+		</Button>
+	);
+}
+function ManualIdentity({
+	store,
+	ru,
+	typed,
+}: {
+	store: Store;
+	ru: boolean;
+	typed: DraftOf<"telegram">;
+}) {
+	const t = translate(ru);
+	const name = typed.value.name ?? store.name.slice(0, 64);
+	const username =
+		typed.value.username ??
+		((store.slug ?? "shop").replace(/[^a-zA-Z0-9_]/g, "_").slice(0, 24) ||
+			"shop") + "_bot";
+	return (
+		<div className="grid gap-3">
+			<FormField label={t("Bot nomi", "Название бота")}>
+				{(props) => (
+					<input
+						{...props}
+						className={controlClass}
+						maxLength={64}
+						value={name}
+						onChange={(e) => typed.set({ name: e.target.value })}
+					/>
+				)}
+			</FormField>
+			<CopyIdentity
+				value={name}
+				label={t("Nomni nusxalash", "Скопировать название")}
+				ru={ru}
+			/>
+			<FormField label={t("Bot foydalanuvchi nomi", "Имя пользователя бота")}>
+				{(props) => (
+					<input
+						{...props}
+						className={controlClass}
+						maxLength={33}
+						value={username}
+						onChange={(e) => typed.set({ username: e.target.value })}
+					/>
+				)}
+			</FormField>
+			<CopyIdentity
+				value={username}
+				label={t("Username’ni nusxalash", "Скопировать имя пользователя")}
+				ru={ru}
+			/>
+		</div>
 	);
 }
 
@@ -343,6 +444,18 @@ export function ManagedCreate({
 							/>
 						)}
 					</FormField>
+					<div className="flex flex-wrap gap-2">
+						<CopyIdentity
+							value={name}
+							label={t("Nomni nusxalash", "Скопировать название")}
+							ru={ru}
+						/>
+						<CopyIdentity
+							value={username}
+							label={t("Username’ni nusxalash", "Скопировать имя пользователя")}
+							ru={ru}
+						/>
+					</div>
 					<Button
 						disabled={
 							busy ||

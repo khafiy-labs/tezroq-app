@@ -30,7 +30,7 @@ export type BotPreview = {
 	webhook_host?: string;
 	/** Names this state. The connection sends it back. */
 	revision?: string;
-	current: BotTexts & { has_photo: boolean };
+	current: BotTexts & { has_photo: boolean; photo_data?: string };
 	defaults: BotTexts & {
 		photo: "logo" | "initials" | "";
 		photo_url: string;
@@ -119,8 +119,10 @@ export function TokenForm<Answer>({
 	onRefused,
 	onDone,
 	onCancel,
+	requireConsent = false,
 }: {
 	ru: boolean;
+	requireConsent?: boolean;
 	/** The button that connects the bot after the preview. */
 	submit: string;
 	preview: (token: string) => Promise<BotPreview>;
@@ -157,7 +159,7 @@ export function TokenForm<Answer>({
 		mutationFn: () => preview(secret.current),
 		onSuccess: (found) => {
 			// A new token of the same bot replaces nothing.
-			if (found.connected && !found.foreign_webhook) {
+			if (found.connected && !found.foreign_webhook && !requireConsent) {
 				save(found, nothing);
 				return;
 			}
@@ -190,9 +192,10 @@ export function TokenForm<Answer>({
 		(failed.status === 0 ||
 			["BOT_UNAVAILABLE", "BOT_RATE_LIMITED"].includes(failed.code ?? ""));
 	const found = check.data;
-	if (found && !(found.connected && !found.foreign_webhook))
+	if (found && (requireConsent || !(found.connected && !found.foreign_webhook)))
 		return (
 			<Review
+				requireConsent={requireConsent}
 				ru={ru}
 				found={found}
 				choice={choice}
@@ -283,8 +286,10 @@ function Review({
 	busy,
 	onConfirm,
 	onCancel,
+	requireConsent,
 }: {
 	ru: boolean;
+	requireConsent: boolean;
 	found: BotPreview;
 	choice: Choice;
 	onChoice: (choice: Choice) => void;
@@ -365,7 +370,14 @@ function Review({
 						))}
 					<div className="grid min-w-0 gap-1">
 						<dt className="type-small text-muted">{t("Rasm", "Фото")}</dt>
-						<dd className="m-0 type-small">
+						<dd className="m-0 flex items-center gap-3 type-small">
+							{current.photo_data?.startsWith("data:image/jpeg;base64,") && (
+								<img
+									src={current.photo_data}
+									alt={t("Botning hozirgi rasmi", "Текущее фото бота")}
+									className="size-14 rounded-full object-cover"
+								/>
+							)}
 							{current.has_photo
 								? t("Hozir: rasm bor", "Сейчас: фото есть")
 								: t("Hozir: rasm yo‘q", "Сейчас: фото нет")}
@@ -424,7 +436,7 @@ function Review({
 							"Взять фото из данных магазина",
 						),
 					)}
-				{risky &&
+				{(risky || requireConsent) &&
 					option(
 						"confirm",
 						(foreign
@@ -446,7 +458,7 @@ function Review({
 			</div>
 			<div className="flex flex-wrap gap-2">
 				<Button
-					disabled={busy || (risky && !choice.confirm)}
+					disabled={busy || ((risky || requireConsent) && !choice.confirm)}
 					onClick={onConfirm}
 				>
 					{busy ? t("Ulanmoqda…", "Подключение…") : submit}
