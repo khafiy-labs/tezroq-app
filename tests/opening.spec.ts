@@ -459,3 +459,30 @@ test("mobile first product uses numeric inputs and permits image selection", asy
 	await stock.fill("5");
 	expect(await overflow(page)).toBe(0);
 });
+
+test("recommended answers fill omissions and do not overwrite a manual choice", async ({
+	page,
+}) => {
+	const s = draft("store");
+	await serve(page, s);
+	await page.goto(origin);
+	await pick(page, /Buyurtma tushgach/);
+	await button(page, "Tavsiyalarni qo‘llash").click();
+	await expect(
+		page.getByRole("radio", { name: /Buyurtma tushgach/ }),
+	).toBeChecked();
+	await expect(
+		page.getByRole("radio", { name: /O‘zi rasmiylashtiradi/ }),
+	).toBeChecked();
+	await expect(
+		page.getByRole("radio", { name: /Variantlarni qo‘shish/ }),
+	).toBeChecked();
+	await expect
+		.poll(() => s.typed.store.values)
+		.toMatchObject({
+			preparation: "made",
+			purchase: "self",
+			variants: true,
+			date: false,
+		});
+});

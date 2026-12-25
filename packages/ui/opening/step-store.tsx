@@ -20,6 +20,7 @@ import {
 	preparations,
 	purchases,
 	questionOf,
+	recommended,
 	summaries,
 	usual,
 } from "./answers";
@@ -378,6 +379,7 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 			name={`setup-${key}`}
 			choices={featureChoices[key]}
 			value={answers[key]}
+			usual={advice[key]}
 			columns
 			ru={ru}
 			onChange={(value) => set({ [key]: value })}
@@ -518,6 +520,22 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 						)}
 					</Card>
 					<Card title={ru ? "Как вы продаёте" : "Qanday sotasiz"}>
+						{industry && Object.keys(recommended(answers)).length > 0 && (
+							<div className="grid gap-2 rounded-sm border border-divider bg-panel-sunken p-3">
+								<p className="m-0 type-small text-muted">
+									{ru
+										? "Предлагаем настройки для вашего бизнеса. Ваши выбранные ответы сохранятся."
+										: "Biznesingizga mos sozlamalar tavsiya qilamiz. Tanlagan javoblaringiz o‘zgarmaydi."}
+								</p>
+								<Button
+									variant="secondary"
+									className="justify-self-start"
+									onClick={() => set(recommended(answers))}
+								>
+									{ru ? "Применить рекомендации" : "Tavsiyalarni qo‘llash"}
+								</Button>
+							</div>
+						)}
 						<Choices
 							legend={
 								ru

@@ -80,6 +80,7 @@ import {
 import { ProductBadge, type ProductStatus } from "./products";
 import { useSalesPolicy } from "./sales-policy";
 import { ApiError, request, type Store, useOnline } from "./session";
+import { suggestedAttributes } from "./opening/answers";
 import { StepProduct, StepSaved, useSetup } from "./opening/state";
 import { useProductLink } from "./settings";
 import { LockedNotice, Notice, OfflineBanner } from "./states";
@@ -614,14 +615,24 @@ export function NewProduct({ store, ru }: { store: Store; ru: boolean }) {
 	const asked = store.setup === "done";
 	const setup = useSetup(store.store_id, asked);
 	useLoading(asked && setup.isPending);
-	const [key] = useState(() => crypto.randomUUID());
+	const [keys] = useState(() => [crypto.randomUUID(), crypto.randomUUID()]);
 	if (asked && setup.isPending) return null;
 	const on = !!setup.data?.answers.variants;
+	const industry = setup.data?.answers.industry;
+	const names = industry && suggestedAttributes[industry];
 	const blank = {
 		...empty,
 		variants: {
 			on,
-			attributes: on ? [{ key, name: attributeNames(ru)[0], values: [] }] : [],
+			attributes: on
+				? names
+					? names.map((name, at) => ({
+							key: keys[at],
+							name: name[ru ? 1 : 0],
+							values: [],
+						}))
+					: [{ key: keys[0], name: attributeNames(ru)[0], values: [] }]
+				: [],
 			edits: {},
 		},
 	};

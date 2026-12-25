@@ -14,18 +14,82 @@ export const industries: [Industry, ...Text][] = [
 	["furniture", "Mebel", "Мебель"],
 	["other", "Boshqa", "Другое"],
 ];
-/** Recommendations. They never select an answer. */
+/** Recommendations do not overwrite deliberately answered questions. */
 export const usual: Record<
 	Industry,
-	Pick<Answers, "preparation" | "purchase"> & { feature?: Feature }
+	Pick<Answers, "preparation" | "purchase" | "variants" | "date"> & {
+		feature?: Feature;
+	}
 > = {
-	clothing: { preparation: "ready", feature: "variants" },
-	confectionery: { preparation: "made", feature: "date" },
-	cosmetics: { preparation: "ready", feature: "variants" },
-	flowers: { preparation: "both", feature: "date" },
-	furniture: { preparation: "made", purchase: "quote" },
-	other: {},
+	clothing: {
+		preparation: "ready",
+		purchase: "self",
+		variants: true,
+		date: false,
+		feature: "variants",
+	},
+	confectionery: {
+		preparation: "made",
+		purchase: "quote",
+		variants: true,
+		date: true,
+		feature: "date",
+	},
+	cosmetics: {
+		preparation: "ready",
+		purchase: "self",
+		variants: true,
+		date: false,
+		feature: "variants",
+	},
+	flowers: {
+		preparation: "both",
+		purchase: "both",
+		variants: true,
+		date: true,
+		feature: "date",
+	},
+	furniture: {
+		preparation: "made",
+		purchase: "quote",
+		variants: false,
+		date: true,
+		feature: "date",
+	},
+	other: {
+		preparation: "ready",
+		purchase: "self",
+		variants: false,
+		date: false,
+	},
 };
+export const suggestedAttributes: Partial<Record<Industry, Text[]>> = {
+	clothing: [
+		["Rang", "Цвет"],
+		["O‘lcham", "Размер"],
+	],
+	confectionery: [
+		["Vazn", "Вес"],
+		["Ta’m", "Вкус"],
+	],
+	cosmetics: [
+		["Rang", "Цвет"],
+		["Hajm", "Объём"],
+	],
+	flowers: [
+		["Rang", "Цвет"],
+		["Hajm", "Объём"],
+	],
+};
+export function recommended(answers: Answers): Answers {
+	if (!answers.industry) return {};
+	const { feature: _, ...defaults } = usual[answers.industry];
+	return Object.fromEntries(
+		Object.entries(defaults).filter(
+			([key]) => answers[key as keyof Answers] === undefined,
+		),
+	) as Answers;
+}
 
 export type Choice<T> = { value: T; label: Text; hint?: Text };
 export const preparations: Choice<NonNullable<Answers["preparation"]>>[] = [
