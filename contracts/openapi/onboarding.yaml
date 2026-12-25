@@ -69,12 +69,17 @@ paths:
         - in: query
           name: slug
           schema: {type: string, maxLength: 63}
+        - in: query
+          name: name
+          description: Unsaved store name used for a read-only address suggestion
+          schema: {type: string, maxLength: 120}
       responses:
         '200': {$ref: '#/components/responses/State'}
         '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
         '429': {$ref: '#/components/responses/Error'}
     post:
       operationId: updateStoreOnboarding

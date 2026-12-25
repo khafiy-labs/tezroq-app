@@ -419,3 +419,25 @@ for (const [width, ru, dark] of [
 		await state(page, "conflict");
 		await take("conflict");
 	});
+
+test("unsaved shop name suggests a new address, but manual choice stays", async ({
+	page,
+}) => {
+	const s = draft("store", { domain: true });
+	await serve(page, s);
+	await page.goto(origin);
+	await button(page, "O‘zgartirish").click();
+	await page.getByLabel("Do‘kon nomi").fill("Новый магазин");
+	const address = page.getByRole("textbox", { name: "Do‘kon manzili" });
+	await expect(address).toHaveValue("novyy-magazin");
+	expect(s.name).toBe("Atlas");
+	await address.fill("admin");
+	await expect(page.getByText("Bu nomdan foydalanib bo‘lmaydi.")).toBeVisible();
+	await button(page, "novyy-magazin-2").click();
+	await expect(address).toHaveValue("novyy-magazin-2");
+	await page.getByLabel("Do‘kon nomi").fill("Other shop");
+	await expect(address).toHaveValue("novyy-magazin-2");
+	await expect.poll(() => s.typed.store.values.address).toBe("novyy-magazin-2");
+	await page.reload();
+	await expect(address).toHaveValue("novyy-magazin-2");
+});

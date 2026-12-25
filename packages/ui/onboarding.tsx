@@ -71,6 +71,7 @@ export function Address({
 	state,
 	ru,
 	typed,
+	name,
 	onType,
 }: {
 	store: Store;
@@ -78,12 +79,51 @@ export function Address({
 	ru: boolean;
 	/** The address that the owner typed in an earlier visit. */
 	typed?: string;
+	/** Unsaved name of the store during the first step. */
+	name?: string;
 	/** Gets each change, and undefined after the save. */
 	onType?: (slug: string | undefined) => void;
 }) {
 	const client = useQueryClient();
 	const [slug, setSlug] = useState(typed ?? state.suggested);
 	const [checked, setChecked] = useState(slug);
+	const [manual, setManual] = useState(typed !== undefined);
+	const [checkedName, setCheckedName] = useState(name?.trim() ?? "");
+	const hint = name?.trim() ?? "";
+	useEffect(() => {
+		const timer = setTimeout(() => setCheckedName(hint), 300);
+		return () => clearTimeout(timer);
+	}, [hint]);
+	const hintParams =
+		checkedName && checkedName !== store.name
+			? `name=${encodeURIComponent(checkedName)}`
+			: "";
+	const suggested = useQuery({
+		queryKey: [...key(store), "name", checkedName],
+		queryFn: ({ signal }) =>
+			request<State>(`${path(store)}?${hintParams}`, { signal }),
+		enabled:
+			state.enabled &&
+			!state.address_set &&
+			!manual &&
+			!!hintParams &&
+			checkedName === hint,
+		retry: false,
+	});
+	useEffect(() => {
+		if (manual || state.address_set || checkedName !== hint) return;
+		if (suggested.data?.suggested) setSlug(suggested.data.suggested);
+		else if (!hintParams) setSlug(state.suggested);
+	}, [
+		manual,
+		state.address_set,
+		state.suggested,
+		suggested.data,
+		checkedName,
+		hint,
+		hintParams,
+	]);
+
 	const [copied, setCopied] = useState(false);
 	const sales = useSalesState(store, state.address_set);
 	const ready =
@@ -96,11 +136,14 @@ export function Address({
 		return () => clearTimeout(timer);
 	}, [slug]);
 	const check = useQuery({
-		queryKey: [...key(store), "check", checked],
+		queryKey: [...key(store), "check", checked, hintParams],
 		queryFn: ({ signal }) =>
-			request<State>(`${path(store)}?slug=${encodeURIComponent(checked)}`, {
-				signal,
-			}),
+			request<State>(
+				`${path(store)}?slug=${encodeURIComponent(checked)}${hintParams ? "&" + hintParams : ""}`,
+				{
+					signal,
+				},
+			),
 		enabled: !!slug && !state.address_set && slug === checked,
 		retry: false,
 	});
@@ -126,6 +169,7 @@ export function Address({
 		},
 	});
 	const update = (v: string) => {
+		setManual(true);
 		setSlug(v.toLowerCase());
 		setCopied(false);
 		save.reset();
@@ -133,7 +177,10 @@ export function Address({
 	};
 	const value = state.address_set ? state.slug : slug;
 	const url = `https://${value}.${state.domain}`;
-	const pending = slug !== checked || check.isFetching;
+	const pending =
+		slug !== checked ||
+		check.isFetching ||
+		(!manual && (checkedName !== hint || suggested.isFetching));
 	const available = check.data?.available === true && !pending;
 	const error = save.error
 		? addressProblem(save.error, ru)

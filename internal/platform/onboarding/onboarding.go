@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -196,6 +197,14 @@ func (h handler) serve(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		if !write {
+			// The unsaved name is only a preview. It cannot claim an address or change the store.
+			if raw := r.URL.Query().Get("name"); raw != "" && h.base != "" && !state.AddressSet {
+				name := strings.TrimSpace(raw)
+				if name == "" || utf8.RuneCountInString(raw) > 120 || strings.ContainsFunc(raw, unicode.IsControl) {
+					return nil, problem(422, "INVALID_SETTING")
+				}
+				state.Suggested = Suggest(name)
+			}
 			if h.base != "" && r.URL.Query().Has("slug") {
 				err = h.check(ctx, q, &state, r.URL.Query().Get("slug"))
 			}

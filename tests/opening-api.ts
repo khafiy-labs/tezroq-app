@@ -352,17 +352,24 @@ export async function serve(page: Page, s: Server) {
 				s.addressSet = true;
 			}
 			const slug = url.searchParams.get("slug");
-			const free = slug === "atlas-market" || slug === "atlas-market-2";
+			const hint = url.searchParams.get("name");
+			const suggestion =
+				hint === "Новый магазин" ? "novyy-magazin" : "atlas-market";
+			const free =
+				slug === suggestion ||
+				slug === suggestion + "-2" ||
+				slug === "atlas-market" ||
+				slug === "atlas-market-2";
 			return answer({
 				enabled: s.domain,
 				required: s.domain,
 				domain: s.domain ? "example.org" : "",
 				slug: s.slug,
-				suggested: "atlas-market",
+				suggested: suggestion,
 				address_set: s.addressSet,
 				complete: s.launched,
 				skipped: false,
-				alternatives: slug && !free ? ["atlas-market-2"] : [],
+				alternatives: slug && !free ? [suggestion + "-2"] : [],
 				...(slug !== null && {
 					available: free,
 					availability: free

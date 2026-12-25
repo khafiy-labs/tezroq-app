@@ -593,6 +593,7 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 								state={address.data}
 								ru={ru}
 								typed={slug}
+								name={name}
 								onType={(address) => keep({ address })}
 							/>
 						</Card>

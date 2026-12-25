@@ -115,7 +115,7 @@ type Section = {
 	sending?: Promise<void>;
 };
 
-const pause = 800;
+const pause = 180;
 /** One text for equal values. The order of the fields has no meaning. */
 const textOf = (values: object) =>
 	JSON.stringify(values, (_, value) =>
