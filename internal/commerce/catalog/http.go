@@ -5,14 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/plan"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 	"io"
@@ -36,6 +39,12 @@ func failure(r *http.Request, out any, err error) error {
 	if err == nil {
 		return nil
 	}
+	var full *plan.Refusal
+	if errors.As(err, &full) {
+		p := full.Problem()
+		p.Request = middleware.GetReqID(r.Context())
+		return p
+	}
 	var db *pgconn.PgError
 	errors.As(err, &db)
 	var taken *SKUTakenError
@@ -47,8 +56,10 @@ func failure(r *http.Request, out any, err error) error {
 		status, code = 422, "PRODUCT_LIMIT"
 	case errors.Is(err, pgx.ErrNoRows), errors.Is(err, store.ErrNotMember):
 		status, code = 404, "NOT_FOUND"
-	case err == forbidden:
+	case err == forbidden, errors.Is(err, plan.ErrDenied):
 		status, code = 403, "FORBIDDEN"
+	case errors.Is(err, plan.ErrSuspended):
+		status, code = 403, "STORE_SUSPENDED"
 	case errors.Is(err, ErrPrice):
 		status, code = 409, "PRICE_REQUIRED"
 	case errors.As(err, &taken):
@@ -101,7 +112,7 @@ func sellerRequest(w http.ResponseWriter, r *http.Request, tx pgx.Tx, user strin
 	if read && !m.Allows(access.CatalogRead) || !read && !m.Allows(access.CatalogWrite) {
 		return nil, forbidden
 	}
-	a := Writer{tx, s.OrganizationID, s.StoreID, user}
+	a := Writer{tx, s.OrganizationID, s.StoreID, user, m}
 	if method == "GET" {
 		return a.read(r, kind, false, m.Allows(access.ProductCostRead), m.Permissions[access.InventoryRead] == access.ScopeStore)
 	}
@@ -181,7 +192,7 @@ func Register(router chi.Router, h store.Handler) {
 				h.SellerStatus(w, r, method != "GET", status, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
 					out, err := sellerRequest(w, r, tx, user, s, kind)
 					if err == nil && method == "GET" {
-						a := Writer{tx, s.OrganizationID, s.StoreID, user}
+						a := Writer{tx: tx, org: s.OrganizationID, shop: s.StoreID, actor: user}
 						if page, ok := out.(Page); ok {
 							a.signImages(r.Context(), h.Media, page)
 						} else if kind == "categories" {
@@ -382,6 +393,9 @@ func (a Writer) create(ctx context.Context, kind string, b input) (any, error) {
 	case "attributes":
 		err = a.tx.QueryRow(ctx, "INSERT INTO tezroq.attributes(organization_id,store_id,name) VALUES($1,$2,$3) RETURNING id", a.org, a.shop, b.Name).Scan(&id)
 	case "variants":
+		if err = a.permit(ctx, plan.AddSKU, 1, ""); err != nil {
+			return nil, err
+		}
 		if err = a.add(ctx, b.ProductID, Variant{SKU: b.SKU, Barcode: b.Product.Barcode, Options: b.Options}); err == nil {
 			err = a.tx.QueryRow(ctx, "UPDATE tezroq.variants SET price_minor=$2,extras=coalesce($3,'{}'::jsonb) WHERE sku=$1 RETURNING id", b.SKU, b.Price, b.Extras).Scan(&id)
 			if err == nil {
@@ -389,6 +403,9 @@ func (a Writer) create(ctx context.Context, kind string, b input) (any, error) {
 			}
 		}
 	case "images":
+		if err = a.permit(ctx, plan.AddImage, 1, b.ProductID); err != nil {
+			return nil, err
+		}
 		err = a.tx.QueryRow(ctx, `INSERT INTO tezroq.product_media(organization_id,store_id,product_id,media_id)
  SELECT organization_id,store_id,$1,id FROM tezroq.media WHERE id=$2 AND expires_at IS NULL AND mime LIKE 'image/%' RETURNING id`, b.ProductID, b.Media).Scan(&id)
 	}
@@ -473,6 +490,17 @@ func (a Writer) edit(ctx context.Context, kind, id, match, method string, b inpu
 			return nil, pgx.ErrNoRows
 		}
 	case "variants":
+		if b.Active != nil && *b.Active {
+			active, err := dbsql.New(a.tx).IsVariantActive(ctx, dbsql.IsVariantActiveParams{OrganizationID: a.org, StoreID: a.shop, ID: id})
+			if err != nil {
+				return nil, err
+			}
+			if !active {
+				if err := a.permit(ctx, plan.AddSKU, 1, ""); err != nil {
+					return nil, err
+				}
+			}
+		}
 		_, err = a.tx.Exec(ctx, "UPDATE tezroq.variants SET sku=coalesce(nullif($2,''),sku),barcode=CASE WHEN $3::text IS NULL THEN barcode ELSE nullif($3,'') END,price_minor=coalesce($4,price_minor),extras=coalesce($5,extras),active=coalesce($6,active) WHERE id=$1", id, b.SKU, b.Barcode, b.Price, b.Extras, b.Active)
 		if err = skuTaken(err, b.SKU); err == nil && (b.Price != nil || b.Active != nil) {
 			err = a.priced(ctx, nil, &id)

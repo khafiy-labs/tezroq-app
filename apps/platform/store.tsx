@@ -12,11 +12,13 @@ import {
 	dateTime,
 	failure,
 	money,
-	send,
 	type StoreDetail,
+	send,
 	useText,
 } from "./data";
 import { Card, Failed, State, Tile, Tiles, Waiting } from "./parts";
+import { meQuery } from "./plan-data";
+import { StorePlanCard } from "./store-plan";
 
 function useChange(id: string) {
 	const client = useQueryClient();
@@ -51,6 +53,7 @@ export function StorePage({ id }: { id: string }) {
 		mutationFn: () => send<{ admin_path: string }>(`stores/${id}/access`),
 		onSuccess: (data) => location.assign(data.admin_path),
 	});
+	const me = useQuery(meQuery);
 	const s = query.data;
 	const back = (
 		<Link to="/stores" className="type-small font-semibold text-link">
@@ -130,6 +133,7 @@ export function StorePage({ id }: { id: string }) {
 					currency={s.currency}
 				/>
 			</Card>
+			{me.data?.manages_plans && <StorePlanCard id={id} />}
 			<div className="grid items-start gap-4 lg:grid-cols-2">
 				<Card title={t("Ma’lumot", "Сведения")}>
 					<dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">

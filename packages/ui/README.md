@@ -11,6 +11,7 @@ Shared React components for the admin and the storefront. Styling comes only fro
 | `@tezroq/ui/order` | `PriceBreakdown`, `PaymentSummary`, `KpiCard` |
 | `@tezroq/ui/leave` | `useLeaveQuestion` (a form asks before it closes), `mayLeave` (call it before a change of the store or a sign-out) |
 | `@tezroq/ui/states` | `Skeleton`, `EmptyState` (takes an `icon`), `ErrorState`, `OfflineBanner`, `LockedNotice`, `Notice` (result at the top of a form, with one action) |
+| `@tezroq/ui/plan-limit` | `limitText` (text of a refusal by the plan), `PlanLink` (opens the plan page in a new tab), `planAmount` |
 | `@tezroq/ui/storefront` | Mini App: `ProductCard`, `VariantPicker`, `ReservationTimer`, `QuoteCard`, `useDocumentScheme` |
 | `@tezroq/ui/store-theme` | `storeTheme`, `applyStoreTheme`, `storePreviewStyle` |
 | `@tezroq/ui/telegram` | Mini App layer: `startTelegram` (ready, expand, theme, safe area → `--tg-safe-*`), `useBackButton`, `useMainButton`, `useSettingsButton`, `useClosingConfirmation`, `haptic`, `isTelegram`. No-ops outside Telegram. |

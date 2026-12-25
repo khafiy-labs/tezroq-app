@@ -19,6 +19,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/platform/onboarding"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/operator"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/organization"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/plan/request"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 	"github.com/khafiy-labs/tezroq-app/internal/startup"
 	"log"
@@ -189,6 +190,7 @@ func routes(r chi.Router, svc *login.Service, stores store.Handler, bots *bot.Se
 	r.Post("/api/v1/webhooks/telegram/{bot_ref}", webhook.Telegram(stores.DB, api.bot, api.secret, bots, chats))
 	r.Post("/api/v1/organizations", organization.Create(stores.DB, stores.Origin))
 	stores.Register(r)
+	request.Register(r, stores)
 	bot.Register(r, stores, bots)
 	catalog.Register(r, stores)
 	cart.Register(r, stores, chats.OrderStatus)

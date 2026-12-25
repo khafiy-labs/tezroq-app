@@ -55,6 +55,12 @@ const headings: Record<string, [string, string, string, string]> = {
 		"Do‘kon botining nomi, rasmi va matnlarini shu yerda o‘zgartirasiz.",
 		"Здесь меняются имя, фото и тексты бота магазина.",
 	],
+	plan: [
+		"Tarif",
+		"Тариф",
+		"Hozirgi tarif, ishlatilgan limitlar va boshqa tarifga ariza shu yerda.",
+		"Текущий тариф, использованные лимиты и заявка на другой тариф.",
+	],
 };
 
 /** The heading and the tabs of the settings pages. */

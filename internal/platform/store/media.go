@@ -18,6 +18,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/plan"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
@@ -215,13 +216,15 @@ func (h Handler) complete(w http.ResponseWriter, r *http.Request, id string) {
 	var lease time.Time
 	var cfg image.Config
 	var typ string
+	var size int64
 	finish := false
 	stage := func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
 		ctx := r.Context()
 		if s.StoreID != chi.URLParam(r, "store_id") {
 			return nil, errNotFound
 		}
-		if _, err := active(ctx, tx, user, s, access.MediaWrite); err != nil {
+		m, err := active(ctx, tx, user, s, access.MediaWrite)
+		if err != nil {
 			return nil, err
 		}
 		if h.Media == nil {
@@ -248,6 +251,19 @@ func (h Handler) complete(w http.ResponseWriter, r *http.Request, id string) {
 				return nil, errNotFound
 			}
 			return nil, nil
+		}
+		if size > 0 {
+			if owner != user || key != k {
+				return nil, errForbidden
+			}
+			if err := plan.Authorize(ctx, tx, s.OrganizationID, s.StoreID, plan.Check{Action: plan.StoreCatalog, Member: &m, Units: size}); err != nil {
+				return nil, err
+			}
+			reserved, err := q.ReserveUploadBytes(ctx, dbsql.ReserveUploadBytesParams{Bytes: size, ID: id, Lease: lease})
+			if err == nil && reserved != 1 {
+				err = errNotFound
+			}
+			return nil, err
 		}
 		owner, key = user, k
 		state, err := q.LockUpload(ctx, id)
@@ -299,6 +315,11 @@ func (h Handler) complete(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	typ, _, _ = mime.ParseMediaType(r.Header.Get("Content-Type"))
+	size = int64(len(data))
+	if _, err = h.sellerTx(r, true, false, stage); err != nil {
+		fail(w, err)
+		return
+	}
 	ctx, cancel := context.WithDeadline(r.Context(), uploadDeadline(lease.Add(-time.Second)))
 	defer cancel()
 	// The preview key always ends in .png. The stored content type gives the real format.

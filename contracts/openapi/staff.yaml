@@ -32,6 +32,17 @@ components:
           properties:
             code: {type: string}
             field: {type: string}
+        plan: {$ref: '#/components/schemas/PlanRefusal'}
+    PlanRefusal:
+      type: object
+      description: Only with FEATURE_NOT_ENTITLED and LIMIT_REACHED, and only for a seller
+      required: [metric, used, limit, reset_at, allowed_action]
+      properties:
+        metric: {type: string, examples: [staff]}
+        used: {type: integer}
+        limit: {type: integer, description: 0 means that the plan does not include the feature}
+        reset_at: {type: [string, 'null'], format: date-time, description: Start of the next month in Asia/Tashkent for a monthly limit}
+        allowed_action: {type: string, examples: [remove_staff, request_plan]}
     Role: {type: string, enum: [owner, admin, seller, warehouse, finance, courier]}
     Member:
       type: object
@@ -101,8 +112,8 @@ paths:
           content: {application/json: {schema: {$ref: '#/components/schemas/Invitation'}}}
         '400': {description: INVALID_JSON, $ref: '#/components/responses/Error'}
         '401': {$ref: '#/components/responses/Error'}
-        '403': {description: INVALID_ORIGIN or FORBIDDEN (requires staff.manage and current plan and configuration for staff.invite), $ref: '#/components/responses/Error'}
-        '409': {description: 'ALREADY_MEMBER, INVITATION_PENDING (field email) or STORE_NOT_SELECTED', $ref: '#/components/responses/Error'}
+        '403': {description: 'INVALID_ORIGIN, FORBIDDEN (requires staff.manage and current plan and configuration for staff.invite) or FEATURE_NOT_ENTITLED (the plan has no employees)', $ref: '#/components/responses/Error'}
+        '409': {description: 'ALREADY_MEMBER, INVITATION_PENDING (field email), LIMIT_REACHED (members and open invitations fill the plan) or STORE_NOT_SELECTED', $ref: '#/components/responses/Error'}
         '422': {description: 'INVALID_STAFF with field email, role or branch_ids', $ref: '#/components/responses/Error'}
         '429': {description: INVITATION_LIMIT (50 invitations per store in 24 hours), $ref: '#/components/responses/Error'}
   /staff/invitations/{invitation_id}:
@@ -140,7 +151,7 @@ paths:
           content: {application/json: {schema: {$ref: '#/components/schemas/Member'}}}
         '403': {description: INVALID_ORIGIN or FORBIDDEN, $ref: '#/components/responses/Error'}
         '404': {description: MEMBER_NOT_FOUND, $ref: '#/components/responses/Error'}
-        '409': {description: 'LAST_OWNER, STORE_LIMIT (the member already owns another store) or STORE_NOT_SELECTED', $ref: '#/components/responses/Error'}
+        '409': {description: 'LAST_OWNER, STORE_LIMIT (the member already owns another store), LIMIT_REACHED (an unblocked member needs a place in the plan) or STORE_NOT_SELECTED', $ref: '#/components/responses/Error'}
         '422': {description: 'INVALID_STAFF with field role, branch_ids or blocked', $ref: '#/components/responses/Error'}
     delete:
       operationId: removeMember
@@ -170,4 +181,4 @@ paths:
         '200': {description: '{store: Settings, role}'}
         '401': {$ref: '#/components/responses/Error'}
         '404': {description: 'INVITATION_NOT_FOUND: unknown, used, revoked, expired or for another email', $ref: '#/components/responses/Error'}
-        '409': {description: 'ALREADY_MEMBER or STORE_LIMIT (an owner invitation for an account that already owns another store. The invitation stays open)', $ref: '#/components/responses/Error'}
+        '409': {description: 'ALREADY_MEMBER, STAFF_LIMIT (the store has no place for a member. The invitation stays open) or STORE_LIMIT (an owner invitation for an account that already owns another store. The invitation stays open)', $ref: '#/components/responses/Error'}

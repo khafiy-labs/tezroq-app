@@ -2,6 +2,7 @@ package tests
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,7 +13,7 @@ import (
 func TestPlanThreatModel(t *testing.T) {
 	const model = "../docs/plans-threat-model.md"
 	links := regexp.MustCompile(`\]\(([^)]+)\)`)
-	for _, file := range []string{model, "../docs/adr/ADR-002.md"} {
+	for _, file := range []string{model, "../docs/plans-evidence.md", "../docs/adr/ADR-002.md"} {
 		data, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -53,5 +54,64 @@ func TestPlanThreatModel(t *testing.T) {
 	}
 	if threats == 0 {
 		t.Error("no threats found")
+	}
+	checkEvidence(t, threats)
+}
+
+// checkEvidence makes sure that each threat and each acceptance scenario names
+// tests that exist.
+func checkEvidence(t *testing.T, threats int) {
+	names := map[string]bool{}
+	declared := regexp.MustCompile(`(?m)^func (Test\w+|check\w+)\(t \*testing\.T`)
+	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (d.Name() == "node_modules" || strings.HasPrefix(d.Name(), ".") && d.Name() != "..") {
+			return filepath.SkipDir
+		}
+		if strings.HasSuffix(path, ".spec.ts") {
+			names[d.Name()] = true
+		}
+		if !strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		for _, m := range declared.FindAllStringSubmatch(string(data), -1) {
+			names[m[1]] = true
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile("../docs/plans-evidence.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := regexp.MustCompile(`^\| ([PA])(\d{2}) \|`)
+	quoted := regexp.MustCompile("`(Test\\w+|check\\w+|[\\w-]+\\.spec\\.ts)`")
+	next := map[string]int{"P": 1, "A": 1}
+	for line := range strings.Lines(string(data)) {
+		m := row.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		if want := fmt.Sprintf("%02d", next[m[1]]); m[2] != want {
+			t.Errorf("row %s%s, want %s%s", m[1], m[2], m[1], want)
+		}
+		next[m[1]]++
+		tests := quoted.FindAllStringSubmatch(line, -1)
+		if len(tests) == 0 {
+			t.Errorf("%s%s names no test", m[1], m[2])
+		}
+		for _, name := range tests {
+			if !names[name[1]] {
+				t.Errorf("%s%s names a missing test %s", m[1], m[2], name[1])
+			}
+		}
+	}
+	if next["P"]-1 != threats || next["A"]-1 < 20 {
+		t.Errorf("evidence for %d threats of %d and %d scenarios", next["P"]-1, threats, next["A"]-1)
 	}
 }

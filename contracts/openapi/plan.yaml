@@ -1,0 +1,213 @@
+openapi: 3.1.0
+info:
+  title: Tezroq store plan
+  version: 1.0.0
+  description: |
+    The plan of the active store and the request of its owner for another plan.
+    A request asks the platform for contact. It changes no plan, collects no
+    payment and proves no payment. Each member can read the plan and its usage.
+    Only an owner with plan.manage can read the offers and use a request. A
+    platform admin with support access cannot use a request.
+servers: [{url: /api/v1}]
+components:
+  securitySchemes:
+    seller: {type: apiKey, in: cookie, name: __Host-session}
+  parameters:
+    Origin:
+      name: Origin
+      in: header
+      required: true
+      description: Must equal LOGIN_ORIGIN (CSRF check for writes)
+      schema: {type: string, format: uri}
+    Store: {name: store_id, in: path, required: true, schema: {type: string, format: uuid}}
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code]
+          properties:
+            code: {type: string}
+            field: {type: string}
+    Code: {type: string, examples: [free, start, pro]}
+    ContactKind: {type: string, enum: [telegram, phone, email]}
+    Current:
+      type: object
+      required: [code, version, name_uz, name_ru, price_minor, currency, starts_at, ends_at, access_until, expired]
+      properties:
+        code: {$ref: '#/components/schemas/Code'}
+        version: {type: integer}
+        name_uz: {type: string}
+        name_ru: {type: string}
+        price_minor: {type: integer, description: Information for one month. The platform collects no payment}
+        currency: {type: string, enum: [UZS]}
+        starts_at: {type: [string, 'null'], format: date-time}
+        ends_at: {type: [string, 'null'], format: date-time, description: Null for a plan without an end}
+        access_until: {type: [string, 'null'], format: date-time, description: The end of the grace period after ends_at}
+        expired: {type: boolean, description: True during the grace period}
+    Usage:
+      type: object
+      required: [metric, used, limit, each, enforced, reset_at, level]
+      properties:
+        metric: {type: string, examples: [products, orders, staff]}
+        used: {type: [integer, 'null'], description: Null for an unknown value and for a limit of one record}
+        limit: {type: [integer, 'null'], description: 0 means that the plan does not include the feature}
+        each: {type: boolean, description: True for a limit of one product or one import}
+        enforced: {type: boolean, description: False while the limit only informs}
+        reset_at: {type: [string, 'null'], format: date-time, description: Start of the next month in Asia/Tashkent for a monthly limit}
+        level: {type: integer, enum: [0, 70, 90, 100], description: The highest percent of the limit that the usage reached}
+        grace:
+          type: object
+          description: Only for orders. A month has one period of 24 hours with orders above the limit
+          required: [extra, started_at, ends_at]
+          properties:
+            extra: {type: integer}
+            started_at: {type: [string, 'null'], format: date-time}
+            ends_at: {type: [string, 'null'], format: date-time}
+    Offer:
+      type: object
+      description: The last published version of a plan
+      required: [code, version, name_uz, name_ru, price_minor, currency, limits]
+      properties:
+        code: {$ref: '#/components/schemas/Code'}
+        version: {type: integer}
+        name_uz: {type: string}
+        name_ru: {type: string}
+        price_minor: {type: integer}
+        currency: {type: string, enum: [UZS]}
+        limits: {type: object, additionalProperties: {type: [integer, boolean]}}
+    Contact:
+      type: object
+      required: [kind, value, verified]
+      properties:
+        kind: {$ref: '#/components/schemas/ContactKind'}
+        value: {type: string}
+        verified: {type: boolean}
+    Request:
+      type: object
+      required: [id, plan_code, plan_version, status, contact_kind, contact, note, version, created_at, closed_at]
+      properties:
+        id: {type: string, format: uuid}
+        plan_code: {$ref: '#/components/schemas/Code'}
+        plan_version: {type: integer}
+        status: {type: string, enum: [submitted, contacting, activated, rejected, cancelled]}
+        contact_kind: {$ref: '#/components/schemas/ContactKind'}
+        contact: {type: [string, 'null'], description: Null after the end of retention}
+        note: {type: [string, 'null'], description: Plain text}
+        version: {type: integer}
+        created_at: {type: string, format: date-time}
+        closed_at: {type: [string, 'null'], format: date-time}
+  responses:
+    Error:
+      description: Error
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    Request:
+      description: The request
+      content: {application/json: {schema: {$ref: '#/components/schemas/Request'}}}
+security: [{seller: []}]
+paths:
+  /stores/{store_id}/plan:
+    parameters: [{$ref: '#/components/parameters/Store'}]
+    get:
+      operationId: getStorePlan
+      summary: Current plan and its usage
+      responses:
+        '200':
+          description: Plan. The fields plans, request and contacts are only for the owner
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plan, usage, can_request]
+                properties:
+                  plan: {$ref: '#/components/schemas/Current'}
+                  usage: {type: array, items: {$ref: '#/components/schemas/Usage'}}
+                  can_request: {type: boolean}
+                  plans: {type: array, items: {$ref: '#/components/schemas/Offer'}}
+                  request: {$ref: '#/components/schemas/Request', description: The open request}
+                  contacts: {type: array, items: {$ref: '#/components/schemas/Contact'}, description: Values to start the form with}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {description: FORBIDDEN, $ref: '#/components/responses/Error'}
+        '404': {description: STORE_NOT_FOUND (not the active store), $ref: '#/components/responses/Error'}
+        '409': {description: STORE_NOT_SELECTED, $ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/plan/requests:
+    parameters: [{$ref: '#/components/parameters/Store'}]
+    get:
+      operationId: listPlanRequests
+      summary: The last 50 requests of the store, newest first
+      responses:
+        '200':
+          description: Requests
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requests]
+                properties:
+                  requests: {type: array, items: {$ref: '#/components/schemas/Request'}}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {description: FORBIDDEN (only an owner), $ref: '#/components/responses/Error'}
+        '404': {description: STORE_NOT_FOUND, $ref: '#/components/responses/Error'}
+    post:
+      operationId: submitPlanRequest
+      summary: Ask the platform for contact about another plan
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [plan_code, plan_version, contact, consent]
+              properties:
+                plan_code: {$ref: '#/components/schemas/Code'}
+                plan_version: {type: integer, minimum: 1, description: The version that the owner sees}
+                contact:
+                  type: object
+                  additionalProperties: false
+                  required: [kind, value]
+                  properties:
+                    kind: {$ref: '#/components/schemas/ContactKind'}
+                    value: {type: string, maxLength: 254}
+                note: {type: string, maxLength: 1000}
+                consent: {type: boolean, const: true, description: Permits the platform to use the contact for this request only}
+      responses:
+        '201': {$ref: '#/components/responses/Request'}
+        '400': {description: INVALID_JSON, $ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {description: 'INVALID_ORIGIN, FORBIDDEN (only an owner) or STORE_SUSPENDED', $ref: '#/components/responses/Error'}
+        '404': {description: STORE_NOT_FOUND, $ref: '#/components/responses/Error'}
+        '409': {description: 'PLAN_REQUEST_OPEN, PLAN_CHANGED (a newer version is published), IDEMPOTENCY_KEY_REUSED or CONFLICT', $ref: '#/components/responses/Error'}
+        '422': {description: 'INVALID_PLAN_REQUEST with field plan_code, plan_version, contact, note, consent or Idempotency-Key', $ref: '#/components/responses/Error'}
+        '429': {description: PLAN_REQUEST_LIMIT (5 requests per store in 24 hours), $ref: '#/components/responses/Error'}
+  /stores/{store_id}/plan/requests/{request_id}/cancel:
+    parameters:
+      - {$ref: '#/components/parameters/Store'}
+      - {name: request_id, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: cancelPlanRequest
+      summary: Cancel an open request
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version]
+              properties:
+                version: {type: integer, minimum: 1}
+      responses:
+        '200': {$ref: '#/components/responses/Request'}
+        '400': {description: INVALID_JSON, $ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {description: 'INVALID_ORIGIN, FORBIDDEN or STORE_SUSPENDED', $ref: '#/components/responses/Error'}
+        '404': {description: STORE_NOT_FOUND or PLAN_REQUEST_NOT_FOUND, $ref: '#/components/responses/Error'}
+        '409': {description: PLAN_REQUEST_CHANGED (closed or another version), $ref: '#/components/responses/Error'}

@@ -46,6 +46,7 @@ import {
 	versionConflict,
 } from "./product-save";
 import { ProductShare } from "./product-share";
+import { limitText, PlanLink, refusalOf } from "./plan-limit";
 import { StockCard, useStock, useWarehouses } from "./product-stock";
 import {
 	type CharacteristicRow,
@@ -194,7 +195,6 @@ export const uz = {
 	limit: "Mahsulot limiti tugagan",
 	limitText:
 		"Bu mahsulot saqlanmadi. Yozganlaringiz shu sahifada turibdi. Tarifni kengaytirib, qayta saqlang.",
-	plans: "Tariflarni ko‘rish",
 	forbidden: "Bu amalga ruxsat yo‘q",
 	conflict: "Ma’lumot shu orada o‘zgargan. Qayta saqlang",
 	changed: "Mahsulot siz ochgandan keyin o‘zgargan",
@@ -336,7 +336,6 @@ export const ru: typeof uz = {
 	limit: "Лимит товаров исчерпан",
 	limitText:
 		"Этот товар не сохранён. Введённые данные остались на странице. Расширьте тариф и сохраните ещё раз.",
-	plans: "Посмотреть тарифы",
 	forbidden: "Нет права на это действие",
 	conflict: "Данные за это время изменились. Сохраните ещё раз",
 	changed: "Товар изменился после того, как вы его открыли",
@@ -505,6 +504,7 @@ function mediaOf({ product_images }: Detail) {
 export function failure(error: unknown, t: Copy) {
 	if (!(error instanceof ApiError)) return t.failed;
 	if (error.status === 0) return t.offline;
+	if (error.plan) return limitText(error.plan, t === ru);
 	if (error.code === "SKU_TAKEN") return t.skuTaken;
 	if (error.status === 404) return t.gone;
 	if (error.code === "PRICE_REQUIRED") return t.needPrice;
@@ -1060,26 +1060,25 @@ export function ProductForm({
 					</span>
 				</Notice>
 			);
+		const refusal = refusalOf(problem);
+		if (refusal)
+			return (
+				<Notice
+					ref={notice}
+					tone="warning"
+					title={limitText(refusal, russian)}
+					action={<PlanLink ru={russian} />}
+				>
+					<span>{!product && save.id && !isLive ? t.partial : t.kept}</span>
+				</Notice>
+			);
 		if (problem instanceof ApiError && problem.code === "PRODUCT_LIMIT")
 			return (
 				<Notice
 					ref={notice}
 					tone="warning"
 					title={t.limit}
-					action={
-						// A new tab keeps the form.
-						<a
-							href={`${import.meta.env.BASE_URL}plan`}
-							target="_blank"
-							rel="noreferrer"
-							className={buttonVariants({
-								variant: "secondary",
-								className: tap,
-							})}
-						>
-							{t.plans}
-						</a>
-					}
+					action={<PlanLink ru={russian} />}
 				>
 					<span>{t.limitText}</span>
 				</Notice>

@@ -114,6 +114,15 @@ async function findDraft(
 	return "";
 }
 
+/** Another employee changed the part. A taken SKU and a limit of the plan are other problems. */
+function isConflict(error: unknown) {
+	return (
+		error instanceof ApiError &&
+		error.status === 409 &&
+		error.code !== "SKU_TAKEN" &&
+		!error.plan
+	);
+}
 /** Changes one part, if it still has the version that the employee saw. */
 export async function changePart<T>(
 	method: string,
@@ -129,12 +138,7 @@ export async function changePart<T>(
 			body,
 		});
 	} catch (error) {
-		if (
-			error instanceof ApiError &&
-			error.status === 409 &&
-			error.code !== "SKU_TAKEN"
-		)
-			throw new ApiError(409, versionConflict);
+		if (isConflict(error)) throw new ApiError(409, versionConflict);
 		throw error;
 	}
 }
@@ -625,12 +629,7 @@ export class ProductSave {
 				);
 			} catch (error) {
 				// Somebody else added the same combination.
-				if (
-					error instanceof ApiError &&
-					error.status === 409 &&
-					error.code !== "SKU_TAKEN"
-				)
-					throw new ApiError(409, versionConflict);
+				if (isConflict(error)) throw new ApiError(409, versionConflict);
 				throw error;
 			}
 		}

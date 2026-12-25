@@ -15,5 +15,14 @@ export default defineConfig({
 				browserName: process.env.CI ? "webkit" : "chromium",
 			},
 		},
+		{
+			name: "safari",
+			testMatch: ["plan.spec.ts", "platform.spec.ts"],
+			grep: /plan/,
+			use: {
+				...devices["Desktop Safari"],
+				browserName: process.env.CI ? "webkit" : "chromium",
+			},
+		},
 	],
 });

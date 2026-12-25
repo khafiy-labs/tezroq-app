@@ -38,3 +38,9 @@ groups:
           severity: critical
         annotations:
           runbook: docs/incidents.md#tenant
+      - alert: TezroqPlan
+        expr: tezroq_plan_discrepancies > 0
+        labels:
+          severity: warning
+        annotations:
+          runbook: docs/incidents.md#plan

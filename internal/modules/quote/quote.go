@@ -18,6 +18,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/policy"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/plan"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
 
@@ -31,6 +32,8 @@ var (
 	// ErrOffers means that the store sends and takes no offers now.
 	ErrOffers       = errors.New("the store takes no offers")
 	ErrBuyerConsent = errors.New("the buyer must accept the version")
+	// ErrUnavailable tells a buyer that the store cannot take one more order now.
+	ErrUnavailable = errors.New("the store takes no new order")
 )
 
 // Service acts for one operator in one store.
@@ -238,6 +241,13 @@ func (s Service) Accept(ctx context.Context, tx pgx.Tx, id string, version int) 
 	duration := time.Duration(terms.Terms.EffectiveDeadlines().IndividualPayment) * time.Minute
 	if o.AdvancePercent == 0 {
 		duration = time.Duration(terms.Terms.EffectiveDeadlines().CashHold) * time.Minute
+	}
+	member, err := access.Load(ctx, tx, s.Organization, s.Store, s.Actor)
+	if err != nil {
+		return "", err
+	}
+	if err := plan.Authorize(ctx, tx, s.Organization, s.Store, plan.Check{Action: plan.PlaceOrder, Member: &member}); err != nil {
+		return "", err
 	}
 	hold, err := inventory.HoldOrder(ctx, tx, s.Actor, s.Organization, s.Store, hash[:], duration)
 	if err != nil {

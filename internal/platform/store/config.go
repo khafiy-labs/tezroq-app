@@ -16,6 +16,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/plan"
 )
 
 // Schema 1 describes configuration only. It never grants access or entitlement.
@@ -296,6 +297,11 @@ func (h Handler) config(w http.ResponseWriter, r *http.Request) {
 				v.Prepayment = nil
 			}
 		}
+		if entitled {
+			if entitled, err = plan.Includes(ctx, tx, s.OrganizationID, s.StoreID, plan.AddStaff); err != nil {
+				return nil, err
+			}
+		}
 		look, org, shop = storefront{}, s.OrganizationID, s.StoreID
 		if data.Storefront != nil {
 			look = *data.Storefront
@@ -350,5 +356,7 @@ const inviteAction = "staff.invite"
 
 // Only implemented actions have entries. Unknown actions default to false.
 func capabilities(m access.Member, entitled bool, effective layer) map[string]bool {
-	return map[string]bool{inviteAction: entitled && effective.Invite != nil && *effective.Invite && m.Allows(access.StaffManage)}
+	invite := plan.Factors{Implemented: true, Platform: true, Operational: true, Entitled: entitled,
+		Configured: effective.Invite != nil && *effective.Invite, Permitted: m.Allows(access.StaffManage)}
+	return map[string]bool{inviteAction: invite.Enabled()}
 }

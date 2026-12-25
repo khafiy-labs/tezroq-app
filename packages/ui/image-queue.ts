@@ -9,6 +9,8 @@ export type ImageProblem =
 	| "image"
 	| "offline"
 	| "quota"
+	/** The plan of the store has no room for the file. */
+	| "plan"
 	| "forbidden"
 	| "failed";
 export type QueuedImage = {
@@ -33,6 +35,7 @@ const maxTries = 5;
 function problemOf(error: unknown): ImageProblem {
 	if (!(error instanceof ApiError)) return "failed";
 	if (error.status === 0) return "offline";
+	if (error.plan) return "plan";
 	if (error.status === 422) return "image";
 	if (error.code === "SESSION_QUOTA") return "quota";
 	if (error.status === 403) return "forbidden";
@@ -40,7 +43,7 @@ function problemOf(error: unknown): ImageProblem {
 }
 /** Another attempt with the same file can succeed. */
 export function canRetry({ problem }: QueuedImage) {
-	return problem === "offline" || problem === "failed";
+	return problem === "offline" || problem === "failed" || problem === "plan";
 }
 function pause(ms: number, signal: AbortSignal) {
 	return new Promise<void>((resolve) => {
@@ -223,7 +226,8 @@ export class ImageQueue {
 				if (
 					signal.aborted ||
 					tries === maxTries ||
-					!(error instanceof ApiError)
+					!(error instanceof ApiError) ||
+					error.plan
 				)
 					throw error;
 				if (error.code === "UPLOAD_LIMIT") {

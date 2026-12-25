@@ -22,7 +22,7 @@ export const groups = [
 	],
 	["Xaridor", "Покупатель", ["messages", "customers", "addresses", "delivery"]],
 	["Hisob", "Учёт", ["transactions", "refunds", "reports"]],
-	["Biznes", "Бизнес", ["integrations", "settings", "plan"]],
+	["Biznes", "Бизнес", ["integrations", "settings"]],
 ] as const;
 /** Pages with tabs of their own under "Sozlamalar". The menus show only the first one. */
 export const settingsPages = [
@@ -33,6 +33,7 @@ export const settingsPages = [
 	"payments",
 	"design",
 	"bot",
+	"plan",
 ];
 /** Pages with tabs of their own under "Mahsulotlar". */
 export const productPages = ["products", "categories"];
@@ -55,7 +56,7 @@ export const extra = {
 	staff: ["Xodimlar", "Сотрудники"],
 	integrations: ["Integratsiyalar", "Интеграции"],
 	settings: ["Sozlamalar", "Настройки"],
-	plan: ["Tarif va limitlar", "Тариф и лимиты"],
+	plan: ["Tarif", "Тариф"],
 	create: ["Yaratish", "Создать"],
 	menu: ["Menyu", "Меню"],
 	invite: ["Taklif", "Приглашение"],
@@ -81,10 +82,9 @@ const needs: Record<string, string> = {
 	payments: "finance.settings",
 	staff: "staff.manage",
 	integrations: "store.settings_update",
-	plan: "plan.manage",
 };
 /** Screens without a working API connection stay out of the menus. Their routes still open. */
-const unfinished = new Set(["addresses", "refunds", "integrations", "plan"]);
+const unfinished = new Set(["addresses", "refunds", "integrations"]);
 /** Hides screens only. The API checks every request. Unknown permissions show all screens. */
 export function canOpen(key: string, permissions?: string[]) {
 	if (unfinished.has(key)) return false;

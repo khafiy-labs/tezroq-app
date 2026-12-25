@@ -13,6 +13,7 @@ import {
 	placeOrder,
 	testOrder,
 } from "./buyer";
+import { ChatInquiry } from "./chat";
 import {
 	delivers,
 	deliveryFee,
@@ -169,6 +170,8 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 	const [attempt, setAttempt] = useState(0);
 	const [busy, setBusy] = useState(false);
 	const [passed, setPassed] = useState(false);
+	/** A sent inquiry repeats the check. The buyer must still see its result. */
+	const [asked, setAsked] = useState(false);
 	const [method, setMethod] = useState<string>();
 	/** The first terms that this order showed, or the last that the buyer accepted. */
 	const [agreed, setAgreed] = useState<{ order: object; quote: Quote }>();
@@ -458,6 +461,13 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 				button: repeat,
 				act: again,
 			};
+		if (error.code === "ORDER_UNAVAILABLE")
+			return {
+				title: ru ? "Оставьте запрос" : "So‘rov qoldiring",
+				text: problemText(error, ru),
+				button: repeat,
+				act: again,
+			};
 		if (error.code === "QUOTE_REQUIRED")
 			return {
 				title: ru ? "Цена по договорённости" : "Narx kelishiladi",
@@ -595,6 +605,18 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 						</button>
 					)}
 				</div>
+			)}
+			{(asked || error?.code === "ORDER_UNAVAILABLE") && (
+				<ChatInquiry
+					slug={slug}
+					ru={ru}
+					lines={lines}
+					primary
+					onSent={(id) => {
+						setAsked(true);
+						basket.setInquiry(id);
+					}}
+				/>
 			)}
 			{quote?.test && !alert && (
 				<output className="grid gap-1 rounded-lg bg-warning-soft p-4 text-warning">

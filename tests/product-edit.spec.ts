@@ -487,6 +487,35 @@ test("the product limit keeps the form", async ({ page }) => {
 	await shot(page, "limit-390");
 });
 
+test("the plan limit keeps the form and is not a conflict", async ({
+	page,
+}) => {
+	const plan = {
+		metric: "skus",
+		used: 200,
+		limit: 200,
+		reset_at: null,
+		allowed_action: "deactivate_variant",
+	};
+	await edit(page, {
+		before: ({ method, path }) =>
+			method === "PATCH" && path.startsWith("products/")
+				? { status: 409, code: "LIMIT_REACHED", plan }
+				: undefined,
+	});
+	await nameField(page).fill("Yangi nom");
+	const typed = await entries(page);
+	await save(page);
+	await expect(alert(page)).toContainText(
+		"Variantlar (SKU): tarif limiti yetmaydi (200 / 200). Keraksiz variantni o‘chiring.",
+	);
+	await expect(
+		alert(page).getByRole("link", { name: "Tariflarni ko‘rish" }),
+	).toHaveAttribute("target", "_blank");
+	await expect(page.getByRole("alertdialog")).toHaveCount(0);
+	expect(await entries(page)).toEqual(typed);
+});
+
 test("without internet the form stays and the save waits", async ({
 	page,
 	context,

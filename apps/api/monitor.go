@@ -113,7 +113,7 @@ func monitored(pool *pgxpool.Pool) chi.Router {
 	})
 	metrics := promhttp.HandlerFor(reg, promhttp.HandlerOpts{})
 	gauges := map[string]prometheus.Gauge{}
-	for _, name := range []string{"pgxpool_total", "pgxpool_acquired", "river_queued", "river_discarded", "oldest_pending_seconds", "disk_used_ratio", "stock_discrepancies", "journal_discrepancies", "tenant_violations"} {
+	for _, name := range []string{"pgxpool_total", "pgxpool_acquired", "river_queued", "river_discarded", "oldest_pending_seconds", "disk_used_ratio", "stock_discrepancies", "journal_discrepancies", "tenant_violations", "plan_discrepancies", "plan_shadow_refusals", "plan_open_requests"} {
 		g := prometheus.NewGauge(prometheus.GaugeOpts{Name: "tezroq_" + name, Help: name})
 		reg.MustRegister(g)
 		gauges[name] = g
@@ -131,6 +131,14 @@ func monitored(pool *pgxpool.Pool) chi.Router {
 			w.WriteHeader(503)
 			return
 		}
+		plans, err := dbsql.New(pool).GetPlanHealth(ctx)
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		gauges["plan_discrepancies"].Set(float64(plans.Drift))
+		gauges["plan_shadow_refusals"].Set(float64(plans.Refusals))
+		gauges["plan_open_requests"].Set(float64(plans.OpenRequests))
 		// An unscoped API connection must never see a tenant balance.
 		gauges["tenant_violations"].Set(violations)
 		gauges["disk_used_ratio"].Set(1 - float64(disk.Bfree)/float64(disk.Blocks))

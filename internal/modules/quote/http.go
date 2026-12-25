@@ -34,6 +34,8 @@ func httpError(err error) error {
 		return &api.Error{Status: 409, Code: "STORE_CLOSED"}
 	case errors.Is(err, ErrOffers):
 		return &api.Error{Status: 409, Code: "OFFERS_CLOSED"}
+	case errors.Is(err, ErrUnavailable):
+		return &api.Error{Status: 409, Code: "ORDER_UNAVAILABLE"}
 	case errors.Is(err, ErrStale):
 		return &api.Error{Status: 409, Code: "QUOTE_VERSION_STALE"}
 	case errors.Is(err, ErrBuyerConsent):

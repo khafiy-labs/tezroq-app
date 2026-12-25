@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Account } from "./account";
 import { Button } from "./button";
 import { controlClass, fieldLabel, Select } from "./components";
+import { limitText, refusalOf } from "./plan-limit";
 import { ApiError, request } from "./session";
 
 export type Invitation = {
@@ -24,6 +25,10 @@ const failures: Record<string, [string, string]> = {
 	INVITATION_PENDING: [
 		"Bu emailga ochiq taklif bor. Avval uni bekor qiling",
 		"Для этого адреса уже есть приглашение. Сначала отмените его",
+	],
+	STAFF_LIMIT: [
+		"Do‘konda xodimlar uchun joy qolmagan. Do‘kon egasiga ayting",
+		"В магазине нет места для сотрудников. Сообщите владельцу",
 	],
 	INVITATION_LIMIT: [
 		"Bugungi takliflar limiti tugadi",
@@ -47,6 +52,8 @@ const failures: Record<string, [string, string]> = {
 	],
 };
 function reason(error: Error, ru: boolean) {
+	const refusal = refusalOf(error);
+	if (refusal) return limitText(refusal, ru);
 	const known = error instanceof ApiError && failures[error.code ?? ""];
 	if (known) return known[ru ? 1 : 0];
 	return ru

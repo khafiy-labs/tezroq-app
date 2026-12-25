@@ -26,6 +26,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/events/outbox"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/plan"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
 
@@ -416,6 +417,15 @@ func AcceptBuyer(ctx context.Context, tx pgx.Tx, shop store.Shop, session login.
 	}
 	if n >= 10 {
 		return "", ErrInvalid
+	}
+	err = plan.Authorize(ctx, tx, org, st, plan.Check{Action: plan.PlaceOrder})
+	var full *plan.Refusal
+	if errors.As(err, &full) {
+		// The buyer sees neither the plan nor its limit.
+		return "", ErrUnavailable
+	}
+	if err != nil {
+		return "", err
 	}
 	key := fmt.Sprintf("quote/%s/%d", id, version)
 	hash := sha256.Sum256([]byte(key))

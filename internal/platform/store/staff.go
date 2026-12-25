@@ -20,6 +20,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/organization"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/plan"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
 
@@ -60,6 +61,7 @@ var (
 	errInvitationNotFound = &api.Error{Status: 404, Code: "INVITATION_NOT_FOUND"}
 	errLastOwner          = &api.Error{Status: 409, Code: "LAST_OWNER"}
 	errAlreadyMember      = &api.Error{Status: 409, Code: "ALREADY_MEMBER"}
+	errStaffLimit         = &api.Error{Status: 409, Code: "STAFF_LIMIT"}
 	errInvitationLimit    = &api.Error{Status: 429, Code: "INVITATION_LIMIT"}
 	errInvitationPending  = &api.Error{Status: 409, Code: "INVITATION_PENDING", Field: "email"}
 )
@@ -147,7 +149,7 @@ func checkBranches(ctx context.Context, tx pgx.Tx, s *login.Seller, role string,
 }
 
 func dedupe(ids []string) []string {
-	out := slices.Clone(ids)
+	out := append([]string{}, ids...)
 	slices.Sort(out)
 	return slices.Compact(out)
 }
@@ -240,6 +242,9 @@ func (h Handler) invite(w http.ResponseWriter, r *http.Request) {
 		}
 		if recent >= dailyInvitations {
 			return nil, errInvitationLimit
+		}
+		if err := plan.Authorize(ctx, tx, s.OrganizationID, s.StoreID, plan.Check{Action: plan.AddStaff, Member: &m}); err != nil {
+			return nil, err
 		}
 		raw := make([]byte, 32)
 		rand.Read(raw)
@@ -358,6 +363,11 @@ func (h Handler) updateMember(w http.ResponseWriter, r *http.Request) {
 				return nil, err
 			}
 		}
+		if x.Blocked && input.Blocked != nil && !*input.Blocked {
+			if err := plan.Authorize(ctx, tx, s.OrganizationID, s.StoreID, plan.Check{Action: plan.AddStaff, Member: &m}); err != nil {
+				return nil, err
+			}
+		}
 		q := dbsql.New(tx)
 		err = q.UpdateMember(ctx, dbsql.UpdateMemberParams{Role: role, Blocked: input.Blocked, OrganizationID: s.OrganizationID, StoreID: s.StoreID, UserID: x.UserID})
 		if err != nil {
@@ -453,6 +463,16 @@ func (h Handler) accept(w http.ResponseWriter, r *http.Request) {
 			if err := organization.CheckLimit(ctx, tx, userID, store); err != nil {
 				return nil, err
 			}
+		}
+		// The invitation no longer counts, so a plan with fewer places can refuse it.
+		// The invited person gets no detail of the plan.
+		err = plan.Authorize(ctx, tx, org, store, plan.Check{Action: plan.AddStaff, Invited: true})
+		var full *plan.Refusal
+		if errors.As(err, &full) {
+			return nil, errStaffLimit
+		}
+		if err != nil {
+			return nil, err
 		}
 		if err := q.CreateMembership(ctx, dbsql.CreateMembershipParams{OrganizationID: org, StoreID: store, UserID: userID, Role: role}); err != nil {
 			return nil, storeError(err)

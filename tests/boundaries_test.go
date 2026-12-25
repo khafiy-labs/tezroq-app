@@ -47,6 +47,55 @@ func TestIndustryRule(t *testing.T) {
 	}
 }
 
+// Each function that creates an order asks the plan for a place first.
+func TestOrderCreatorsAskThePlan(t *testing.T) {
+	found := 0
+	err := filepath.WalkDir("../internal", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if err != nil {
+			return err
+		}
+		for _, d := range file.Decls {
+			fn, ok := d.(*ast.FuncDecl)
+			if !ok {
+				continue
+			}
+			var asked, placed token.Pos
+			ast.Inspect(fn, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				if s, ok := call.Fun.(*ast.SelectorExpr); ok {
+					pkg, _ := s.X.(*ast.Ident)
+					switch {
+					case pkg == nil:
+					case pkg.Name == "plan" && s.Sel.Name == "Authorize" && asked == 0:
+						asked = call.Pos()
+					case pkg.Name == "orders" && s.Sel.Name == "Place":
+						placed = call.Pos()
+					}
+				}
+				return true
+			})
+			if placed == 0 {
+				continue
+			}
+			found++
+			if asked == 0 || asked > placed {
+				t.Errorf("%s: %s creates an order without plan.Authorize", path, fn.Name.Name)
+			}
+		}
+		return nil
+	})
+	if err != nil || found != 3 {
+		t.Fatalf("found %d functions: %v", found, err)
+	}
+}
+
 // tableOwners lists the tables each module of §2.1 may write. Other modules
 // call the owner's Go functions. Subpackages belong to their module.
 var tableOwners = map[string]string{
@@ -58,6 +107,7 @@ var tableOwners = map[string]string{
 	"platform/onboarding": "store_onboarding",
 	"platform/bot":        "store_bots bot_test_links bot_testers bot_test_orders managed_bot_requests",
 	"platform/events":     "outbox inbox deliveries_log",
+	"platform/plan":       "plans plan_metrics plan_versions plan_entitlements plan_requests store_plan_grants plan_overrides plan_usage plan_usage_events plan_rollout",
 	"commerce/catalog":    "categories products variants attributes option_values product_media",
 	"commerce/inventory":  "stock_balances stock_movements reservations reservation_items calendar_slots",
 	"commerce/customer":   "customers customer_channels customer_orders addresses recipients consents buyers contact_requests",
@@ -127,7 +177,7 @@ func text(e ast.Expr) string {
 
 // generated lists the packages without SQL in Go. Their queries are in
 // database/queries. Add a package here after its conversion.
-var generated = []string{"platform/login", "platform/access", "platform/organization", "platform/store", "platform/onboarding", "commerce/cart", "commerce/policy", "commerce/setup"}
+var generated = []string{"platform/login", "platform/access", "platform/organization", "platform/store", "platform/onboarding", "platform/plan", "commerce/cart", "commerce/policy", "commerce/setup"}
 
 const dbsqlPath = "github.com/khafiy-labs/tezroq-app/database/dbsql"
 

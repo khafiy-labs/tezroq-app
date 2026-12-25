@@ -17,6 +17,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/events"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/operator"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/plan"
 )
 
 func main() {
@@ -102,6 +103,24 @@ func main() {
 		for {
 			if err := operator.RefreshStats(ctx, pool); err != nil && ctx.Err() == nil {
 				log.Print("platform statistics failed: ", events.Cause(err))
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	})
+	startup.Go(&tasks, stop, func() {
+		ticker := time.NewTicker(10 * time.Minute)
+		defer ticker.Stop()
+		for {
+			drift, err := plan.Reconcile(ctx, pool)
+			if drift > 0 {
+				slog.Error("plan discrepancy", "count", drift)
+			}
+			if err != nil && ctx.Err() == nil {
+				log.Print("plan reconciliation failed: ", events.Cause(err))
 			}
 			select {
 			case <-ctx.Done():

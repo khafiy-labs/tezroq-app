@@ -23,6 +23,9 @@ import { adminPath, Language, overviewQuery } from "./data";
 import { PlatformNav, sections } from "./navigation";
 import { OverviewPage } from "./overview";
 import { Failed, Waiting } from "./parts";
+import { meQuery } from "./plan-data";
+import { PlansPage } from "./plans";
+import { RequestPage, RequestsPage, requestsSearch } from "./requests";
 import { StorePage } from "./store";
 import { StoresPage, storesSearch } from "./stores";
 import "./platform.css";
@@ -60,7 +63,8 @@ function Shell() {
 	const location = useLocation();
 	const path = location.pathname.replace(/\/+$/, "") || "/";
 	const missing =
-		path !== "/" && path !== "/stores" && !/^\/stores\/[^/]+$/.test(path);
+		!["/", "/stores", "/plans", "/requests"].includes(path) &&
+		!/^\/(stores|requests)\/[^/]+$/.test(path);
 	useEffect(() => {
 		const desktop = window.matchMedia("(min-width: 1024px)");
 		function closeOnDesktop() {
@@ -72,6 +76,8 @@ function Shell() {
 	const signedOut = useSignedOut();
 	// The first request also tells whether this user is a platform admin.
 	const gate = useQuery({ ...overviewQuery("30d"), enabled: !missing });
+	const me = useQuery({ ...meQuery, enabled: !!gate.data });
+	const plans = me.data?.manages_plans === true;
 	useLayoutEffect(() => {
 		document.documentElement.lang = ru ? "ru" : "uz-Latn";
 		document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -156,7 +162,7 @@ function Shell() {
 									<SidebarIcon compact={compact} />
 								</Button>
 							</div>
-							<PlatformNav ru={ru} compact={compact} />
+							<PlatformNav ru={ru} plans={plans} compact={compact} />
 							{sidebarFooter(compact)}
 						</aside>
 					)}
@@ -272,7 +278,11 @@ function Shell() {
 									✕
 								</Button>
 							</div>
-							<PlatformNav ru={ru} onNavigate={() => setDrawer(false)} />
+							<PlatformNav
+								ru={ru}
+								plans={plans}
+								onNavigate={() => setDrawer(false)}
+							/>
 							{sidebarFooter()}
 						</div>
 					</dialog>
@@ -304,8 +314,29 @@ const store = createRoute({
 		return <StorePage key={id} id={id} />;
 	},
 });
+const plans = createRoute({
+	getParentRoute: () => root,
+	path: "/plans",
+	component: PlansPage,
+});
+const requests = createRoute({
+	getParentRoute: () => root,
+	path: "/requests",
+	validateSearch: requestsSearch,
+	component: function Requests() {
+		return <RequestsPage search={requests.useSearch()} />;
+	},
+});
+const request = createRoute({
+	getParentRoute: () => root,
+	path: "/requests/$id",
+	component: function Request() {
+		const { id } = request.useParams();
+		return <RequestPage key={id} id={id} />;
+	},
+});
 const router = createRouter({
-	routeTree: root.addChildren([home, stores, store]),
+	routeTree: root.addChildren([home, stores, store, plans, requests, request]),
 	basepath: import.meta.env.BASE_URL,
 	scrollRestoration: true,
 	defaultNotFoundComponent: () => (

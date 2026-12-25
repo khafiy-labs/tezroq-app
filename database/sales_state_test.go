@@ -644,6 +644,14 @@ func checkSalesState(t *testing.T, dsn string) {
 		return call(owner, "POST", seat+"/quote-inquiries/"+iq+"/offer", "", draft, 200)["offer"].(map[string]any)["id"].(string)
 	}
 	acceptIndividual := func(id string) string {
+		// A store without a place in its plan takes no order. The buyer sees no plan, and the offer stays open.
+		exec(`INSERT INTO tezroq.plan_rollout(metric,mode) VALUES('orders','enforce') ON CONFLICT(metric) DO UPDATE SET mode='enforce'`)
+		exec(`INSERT INTO tezroq.plan_overrides(organization_id,store_id,metric,amount,starts_at,ends_at,reason,actor_id) SELECT organization_id,store_id,'orders',0,clock_timestamp(),now()+interval '1 hour','Test',user_id FROM tezroq.memberships WHERE store_id=$1 LIMIT 1`, shop)
+		if out := call(buyer, "POST", "shop/holat/me/quotes/"+id+"/accept", "", `{"version":1}`, 409, "ORDER_UNAVAILABLE"); out["plan"] != nil {
+			t.Fatal(out)
+		}
+		exec(`DELETE FROM tezroq.plan_rollout`)
+		exec(`UPDATE tezroq.plan_overrides SET ends_at=clock_timestamp(),version=version+1,change_reason='Test' WHERE store_id=$1 AND ends_at>clock_timestamp()`, shop)
 		order := call(buyer, "POST", "shop/holat/me/quotes/"+id+"/accept", "", `{"version":1}`, 200)["order_id"].(string)
 		var valid bool
 		must(admin.QueryRow(ctx, `SELECT abs(extract(epoch FROM(r.expires_at-h.created_at))-86400)<1 FROM tezroq.orders o JOIN tezroq.reservations r ON r.id=o.reservation_id JOIN tezroq.order_history h ON h.order_id=o.id AND h.version=1 WHERE o.id=$1`, order).Scan(&valid))

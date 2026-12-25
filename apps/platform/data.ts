@@ -130,15 +130,43 @@ export function dayText(day: string) {
 	return `${day.slice(8)}.${day.slice(5, 7)}`;
 }
 
-export function send<T>(path: string, method = "POST", body?: unknown) {
+export function send<T>(
+	path: string,
+	method = "POST",
+	body?: unknown,
+	/** A repeat with the same key does the work once. */
+	key?: string,
+) {
 	return request<T>("platform/" + path, {
 		method,
-		headers: { "Content-Type": "application/json" },
+		headers: {
+			"Content-Type": "application/json",
+			...(key && { "Idempotency-Key": key }),
+		},
 		body: body === undefined ? undefined : JSON.stringify(body),
 	});
 }
 export function failure(error: Error, t: Text) {
 	const status = error instanceof ApiError ? error.status : -1;
+	const code = error instanceof ApiError ? error.code : undefined;
+	if (code === "PLAN_STALE")
+		return t(
+			"Ma’lumot boshqa joyda o‘zgardi. Yangi holatni ko‘rib, qayta urinib ko‘ring",
+			"Данные изменились в другом месте. Проверьте новое состояние и повторите",
+		);
+	if (code === "PLAN_CLOSED")
+		return t("Bu yozuv allaqachon tugagan", "Эта запись уже завершена");
+	if (code === "PLAN_OVERLAP")
+		return t(
+			"Bu davrda boshqa yozuv bor. Sanalarni o‘zgartiring",
+			"В этом периоде уже есть запись. Измените даты",
+		);
+	if (code === "IDEMPOTENCY_KEY_REUSED")
+		return t(
+			"Oynani yopib, qaytadan boshlang",
+			"Закройте окно и начните заново",
+		);
+	if (status === 403) return t("Ruxsat yo‘q", "Нет доступа");
 	if (status === 0)
 		return t("Tarmoq ulanishini tekshiring", "Проверьте соединение");
 	if (status === 404) return t("Topilmadi", "Не найдено");

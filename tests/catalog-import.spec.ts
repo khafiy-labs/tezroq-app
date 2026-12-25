@@ -92,6 +92,52 @@ test("invalid preview cannot be committed and read-only staff see no import", as
 		dialog.getByRole("button", { name: "Tasdiqlab saqlash" }),
 	).toBeDisabled();
 });
+test("the plan limit keeps the checked rows of an import", async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await serve(page, { products: [shirt()] });
+	const plan = {
+		metric: "import_rows",
+		used: 15,
+		limit: 20,
+		reset_at: "2026-12-31T19:00:00Z",
+		allowed_action: "request_plan",
+	};
+	let commits = 0;
+	await page.route("**/catalog-import/**", (route) => {
+		if (route.request().url().includes("/preview"))
+			return route.fulfill({
+				json: {
+					rows: [{ line: 2, sku: "A", name: "Paxta", price_minor: "5000000" }],
+					current: [{}],
+					issues: [],
+					token: "one",
+				},
+			});
+		commits++;
+		return route.fulfill({
+			status: 409,
+			json: { error: { code: "LIMIT_REACHED" }, plan },
+		});
+	});
+	await page.goto(`${origin}/products`);
+	await page.getByRole("button", { name: "Import", exact: true }).click();
+	const dialog = page.getByRole("dialog");
+	await dialog.getByLabel("Kategoriya").selectOption("cat-1");
+	await dialog.locator("input[type=file]").setInputFiles(file);
+	await dialog.getByRole("button", { name: "Tekshirish", exact: true }).click();
+	const commit = dialog.getByRole("button", { name: "Tasdiqlab saqlash" });
+	await commit.click();
+	await expect(dialog.getByRole("alert")).toContainText(
+		"Import qatorlari, oyiga: tarif limiti yetmaydi (15 / 20). Limit 01.01.2027 kuni yangilanadi.",
+	);
+	await expect(
+		dialog.getByRole("link", { name: "Tariflarni ko‘rish" }),
+	).toHaveAttribute("target", "_blank");
+	await expect(dialog.getByText("2. Paxta")).toBeVisible();
+	await expect(commit).toBeDisabled();
+	expect(commits).toBe(1);
+	expect(await overflow(page)).toBe(0);
+});
 test("read-only staff cannot import", async ({ page }) => {
 	await serve(page, { products: [shirt()], permissions: ["catalog.read"] });
 	await page.goto(`${origin}/products`);
