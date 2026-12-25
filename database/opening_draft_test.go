@@ -210,6 +210,8 @@ func TestOpeningDraftStore(t *testing.T) {
 	}
 	w.count(1, "SELECT count(*) FROM tezroq.memberships m JOIN tezroq.users u ON u.id=m.user_id WHERE u.email='draft@example.org'")
 	shop := w.id("SELECT m.store_id::text FROM tezroq.memberships m JOIN tezroq.users u ON u.id=m.user_id WHERE u.email='draft@example.org'")
+	// The one creation also added the starter categories, each one time.
+	w.count(1, "SELECT (count(*)>0 AND count(*)=count(DISTINCT name))::int FROM tezroq.categories WHERE store_id=$1", shop)
 	// The refresh after a lost answer sends the key again.
 	if out := w.expect(201, "", "POST", openStore, "phone", `{"name":"Later","industry":"other"}`, "Idempotency-Key", key); out["store_id"] != shop {
 		t.Fatal(out)

@@ -88,7 +88,7 @@ Tashkilot ma’lumotlarni ajratishning asosiy chegarasi. Ma’lumotlar modeli bi
 | Huquq | roles, permissions, role_permissions, member_scopes | Oxirgi faol egani olib tashlab bo‘lmaydi |
 | Sozlama | settings_versions, sales_policies, sales_states, store_panels, store_setups, feature_flags, plans, entitlements, quota_usage | Versiya nazorati, limit atomar tekshiriladi. Faollashtirilgan savdo siyosati o‘zgarmaydi |
 | Infratuzilma | media, audit_log, outbox, inbox, idempotency_keys, deliveries_log | Har consumer va event jufti yagona |
-| Katalog | categories, products, variants, attributes, option_values, product_media | Do‘konda SKU yagona, option kombinatsiyasi takrorlanmaydi |
+| Katalog | categories, starter_categories, products, variants, attributes, option_values, product_media | Do‘konda SKU yagona, option kombinatsiyasi takrorlanmaydi |
 | Narx | price_versions, discounts, custom_field_schemas | Valyuta va amaldagi versiya aniq |
 | Ombor | stock_balances, stock_movements, reservations, reservation_items | Ombor va variant juftiga bitta qoldiq |
 | Mijoz | customers, customer_channels, addresses, consents | Boshqa tashkilot profillari avtomatik birlashtirilmaydi |

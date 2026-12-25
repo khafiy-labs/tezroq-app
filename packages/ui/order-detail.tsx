@@ -25,18 +25,18 @@ import { display, localized } from "./workspace";
 
 // The API completes an order only after the full payment.
 export const steps: Record<string, [string, string, string]> = {
-	pending: ["confirmed", "Tasdiqlash", "Подтвердить"],
+	pending: ["confirmed", "Buyurtmani tasdiqlash", "Подтвердить заказ"],
 	confirmed: ["processing", "Tayyorlashni boshlash", "Начать подготовку"],
-	processing: ["ready", "Tayyor", "Готов"],
-	ready: ["completed", "Topshirildi", "Выдан"],
+	processing: ["ready", "Tayyor deb belgilash", "Отметить готовым"],
+	ready: ["completed", "Topshirilganini belgilash", "Отметить выдачу"],
 };
 const paymentStates: Record<string, [string, string, Tone]> = {
 	unpaid: ["To‘lanmagan", "Не оплачен", "neutral"],
-	pending_review: ["Chek tekshiruvda", "Чек на проверке", "warning"],
+	pending_review: ["Chek tekshirilmoqda", "Чек проверяется", "warning"],
 	partial: ["Qisman to‘langan", "Оплачен частично", "warning"],
 	paid: ["To‘langan", "Оплачен", "success"],
-	rejected: ["Chek rad etilgan", "Чек отклонён", "danger"],
-	refunded: ["Pul qaytarilgan", "Возвращён", "neutral"],
+	rejected: ["Chek qabul qilinmadi", "Чек не принят", "danger"],
+	refunded: ["Pul qaytarilgan", "Деньги возвращены", "neutral"],
 };
 export function PaymentBadge({ status, ru }: { status?: string; ru: boolean }) {
 	const state = paymentStates[status ?? ""];
@@ -227,8 +227,8 @@ function HoldDeadline({
 						? "Повторная отправка чека"
 						: "Chekni qayta yuborish"
 					: ru
-						? "Срок резерва"
-						: "Bron muddati"
+						? "Товар забронирован до"
+						: "Mahsulot shu vaqtgacha band"
 			}
 		>
 			<p className="m-0">
@@ -297,7 +297,7 @@ function HoldDeadline({
 								/>
 								<span>
 									{ru
-										? "Я проверил, деньги по чеку не поступили."
+										? "Деньги по чеку не поступили, проверено."
 										: "Chek bo‘yicha pul tushmaganini tekshirdim."}
 								</span>
 							</label>
@@ -309,12 +309,12 @@ function HoldDeadline({
 									: "Uzaytirilmadi. Buyurtmani tekshiring."}
 							</p>
 						)}
-						<div className="flex gap-2">
+						<div className="flex flex-wrap gap-2">
 							<Button disabled={!valid || busy} onClick={() => void save()}>
 								{ru ? "Сохранить" : "Saqlash"}
 							</Button>
 							<Button variant="secondary" onClick={() => setOpen(false)}>
-								{ru ? "Отмена" : "Bekor qilish"}
+								{ru ? "Закрыть без сохранения" : "Saqlamasdan yopish"}
 							</Button>
 						</div>
 					</div>
@@ -408,8 +408,8 @@ function PickupPanel({
 					{pickup.overdue_at && (
 						<output className="block m-0 text-warning">
 							{ru
-								? "Срок прошёл. Свяжитесь с покупателем. Резерв сохраняется."
-								: "Muddat o‘tdi. Xaridor bilan bog‘laning. Bron saqlanadi."}
+								? "Срок прошёл. Свяжитесь с клиентом. Товар остаётся забронированным."
+								: "Muddat o‘tdi. Mijoz bilan bog‘laning. Mahsulot band bo‘lib turadi."}
 						</output>
 					)}
 					{editable &&
@@ -442,12 +442,12 @@ function PickupPanel({
 										{ru ? "Не удалось сохранить" : "Saqlanmadi"}
 									</p>
 								)}
-								<div className="flex gap-2">
+								<div className="flex flex-wrap gap-2">
 									<Button disabled={!valid || busy} onClick={() => void save()}>
 										{ru ? "Сохранить" : "Saqlash"}
 									</Button>
 									<Button variant="secondary" onClick={() => setEdit(false)}>
-										{ru ? "Отмена" : "Bekor qilish"}
+										{ru ? "Закрыть без сохранения" : "Saqlamasdan yopish"}
 									</Button>
 								</div>
 							</div>
@@ -480,8 +480,8 @@ function OrderActions({
 	const handed = !!order.pickup?.handed_at;
 	const step = newPickup
 		? handed
-			? ["completed", "Yakunlash", "Завершить"]
-			: ["handed_over", "Topshirildi", "Выдан"]
+			? ["completed", "Buyurtmani yakunlash", "Завершить заказ"]
+			: ["handed_over", "Topshirilganini belgilash", "Отметить выдачу"]
 		: steps[order.status];
 	async function move(status: string, why: string) {
 		const body = JSON.stringify({
@@ -535,7 +535,7 @@ function OrderActions({
 		<div className="grid gap-3">
 			{order.status === "pending" && needsAdvance && (
 				<p className="m-0 type-small text-muted">
-					{ru ? "Нужна предоплата: " : "Kerakli avans: "}
+					{ru ? "Нужна предоплата: " : "Oldindan to‘lov kerak: "}
 					{display(
 						String(BigInt(advance) - BigInt(order.paid_minor)),
 						"required_advance_minor",
@@ -546,35 +546,35 @@ function OrderActions({
 			)}
 			{needsTransfer && (
 				<p className="m-0 type-small text-muted">
-					{ru ? "Сначала подтвердите оплату." : "Avval to‘lovni tasdiqlang."}
+					{ru ? "Сначала примите оплату." : "Avval to‘lovni qabul qiling."}
 				</p>
 			)}
 			{unpaid && (
 				<p className="m-0 type-small text-muted">
 					{overpaid
 						? ru
-							? "Урегулируйте переплату перед завершением."
-							: "Ortiqcha to‘lovni yakunlashdan oldin solishtiring va qaytaring."
+							? "Клиент заплатил больше. Верните лишние деньги, затем завершите заказ."
+							: "Mijoz ko‘proq to‘lagan. Ortiqcha pulni qaytaring, keyin buyurtmani yakunlang."
 						: order.courier
 							? order.courier.status === "delivered"
 								? ru
-									? "Заказ доставлен. Подтвердите оплату, затем завершите."
-									: "Buyurtma yetkazildi. To‘lovni tasdiqlab, yakunlang."
+									? "Заказ доставлен. Примите оплату, затем завершите заказ."
+									: "Buyurtma yetkazildi. To‘lovni qabul qiling, keyin buyurtmani yakunlang."
 								: ru
-									? "Оплату при получении учитывайте отдельно от выдачи курьеру."
-									: "Naqd qoldiqni topshirishdan alohida, haqiqatan olganda qayd eting."
+									? "Передача курьеру — это ещё не оплата. Отметьте деньги, когда получите их."
+									: "Kuryerga berish hali to‘lov emas. Pulni qo‘lingizga olganda belgilang."
 							: newPickup
 								? handed
 									? ru
-										? "Заказ выдан. Подтвердите оплату перед завершением."
-										: "Buyurtma topshirildi. Yakunlash uchun pulni tasdiqlang."
+										? "Заказ выдан. Примите оплату, затем завершите заказ."
+										: "Buyurtma topshirildi. To‘lovni qabul qiling, keyin buyurtmani yakunlang."
 									: ru
-										? "Отметьте выдачу только после фактической передачи. Оплату можно подтвердить отдельно."
-										: "Mahsulot haqiqatan topshirilgandan keyin belgilang. Pul alohida tasdiqlanadi."
+										? "Отметьте выдачу, когда клиент заберёт товар. Оплата отмечается отдельно."
+										: "Mijoz mahsulotni olgandan keyin belgilang. To‘lov alohida belgilanadi."
 								: order.delivery && order.payment?.method === "cash"
 									? ru
 										? "Примите наличные при вручении или назначьте своего курьера."
-										: "Naqdni olganda tasdiqlang yoki o‘z kuryeringizni biriktiring."
+										: "Naqd pulni topshirishda qabul qiling yoki o‘z kuryeringizni biriktiring."
 									: ru
 										? "Заказ можно выдать после полной оплаты."
 										: "Buyurtma to‘liq to‘langandan keyin topshiriladi."}
@@ -599,8 +599,8 @@ function OrderActions({
 								: "Avval tayyorlash tekshiruvini yakunlang."
 							: error === 409
 								? ru
-									? "Не выполнено. Заказ уже изменён, бронь истекла или не внесена предоплата."
-									: "Bajarilmadi. Buyurtma o‘zgargan, bron muddati tugagan yoki avans kiritilmagan."
+									? "Не выполнено. Заказ уже изменён, время бронирования закончилось или нет предоплаты."
+									: "Bajarilmadi. Buyurtma o‘zgargan, band qilish vaqti tugagan yoki oldindan to‘lov kiritilmagan."
 								: error === 403
 									? ru
 										? "Нет доступа"
@@ -651,8 +651,8 @@ function OrderActions({
 						>
 							{order.courier?.status === "delivered" && order.status === "ready"
 								? ru
-									? "Завершить"
-									: "Yakunlash"
+									? "Завершить заказ"
+									: "Buyurtmani yakunlash"
 								: step[ru ? 2 : 1]}
 						</Button>
 					)}
@@ -664,7 +664,7 @@ function OrderActions({
 								disabled={busy}
 								onClick={() => void move("ready", "Prepared product")}
 							>
-								{ru ? "Уже готов" : "Tayyor mahsulot"}
+								{ru ? "Отметить готовым" : "Tayyor deb belgilash"}
 							</Button>
 						)}
 					{!handed &&
@@ -677,7 +677,7 @@ function OrderActions({
 								disabled={busy}
 								onClick={() => setCancelling(true)}
 							>
-								{ru ? "Отменить" : "Bekor qilish"}
+								{ru ? "Отменить заказ" : "Buyurtmani bekor qilish"}
 							</Button>
 						)}
 				</div>
@@ -763,7 +763,7 @@ function WorkPanel({
 			)}
 			{work?.ready_at && (
 				<p className="m-0 type-small">
-					{ru ? "Согласованный срок:" : "Kelishilgan muddat:"}{" "}
+					{ru ? "Согласованные день и время:" : "Kelishilgan kun va vaqt:"}{" "}
 					<strong>
 						{new Intl.DateTimeFormat(ru ? "ru-RU" : "uz-UZ", {
 							dateStyle: "medium",
@@ -777,11 +777,11 @@ function WorkPanel({
 				<p className="m-0 type-small text-muted">
 					{work.scheduled
 						? ru
-							? "Место в календаре связано с заказом."
-							: "Kalendar vaqti buyurtmaga bog‘langan."
+							? "Место в календаре занято для этого заказа."
+							: "Kalendarda bu buyurtma uchun joy band qilingan."
 						: ru
-							? "Срок согласован вручную, без автоматической брони."
-							: "Muddat qo‘lda kelishilgan, avtomatik kalendar broni yo‘q."}
+							? "День согласован, место в календаре не занято."
+							: "Kun kelishilgan, kalendarda joy band qilinmagan."}
 				</p>
 			)}
 			{!task && order.status === "pending" && (
@@ -862,7 +862,7 @@ function WorkPanel({
 									variant="secondary"
 									onClick={() => setRework(false)}
 								>
-									{ru ? "Отмена" : "Bekor qilish"}
+									{ru ? "Закрыть без сохранения" : "Saqlamasdan yopish"}
 								</Button>
 							</div>
 						</form>
@@ -1049,7 +1049,7 @@ function ReturnPanel({
 		}
 	}
 	return (
-		<Part title={ru ? "Возврат товаров" : "Mahsulot qaytarish"}>
+		<Part title={ru ? "Возврат товара" : "Mahsulotni qaytarish"}>
 			{rows.map((r) => (
 				<div
 					key={r.id}
@@ -1071,8 +1071,8 @@ function ReturnPanel({
 						<>
 							<span className="type-small text-muted">
 								{ru
-									? "Ожидает физического приёма"
-									: "Jismoniy qaytarilishi kutilmoqda"}
+									? "Товар ещё не вернулся на склад"
+									: "Mahsulot hali omborga qaytmagan"}
 							</span>
 							{order.can_receive_returns && (
 								<Button
@@ -1085,7 +1085,9 @@ function ReturnPanel({
 										setOpen(false);
 									}}
 								>
-									{ru ? "Принять товар" : "Qabul qilish"}
+									{ru
+										? "Принять товар на склад"
+										: "Mahsulotni omborga qabul qilish"}
 								</Button>
 							)}
 						</>
@@ -1132,12 +1134,10 @@ function ReturnPanel({
 								/>
 							</label>
 							<Button type="submit" disabled={busy || !warehouse}>
-								{ru
-									? "Подтвердить фактический приём"
-									: "Haqiqiy qabulni tasdiqlash"}
+								{ru ? "Подтвердить приём" : "Qabul qilishni tasdiqlash"}
 							</Button>
 							<Button variant="secondary" onClick={() => setReceive("")}>
-								{ru ? "Отмена" : "Bekor qilish"}
+								{ru ? "Закрыть без сохранения" : "Saqlamasdan yopish"}
 							</Button>
 						</form>
 					)}
@@ -1157,7 +1157,7 @@ function ReturnPanel({
 							setLine(String(order.lines?.[0]?.line_no ?? ""));
 						}}
 					>
-						{ru ? "Оформить возврат" : "Qaytarishni rasmiylashtirish"}
+						{ru ? "Оформить возврат товара" : "Mahsulotni qaytarib olish"}
 					</Button>
 				) : (
 					<form
@@ -1213,11 +1213,17 @@ function ReturnPanel({
 								? "Сумма рассчитывается по исходной цене со скидкой. Деньги и товар возвращаются отдельно."
 								: "Summa asl chegirmali narxdan hisoblanadi. Pul va mahsulot alohida qaytariladi."}
 						</p>
-						<Button type="submit" disabled={busy || !line || !reason.trim()}>
-							{ru ? "Утвердить возврат" : "Qaytarishni tasdiqlash"}
+						<Button
+							type="submit"
+							className="py-2 whitespace-normal"
+							disabled={busy || !line || !reason.trim()}
+						>
+							{ru
+								? "Подтвердить возврат товара"
+								: "Mahsulot qaytarilishini tasdiqlash"}
 						</Button>
 						<Button variant="secondary" onClick={() => setOpen(false)}>
-							{ru ? "Отмена" : "Bekor qilish"}
+							{ru ? "Закрыть без сохранения" : "Saqlamasdan yopish"}
 						</Button>
 					</form>
 				))}
@@ -1319,20 +1325,21 @@ function RefundPanel({
 				<>
 					<p className="m-0 type-small text-muted">
 						{ru
-							? "Сумма зарезервирована на 15 минут. Передайте деньги клиенту и подтвердите только фактический возврат."
-							: "Summa 15 daqiqaga band qilindi. Pulni mijozga qaytaring va faqat haqiqiy qaytarishni tasdiqlang."}
+							? "Деньги отложены на 15 минут. Верните их клиенту, затем нажмите «Деньги возвращены»."
+							: "Pul 15 daqiqaga ajratildi. Uni mijozga qaytaring, keyin «Pul qaytarildi» tugmasini bosing."}
 					</p>
 					<Button disabled={busy} onClick={() => void action("confirm")}>
 						{ru ? "Деньги возвращены" : "Pul qaytarildi"}
 					</Button>
 					<Button
 						variant="secondary"
+						className="py-2 whitespace-normal"
 						disabled={busy}
 						onClick={() => void action("cancel")}
 					>
 						{ru
-							? "Отменить резерв (деньги не переданы)"
-							: "Bandni bekor qilish (pul berilmagan)"}
+							? "Убрать из отложенных (деньги не переданы)"
+							: "Pul ajratishni bekor qilish (pul berilmagan)"}
 					</Button>
 				</>
 			) : open ? (
@@ -1384,7 +1391,9 @@ function RefundPanel({
 						/>
 					</label>
 					<Button type="submit" disabled={busy}>
-						{ru ? "Зарезервировать возврат" : "Qaytarish summasini band qilish"}
+						{ru
+							? "Отложить деньги для возврата"
+							: "Qaytariladigan pulni ajratish"}
 					</Button>
 					<Button variant="secondary" onClick={() => setOpen(false)}>
 						{ru ? "Назад" : "Orqaga"}
@@ -1392,7 +1401,7 @@ function RefundPanel({
 				</form>
 			) : (
 				<Button variant="secondary" onClick={() => setOpen(true)}>
-					{ru ? "Вернуть деньги" : "Pul qaytarish"}
+					{ru ? "Вернуть деньги" : "Pulni qaytarish"}
 				</Button>
 			)}
 			{error && (

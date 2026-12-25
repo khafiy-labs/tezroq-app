@@ -1,19 +1,26 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { canOpen } from "./admin";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { ConfirmDialog, controlClass, FormField, Select } from "./components";
-import { formatMoney } from "./format";
+import {
+	type DurationUnit,
+	durationName,
+	durationUnits,
+	formatMoney,
+	joinDuration,
+	splitDuration,
+} from "./format";
 import { Switch } from "./inputs";
 import { useLoading } from "./loader";
+import { Choices, purchases } from "./opening/answers";
+import type { Purchase } from "./opening/state";
 import { Card } from "./product-form";
-import { ApiError, request, type Store } from "./session";
-import { changed, SaveBar, useStorefront } from "./settings";
 import {
-	defaultDeadlines,
 	type Deadlines,
+	defaultDeadlines,
 	type Method,
 	policyKey,
 	policyPath,
@@ -25,8 +32,8 @@ import {
 	type Way,
 	ways,
 } from "./sales-policy";
-import { Choices, purchases } from "./opening/answers";
-import type { Purchase } from "./opening/state";
+import { ApiError, request, type Store } from "./session";
+import { changed, SaveBar, useStorefront } from "./settings";
 import { Failure } from "./stores";
 
 type Text = [uz: string, ru: string];
@@ -53,10 +60,79 @@ const timings: Record<Timing, Text> = {
 	full: ["To‘liq oldindan", "Полная предоплата"],
 	advance: ["Bir qismi oldindan", "Частичная предоплата"],
 };
+const wayNames: Record<Way, { name: Text; hint: Text; payment: Text }> = {
+	pickup: {
+		name: ["Olib ketish", "Самовывоз"],
+		hint: ["Mijoz buyurtmani o‘zi olib ketadi.", "Клиент забирает заказ сам."],
+		payment: ["Olib ketsa", "При самовывозе"],
+	},
+	delivery: {
+		name: ["Yetkazib berish", "Доставка"],
+		hint: ["Buyurtmani mijozga yetkazasiz.", "Вы доставляете заказ клиенту."],
+		payment: ["Yetkazib berilsa", "При доставке"],
+	},
+};
+type Deadline = { name: Text; hint: Text };
+const deadlineTexts: Record<keyof Deadlines, Deadline> = {
+	pickup_minutes: {
+		name: [
+			"Tayyor buyurtma mijozni qancha vaqt kutadi?",
+			"Сколько времени готовый заказ ждёт клиента?",
+		],
+		hint: [
+			"Vaqt buyurtma tayyor bo‘lgandan boshlanadi. Mijoz kechiksa, sizga vazifa chiqadi.",
+			"Отсчёт начинается, когда заказ готов. Если клиент опоздает, у вас появится задача.",
+		],
+	},
+	cash_hold_minutes: {
+		name: ["Naqd to‘lovda", "При оплате наличными"],
+		hint: [
+			"Buyurtmani shu vaqt ichida tasdiqlang.",
+			"Подтвердите заказ за это время.",
+		],
+	},
+	transfer_minutes: {
+		name: ["O‘tkazma bilan to‘lovda", "При оплате переводом"],
+		hint: [
+			"Mijoz shu vaqt ichida to‘lab, chek yuborishi kerak.",
+			"Клиент должен оплатить и отправить чек за это время.",
+		],
+	},
+	receipt_review_minutes: {
+		name: [
+			"Chekni qancha vaqt ichida tekshirasiz?",
+			"За сколько времени вы проверите чек?",
+		],
+		hint: [
+			"Kechiksangiz, buyurtma bekor bo‘lmaydi. Chek kechikkan deb belgilanadi.",
+			"При опоздании заказ не отменится. Чек получит отметку о просрочке.",
+		],
+	},
+	quote_minutes: {
+		name: [
+			"Narx taklifi qancha vaqt amal qiladi?",
+			"Сколько времени действует предложение цены?",
+		],
+		hint: [
+			"Shu vaqtdan keyin mijoz taklifni qabul qila olmaydi.",
+			"Позже клиент не сможет принять предложение.",
+		],
+	},
+	individual_payment_minutes: {
+		name: [
+			"Oldindan to‘lov qancha vaqt kutiladi?",
+			"Сколько времени ждать предоплату?",
+		],
+		hint: [
+			"Vaqt mijoz narx taklifini qabul qilgandan boshlanadi. To‘lov bo‘lmasa, buyurtma bekor bo‘ladi.",
+			"Отсчёт начинается, когда клиент принял предложение. Без оплаты заказ отменится.",
+		],
+	},
+};
 const problems: Record<string, Text> = {
 	PATH_REQUIRED: [
-		"Xaridor qanday buyurtma berishini tanlang",
-		"Выберите, как покупатель оформляет заказ",
+		"Mijoz qanday buyurtma berishini tanlang",
+		"Выберите, как клиент оформляет заказ",
 	],
 	FULFILLMENT_REQUIRED: [
 		"Buyurtmani olishning kamida bitta usulini yoqing",
@@ -75,8 +151,8 @@ const problems: Record<string, Text> = {
 		"Укажите адрес и часы самовывоза",
 	],
 	DELIVERY_RATES_REQUIRED: [
-		"Yetkazish narxi hali sozlanmagan",
-		"Стоимость доставки ещё не настроена",
+		"Yetkazish narxi hali kiritilmagan",
+		"Стоимость доставки ещё не указана",
 	],
 	INVALID_ADVANCE: ["1 dan 99 gacha foiz kiriting", "Введите от 1 до 99 %"],
 	METHOD_OFF: ["Bu to‘lov usuli o‘chirilgan", "Этот способ оплаты выключен"],
@@ -100,6 +176,75 @@ const problems: Record<string, Text> = {
 export const describe = (code: string, ru: boolean) =>
 	problems[code]?.[ru ? 1 : 0] ??
 	(ru ? "Проверьте это условие" : "Bu shartni tekshiring");
+
+type Typed = { value: string; unit: DurationUnit };
+/** The server keeps minutes. An empty or incorrect number gives NaN. */
+const minutesOf = ({ value, unit }: Typed) =>
+	/^\d+$/.test(value) ? joinDuration(Number(value), unit) : Number.NaN;
+function DurationField({
+	label,
+	hint,
+	error,
+	value,
+	ru,
+	onChange,
+}: {
+	label: string;
+	hint: string;
+	error?: string;
+	value: Typed;
+	ru: boolean;
+	onChange: (value: Typed) => void;
+}) {
+	const id = useId();
+	return (
+		<div className="flex min-w-0 flex-col gap-1.5">
+			<label htmlFor={id} className="type-small font-semibold text-ink">
+				{label}
+			</label>
+			<div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-2">
+				<input
+					id={id}
+					className={cn(controlClass, "mt-0 min-h-(--size-tap)")}
+					type="number"
+					inputMode="numeric"
+					min={1}
+					step={1}
+					aria-invalid={error ? true : undefined}
+					aria-describedby={cn(`${id}-hint`, error && `${id}-error`)}
+					value={value.value}
+					onChange={(e) => onChange({ ...value, value: e.target.value })}
+				/>
+				<Select
+					aria-label={`${label} ${ru ? "Дни, часы или минуты" : "Kun, soat yoki daqiqa"}`}
+					className="min-h-(--size-tap)"
+					value={value.unit}
+					onChange={(e) =>
+						onChange({ ...value, unit: e.target.value as DurationUnit })
+					}
+				>
+					{durationUnits.map((unit) => (
+						<option key={unit} value={unit}>
+							{durationName(Number(value.value), unit, ru ? "ru" : "uz")}
+						</option>
+					))}
+				</Select>
+			</div>
+			<span id={`${id}-hint`} className="type-small text-muted">
+				{hint}
+			</span>
+			{error && (
+				<span
+					id={`${id}-error`}
+					role="alert"
+					className="type-small text-danger"
+				>
+					{error}
+				</span>
+			)}
+		</div>
+	);
+}
 
 /** The default terms of a store that never saved any. */
 function defaults(choices: SalesPolicy["choices"]): Terms {
@@ -237,7 +382,7 @@ function Fields({
 	const [edits, setEdits] = useState<Partial<Form>>({});
 	const [cellEdits, setCellEdits] = useState<Cells>({});
 	const [deadlineEdits, setDeadlineEdits] = useState<
-		Partial<Record<keyof Deadlines, string>>
+		Partial<Record<keyof Deadlines, Typed>>
 	>({});
 	const [checked, setChecked] = useState(false);
 	const [asking, setAsking] = useState(false);
@@ -246,11 +391,17 @@ function Fields({
 	const cells = { ...savedCells, ...cellEdits };
 	const methods = choices.payments.map(({ method }) => method);
 	const savedDeadlines = terms.deadlines ?? defaultDeadlines;
+	const typedOf = (key: keyof Deadlines): Typed => {
+		const { value, unit } = splitDuration(savedDeadlines[key]);
+		return deadlineEdits[key] ?? { value: String(value), unit };
+	};
 	const deadlineValues = Object.fromEntries(
-		Object.entries(savedDeadlines).map(([key, value]) => [
-			key,
-			Number(deadlineEdits[key as keyof Deadlines] ?? value),
-		]),
+		Object.entries(savedDeadlines).map(([name, value]) => {
+			const key = name as keyof Deadlines;
+			// The page hides this field without the pickup, so its edit has no effect.
+			const hidden = key === "pickup_minutes" && !form.pickup;
+			return [key, hidden ? value : minutesOf(typedOf(key))];
+		}),
 	) as Deadlines;
 	const deadlinesChanged = Object.keys(deadlineEdits).some(
 		(key) =>
@@ -300,7 +451,9 @@ function Fields({
 	}
 	for (const [key, value] of Object.entries(deadlineValues)) {
 		if (!Number.isSafeInteger(value) || value < 1 || value > 525600)
-			wrong[key] = ru ? "От 1 до 525600 минут" : "1 dan 525600 daqiqagacha";
+			wrong[key] = ru
+				? "Введите целое число: от 1 минуты до 365 дней"
+				: "Butun son kiriting: 1 daqiqadan 365 kungacha";
 	}
 	const valid = Object.keys(wrong).length === 0;
 	const error = (key: string) => (checked ? wrong[key] : undefined);
@@ -385,6 +538,24 @@ function Fields({
 						? "Проверьте адрес и часы работы"
 						: "Manzil va ish vaqtini tekshiring"
 					: undefined);
+	const deadline = (key: keyof Deadlines) => (
+		<DurationField
+			key={key}
+			label={deadlineTexts[key].name[i]}
+			hint={deadlineTexts[key].hint[i]}
+			error={error(key)}
+			value={typedOf(key)}
+			ru={ru}
+			onChange={(value) => {
+				setDeadlineEdits({ ...deadlineEdits, [key]: value });
+				save.reset();
+			}}
+		/>
+	);
+	const group =
+		"m-0 grid min-w-0 gap-3 border-0 border-t border-divider p-0 pt-4";
+	const legend = "float-left mb-1 w-full p-0 type-body-strong text-ink";
+	const fields = "grid min-w-0 items-start gap-4 md:grid-cols-2";
 	const pages = {
 		payments: canOpen("payments", store.permissions),
 		products: canOpen("products", store.permissions),
@@ -402,7 +573,7 @@ function Fields({
 					setChecked(true);
 					requestAnimationFrame(() => {
 						const field = formRef.current?.querySelector<HTMLElement>(
-							"[aria-invalid=true], [data-invalid] input",
+							"[aria-invalid=true], [data-invalid] :is(input, select)",
 						);
 						field?.focus();
 						field?.scrollIntoView({ block: "center" });
@@ -488,7 +659,7 @@ function Fields({
 			>
 				{!onDone && (
 					<Card
-						title={ru ? "Как покупает клиент" : "Xaridor qanday sotib oladi"}
+						title={ru ? "Как покупает клиент?" : "Mijoz qanday sotib oladi?"}
 						hint={
 							ru
 								? "Действует для всего магазина."
@@ -507,265 +678,248 @@ function Fields({
 						/>
 					</Card>
 				)}
-				{ways.map((way) => {
-					const pickup = way === "pickup";
-					const title = pickup
-						? ru
-							? "Самовывоз"
-							: "Olib ketish"
-						: ru
-							? "Доставка"
-							: "Yetkazib berish";
-					const locked = !pickup && !choices.delivery && !form.delivery;
-					return (
-						<Card
-							key={way}
-							title={title}
-							hint={
-								locked
-									? describe("DELIVERY_RATES_REQUIRED", ru)
-									: pickup
-										? ru
-											? "Покупатель забирает заказ сам."
-											: "Xaridor buyurtmani o‘zi olib ketadi."
-										: ru
-											? "Вы доставляете заказ покупателю."
-											: "Buyurtmani xaridorga yetkazasiz."
-							}
-							aside={
-								<Switch
-									checked={form[way]}
-									disabled={locked}
-									aria-invalid={pickup && error("ways") ? true : undefined}
-									aria-describedby={error("ways") ? "terms-ways" : undefined}
-									onChange={(e) => set({ [way]: e.target.checked })}
-								>
-									<span className="sr-only">{title}</span>
-								</Switch>
-							}
-						>
-							{form[way] && (
-								<div className="grid min-w-0 gap-4 border-t border-divider pt-4">
-									{pickup && (
-										<div className="grid min-w-0 items-start gap-4 md:grid-cols-2">
-											{(
+				<Card
+					title={
+						ru ? "Как клиент получит заказ?" : "Mijoz buyurtmani qanday oladi?"
+					}
+				>
+					{ways.map((way) => {
+						const pickup = way === "pickup";
+						const { name, hint } = wayNames[way];
+						const locked = !pickup && !choices.delivery && !form.delivery;
+						return (
+							<div
+								key={way}
+								className="grid min-w-0 gap-4 border-t border-divider pt-4"
+							>
+								<div className="flex items-center justify-between gap-3">
+									<div className="grid min-w-0 gap-0.5">
+										<h3 className="m-0 type-body-strong text-ink">{name[i]}</h3>
+										<span className="type-small text-muted">
+											{locked
+												? describe("DELIVERY_RATES_REQUIRED", ru)
+												: hint[i]}
+										</span>
+									</div>
+									<Switch
+										checked={form[way]}
+										disabled={locked}
+										aria-invalid={pickup && error("ways") ? true : undefined}
+										aria-describedby={error("ways") ? "terms-ways" : undefined}
+										onChange={(e) => set({ [way]: e.target.checked })}
+									>
+										<span className="sr-only">{name[i]}</span>
+									</Switch>
+								</div>
+								{pickup && form.pickup && (
+									<div className="grid min-w-0 items-start gap-4 md:grid-cols-2">
+										{(
+											[
 												[
-													[
-														"address",
-														ru ? "Адрес" : "Manzil",
-														ru
-															? "Например, Ташкент, Чиланзар 9, дом 12"
-															: "Masalan, Toshkent, Chilonzor 9, 12-uy",
-														200,
-													],
-													[
-														"hours",
-														ru ? "Часы работы" : "Ish vaqti",
-														ru
-															? "Например, каждый день 9:00–20:00"
-															: "Masalan, har kuni 9:00–20:00",
-														100,
-													],
-												] as const
-											).map(([field, label, example, max]) => (
+													"address",
+													ru ? "Адрес" : "Manzil",
+													ru
+														? "Например, Ташкент, Чиланзар 9, дом 12"
+														: "Masalan, Toshkent, Chilonzor 9, 12-uy",
+													200,
+												],
+												[
+													"hours",
+													ru ? "Часы работы" : "Ish vaqti",
+													ru
+														? "Например, каждый день 9:00–20:00"
+														: "Masalan, har kuni 9:00–20:00",
+													100,
+												],
+											] as const
+										).map(([field, label, example, max]) => (
+											<FormField
+												key={field}
+												label={label}
+												required
+												error={error(field)}
+											>
+												{(aria) => (
+													<input
+														{...aria}
+														name={field}
+														className={cn(controlClass, "min-h-(--size-tap)")}
+														autoComplete="off"
+														maxLength={max}
+														placeholder={example}
+														value={form[field]}
+														onChange={(e) => set({ [field]: e.target.value })}
+													/>
+												)}
+											</FormField>
+										))}
+										{!onDone && deadline("pickup_minutes")}
+									</div>
+								)}
+							</div>
+						);
+					})}
+					{error("ways") && (
+						<p id="terms-ways" className="m-0 type-small text-danger">
+							{error("ways")}
+						</p>
+					)}
+				</Card>
+				<Card title={ru ? "Как клиент платит?" : "Mijoz qanday to‘laydi?"}>
+					{!form.pickup && !form.delivery && (
+						<p className="m-0 text-muted">
+							{ru
+								? "Сначала включите способ получения."
+								: "Avval buyurtmani olish usulini yoqing."}
+						</p>
+					)}
+					{ways
+						.filter((way) => form[way])
+						.map((way) => (
+							<fieldset
+								key={way}
+								className={group}
+								data-invalid={error(way) ? true : undefined}
+							>
+								<legend className={legend}>{wayNames[way].payment[i]}</legend>
+								{choices.payments.map((method) => {
+									const key = cellKey(way, method.method);
+									const cell = cells[key] ?? noCell;
+									// A method that cannot work stays in view only while the terms use it.
+									if (method.issue && !cell.timing) return null;
+									const options = (
+										["receipt", "full", "advance"] as const
+									).filter((timing) =>
+										timing === "receipt" ? method.on_receipt : method.prepaid,
+									);
+									const name = methodNames[method.method][i];
+									return (
+										<div
+											key={key}
+											className="grid min-w-0 items-start gap-3 md:grid-cols-2"
+										>
+											<FormField label={name} error={error(key)}>
+												{(aria) => (
+													<Select
+														{...aria}
+														className="mt-1.5"
+														value={cell.timing}
+														onChange={(e) =>
+															setCell(key, {
+																timing: e.target.value as Cell["timing"],
+															})
+														}
+													>
+														<option value="">
+															{ru ? "Не принимаем" : "Qabul qilinmaydi"}
+														</option>
+														{options.map((timing) => (
+															<option key={timing} value={timing}>
+																{timings[timing][i]}
+															</option>
+														))}
+													</Select>
+												)}
+											</FormField>
+											{cell.timing === "advance" && (
 												<FormField
-													key={field}
-													label={label}
-													required
-													error={error(field)}
+													label={
+														ru
+															? "Предоплата, % от суммы"
+															: "Oldindan to‘lov, summadan %"
+													}
+													required={!cell.amount}
+													hint={
+														cell.amount && !cell.percent
+															? `${ru ? "Сейчас фиксированная сумма" : "Hozir aniq summa"}: ${formatMoney(
+																	{
+																		amount_minor: cell.amount,
+																		currency: "UZS",
+																	},
+																	ru ? "ru" : "uz",
+																)}`
+															: undefined
+													}
+													error={error(`${key}:percent`)}
 												>
 													{(aria) => (
 														<input
 															{...aria}
-															name={field}
 															className={cn(controlClass, "min-h-(--size-tap)")}
+															inputMode="numeric"
 															autoComplete="off"
-															maxLength={max}
-															placeholder={example}
-															value={form[field]}
-															onChange={(e) => set({ [field]: e.target.value })}
+															maxLength={2}
+															value={cell.percent}
+															onChange={(e) =>
+																setCell(key, {
+																	percent: e.target.value.replace(/\D/g, ""),
+																})
+															}
 														/>
 													)}
 												</FormField>
-											))}
+											)}
 										</div>
-									)}
-									<fieldset
-										className="m-0 grid min-w-0 gap-3 border-0 p-0"
-										data-invalid={error(way) ? true : undefined}
-									>
-										<legend className="mb-1 p-0 type-body-strong text-ink">
-											{ru ? "Оплата" : "To‘lov"}
-										</legend>
-										{choices.payments.map((method) => {
-											const key = cellKey(way, method.method);
-											const cell = cells[key] ?? noCell;
-											// A method that cannot work stays in view only while the terms use it.
-											if (method.issue && !cell.timing) return null;
-											const options = (
-												["receipt", "full", "advance"] as const
-											).filter((timing) =>
-												timing === "receipt"
-													? method.on_receipt
-													: method.prepaid,
-											);
-											const name = methodNames[method.method][i];
-											return (
-												<div
-													key={key}
-													className="grid min-w-0 items-start gap-3 md:grid-cols-2"
-												>
-													<FormField label={name} error={error(key)}>
-														{(aria) => (
-															<Select
-																{...aria}
-																className="mt-1.5"
-																value={cell.timing}
-																onChange={(e) =>
-																	setCell(key, {
-																		timing: e.target.value as Cell["timing"],
-																	})
-																}
-															>
-																<option value="">
-																	{ru ? "Не принимаем" : "Qabul qilinmaydi"}
-																</option>
-																{options.map((timing) => (
-																	<option key={timing} value={timing}>
-																		{timings[timing][i]}
-																	</option>
-																))}
-															</Select>
-														)}
-													</FormField>
-													{cell.timing === "advance" && (
-														<FormField
-															label={
-																ru
-																	? "Предоплата, % от суммы"
-																	: "Oldindan to‘lov, summadan %"
-															}
-															required={!cell.amount}
-															hint={
-																cell.amount && !cell.percent
-																	? `${ru ? "Сейчас фиксированная сумма" : "Hozir aniq summa"}: ${formatMoney(
-																			{
-																				amount_minor: cell.amount,
-																				currency: "UZS",
-																			},
-																			ru ? "ru" : "uz",
-																		)}`
-																	: undefined
-															}
-															error={error(`${key}:percent`)}
-														>
-															{(aria) => (
-																<input
-																	{...aria}
-																	className={cn(
-																		controlClass,
-																		"min-h-(--size-tap)",
-																	)}
-																	inputMode="numeric"
-																	autoComplete="off"
-																	maxLength={2}
-																	value={cell.percent}
-																	onChange={(e) =>
-																		setCell(key, {
-																			percent: e.target.value.replace(
-																				/\D/g,
-																				"",
-																			),
-																		})
-																	}
-																/>
-															)}
-														</FormField>
-													)}
-												</div>
-											);
-										})}
-										{error(way) && (
-											<span role="alert" className="type-small text-danger">
-												{error(way)}
-											</span>
-										)}
-									</fieldset>
+									);
+								})}
+								{error(way) && (
+									<span role="alert" className="type-small text-danger">
+										{error(way)}
+									</span>
+								)}
+							</fieldset>
+						))}
+					{!onDone &&
+						pages.payments &&
+						choices.payments.some(({ issue }) => issue) && (
+							<p className="m-0 type-small text-muted">
+								{ru
+									? "Другие способы оплаты включаются на странице "
+									: "Boshqa to‘lov usullari shu yerda yoqiladi: "}
+								<Link to="/payments" className="text-link">
+									{ru ? "Способы оплаты" : "To‘lov usullari"}
+								</Link>
+							</p>
+						)}
+					{!onDone && (
+						<>
+							<fieldset className={group}>
+								<legend className={legend}>
+									{ru
+										? "Сколько времени держать товар для клиента?"
+										: "Mahsulot qancha vaqt band turadi?"}
+								</legend>
+								<p className="m-0 type-small text-muted">
+									{ru
+										? "В это время товар не продаётся другим. Когда время закончится, неоплаченный новый заказ отменится, а товар вернётся в продажу."
+										: "Bu vaqtda mahsulot boshqalarga sotilmaydi. Vaqt tugasa, to‘lanmagan yangi buyurtma bekor bo‘ladi va mahsulot yana sotuvga chiqadi."}
+								</p>
+								<div className={fields}>
+									{deadline("cash_hold_minutes")}
+									{deadline("transfer_minutes")}
 								</div>
-							)}
-						</Card>
-					);
-				})}
-				{error("ways") && (
-					<p id="terms-ways" className="m-0 type-small text-danger">
-						{error("ways")}
-					</p>
-				)}
-				{!onDone &&
-					pages.payments &&
-					choices.payments.some(({ issue }) => issue) && (
-						<p className="m-0 type-small text-muted">
-							{ru
-								? "Другие способы оплаты включаются на странице "
-								: "Boshqa to‘lov usullari shu yerda yoqiladi: "}
-							<Link to="/payments" className="text-link">
-								{ru ? "Способы оплаты" : "To‘lov usullari"}
-							</Link>
-						</p>
+							</fieldset>
+							<div className={cn(fields, "border-t border-divider pt-4")}>
+								{deadline("receipt_review_minutes")}
+							</div>
+							<fieldset className={group}>
+								<legend className={legend}>
+									{ru ? "Предложение цены" : "Narx taklifi"}
+								</legend>
+								<div className={fields}>
+									{deadline("quote_minutes")}
+									{deadline("individual_payment_minutes")}
+								</div>
+							</fieldset>
+						</>
 					)}
+				</Card>
 				{!onDone && (
-					<Card title={ru ? "Сроки" : "Muddatlar"}>
-						<p className="m-0 type-small text-muted">
-							{ru
-								? "Новые сроки применяются только к новым заказам и предложениям. Единица: минуты."
-								: "Yangi muddatlar faqat yangi buyurtma va takliflarga amal qiladi. Birlik: daqiqa."}
-						</p>
-						<div className="grid gap-3 sm:grid-cols-2">
-							{(
-								[
-									["cash_hold_minutes", "Naqd bron", "Резерв при наличных"],
-									["transfer_minutes", "Bank o‘tkazmasi", "Банковский перевод"],
-									[
-										"receipt_review_minutes",
-										"Chek tekshiruvi",
-										"Проверка чека",
-									],
-									["quote_minutes", "Narx taklifi", "Предложение цены"],
-									[
-										"individual_payment_minutes",
-										"Individual ish to‘lovi",
-										"Оплата индивидуального заказа",
-									],
-									["pickup_minutes", "Olib ketish", "Самовывоз"],
-								] as const
-							).map(([key, uz, russian]) => (
-								<label key={key} className="grid gap-1">
-									<span>{ru ? russian : uz}</span>
-									<input
-										aria-label={ru ? russian : uz}
-										className={controlClass}
-										type="number"
-										min={1}
-										max={525600}
-										step={1}
-										value={deadlineEdits[key] ?? savedDeadlines[key]}
-										onChange={(e) => {
-											setDeadlineEdits({
-												...deadlineEdits,
-												[key]: e.target.value,
-											});
-											save.reset();
-										}}
-									/>
-									{error(key) && (
-										<span role="alert" className="type-small text-danger">
-											{error(key)}
-										</span>
-									)}
-								</label>
-							))}
-						</div>
-					</Card>
+					<p className="m-0 type-small text-muted">
+						{ru
+							? "Новые сроки действуют только для новых заказов и предложений цены."
+							: "Yangi muddatlar faqat yangi buyurtma va narx takliflariga amal qiladi."}
+					</p>
 				)}
 				{onDone ? (
 					<div className="grid gap-3">
@@ -838,15 +992,15 @@ function Fields({
 					text={
 						next.path === "quote"
 							? ru
-								? "Покупатель больше не сможет оформить корзину сам. Сначала вы согласуете цену и срок. Старые заказы не изменятся."
-								: "Xaridor endi savatni o‘zi rasmiylashtira olmaydi. Avval narx va muddatni siz kelishasiz. Eski buyurtmalar o‘zgarmaydi."
+								? "Клиент больше не сможет оформить корзину сам. Сначала вы согласуете цену и срок. Старые заказы не изменятся."
+								: "Mijoz endi savatni o‘zi rasmiylashtira olmaydi. Avval narx va muddatni siz kelishasiz. Eski buyurtmalar o‘zgarmaydi."
 							: ru
-								? "Покупатель сам оформит корзину по цене на витрине. У каждого товара на витрине должна быть цена. Старые заказы не изменятся."
-								: "Xaridor savatni vitrinadagi narxda o‘zi rasmiylashtiradi. E’londagi har bir mahsulotning narxi bo‘lishi kerak. Eski buyurtmalar o‘zgarmaydi."
+								? "Клиент сам оформит корзину по цене на витрине. У каждого товара на витрине должна быть цена. Старые заказы не изменятся."
+								: "Mijoz savatni vitrinadagi narxda o‘zi rasmiylashtiradi. E’londagi har bir mahsulotning narxi bo‘lishi kerak. Eski buyurtmalar o‘zgarmaydi."
 					}
 					busy={save.isPending}
-					cancel={ru ? "Отмена" : "Bekor qilish"}
-					confirm={ru ? "Изменить" : "O‘zgartirish"}
+					cancel={ru ? "Закрыть" : "Yopish"}
+					confirm={ru ? "Изменить способ" : "Usulni o‘zgartirish"}
 					onConfirm={() => save.mutate(true)}
 					onCancel={() => setAsking(false)}
 				/>

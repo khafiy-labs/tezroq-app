@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { origin, overflow, serve as serveProducts, shot } from "./product-api";
 
 // The API here follows contracts/openapi/policy.yaml and stores.yaml.
@@ -9,6 +9,7 @@ type Terms = {
 	pickup: boolean;
 	delivery: boolean;
 	payments: object[];
+	deadlines?: object;
 };
 type Policy = { version: number; terms: Terms; issues: object[] };
 const pickupCash: Terms = {
@@ -274,10 +275,10 @@ test("a new way to order for the whole store needs a confirmation", async ({
 	await save(page).click();
 	const dialog = page.getByRole("alertdialog");
 	await expect(dialog).toContainText("Eski buyurtmalar o‘zgarmaydi");
-	await dialog.getByRole("button", { name: "Bekor qilish" }).click();
+	await dialog.getByRole("button", { name: "Yopish" }).click();
 	expect(state.calls).toEqual([]);
 	await save(page).click();
-	await dialog.getByRole("button", { name: "O‘zgartirish" }).click();
+	await dialog.getByRole("button", { name: "Usulni o‘zgartirish" }).click();
 	await expect(page.getByText("Saqlandi", { exact: true })).toBeVisible();
 	expect(state.active?.terms).toMatchObject({
 		path: "quote",
@@ -299,7 +300,7 @@ test("terms that cannot work stay a draft and tell why", async ({ page }) => {
 	await save(page).click();
 	await page
 		.getByRole("alertdialog")
-		.getByRole("button", { name: "O‘zgartirish" })
+		.getByRole("button", { name: "Usulni o‘zgartirish" })
 		.click();
 	const notice = page.getByRole("region", { name: "Shartlar ishlamayapti" });
 	await expect(notice).toContainText("ba’zi mahsulotlarda narx yo‘q");
@@ -317,7 +318,7 @@ test("terms that cannot work stay a draft and tell why", async ({ page }) => {
 	await notice.getByRole("button", { name: "Shartlarni yoqish" }).click();
 	await page
 		.getByRole("alertdialog")
-		.getByRole("button", { name: "O‘zgartirish" })
+		.getByRole("button", { name: "Usulni o‘zgartirish" })
 		.click();
 	await expect(notice).toHaveCount(0);
 	expect(state.active?.terms.path).toBe("direct");
@@ -391,19 +392,47 @@ test("a new product starts with the variants that the owner asked for", async ({
 	await expect(page.getByRole("alertdialog")).toHaveCount(0);
 });
 
-test("six deadlines are saved as one policy version", async ({ page }) => {
+const limit = (page: Page, name: string) => ({
+	number: page.getByRole("spinbutton", { name, exact: true }),
+	unit: page.getByRole("combobox", { name: new RegExp(`^${name}`) }),
+});
+const shownUnit = (unit: Locator) =>
+	unit.evaluate(
+		(select: HTMLSelectElement) => select.selectedOptions[0].textContent,
+	);
+
+test("six time limits are saved in minutes as one policy version", async ({
+	page,
+}) => {
 	await page.setViewportSize({ width: 360, height: 840 });
 	const state = await open(page, { active: pickupCash, point });
-	const cash = page.getByRole("spinbutton", { name: "Naqd bron", exact: true });
-	await expect(cash).toHaveValue("1440");
-	await expect(
-		page.getByRole("spinbutton", { name: "Bank o‘tkazmasi", exact: true }),
-	).toHaveValue("15");
-	await cash.fill("0");
-	await save(page).click();
-	await expect(page.getByText("1 dan 525600 daqiqagacha")).toBeVisible();
+	for (const [name, value, unit] of [
+		["Tayyor buyurtma mijozni qancha vaqt kutadi?", "2", "kun"],
+		["Naqd to‘lovda", "1", "kun"],
+		["O‘tkazma bilan to‘lovda", "15", "daqiqa"],
+		["Chekni qancha vaqt ichida tekshirasiz?", "1", "kun"],
+		["Narx taklifi qancha vaqt amal qiladi?", "3", "kun"],
+		["Oldindan to‘lov qancha vaqt kutiladi?", "1", "kun"],
+	]) {
+		const field = limit(page, name.replace("?", "\\?"));
+		const number = page.getByRole("spinbutton", { name, exact: true });
+		await expect(number).toHaveValue(value);
+		expect(await shownUnit(field.unit), name).toBe(unit);
+	}
+	const hold = page.getByRole("group", {
+		name: "Mahsulot qancha vaqt band turadi?",
+	});
+	await expect(hold.getByRole("spinbutton")).toHaveCount(2);
+	const cash = limit(page, "Naqd to‘lovda");
+	const wrong = "1 daqiqadan 365 kungacha";
+	for (const text of ["0", "", "1.5", "366"]) {
+		await cash.number.fill(text);
+		await save(page).click();
+		await expect(cash.number).toHaveAccessibleDescription(new RegExp(wrong));
+	}
 	expect(state.calls).toEqual([]);
-	await cash.fill("120");
+	await cash.number.fill("2");
+	await cash.unit.selectOption("hour");
 	await save(page).click();
 	await expect(page.getByText("Saqlandi", { exact: true })).toBeVisible();
 	expect(state.active?.terms).toMatchObject({
@@ -416,9 +445,127 @@ test("six deadlines are saved as one policy version", async ({ page }) => {
 			pickup_minutes: 2880,
 		},
 	});
-	await expect(cash).toHaveValue("120");
+	await expect(cash.number).toHaveValue("2");
+	expect(await shownUnit(cash.unit)).toBe("soat");
 	expect(await overflow(page)).toBe(0);
 });
+
+const deadlines = {
+	cash_hold_minutes: 90,
+	transfer_minutes: 15,
+	receipt_review_minutes: 1500,
+	quote_minutes: 4320,
+	individual_payment_minutes: 7200,
+	pickup_minutes: 2880,
+};
+test("a time limit that is not a whole hour stays exact", async ({ page }) => {
+	const state = await open(page, {
+		active: { ...pickupCash, deadlines },
+		point,
+	});
+	const cash = limit(page, "Naqd to‘lovda");
+	await expect(cash.number).toHaveValue("90");
+	expect(await shownUnit(cash.unit)).toBe("daqiqa");
+	// The same time in a different unit is not a change.
+	const quote = limit(page, "Narx taklifi qancha vaqt amal qiladi\\?");
+	const days = page.getByRole("spinbutton", {
+		name: "Narx taklifi qancha vaqt amal qiladi?",
+	});
+	await quote.unit.selectOption("hour");
+	await days.fill("72");
+	await expect(save(page)).toBeDisabled();
+	const transfer = limit(page, "O‘tkazma bilan to‘lovda");
+	await transfer.number.fill("45");
+	await save(page).click();
+	await expect(page.getByText("Saqlandi", { exact: true })).toBeVisible();
+	expect(state.active?.terms.deadlines).toEqual({
+		...deadlines,
+		transfer_minutes: 45,
+	});
+	await expect(cash.number).toHaveValue("90");
+	await expect(days).toHaveValue("3");
+});
+
+test("a hidden pickup limit has no effect on the save", async ({ page }) => {
+	const state = await open(page, {
+		active: {
+			...pickupCash,
+			delivery: true,
+			payments: [
+				{ ...pickupCash.payments[0], fulfillments: ["pickup", "delivery"] },
+			],
+		},
+		point,
+		delivery: true,
+	});
+	const pickup = page.getByRole("spinbutton", {
+		name: "Tayyor buyurtma mijozni qancha vaqt kutadi?",
+	});
+	await pickup.fill("0");
+	await way(page, "Olib ketish").uncheck();
+	await expect(pickup).toHaveCount(0);
+	await save(page).click();
+	await expect(page.getByText("Saqlandi", { exact: true })).toBeVisible();
+	expect(state.active?.terms).toMatchObject({ pickup: false, delivery: true });
+	expect(state.active?.terms.deadlines).toBeUndefined();
+});
+
+for (const theme of ["light", "dark"] as const)
+	for (const width of [320, 360, 1440])
+		test(`receiving and payment are two parts in Russian ${theme} ${width}`, async ({
+			page,
+		}) => {
+			await page.setViewportSize({ width, height: 900 });
+			await page.addInitScript((theme) => {
+				localStorage.setItem("tezroq:lang", "ru");
+				localStorage.setItem("tezroq:theme", theme);
+			}, theme);
+			await open(page, {
+				active: {
+					...pickupCash,
+					delivery: true,
+					payments: [
+						{
+							...pickupCash.payments[0],
+							fulfillments: ["pickup", "delivery"],
+						},
+					],
+					deadlines,
+				},
+				point,
+				delivery: true,
+			});
+			const part = (name: string) =>
+				page
+					.locator("section")
+					.filter({ has: page.getByRole("heading", { name, level: 2 }) });
+			const receiving = part("Как клиент получит заказ?");
+			const payment = part("Как клиент платит?");
+			await expect(receiving.getByRole("switch")).toHaveCount(2);
+			await expect(receiving.getByLabel("Наличные")).toHaveCount(0);
+			await expect(receiving.getByRole("spinbutton")).toHaveCount(1);
+			await expect(payment.getByRole("switch")).toHaveCount(0);
+			for (const name of ["При самовывозе", "При доставке"])
+				await expect(
+					payment.getByRole("group", { name }).getByLabel("Наличные"),
+				).toHaveValue("receipt");
+			await expect(
+				payment.getByRole("group", {
+					name: "Сколько времени держать товар для клиента?",
+				}),
+			).toBeVisible();
+			for (const [name, unit] of [
+				["При оплате наличными", "минут"],
+				["При оплате переводом", "минут"],
+				["За сколько времени вы проверите чек", "часов"],
+				["Сколько времени действует предложение цены", "дня"],
+				["Сколько времени ждать предоплату", "дней"],
+				["Сколько времени готовый заказ ждёт клиента", "дня"],
+			])
+				expect(await shownUnit(limit(page, name).unit), name).toBe(unit);
+			expect(await overflow(page)).toBe(0);
+			await shot(page, `savdo-shartlari-ru-${theme}-${width}`);
+		});
 
 test("active price offers explain why the seller cannot switch from quote mode", async ({
 	page,

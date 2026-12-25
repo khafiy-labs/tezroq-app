@@ -183,6 +183,7 @@ export function NewStore({
 			const created = await createStore(
 				{ name: name.trim(), industry },
 				typed.draft.key ?? ownKey,
+				ru,
 			);
 			rememberStore(created.store_id);
 			await client.invalidateQueries({ queryKey: ["my-stores"] });
@@ -328,7 +329,7 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 			}
 			let saved = setup;
 			if (Object.keys(edits).length) {
-				saved = await saveAnswers(id, setup.version, answers);
+				saved = await saveAnswers(id, setup.version, answers, ru);
 				client.setQueryData(setupKey(id), saved);
 			}
 			if (!saved.completed_at) {

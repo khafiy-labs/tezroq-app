@@ -38,7 +38,8 @@ paths:
               required: [name]
               properties:
                 name: {type: string, minLength: 1, example: Atlas}
-                industry: {type: string, enum: [clothing, confectionery, cosmetics, flowers, furniture, other], description: First answer of the store setup. See setup.yaml}
+                industry: {type: string, enum: [clothing, confectionery, cosmetics, flowers, furniture, other], description: 'First answer of the store setup. See setup.yaml. The new store also gets the starter categories of this type, as many as the plan permits'}
+                locale: {type: string, enum: [uz-Latn, ru], description: 'Language of the panel. It gives the names of the starter categories. Without it the server uses the locale of the store. A retry with another locale returns the same store and changes no name'}
       responses:
         '409':
           description: The account is at its limit and is not an active owner of a store that it opened or received. Nothing is created.
@@ -73,7 +74,7 @@ paths:
             application/json:
               example: {error: {code: INVALID_NAME}}
         '422':
-          description: INVALID_INDUSTRY
+          description: INVALID_INDUSTRY or INVALID_LOCALE
         '401':
           description: UNAUTHORIZED (active email session required)
         '403':

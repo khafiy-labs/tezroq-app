@@ -37,9 +37,9 @@ type Mode = "simple" | "ledger";
 
 const kinds: { key: Kind; uz: string; ru: string }[] = [
 	{ key: "", uz: "Barchasi", ru: "Все" },
-	{ key: "receipt", uz: "Kirim", ru: "Приход" },
-	{ key: "expense", uz: "Chiqim", ru: "Расход" },
-	{ key: "refund", uz: "Qaytarildi", ru: "Возвращено" },
+	{ key: "receipt", uz: "Kirim", ru: "Поступление" },
+	{ key: "expense", uz: "Xarajat", ru: "Расход" },
+	{ key: "refund", uz: "Pul qaytarish", ru: "Возврат денег" },
 ];
 /** Money that came in has a plus. A reversal brings the money back. */
 const incoming = (kind: string) => kind === "receipt" || kind === "reversal";
@@ -48,10 +48,10 @@ function name(entry: Entry, ru: boolean) {
 		return entry.credit === "expense"
 			? ru
 				? "Расход отменён"
-				: "Chiqim bekor qilindi"
+				: "Xarajat bekor qilindi"
 			: ru
-				? "Возврат отменён"
-				: "Qaytarish bekor qilindi";
+				? "Возврат денег отменён"
+				: "Pul qaytarish bekor qilindi";
 	const kind = kinds.find(({ key }) => key === entry.kind);
 	return kind ? kind[ru ? "ru" : "uz"] : localized(entry.kind, ru);
 }
@@ -186,8 +186,8 @@ export function Journal({
 								? "Ничего не найдено"
 								: "Natija topilmadi"
 							: ru
-								? "Операций пока нет"
-								: "Hali amal yo‘q"
+								? "Деньги ещё не поступали и не расходовались"
+								: "Hali pul kirimi yoki chiqimi yo‘q"
 					}
 				/>
 			) : (

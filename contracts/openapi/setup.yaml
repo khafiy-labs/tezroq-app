@@ -18,7 +18,10 @@ paths:
         A repeated request changes nothing. Another version than expected_version gets 409 STALE_SETUP. The answers of a
         finished setup can change until the launch. They must stay complete, or the request gets 422 SETUP_INCOMPLETE. A new
         purchase answer then also changes the path of the sales policy. A finished setup of a launched store gets
-        409 SETUP_COMPLETED.
+        409 SETUP_COMPLETED. Before the launch the first or a new industry also gives the starter categories of the type, as
+        many as the plan permits. A starter category of the earlier type goes away only if its name, parent and image did
+        not change and it has no products and no subcategories. A starter category that the seller deleted does not return. A
+        store without starter categories that has its own categories gets nothing.
       parameters: [{$ref: '#/components/parameters/Origin'}]
       requestBody:
         required: true
@@ -31,9 +34,11 @@ paths:
               properties:
                 expected_version: {type: integer, minimum: 1, description: version of the last answer}
                 answers: {$ref: '#/components/schemas/Answers'}
+                locale: {type: string, enum: [uz-Latn, ru], description: Language of the panel for the names of new starter categories. Without it the server uses the locale of the store}
             example:
               expected_version: 1
               answers: {industry: confectionery, preparation: made, date: true}
+              locale: uz-Latn
       responses:
         '200': {$ref: '#/components/responses/Setup'}
         default: {$ref: '#/components/responses/Error'}
