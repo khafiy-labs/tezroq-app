@@ -991,6 +991,7 @@ async function panel(page: Page, permissions: string[], role: string) {
 		location: { status: "confirmed", ...here, source: "manual" } as object,
 		version: 1,
 		status: "pending",
+		external: undefined as "uncertain" | "booked" | undefined,
 		courier: undefined as
 			| { status: string; assignee: string; cash_authorized: boolean }
 			| undefined,
@@ -1118,6 +1119,7 @@ async function panel(page: Page, permissions: string[], role: string) {
 					order_id: id,
 					status: state.status,
 					courier: state.courier,
+					external_delivery_state: state.external,
 					courier_options: state.options,
 					courier_cash: state.cash,
 					payment: state.options
@@ -1394,4 +1396,95 @@ test("cashier settles an existing courier receipt without another buyer collecti
 	await expect(card).toContainText("Kassaga qabul qilingan");
 	expect(s.actions.map((x) => x.body.action)).toEqual(["settle_cash"]);
 	expect(s.actions[0].body.payment_id).toBe("pay-one");
+});
+
+for (const ru of [false, true])
+	test(`external map is not a courier dispatch (${ru ? "RU desktop" : "UZ mobile"})`, async ({
+		page,
+		context,
+	}, info) => {
+		if (ru)
+			await page.addInitScript(() => localStorage.setItem("tezroq:lang", "ru"));
+		await page.setViewportSize({ width: ru ? 1440 : 360, height: 850 });
+		const state = await panel(
+			page,
+			[
+				"store.read",
+				"customer.read",
+				"order.read",
+				"order.update",
+				"delivery.read",
+			],
+			"owner",
+		);
+		state.status = "ready";
+		// Never contact the actual third-party service during this test.
+		await context.route("https://yandex.com/maps/**", (route) =>
+			route.fulfill({ contentType: "text/html", body: "<p>Mock map only</p>" }),
+		);
+		await page.goto(`${origin}/delivery`);
+		await button(page, /^#55555555/).click();
+		const card = page.getByRole("dialog").first();
+		const link = card.getByRole("link", {
+			name: ru ? "Открыть в Яндекс Картах" : "Yandex Maps’da ochish",
+		});
+		await expect(link).toHaveAttribute("href", yandex);
+		await expect(
+			card.getByText(ru ? /Курьер не вызван/ : /Kuryer chaqirilmagan/),
+		).toBeVisible();
+		const popupPromise = context.waitForEvent("page");
+		await link.click();
+		const popup = await popupPromise;
+		await expect(popup.getByText("Mock map only")).toBeVisible();
+		expect(popup.url()).toBe(yandex);
+		await popup.close();
+		expect(state.actions).toHaveLength(0);
+		expect(state.edits).toHaveLength(0);
+		expect(state.status).toBe("ready");
+		await expect(link).toBeVisible();
+		await card
+			.getByText(ru ? /Курьер не вызван/ : /Kuryer chaqirilmagan/)
+			.scrollIntoViewIfNeeded();
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth),
+		).toBe(ru ? 1440 : 360);
+		await page.screenshot({
+			path: info.outputPath("manual-map-not-dispatch.png"),
+		});
+	});
+
+test("unresolved external sandbox claim shows clear status instead of duplicate assignment", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 360, height: 850 });
+	const state = await panel(
+		page,
+		[
+			"store.read",
+			"customer.read",
+			"order.read",
+			"order.update",
+			"delivery.read",
+		],
+		"owner",
+	);
+	state.status = "ready";
+	state.external = "uncertain";
+	await page.goto(`${origin}/delivery`);
+	await button(page, /^#55555555/).click();
+	const card = page.getByRole("dialog").first();
+	await expect(
+		card.getByText(/Asl so‘rov tekshirilmaguncha boshqa kuryer chaqirmang/),
+	).toBeVisible();
+	await expect(
+		card.getByRole("button", { name: "Topshirildi", exact: true }),
+	).toHaveCount(0);
+	await expect(
+		card.getByRole("button", { name: "Bekor qilish", exact: true }),
+	).toHaveCount(0);
+	await expect(
+		card.getByRole("heading", { name: "O‘z kuryerimiz" }),
+	).toHaveCount(0);
+	await expect(card.getByText(/Kuryer chaqirilmagan/)).toHaveCount(0);
+	expect(state.actions).toHaveLength(0);
 });

@@ -409,11 +409,20 @@ func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id strin
 		}
 	}
 	if o.RecipientPhone != "" && o.Status == "ready" && m.Can(access.OrderUpdate, access.Target{BranchID: o.BranchID}) {
-		items, err := q.ListCourierOptions(ctx, dbsql.ListCourierOptionsParams{OrganizationID: s.Scope.OrganizationID, StoreID: s.Scope.StoreID})
+		state, err := q.ActiveExternalState(ctx, dbsql.ActiveExternalStateParams{OrganizationID: s.Scope.OrganizationID, StoreID: s.Scope.StoreID, OrderID: id})
 		if err != nil {
 			return nil, err
 		}
-		item["courier_options"] = items
+		if state != "" {
+			// No external reference or recipient data leaves this sandbox state.
+			item["external_delivery_state"] = state
+		} else {
+			items, err := q.ListCourierOptions(ctx, dbsql.ListCourierOptionsParams{OrganizationID: s.Scope.OrganizationID, StoreID: s.Scope.StoreID})
+			if err != nil {
+				return nil, err
+			}
+			item["courier_options"] = items
+		}
 	}
 	if m.Can(access.FinanceRecord, access.Target{BranchID: o.BranchID}) {
 		items, err := q.ListCourierCash(ctx, dbsql.ListCourierCashParams{OrganizationID: s.Scope.OrganizationID, StoreID: s.Scope.StoreID, OrderID: id})
