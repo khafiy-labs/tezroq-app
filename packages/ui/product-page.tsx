@@ -12,6 +12,7 @@ import { categoryPaths, useCategories } from "./categories";
 import { formatMoney, type Money } from "./format";
 import { ImageQueue } from "./image-queue";
 import { ProductActions } from "./product-actions";
+import { codeNames, ExtraSettings } from "./product-codes";
 import {
 	BackLink,
 	Card,
@@ -205,6 +206,8 @@ function ProductView({
 				]
 			: [];
 	const { description, characteristics = [] } = product;
+	const [settings, setSettings] = useState(false);
+	const codes = codeNames(russian);
 	const code = (text: string | null) => (
 		<span className="font-mono">{text || "—"}</span>
 	);
@@ -257,12 +260,6 @@ function ProductView({
 								),
 							],
 							[t.unit, unit],
-							...(plain
-								? ([
-										["SKU", code(variants[0].sku)],
-										[t.barcode, code(variants[0].barcode)],
-									] as [string, ReactNode][])
-								: []),
 						]}
 					/>
 				</Card>
@@ -287,12 +284,7 @@ function ProductView({
 							<section key={variant.id} aria-label={name}>
 								<h3 className="m-0 mb-2 type-body-strong text-ink">{name}</h3>
 								<Fields
-									items={[
-										["SKU", code(variant.sku)],
-										[t.barcode, code(variant.barcode)],
-										[t.price, price(variant)],
-										...stockOf(variant),
-									]}
+									items={[[t.price, price(variant)], ...stockOf(variant)]}
 								/>
 							</section>
 						))}
@@ -311,6 +303,23 @@ function ProductView({
 							/>
 						)}
 					</Card>
+				)}
+				{variants.length > 0 && (
+					<ExtraSettings ru={russian} open={settings} onOpen={setSettings}>
+						{listed.map(({ variant, name }) => (
+							<section key={variant.id} aria-label={plain ? undefined : name}>
+								{!plain && (
+									<h3 className="m-0 mb-2 type-body-strong text-ink">{name}</h3>
+								)}
+								<Fields
+									items={[
+										[codes.code, code(variant.sku)],
+										[codes.barcode, code(variant.barcode)],
+									]}
+								/>
+							</section>
+						))}
+					</ExtraSettings>
 				)}
 			</div>
 		</>

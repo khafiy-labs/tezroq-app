@@ -934,9 +934,7 @@ function Lines({ order, ru }: { order: OrderDetail; ru: boolean }) {
 								<span className="font-semibold break-words">{line.name}</span>
 							)}
 							<span className="type-small text-muted">
-								{[line.options?.join(" "), line.sku]
-									.filter(Boolean)
-									.join(" · ")}
+								{line.options?.join(" ")}
 							</span>
 						</span>
 						<span className="grid shrink-0 justify-items-end gap-0.5 tabular-nums">

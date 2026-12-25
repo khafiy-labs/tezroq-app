@@ -150,6 +150,22 @@ func (q *Queries) ListBotTesters(ctx context.Context, arg ListBotTestersParams) 
 	return items, nil
 }
 
+const MarkBotRevoked = `-- name: MarkBotRevoked :exec
+UPDATE tezroq.store_bots SET sync_error='BOT_TOKEN_REVOKED',retry_at=NULL
+WHERE organization_id= $1 AND store_id= $2 AND bot_id= $3 AND sync_error<>'BOT_TOKEN_REVOKED'
+`
+
+type MarkBotRevokedParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+	BotID          int64  `json:"bot_id"`
+}
+
+func (q *Queries) MarkBotRevoked(ctx context.Context, arg MarkBotRevokedParams) error {
+	_, err := q.db.Exec(ctx, MarkBotRevoked, arg.OrganizationID, arg.StoreID, arg.BotID)
+	return err
+}
+
 const SaveBotTestLink = `-- name: SaveBotTestLink :one
 INSERT INTO tezroq.bot_test_links(organization_id,store_id,digest,created_by,expires_at)
 VALUES ($1,$2,$3,$4,now()+interval '10 minutes')

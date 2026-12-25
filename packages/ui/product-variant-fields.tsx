@@ -28,6 +28,7 @@ const uz = {
 	fixed:
 		"Yaratilgan variantning rangi va o‘lchami o‘zgarmaydi. Uni o‘chirib, yangisini qo‘shing",
 	removed: (names: string) => `Saqlaganda sotuvdan olinadi: ${names}`,
+	plainRemoved: "Saqlangach, mahsulot faqat variantlari bilan sotiladi",
 	pricesSaved: (all: number, saved: number) =>
 		`Narxlar: ${all} tadan ${saved} tasi saqlandi`,
 	priceNotSaved: "Narx saqlanmadi",
@@ -42,11 +43,9 @@ const uz = {
 	addAttribute: "Yana xususiyat qo‘shish",
 	onSale: "Qaysilari sotuvda bor?",
 	summary: (all: number, on: number) => `${all} tadan ${on} tasi yoqilgan`,
-	details: "SKU, narx va qoldiq",
-	detailsOnly: "SKU va narx",
+	details: "Narx va qoldiq",
+	detailsOnly: "Narx",
 	variant: "Variant",
-	barcode: "Shtrix-kod",
-	barcodeExample: "Skanerlang yoki yozing",
 	price: "Narx, so‘m",
 	stock: (unit: string) => `Qoldiq, ${unit}`,
 	noPrice: "Narx yo‘q",
@@ -60,6 +59,7 @@ const ru: typeof uz = {
 	fixed:
 		"Цвет и размер созданного варианта не меняются. Удалите его и добавьте новый",
 	removed: (names) => `При сохранении снимутся с продажи: ${names}`,
+	plainRemoved: "После сохранения товар будет продаваться только по вариантам",
 	pricesSaved: (all, saved) => `Цены: сохранено ${saved} из ${all}`,
 	priceNotSaved: "Цена не сохранена",
 	names: ["Цвет", "Размер"],
@@ -73,11 +73,9 @@ const ru: typeof uz = {
 	addAttribute: "Добавить ещё свойство",
 	onSale: "Что есть в продаже?",
 	summary: (all, on) => `Включено ${on} из ${all}`,
-	details: "SKU, цена и остаток",
-	detailsOnly: "SKU и цена",
+	details: "Цена и остаток",
+	detailsOnly: "Цена",
 	variant: "Вариант",
-	barcode: "Штрихкод",
-	barcodeExample: "Введите или отсканируйте",
 	price: "Цена, сум",
 	stock: (unit) => `Остаток, ${unit}`,
 	noPrice: "Нет цены",
@@ -88,26 +86,25 @@ const tap = "min-h-(--size-tap)";
 const subheading = "m-0 type-body-strong text-ink";
 // The rows are a table when the card is wide, and a list that opens when it is not.
 const columns =
-	"@2xl:grid-cols-[minmax(0,1.1fr)_minmax(0,2.3fr)_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,1.1fr)]";
-const columnsNoStock =
-	"@2xl:grid-cols-[minmax(0,1.1fr)_minmax(0,2.3fr)_minmax(0,1.8fr)_minmax(0,1.5fr)]";
+	"@2xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1.5fr)_minmax(0,1.2fr)]";
+const columnsNoStock = "@2xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1.5fr)]";
 const cellLabel = "@2xl:sr-only";
 const cellControl = cn(tap, "@2xl:mt-0 @2xl:px-2.5");
 
 /** Usual names of the attributes. */
 export const attributeNames = (russian: boolean) => (russian ? ru : uz).names;
 
-/** Error keys of one row. product-form.tsx fills them. */
+/** Error keys of one row. product-form.tsx fills them. The code is in the extra settings. */
 export const rowError = {
 	sku: (key: string) => `variant-sku:${key}`,
 	price: (key: string) => `variant-price:${key}`,
 	stock: (key: string) => `variant-stock:${key}`,
 };
 export function rowErrors(key: string) {
-	return [rowError.sku(key), rowError.price(key), rowError.stock(key)];
+	return [rowError.price(key), rowError.stock(key)];
 }
 
-/** Attributes, the switch of each combination, and the SKU, price and stock of each variant. */
+/** Attributes, the switch of each combination, and the price and stock of each variant. */
 export function ProductVariants({
 	ru: russian,
 	values,
@@ -116,6 +113,7 @@ export function ProductVariants({
 	locked,
 	fixed,
 	removed = [],
+	plainRemoved,
 	unsaved,
 	opened,
 	unit,
@@ -135,6 +133,8 @@ export function ProductVariants({
 	fixed?: (attribute: string, value: string) => boolean;
 	/** Names of the saved variants that the next save deletes. */
 	removed?: string[];
+	/** The next save replaces the product without variants. */
+	plainRemoved?: boolean;
 	/** Keys of the rows with a price that the server did not save. */
 	unsaved?: ReadonlySet<string>;
 	/** Keys of the open rows in a narrow card. */
@@ -325,9 +325,11 @@ export function ProductVariants({
 									summary={summary}
 								/>
 							)}
-							{removed.length > 0 && (
+							{(plainRemoved || removed.length > 0) && (
 								<output className="type-small text-warning">
-									{t.removed(removed.join(", "))}
+									{plainRemoved
+										? t.plainRemoved
+										: t.removed(removed.join(", "))}
 								</output>
 							)}
 							{error("variants") && (
@@ -357,8 +359,6 @@ export function ProductVariants({
 								)}
 							>
 								<span>{t.variant}</span>
-								<span>SKU *</span>
-								<span>{t.barcode}</span>
 								<span className="text-end">{t.price}</span>
 								{(stock || onHand) && (
 									<span className="text-end">{t.stock(unit)}</span>
@@ -447,9 +447,6 @@ function Row({
 			>
 				<span className="grid min-w-0 flex-1">
 					<span className="font-semibold wrap-anywhere">{row.name}</span>
-					<span className="truncate font-mono type-small text-muted">
-						{row.sku}
-					</span>
 					{wrong && !open && (
 						<span className="type-small text-danger">{t.hasError}</span>
 					)}
@@ -485,53 +482,6 @@ function Row({
 					!open && "@max-2xl:hidden",
 				)}
 			>
-				<FormField
-					label="SKU"
-					required
-					labelClassName={cellLabel}
-					error={error(rowError.sku(row.key))}
-				>
-					{(props) => (
-						<input
-							{...props}
-							required
-							aria-label={`${row.name} SKU`}
-							autoCapitalize="off"
-							autoComplete="off"
-							spellCheck={false}
-							className={cn(controlClass, cellControl, "font-mono")}
-							value={row.sku}
-							onChange={(e) => onEdit(row.key, { sku: e.target.value })}
-							onBlur={() => {
-								// An empty field takes the generated SKU again.
-								if (edit?.sku !== undefined && !edit.sku.trim())
-									onEdit(row.key, { sku: undefined });
-							}}
-						/>
-					)}
-				</FormField>
-				<FormField label={t.barcode} labelClassName={cellLabel}>
-					{(props) => (
-						<input
-							{...props}
-							aria-label={`${row.name} ${t.barcode}`}
-							inputMode="numeric"
-							autoComplete="off"
-							className={cn(
-								controlClass,
-								cellControl,
-								"font-mono placeholder:font-sans @2xl:placeholder:text-transparent",
-							)}
-							placeholder={t.barcodeExample}
-							value={row.barcode}
-							onChange={(e) => onEdit(row.key, { barcode: e.target.value })}
-							onKeyDown={(e) => {
-								// A barcode scanner types Enter after the code.
-								if (e.key === "Enter") e.preventDefault();
-							}}
-						/>
-					)}
-				</FormField>
 				<FormField
 					label={t.price}
 					labelClassName={cellLabel}

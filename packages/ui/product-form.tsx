@@ -33,6 +33,7 @@ import { ImageQueue } from "./image-queue";
 import { useLeaveQuestion } from "./leave";
 import { useLoading } from "./loader";
 import { ProductActions, useReopen } from "./product-actions";
+import { codeNames, ExtraSettings, ProductCodes } from "./product-codes";
 import { ProductImages, readyImages, uploadNote } from "./product-images";
 import {
 	combinationKey,
@@ -59,6 +60,7 @@ import {
 	sameValues,
 	toValues,
 	type Values,
+	withSavedCodes,
 } from "./product-values";
 import {
 	attributeNames,
@@ -96,12 +98,6 @@ export const uz = {
 	loadFailed: "Yuklab bo‘lmadi",
 	retry: "Qayta urinish",
 	unit: "Birlik",
-	skuHint: "Do‘konda takrorlanmaydi",
-	skuStart: "SKU boshlanishi",
-	skuStartHint: "Har bir variantga uning qiymatlari qo‘shiladi",
-	skuStartNew: "Faqat yangi variantlarning SKU matni shundan boshlanadi",
-	barcode: "Shtrix-kod",
-	barcodeExample: "Skanerlang yoki yozing",
 	prices: "Narx va qoldiq",
 	pricesOnly: "Narx",
 	price: "Sotuv narxi",
@@ -171,8 +167,8 @@ export const uz = {
 	wholeQuantity: "Dona butun son bo‘ladi",
 	keptPrice: "Saqlangan narxni bo‘sh qoldirib bo‘lmaydi",
 	sameExtra: "Bu nomli qo‘shimcha bor",
-	skuTaken: "Bu SKU do‘konda bor. Boshqasini yozing",
-	skuRepeated: "Bu SKU formada takrorlangan",
+	skuTaken: "Bu kod do‘konda ishlatilgan. Boshqasini yozing",
+	skuRepeated: "Bu kod formada takrorlangan",
 	variants: "Variantlar",
 	needValue: "Kamida bitta qiymat qo‘shing",
 	needVariant: "Kamida bitta variantni yoqing",
@@ -240,12 +236,6 @@ export const ru: typeof uz = {
 	loadFailed: "Не удалось загрузить",
 	retry: "Повторить",
 	unit: "Единица измерения",
-	skuHint: "Не повторяется в магазине",
-	skuStart: "Начало SKU",
-	skuStartHint: "К каждому варианту добавляются его значения",
-	skuStartNew: "С этого начинается SKU только новых вариантов",
-	barcode: "Штрихкод",
-	barcodeExample: "Введите или отсканируйте",
 	prices: "Цена и остаток",
 	pricesOnly: "Цена",
 	price: "Цена продажи",
@@ -313,8 +303,8 @@ export const ru: typeof uz = {
 	wholeQuantity: "Штуки указываются целым числом",
 	keptPrice: "Сохранённую цену нельзя оставить пустой",
 	sameExtra: "Дополнение с таким названием уже есть",
-	skuTaken: "Такой SKU уже есть в магазине. Введите другой",
-	skuRepeated: "Этот SKU повторяется в форме",
+	skuTaken: "Этот код уже использован в магазине. Введите другой",
+	skuRepeated: "Этот код повторяется в форме",
 	variants: "Варианты",
 	needValue: "Добавьте хотя бы одно значение",
 	needVariant: "Включите хотя бы один вариант",
@@ -400,8 +390,6 @@ function check(
 	t: Copy,
 	save: ProductSave,
 	canStock: boolean,
-	/** Each variant of a saved product has its SKU, so the start can be empty. */
-	startNeeded: boolean,
 ) {
 	const errors: Record<string, string> = {};
 	const { priced } = save;
@@ -418,12 +406,11 @@ function check(
 	};
 	for (const key of ["name", "category", "unit"] as const)
 		if (!draft[key]) errors[key] = t.required;
-	if (startNeeded && !values.sku.trim()) errors.sku = t.required;
 
 	/** Adds one variant. `at` gives the error keys of its fields. */
 	function add(
 		row: Pick<VariantRow, "options" | "sku" | "barcode" | "price" | "stock">,
-		at: { sku: string; price: string; stock: string },
+		at: { price: string; stock: string },
 	) {
 		const { options } = row;
 		const variant: ProductDraft["variants"][number] = {
@@ -432,7 +419,6 @@ function check(
 			barcode: row.barcode.trim(),
 		};
 		draft.variants.push(variant);
-		if (!variant.sku) errors[at.sku] = t.required;
 		if (row.price.trim()) {
 			variant.price = parseMoney(row.price);
 			if (variant.price === undefined) errors[at.price] = t.wrongMoney;
@@ -466,15 +452,10 @@ function check(
 		if (used.length && !live.length) errors.variants = t.needVariant;
 		for (const row of live)
 			add(row, {
-				sku: rowError.sku(row.key),
 				price: rowError.price(row.key),
 				stock: rowError.stock(row.key),
 			});
-	} else
-		add(
-			{ ...values, options: {} },
-			{ sku: "sku", price: "price", stock: "stock" },
-		);
+	} else add({ ...values, options: {} }, { price: "price", stock: "stock" });
 	for (const { key, name, value } of filledCharacteristics(values)) {
 		if (!name) errors["characteristic:" + key] = t.required;
 		if (!value) errors["characteristicValue:" + key] = t.required;
@@ -685,6 +666,7 @@ export function ProductForm({
 		product ? mediaOf(product) : [],
 	);
 	const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+	const [settings, setSettings] = useState(false);
 	const [step, setStep] = useState<SaveStep>();
 	const [saved, setSaved] = useState(initial);
 	const [done, setDone] = useState<"saved" | "published">();
@@ -722,18 +704,11 @@ export function ProductForm({
 	const saving = step !== undefined;
 	const withVariants = typed.variants.on;
 	const rows = rowsOf(typed);
-	const { draft, errors } = check(
-		values,
-		rows,
-		t,
-		save,
-		canStock,
-		!product || !withVariants,
-	);
+	const { draft, errors } = check(values, rows, t, save, canStock);
 	draft.keepExtras =
 		!!saved &&
 		extrasKey(draft.extras) ===
-			extrasKey(check(saved, [], t, save, false, false).draft.extras);
+			extrasKey(check(saved, [], t, save, false).draft.extras);
 	draft.images = readyImages(images);
 	const uploading = uploadNote(images, russian);
 	if (withVariants) {
@@ -746,6 +721,7 @@ export function ProductForm({
 				errors[rowError.sku(row.key)] = t.skuTaken;
 		}
 	} else if (takenSku && typed.sku.trim() === takenSku) errors.sku = t.skuTaken;
+	const names = codeNames(russian);
 	const savedKeys = new Map(
 		save.variants.map((variant) => [
 			combinationKey(savedOptions(variant)),
@@ -765,7 +741,7 @@ export function ProductForm({
 				errors[withVariants ? rowError.price(live[at].key) : "price"] ??=
 					t.needPrice;
 	}
-	// A repeated or a taken SKU shows at once, the other errors after a save.
+	// A repeated or a taken code shows at once, the other errors after a save.
 	const error = (key: string) =>
 		showErrors || errors[key] === t.skuRepeated || errors[key] === t.skuTaken
 			? errors[key]
@@ -809,7 +785,6 @@ export function ProductForm({
 		[t.name, !!draft.name],
 		[t.category, !!draft.category],
 		[t.unit, !!draft.unit],
-		["SKU", !!typed.sku.trim() || (!!product && withVariants)],
 		...(withVariants
 			? [[t.variants, draft.variants.length > 0] as [string, boolean]]
 			: []),
@@ -874,6 +849,9 @@ export function ProductForm({
 		focusError.current = true;
 		setFailures((count) => count + 1);
 	}
+	const codeKeys = withVariants
+		? rows.map(({ key }) => rowError.sku(key))
+		: ["sku"];
 	/** True when everything is saved. */
 	async function submit(publish: boolean) {
 		// The ref also stops the second click of a double click.
@@ -883,6 +861,7 @@ export function ProductForm({
 		if (Object.keys(errors).length) {
 			setShowErrors(true);
 			openRows((row) => rowErrors(row.key).some((key) => errors[key]));
+			if (codeKeys.some((key) => errors[key])) setSettings(true);
 			showFailure();
 			return false;
 		}
@@ -892,7 +871,9 @@ export function ProductForm({
 		const wasDraft = !isLive;
 		try {
 			await save.run(draft, publish, setStep);
-			setSaved(typed);
+			const complete = withSavedCodes(typed, save.variants);
+			setTyped(complete);
+			setSaved(complete);
 			setSavedImages(draft.images);
 			setRefreshed(undefined);
 			setDone(publish && wasDraft ? "published" : "saved");
@@ -909,9 +890,9 @@ export function ProductForm({
 						draft.variants[0].sku)
 					: "";
 			// The error belongs to the field with this SKU, when the form has one.
-			if (draft.variants.some(({ sku }) => sku === taken)) {
+			if (taken && draft.variants.some(({ sku }) => sku === taken)) {
 				setTakenSku(taken);
-				openRows((row) => row.sku.trim() === taken);
+				setSettings(true);
 			} else setProblem(e);
 			if (e instanceof PriceError)
 				openRows(({ options }) => e.keys.has(combinationKey(options)));
@@ -985,7 +966,6 @@ export function ProductForm({
 		["name", t.name],
 		["category", t.category],
 		["unit", t.unit],
-		["sku", withVariants ? t.skuStart : "SKU"],
 		["price", t.price],
 		["stock", t.stock],
 		...typed.variants.attributes.flatMap(({ key, name }) => [
@@ -995,7 +975,6 @@ export function ProductForm({
 		["variants", t.variants],
 		["warehouse", t.warehouse],
 		...rows.flatMap(({ key, name }) => [
-			[rowError.sku(key), `${name} SKU`],
 			[rowError.price(key), `${name} ${t.price.toLowerCase()}`],
 			[rowError.stock(key), `${name} ${t.stock.toLowerCase()}`],
 		]),
@@ -1007,13 +986,19 @@ export function ProductForm({
 			["name:" + key, t.extraName],
 			["price:" + key, t.extraPrice],
 		]),
+		...(withVariants
+			? rows.map(({ key, name }) => [
+					rowError.sku(key),
+					`${name} ${names.code.toLowerCase()}`,
+				])
+			: [["sku", names.code]]),
 	].filter(([key]) => error(key));
 	const priceError = problem instanceof PriceError ? problem : undefined;
 	const unsavedRows = rows.filter(
 		({ on, options }) => on && priceError?.keys.has(combinationKey(options)),
 	);
 	function noticeOf() {
-		// A repeated SKU alone is still being typed, so it does not move the page.
+		// A repeated code alone is still being typed, so it does not move the page.
 		if (
 			invalid.length &&
 			(showErrors || invalid.some(([key]) => errors[key] === t.skuTaken))
@@ -1108,6 +1093,7 @@ export function ProductForm({
 			{
 				category: (id) => paths.find((item) => item.id === id)?.label ?? id,
 				locale: russian ? "ru" : "uz",
+				codes: settings ? names : undefined,
 			},
 		);
 		return (
@@ -1137,13 +1123,11 @@ export function ProductForm({
 	const paths = categoryPaths(categories.data ?? []);
 	const plain = onSale({});
 	const hasTable = !!product && savedKeys.size > 0 && !plain;
-	const removed = !product
-		? []
-		: plain
-			? [plain.sku]
-			: rows
-					.filter(({ on, options }) => !on && onSale(options))
-					.map(({ name }) => name);
+	const removed = product
+		? rows
+				.filter(({ on, options }) => !on && onSale(options))
+				.map(({ name }) => name)
+		: [];
 	const missing = needed.filter(([, ok]) => !ok).map(([label]) => label);
 	const note = saving
 		? t.steps[step]
@@ -1368,53 +1352,6 @@ export function ProductForm({
 										})}
 									</div>
 								</div>
-								<FormField
-									label={withVariants ? t.skuStart : "SKU"}
-									required={!product || !withVariants}
-									hint={
-										!withVariants
-											? t.skuHint
-											: product
-												? t.skuStartNew
-												: t.skuStartHint
-									}
-									error={error("sku")}
-								>
-									{(props) => (
-										<input
-											{...props}
-											required={!product || !withVariants}
-											autoCapitalize="off"
-											autoComplete="off"
-											spellCheck={false}
-											className={cn(control, "font-mono")}
-											value={typed.sku}
-											onChange={(e) => set({ sku: e.target.value })}
-										/>
-									)}
-								</FormField>
-								{!withVariants && (
-									<FormField label={t.barcode}>
-										{(props) => (
-											<input
-												{...props}
-												inputMode="numeric"
-												autoComplete="off"
-												className={cn(
-													control,
-													"font-mono placeholder:font-sans",
-												)}
-												placeholder={t.barcodeExample}
-												value={typed.barcode}
-												onChange={(e) => set({ barcode: e.target.value })}
-												onKeyDown={(e) => {
-													// A barcode scanner types Enter after the code.
-													if (e.key === "Enter") e.preventDefault();
-												}}
-											/>
-										)}
-									</FormField>
-								)}
 							</div>
 						</Card>
 
@@ -1534,6 +1471,7 @@ export function ProductForm({
 									: undefined
 							}
 							removed={removed}
+							plainRemoved={!!product && !!plain}
 							unsaved={new Set(unsavedRows.map(({ key }) => key))}
 							onHand={
 								product && onHand.enabled
@@ -1801,6 +1739,54 @@ export function ProductForm({
 								</div>
 							))}
 						</Card>
+
+						<ExtraSettings
+							ru={russian}
+							open={settings}
+							wrong={codeKeys.some((key) => error(key))}
+							onOpen={setSettings}
+						>
+							<ProductCodes
+								ru={russian}
+								rows={
+									withVariants
+										? rows
+												.filter(({ on }) => on)
+												.map((row) => ({
+													...row,
+													saved: savedKeys.get(combinationKey(row.options))
+														?.sku,
+													error: error(rowError.sku(row.key)),
+												}))
+										: [
+												{
+													key: "",
+													name: "",
+													sku: typed.sku,
+													barcode: typed.barcode,
+													saved: plain?.sku,
+													error: error("sku"),
+												},
+											]
+								}
+								onChange={(key, change) =>
+									setTyped((now) =>
+										key
+											? {
+													...now,
+													variants: {
+														...now.variants,
+														edits: {
+															...now.variants.edits,
+															[key]: { ...now.variants.edits[key], ...change },
+														},
+													},
+												}
+											: { ...now, ...change },
+									)
+								}
+							/>
+						</ExtraSettings>
 					</fieldset>
 
 					{!isLive && (

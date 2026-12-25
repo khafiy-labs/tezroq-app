@@ -210,6 +210,11 @@ func (v conversation) message(ctx context.Context, tx pgx.Tx, c chat.Sender, u u
 	if err != nil {
 		return nil, err
 	}
+	if route.Place != nil && menu.MatchString(text) {
+		// The menu is empty, so no store of the sender takes a message now.
+		return v.reply(c, say(ru, "Do‘kon hozir yangi savol qabul qilmayapti. Keyinroq yozib ko‘ring.",
+			"Магазин сейчас не принимает новые вопросы. Напишите позже."), ru), nil
+	}
 	if !starts {
 		// An answer to a message of a seller goes to that seller.
 		p, err := chat.Answered(ctx, tx, c, in.Reply)

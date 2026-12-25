@@ -242,7 +242,7 @@ func registerBuyer(router chi.Router, h store.Handler) {
 		var out result
 		var shop store.Shop
 		err := transaction.WithinRetryableTx(r.Context(), h.DB, func(tx pgx.Tx) (err error) {
-			out, shop, err = shopInfo(r, tx, chi.URLParam(r, "slug"))
+			out, shop, err = shopInfo(r, tx, h, chi.URLParam(r, "slug"))
 			return err
 		})
 		if err != nil {
@@ -330,7 +330,7 @@ func buyerRequest(r *http.Request, h store.Handler, route string, b buyerOrder) 
 
 // shopInfo is what the Mini App needs before checkout. Everything in it is
 // public after the first opening of the store.
-func shopInfo(r *http.Request, t pgx.Tx, slug string) (result, store.Shop, error) {
+func shopInfo(r *http.Request, t pgx.Tx, h store.Handler, slug string) (result, store.Shop, error) {
 	ctx := r.Context()
 	shop, err := store.OpenShop(ctx, t, slug)
 	if err == nil {
@@ -343,8 +343,12 @@ func shopInfo(r *http.Request, t pgx.Tx, slug string) (result, store.Shop, error
 	if err != nil {
 		return nil, shop, err
 	}
+	questions, err := policy.LoadQuestions(ctx, t, shop.OrganizationID, shop.StoreID, shop.Sales, h.Chat, h.Bot != 0)
+	if err != nil {
+		return nil, shop, err
+	}
 	return result{"name": shop.Name, "open": shop.Open, "state": shop.State, "require_name": shop.RequireName, "require_phone": shop.RequirePhone, "currency": shop.Currency,
-		"sales_path": current.path(), "consultation": current.policy.Terms.Consultation, "fulfillment_options": current.fulfillments(),
+		"sales_path": current.path(), "consultation": current.policy.Terms.Consultation, "inquiries": questions.Open(), "fulfillment_options": current.fulfillments(),
 		"color": shop.Color, "description": shop.Description, "layout": shop.Layout, "comment": shop.Comment}, shop, nil
 }
 

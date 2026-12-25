@@ -38,7 +38,6 @@ for (const width of [1440, 360])
 		await page.goto(`${origin}/products/new`);
 		await page.getByLabel("Nomi").fill("Paxta ko‘ylak");
 		await page.getByLabel("Kategoriya").selectOption("cat-1");
-		await page.getByLabel("SKU").fill("KOY-014");
 		await description(page).fill(` ${text}\n`);
 		for (const [at, item] of [cotton, brand].entries()) {
 			await button(page, "Xususiyat qo‘shish").click();

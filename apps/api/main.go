@@ -162,6 +162,7 @@ func main() {
 	} else if api.chat {
 		log.Print("buyer chats disabled in the shared bot")
 	}
+	stores.Chat = chats.Enabled()
 	for _, loop := range chats.Loops() {
 		startup.Go(&tasks, stop, func() { loop(ctx) })
 	}

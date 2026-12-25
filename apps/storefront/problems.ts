@@ -62,6 +62,10 @@ const problems: Record<string, [string, string]> = {
 		"Do‘kon hozir yangi buyurtma qabul qila olmayapti. Savatcha saqlanib turadi. So‘rov qoldiring, do‘kon sizga javob beradi.",
 		"Магазин сейчас не может принять новый заказ. Корзина сохранится. Оставьте запрос, и магазин вам ответит.",
 	],
+	ORDER_AND_CHAT_UNAVAILABLE: [
+		"Do‘kon hozir yangi buyurtma qabul qila olmayapti. Savatcha saqlanib turibdi. Keyinroq qayta urining.",
+		"Магазин сейчас не может принять новый заказ. Корзина сохранена. Повторите позже.",
+	],
 	QUOTE_REQUIRED: [
 		"Bu do‘kon narxni avval kelishadi. Buyurtma uchun do‘kon bilan bog‘laning.",
 		"Этот магазин сначала согласует цену. Для заказа свяжитесь с магазином.",
@@ -124,6 +128,20 @@ export function problemText(
 		: "So‘rov bajarilmadi. Birozdan keyin qayta urining.";
 }
 
+/** Why the question did not go to the store. Its text stays in the form. */
+export function questionText(
+	error: Pick<BuyerError, "code" | "status">,
+	ru: boolean,
+) {
+	return takesNoQuestions(error)
+		? ru
+			? "Магазин сейчас не принимает вопросы. Ваш текст не удалён: отправьте его позже или скопируйте."
+			: "Do‘kon hozir savol qabul qilmayapti. Matningiz o‘chmadi: keyinroq qayta yuboring yoki nusxalab oling."
+		: problemText(error, ru);
+}
+export const takesNoQuestions = ({ code }: Pick<BuyerError, "code">) =>
+	code === "STORE_CLOSED" || code === "CHAT_DISABLED";
+
 const closed: Record<string, [string, string]> = {
 	draft: [
 		"Do‘kon hali ochilmagan, buyurtma qabul qilinmaydi.",
@@ -133,6 +151,10 @@ const closed: Record<string, [string, string]> = {
 		"Do‘kon hozir faqat savollarga javob beradi. Buyurtma va to‘lov yopiq.",
 		"Магазин сейчас только отвечает на вопросы. Заказы и оплата закрыты.",
 	],
+	silent: [
+		"Do‘kon hozir buyurtma va savol qabul qilmayapti. Keyinroq kirib ko‘ring.",
+		"Магазин сейчас не принимает заказы и вопросы. Загляните позже.",
+	],
 	paused: [
 		"Do‘kon vaqtincha yopiq. Avvalgi buyurtmalaringiz bajariladi.",
 		"Магазин временно закрыт. Ваши прошлые заказы будут выполнены.",
@@ -140,9 +162,16 @@ const closed: Record<string, [string, string]> = {
 };
 /** Why the store takes no new order. Empty for an open store. */
 export function closedText(
-	shop: { open?: boolean; state?: string } | null | undefined,
+	shop:
+		| { open?: boolean; state?: string; inquiries?: boolean }
+		| null
+		| undefined,
 	ru: boolean,
 ) {
 	if (shop?.open !== false) return "";
-	return (closed[shop.state ?? ""] ?? problems.STORE_CLOSED)[ru ? 1 : 0];
+	const state =
+		shop.state === "inquiries_only" && shop.inquiries === false
+			? "silent"
+			: (shop.state ?? "");
+	return (closed[state] ?? problems.STORE_CLOSED)[ru ? 1 : 0];
 }
