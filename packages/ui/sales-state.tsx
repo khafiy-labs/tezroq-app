@@ -17,6 +17,8 @@ type Text = [uz: string, ru: string];
 type State = "draft" | "inquiries_only" | "live" | "paused";
 export type Target = Exclude<State, "draft">;
 type StepKey =
+	| "store_setup"
+	| "chat"
 	| "product"
 	| "sales_policy"
 	| "bot"
@@ -125,6 +127,17 @@ const statuses: Record<Step["status"], { name: Text; tone: Tone }> = {
 	unavailable: { name: ["Ishlamayapti", "Не работает"], tone: "danger" },
 };
 export const steps: Record<StepKey, { name: Text; text: Text }> = {
+	store_setup: {
+		name: ["Do‘kon sozlamalari", "Настройки магазина"],
+		text: ["Do‘kon haqidagi savollar va manzil", "Ответы о магазине и адрес"],
+	},
+	chat: {
+		name: ["Mijoz bilan aloqa", "Связь с клиентом"],
+		text: [
+			"Kelishuv uchun xabar almashish ishlashi kerak",
+			"Для согласования должна работать переписка",
+		],
+	},
 	product: {
 		name: ["Mahsulot", "Товар"],
 		text: [
@@ -184,6 +197,18 @@ function actionOf({
 	status,
 }: Step): { to: string; page: string; label: Text } | null {
 	switch (key) {
+		case "store_setup":
+			return {
+				to: "/open/store",
+				page: "products",
+				label: ["Do‘kon sozlamalari", "Настройки магазина"],
+			};
+		case "chat":
+			return {
+				to: "/open/store",
+				page: "bot",
+				label: ["Savdo usulini tekshirish", "Проверить способ продажи"],
+			};
 		case "product":
 			return status === "progress"
 				? {

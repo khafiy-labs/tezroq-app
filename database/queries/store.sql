@@ -112,3 +112,12 @@ SELECT EXISTS (SELECT 1 FROM tezroq.products p JOIN tezroq.variants v ON (v.orga
  WHERE p.organization_id= @organization_id AND p.store_id= @store_id AND p.status='published' AND v.active
  AND (v.price_minor>0 OR (SELECT a.terms->>'path' FROM tezroq.sales_policies a
   WHERE a.organization_id= @organization_id AND a.store_id= @store_id AND a.activated_at IS NOT NULL ORDER BY a.version DESC LIMIT 1)='quote')) AS has_product;
+
+-- A real order can reserve at least one unit in the checkout's default warehouse.
+-- name: HasAvailableOpeningOffer :one
+SELECT EXISTS (SELECT 1 FROM tezroq.products p
+ JOIN tezroq.variants v ON (v.organization_id,v.store_id,v.product_id)=(p.organization_id,p.store_id,p.id)
+ JOIN tezroq.stock_balances b ON (b.organization_id,b.store_id,b.variant_id)=(v.organization_id,v.store_id,v.id)
+ JOIN tezroq.warehouses w ON (w.organization_id,w.store_id,w.id)=(b.organization_id,b.store_id,b.warehouse_id) AND w.is_default
+ WHERE p.organization_id= @organization_id AND p.store_id= @store_id AND p.status='published' AND v.active AND v.price_minor>0
+ AND b.on_hand>b.reserved AND (p.unit<>'dona' OR b.on_hand-b.reserved>=1)) AS available;

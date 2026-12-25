@@ -580,11 +580,13 @@ export function ManageBot({
 	bot,
 	onRemoved,
 	ru,
+	practice = true,
 }: {
 	store: Store;
 	bot: Bot;
 	onRemoved: (answer: Answer) => void;
 	ru: boolean;
+	practice?: boolean;
 }) {
 	const t = translate(ru);
 	const [replacing, setReplacing] = useState(false);
@@ -595,7 +597,7 @@ export function ManageBot({
 	});
 	return (
 		<>
-			<Trial store={store} ru={ru} />
+			{practice && <Trial store={store} ru={ru} />}
 			<Card
 				title={t("Botni almashtirish yoki uzish", "Замена и отключение бота")}
 				hint={t(

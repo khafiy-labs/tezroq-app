@@ -197,7 +197,7 @@ func routes(r chi.Router, svc *login.Service, stores store.Handler, bots *bot.Se
 	cart.Register(r, stores, chats.OrderStatus)
 	chat.Register(r, stores, chats)
 	quote.Register(r, stores)
-	policy.Register(r, stores, chats.Enabled())
+	policy.Register(r, stores, chats.Enabled(), api.domain != "")
 	setup.Register(r, stores, api.domain != "")
 	central, _ := url.Parse(api.origin)
 	hostname := ""

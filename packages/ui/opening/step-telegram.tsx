@@ -63,8 +63,8 @@ export function TelegramStep({ store, setup, ru, refresh }: StepProps) {
 			title={ru ? "Telegram и запуск" : "Telegram va ishga tushirish"}
 			hint={
 				ru
-					? "Подключите бота, проверьте магазин и откройте его."
-					: "Botni ulang, do‘konni sinab ko‘ring va uni oching."
+					? "Подключите бота и откройте магазин."
+					: "Botni ulang va do‘konni oching."
 			}
 			back="/open/sales"
 			ru={ru}
@@ -80,6 +80,7 @@ export function TelegramStep({ store, setup, ru, refresh }: StepProps) {
 					<BotCard store={store} bot={bot} ru={ru} />
 					<ManageBot
 						key={bot.bot_id}
+						practice={false}
 						store={store}
 						bot={bot}
 						onRemoved={(result) => {
@@ -208,6 +209,8 @@ function BotCard({ store, bot, ru }: { store: Store; bot: Bot; ru: boolean }) {
 type Missing = SalesState["steps"][number]["key"];
 /** Where the owner completes a condition. The tests start on this page. */
 const places: Partial<Record<Missing, string>> = {
+	store_setup: "/open/store",
+	chat: "/open/store",
 	product: "/open/product",
 	sales_policy: "/open/sales",
 };
@@ -249,7 +252,7 @@ function Launch({
 				retry={() => void query.refetch()}
 			/>
 		) : null;
-	const { live, inquiries_only } = data.missing;
+	const { live } = data.missing;
 	const missing = data.steps.filter(({ key }) => live.includes(key));
 	const open = (state: Target) =>
 		launch.mutate({ version: data.version, state });
@@ -270,10 +273,7 @@ function Launch({
 				<ul className="m-0 list-none p-0">
 					{missing.map((step) => {
 						const reason = reasonOf(step, ru);
-						const place =
-							step.key === "question_test" && step.status === "progress"
-								? "/messages"
-								: places[step.key];
+						const place = places[step.key];
 						return (
 							<li
 								key={step.key}
@@ -326,16 +326,6 @@ function Launch({
 				>
 					{ru ? "Запустить магазин" : "Do‘konni ishga tushirish"}
 				</Button>
-				{live.length > 0 && !inquiries_only.length && (
-					<Button
-						variant="secondary"
-						className="min-h-(--size-tap) max-sm:w-full"
-						disabled={launch.isPending}
-						onClick={() => open("inquiries_only")}
-					>
-						{ru ? "Открыть только вопросы" : "Faqat so‘rovlarni ochish"}
-					</Button>
-				)}
 			</div>
 		</Card>
 	);

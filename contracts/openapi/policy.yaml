@@ -324,7 +324,7 @@ components:
       type: object
       required: [key, status, issues, required_for]
       properties:
-        key: {type: string, enum: [product, sales_policy, bot, question_test, order_test]}
+        key: {type: string, enum: [store_setup, product, sales_policy, bot, chat, question_test, order_test]}
         status: {type: string, enum: [todo, progress, ready, error, unavailable]}
         issues: {type: array, items: {type: object, required: [code, path], properties: {code: {type: string}, path: {type: string}}}}
         required_for: {type: array, items: {type: string, enum: [inquiries_only, live]}}

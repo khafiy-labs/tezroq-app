@@ -291,6 +291,28 @@ func (q *Queries) GetSupportStore(ctx context.Context) (GetSupportStoreRow, erro
 	return i, err
 }
 
+const HasAvailableOpeningOffer = `-- name: HasAvailableOpeningOffer :one
+SELECT EXISTS (SELECT 1 FROM tezroq.products p
+ JOIN tezroq.variants v ON (v.organization_id,v.store_id,v.product_id)=(p.organization_id,p.store_id,p.id)
+ JOIN tezroq.stock_balances b ON (b.organization_id,b.store_id,b.variant_id)=(v.organization_id,v.store_id,v.id)
+ JOIN tezroq.warehouses w ON (w.organization_id,w.store_id,w.id)=(b.organization_id,b.store_id,b.warehouse_id) AND w.is_default
+ WHERE p.organization_id= $1 AND p.store_id= $2 AND p.status='published' AND v.active AND v.price_minor>0
+ AND b.on_hand>b.reserved AND (p.unit<>'dona' OR b.on_hand-b.reserved>=1)) AS available
+`
+
+type HasAvailableOpeningOfferParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+}
+
+// A real order can reserve at least one unit in the checkout's default warehouse.
+func (q *Queries) HasAvailableOpeningOffer(ctx context.Context, arg HasAvailableOpeningOfferParams) (bool, error) {
+	row := q.db.QueryRow(ctx, HasAvailableOpeningOffer, arg.OrganizationID, arg.StoreID)
+	var available bool
+	err := row.Scan(&available)
+	return available, err
+}
+
 const HasOffer = `-- name: HasOffer :one
 SELECT EXISTS (SELECT 1 FROM tezroq.products p JOIN tezroq.variants v ON (v.organization_id,v.store_id,v.product_id)=(p.organization_id,p.store_id,p.id)
  WHERE p.organization_id= $1 AND p.store_id= $2 AND p.status='published' AND v.active

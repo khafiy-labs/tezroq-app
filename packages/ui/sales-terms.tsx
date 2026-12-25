@@ -149,6 +149,20 @@ const problems: Record<string, Text> = {
 		"Buyurtmani olishning kamida bitta usulini yoqing",
 		"Включите хотя бы один способ получения",
 	],
+	STOCK_REQUIRED: [
+		"Kamida bitta sotiladigan mahsulotga qoldiq kiriting",
+		"Добавьте остаток хотя бы одного доступного товара",
+	],
+	FINISH_REQUIRED: [
+		"Do‘kon haqidagi savollarni yakunlang",
+		"Завершите вопросы о магазине",
+	],
+	ADDRESS_REQUIRED: ["Do‘kon manzilini saqlang", "Сохраните адрес магазина"],
+	TERMS_NOT_ACTIVE: [
+		"Savdo shartlarini faollashtiring",
+		"Активируйте условия продажи",
+	],
+	TERMS_REQUIRED: ["Olish va to‘lovni sozlang", "Настройте получение и оплату"],
 	PAYMENT_REQUIRED: [
 		"Kamida bitta to‘lov usulini tanlang",
 		"Выберите хотя бы один способ оплаты",

@@ -25,9 +25,9 @@ type change struct {
 
 // Register mounts the sales policy and the sales state routes of the seller
 // panel. chat tells whether buyers can write to the store through a bot.
-func Register(router chi.Router, h store.Handler, chat bool) {
+func Register(router chi.Router, h store.Handler, chat bool, domains ...bool) {
 	slots := api.NewLimiter(64)
-	registerState(router, h, slots, chat)
+	registerState(router, h, slots, chat, len(domains) > 0 && domains[0])
 	registerDeliveryRate(router, h, slots)
 	// The original response has a closed Terms schema. Keep it compatible
 	// for existing clients; the versioned route includes deadline settings.

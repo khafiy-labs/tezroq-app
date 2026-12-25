@@ -53,7 +53,7 @@ type stateView struct {
 	Sections  []section              `json:"sections"`
 }
 
-func registerState(router chi.Router, h store.Handler, slots api.Limiter, chat bool) {
+func registerState(router chi.Router, h store.Handler, slots api.Limiter, chat, domains bool) {
 	for _, route := range []struct {
 		method, path string
 		action       access.Action
@@ -69,7 +69,7 @@ func registerState(router chi.Router, h store.Handler, slots api.Limiter, chat b
 				if err := store.Active(ctx, tx, user, s, route.action); err != nil {
 					return nil, err
 				}
-				e := stateEditor{editor{r: r, tx: tx, org: s.OrganizationID, shop: s.StoreID, user: user}, chat, h.Bot != 0}
+				e := stateEditor{editor{r: r, tx: tx, org: s.OrganizationID, shop: s.StoreID, user: user}, chat, h.Bot != 0, domains}
 				if route.method == http.MethodGet {
 					return e.view(ctx)
 				}
@@ -103,11 +103,11 @@ func registerState(router chi.Router, h store.Handler, slots api.Limiter, chat b
 
 type stateEditor struct {
 	editor
-	chat, shared bool
+	chat, shared, domains bool
 }
 
 func (e stateEditor) launch(ctx context.Context, sales store.Sales) (launch, error) {
-	l := launch{sales: sales, chat: e.chat, shared: e.shared}
+	l := launch{sales: sales, chat: e.chat, shared: e.shared, domains: e.domains}
 	q := dbsql.New(e.tx)
 	var err error
 	if l.GetLaunchFactsRow, err = q.GetLaunchFacts(ctx, dbsql.GetLaunchFactsParams{OrganizationID: e.org, StoreID: e.shop}); err != nil {
@@ -118,6 +118,12 @@ func (e stateEditor) launch(ctx context.Context, sales store.Sales) (launch, err
 	}
 	if l.active, l.latest, err = load(ctx, e.tx, e.org, e.shop); err != nil {
 		return l, err
+	}
+	if l.Opening && !sales.Quote() {
+		l.inStock, err = q.HasAvailableOpeningOffer(ctx, dbsql.HasAvailableOpeningOfferParams{OrganizationID: e.org, StoreID: e.shop})
+		if err != nil {
+			return l, err
+		}
 	}
 	methods, known, err := e.facts(ctx)
 	if err != nil {
@@ -198,6 +204,9 @@ func (e stateEditor) change(ctx context.Context, expected int64, state string) (
 		l, err := e.launch(ctx, now)
 		if err != nil {
 			return nil, err
+		}
+		if l.Opening && state != store.Live {
+			return nil, api.NewProblem(e.r, "policy", http.StatusUnprocessableEntity, "STORE_NOT_READY")
 		}
 		if lacks := missing(l.steps(), state); len(lacks) > 0 {
 			p := api.NewProblem(e.r, "policy", http.StatusUnprocessableEntity, "STORE_NOT_READY")

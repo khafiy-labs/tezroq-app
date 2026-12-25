@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/catalog"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/policy"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/setup"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/onboarding"
@@ -51,14 +52,18 @@ func checkLaunch(t *testing.T, p *pgxpool.Pool, url string) {
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
 	stores.Register(router)
-	policy.Register(router, stores, true)
+	policy.Register(router, stores, true, true)
 	setup.Register(router, stores, true)
 	onboarding.Register(router, stores, "example.org", "admin.example.org", true)
 	catalog.Register(router, stores)
+	inventory.Register(router, stores)
 	router.Post("/api/v1/organizations", organization.Create(p, platOrigin))
 	send := func(user, method, path, body, match string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, "/api/v1/"+path, strings.NewReader(body))
 		req.Header.Set("Origin", platOrigin)
+		if strings.HasSuffix(path, "inventory/movements") {
+			req.Header.Set("Idempotency-Key", "launch-stock")
+		}
 		if match != "" {
 			req.Header.Set("If-Match", match)
 		}
@@ -219,7 +224,6 @@ func checkLaunch(t *testing.T, p *pgxpool.Pool, url string) {
 	}
 	_ = tx.Rollback(ctx)
 
-	exec(`INSERT INTO tezroq.bot_test_orders(organization_id,store_id,telegram_id,request_key,total_minor,currency,delivery) SELECT organization_id,id,'7861','t',4500000,'UZS',false FROM tezroq.stores WHERE id=$1`, shop)
 	version := func() string {
 		t.Helper()
 		var v int
@@ -228,7 +232,19 @@ func checkLaunch(t *testing.T, p *pgxpool.Pool, url string) {
 		}
 		return fmt.Sprint(v)
 	}
+	call("owner", "POST", seat+"/sales-state", `{"expected_version":`+version()+`,"state":"inquiries_only"}`, 422, "STORE_NOT_READY")
+	call("owner", "POST", seat+"/sales-state", `{"expected_version":`+version()+`,"state":"live"}`, 422, "STORE_NOT_READY", `"product"`)
+	var warehouse string
+	if err := admin.QueryRow(ctx, "SELECT id::text FROM tezroq.warehouses WHERE store_id=$1 AND is_default", shop).Scan(&warehouse); err != nil {
+		t.Fatal(err)
+	}
+	call("owner", "POST", seat+"/inventory/movements", fmt.Sprintf(`{"kind":"receipt","warehouse_id":%q,"variant_id":%q,"quantity":"5"}`, warehouse, row.Variants[0].ID), 201)
 	call("owner", "POST", seat+"/sales-state", `{"expected_version":`+version()+`,"state":"live"}`, 200, `"state":"live"`)
+	var fake int
+	if err := admin.QueryRow(ctx, "SELECT count(*) FROM tezroq.bot_test_orders WHERE store_id=$1", shop).Scan(&fake); err != nil || fake != 0 {
+		t.Fatal("launch created fake trial", fake, err)
+	}
+
 	first := look()
 	if first.Launched == nil || first.Step != nil {
 		t.Fatalf("after the launch: %+v", first)

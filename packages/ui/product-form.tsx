@@ -666,7 +666,10 @@ export function ProductForm({
 	const canWrite = !!store.permissions?.includes("catalog.write");
 	const flow = useContext(StepProduct);
 	const openingSetup = useSetup(store.store_id, !!flow);
-	const madeOnly = !!flow && openingSetup.data?.answers.preparation === "made";
+	const madeOnly =
+		!!flow &&
+		openingSetup.data?.answers.preparation === "made" &&
+		openingSetup.data?.answers.purchase === "quote";
 	/** What the owner typed in an earlier visit of the opening flow. */
 	const [restored] = useState(() =>
 		flow?.value.name === undefined ? undefined : flow.value,
@@ -681,8 +684,14 @@ export function ProductForm({
 	);
 	// The warehouse page changes the stock of a saved product. A visit that ended
 	// between the product and its stock continues here.
+	const onHand = useStock(store, product?.id);
+	const stockRepair =
+		!!flow &&
+		!!product &&
+		!!onHand.places?.length &&
+		onHand.places.every(({ quantity }) => parseQuantity(quantity) === "0");
 	const canStock =
-		(!product || stockWaited) &&
+		(!product || stockWaited || stockRepair) &&
 		(!madeOnly || stockWaited) &&
 		!!store.permissions?.includes("inventory.adjust");
 	const canUpload = !!store.permissions?.includes("media.write");
@@ -692,7 +701,6 @@ export function ProductForm({
 	const categoryCreated = useRef(false);
 	const categories = useCategories(store, canWrite, russian ? "ru" : "uz-Latn");
 	const warehouses = useWarehouses(store, canWrite && canStock);
-	const onHand = useStock(store, product?.id);
 	const policy = useSalesPolicy(store, canWrite);
 	/** The seller and the buyer agree the price later. An older server has no policy. */
 	const agreed = policy.data?.active?.terms.path === "quote";

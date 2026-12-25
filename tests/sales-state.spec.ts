@@ -235,7 +235,7 @@ test("B11: a service that does not work is not ready in an open store", async ({
 				status: "error",
 				issues: [{ code: "BOT_TOKEN_REVOKED", path: "bot" }],
 			},
-			question_test: { status: "unavailable" },
+			chat: { status: "unavailable" },
 		},
 	});
 	const now = card(page, "Hozirgi holat");
@@ -244,17 +244,17 @@ test("B11: a service that does not work is not ready in an open store", async ({
 	);
 	await expect(now.getByRole("listitem").first()).toHaveText("Buyurtma Yopiq");
 	const list = card(page, "Tayyorlik ro‘yxati");
-	await expect(list).toContainText("2 / 6");
+	await expect(list).toContainText("1 / 5");
 	const row = (name: string) =>
 		list.getByRole("listitem").filter({ hasText: name });
 	await expect(row("Savdo shartlari")).toContainText(
 		"Bu to‘lov usuli o‘chirilgan",
 	);
 	await expect(row("Telegram bot")).toContainText("Bot kaliti ishlamayapti");
-	await expect(row("Sinov savoli")).toContainText(
+	await expect(row("Mijoz bilan aloqa")).toContainText(
 		"Xabarlar xizmati hozir ishlamayapti",
 	);
-	for (const name of ["Savdo shartlari", "Telegram bot", "Sinov savoli"])
+	for (const name of ["Savdo shartlari", "Telegram bot", "Mijoz bilan aloqa"])
 		await expect(row(name).getByText("Tayyor", { exact: true })).toHaveCount(0);
 	await expect(row("Mahsulot").getByText("Tayyor")).toBeVisible();
 	// The panel cannot check the offer, so it is never ready.

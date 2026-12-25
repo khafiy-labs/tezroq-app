@@ -734,3 +734,17 @@ for (const width of [360, 1440]) {
 		expect(await overflow(page)).toBe(0);
 	});
 }
+
+test("a published opening product can receive its first stock on return", async ({
+	page,
+}) => {
+	const s = draft("sales", { products: [shirt()] });
+	await serve(page, s);
+	await page.goto(origin + "/open/product");
+	await expect(page.getByLabel("Boshlang‘ich qoldiq")).toBeVisible();
+	await page.getByLabel("Boshlang‘ich qoldiq").fill("5");
+	await button(page, "O‘zgarishlarni saqlash").click();
+	await expect(heading(page)).toHaveText("Olish va to‘lov");
+	expect(s.products).toHaveLength(1);
+	expect(s.receipts.size).toBe(1);
+});

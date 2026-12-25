@@ -30,6 +30,9 @@ VALUES (@organization_id,@store_id,@version,@state,@actor_id) ON CONFLICT DO NOT
 -- name: GetLaunchFacts :one
 SELECT (s.suspended_at IS NOT NULL)::bool AS suspended,
  EXISTS (SELECT FROM tezroq.store_setups u WHERE u.organization_id=s.organization_id AND u.store_id=s.id)::bool AS guided,
+ EXISTS (SELECT FROM tezroq.store_setups u WHERE u.organization_id=s.organization_id AND u.store_id=s.id AND u.launched_at IS NULL)::bool AS opening,
+ EXISTS (SELECT FROM tezroq.store_setups u WHERE u.organization_id=s.organization_id AND u.store_id=s.id AND u.completed_at IS NOT NULL)::bool AS setup_ready,
+ EXISTS (SELECT FROM tezroq.store_onboarding o WHERE o.organization_id=s.organization_id AND o.store_id=s.id AND o.address_at IS NOT NULL)::bool AS address_set,
  EXISTS (SELECT FROM tezroq.products p WHERE p.organization_id=s.organization_id AND p.store_id=s.id)::bool AS any_product,
  (b.bot_id IS NOT NULL)::bool AS has_bot,(b.synced_at IS NOT NULL AND NOT 'webhook'=ANY(b.pending))::bool AS bot_connected,
  coalesce(b.sync_error,'')::text AS bot_error,

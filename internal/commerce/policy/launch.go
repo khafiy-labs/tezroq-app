@@ -32,6 +32,8 @@ type launch struct {
 	sales          store.Sales
 	active, latest Policy
 	hasProduct     bool
+	inStock        bool
+	domains        bool
 	methods        []payment.Method
 	delivers       bool
 	// chat is the service for messages, and shared is the bot of the platform.
@@ -81,9 +83,29 @@ func (l launch) steps() []step {
 		return stepTodo
 	}
 	quote := l.sales.Quote()
-	add("product", pick(l.hasProduct, l.AnyProduct), nil, store.InquiriesOnly, store.Live)
+	if l.Opening {
+		var issues []Issue
+		if !l.SetupReady {
+			issues = append(issues, Issue{"FINISH_REQUIRED", "store_setup"})
+		}
+		if l.domains && !l.AddressSet {
+			issues = append(issues, Issue{"ADDRESS_REQUIRED", "store_setup"})
+		}
+		add("store_setup", pick(len(issues) == 0, true), issues, store.Live)
+	}
+	if l.Opening && !quote && l.hasProduct && !l.inStock {
+		add("product", stepError, []Issue{{"STOCK_REQUIRED", "product"}}, store.Live)
+	} else {
+		add("product", pick(l.hasProduct, l.AnyProduct), nil, store.InquiriesOnly, store.Live)
+	}
 
 	switch {
+	case l.Opening && len(l.lacksTerms()) > 0:
+		issues := []Issue{}
+		for _, code := range l.lacksTerms() {
+			issues = append(issues, Issue{code, "sales_policy"})
+		}
+		add("sales_policy", stepError, issues, store.Live)
 	case l.active.Version == 0:
 		add("sales_policy", pick(!l.Guided, l.latest.Version > 0), l.latest.Issues, store.Live)
 	case len(l.active.Issues) > 0:
@@ -103,20 +125,18 @@ func (l launch) steps() []step {
 	}
 	add("bot", status, issues, needs...)
 
-	needs = nil
-	if status = l.question(); l.Guided || status == stepUnavailable {
-		needs = append(needs, store.InquiriesOnly)
-		if quote {
-			needs = append(needs, store.Live)
-		}
-	}
-	add("question_test", status, nil, needs...)
-
-	needs = nil
-	if l.Guided && !quote {
+	// Optional practice is never evidence for whether real ordering works.
+	needs = []string{store.InquiriesOnly}
+	if quote {
 		needs = append(needs, store.Live)
 	}
-	add("order_test", pick(l.OrderTested, false), nil, needs...)
+	if !l.chat {
+		add("chat", stepUnavailable, []Issue{{"CHAT_DISABLED", "chat"}}, needs...)
+	} else {
+		add("chat", stepReady, nil, needs...)
+	}
+	add("question_test", l.question(), nil)
+	add("order_test", pick(l.OrderTested, false), nil)
 	return out
 }
 

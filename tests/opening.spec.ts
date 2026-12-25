@@ -79,7 +79,6 @@ for (const width of [360, 1440])
 		await expect(button(page, "Do‘konni ishga tushirish")).toHaveCount(0);
 		await shot(page, `opening-telegram-${width}`);
 		state.bot = bot;
-		state.tested = true;
 		await page.reload();
 		await expect(page.getByRole("main")).toContainText("@atlas_bot");
 		expect(await overflow(page)).toBe(0);
@@ -166,7 +165,7 @@ test("Back, Refresh and the step list keep the page", async ({ page }) => {
 	await at(page, "telegram");
 });
 
-test("the launch names what is missing and follows the tests", async ({
+test("the launch requires real readiness, not trial orders", async ({
 	page,
 }) => {
 	const state = draft("launch");
@@ -174,11 +173,9 @@ test("the launch names what is missing and follows the tests", async ({
 	await page.goto(origin);
 	await at(page, "telegram");
 	const launch = button(page, "Do‘konni ishga tushirish");
-	await expect(launch).toBeDisabled();
-	await expect(page.getByRole("main")).toContainText("Sinov buyurtmasi");
-	// The page reads the state again while the owner tests in Telegram.
-	state.tested = true;
-	await expect(launch).toBeEnabled({ timeout: 10_000 });
+	await expect(launch).toBeEnabled();
+	await expect(page.getByRole("main")).not.toContainText("Sinov buyurtmasi");
+	expect(state.tested).toBe(false);
 	state.refusal = [409, "STORE_NOT_READY"];
 	await launch.click();
 	await expect(page.getByRole("alert")).toContainText("hali tayyor emas");
