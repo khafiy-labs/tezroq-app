@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/database/dbsql"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/policy"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/events/outbox"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
@@ -95,7 +96,18 @@ func admits(ctx context.Context, tx pgx.Tx, c Sender, p Place) (bool, error) {
 		return true, nil
 	}
 	sales, err := store.HoldSales(ctx, tx, p.org, p.Shop)
-	if err != nil || sales.Inquiries() {
+	if err != nil {
+		return false, err
+	}
+	return asks(ctx, tx, c, p, sales)
+}
+
+// asks reports whether the sender can write to the store without an order. The
+// message came through a bot, so the chats are on, and the shared bot works
+// when it has no store of its own.
+func asks(ctx context.Context, tx pgx.Tx, c Sender, p Place, sales store.Sales) (bool, error) {
+	questions, err := policy.LoadQuestions(ctx, tx, p.org, p.Shop, sales, true, c.Shop == "")
+	if err != nil || questions.Open() {
 		return err == nil, err
 	}
 	ok, err := dbsql.New(tx).HasOpenConversation(ctx, dbsql.HasOpenConversationParams{OrganizationID: p.org, StoreID: p.Shop, TelegramID: c.account()})

@@ -15,12 +15,12 @@ import {
 } from "./format";
 import { Switch } from "./inputs";
 import { useLoading } from "./loader";
+import { Choices, purchases } from "./opening/answers";
+import type { Purchase } from "./opening/state";
 import { Card } from "./product-form";
-import { ApiError, request, type Store } from "./session";
-import { changed, SaveBar, useStorefront } from "./settings";
 import {
-	defaultDeadlines,
 	type Deadlines,
+	defaultDeadlines,
 	type Method,
 	policyKey,
 	policyPath,
@@ -32,7 +32,8 @@ import {
 	type Way,
 	ways,
 } from "./sales-policy";
-import { Choices, type Purchase, purchases } from "./store-setup";
+import { ApiError, request, type Store } from "./session";
+import { changed, SaveBar, useStorefront } from "./settings";
 import { Failure } from "./stores";
 
 type Text = [uz: string, ru: string];
@@ -314,7 +315,16 @@ function termsOf(form: Form, cells: Cells, methods: Method[]): Terms {
 }
 
 /** Mount it with the store ID as the key. */
-export function SalesTermsPage({ store, ru }: { store: Store; ru: boolean }) {
+export function SalesTermsPage({
+	store,
+	ru,
+	onDone,
+}: {
+	store: Store;
+	ru: boolean;
+	/** The opening flow uses the form as a step. It calls this when the terms work. */
+	onDone?: () => void;
+}) {
 	const front = useStorefront(store);
 	const policy = useSalesPolicy(store);
 	useLoading(policy.isPending);
@@ -331,7 +341,15 @@ export function SalesTermsPage({ store, ru }: { store: Store; ru: boolean }) {
 			/>
 		);
 	if (!front.query.data || !policy.data) return null;
-	return <Fields store={store} front={front} policy={policy.data} ru={ru} />;
+	return (
+		<Fields
+			store={store}
+			front={front}
+			policy={policy.data}
+			ru={ru}
+			onDone={onDone}
+		/>
+	);
 }
 
 function Fields({
@@ -339,11 +357,13 @@ function Fields({
 	front,
 	policy,
 	ru,
+	onDone,
 }: {
 	store: Store;
 	front: ReturnType<typeof useStorefront>;
 	policy: SalesPolicy;
 	ru: boolean;
+	onDone?: () => void;
 }) {
 	const i = ru ? 1 : 0;
 	const client = useQueryClient();
@@ -398,14 +418,15 @@ function Fields({
 		JSON.stringify(termsOf(form, cells, methods)) !==
 			JSON.stringify(termsOf(saved, savedCells, methods)) || deadlinesChanged;
 	const dirty = newTerms || Object.keys(point).length > 0;
-	const quote = form.purchase === "quote";
+	/** A shop that agrees each sale can leave these empty, but a new store selects both. */
+	const free = form.purchase === "quote" && !onDone;
 
 	const wrong: Record<string, string> = {};
 	const refuse = (key: string, code: string) => {
 		wrong[key] ??= describe(code, ru);
 	};
 	if (!form.purchase) refuse("path", "PATH_REQUIRED");
-	if (!form.pickup && !form.delivery && !quote)
+	if (!form.pickup && !form.delivery && !free)
 		refuse("ways", "FULFILLMENT_REQUIRED");
 	const empty = ru ? "Заполните поле" : "Maydonni to‘ldiring";
 	if (form.pickup || saved.address)
@@ -416,7 +437,7 @@ function Fields({
 		const used = choices.payments.filter(
 			({ method }) => cells[cellKey(way, method)]?.timing,
 		);
-		if (!used.length && !quote) refuse(way, "PAYMENT_REQUIRED");
+		if (!used.length && !free) refuse(way, "PAYMENT_REQUIRED");
 		for (const { method, issue } of used) {
 			const key = cellKey(way, method);
 			const { timing, percent, amount } = cells[key];
@@ -456,7 +477,7 @@ function Fields({
 					terms: next,
 				});
 				keep(result);
-			} else if (Object.keys(point).length)
+			} else if (Object.keys(point).length || onDone)
 				result = await request<SalesPolicy>(policyPath(id));
 			if ((activate || dirty) && result.draft && !result.draft.issues.length)
 				result = await write("activate", "POST", {
@@ -472,11 +493,12 @@ function Fields({
 				void client.invalidateQueries({ queryKey });
 			return result;
 		},
-		onSuccess: () => {
+		onSuccess: (result) => {
 			setEdits({});
 			setCellEdits({});
 			setDeadlineEdits({});
 			setChecked(false);
+			if (!result.draft) onDone?.();
 		},
 		onError: (failure) => {
 			if (failure instanceof ApiError && [409, 422].includes(failure.status)) {
@@ -546,7 +568,7 @@ function Fields({
 			className="grid min-w-0 max-w-4xl gap-4"
 			onSubmit={(e) => {
 				e.preventDefault();
-				if (!dirty || save.isPending) return;
+				if ((!dirty && !onDone) || save.isPending) return;
 				if (!valid) {
 					setChecked(true);
 					requestAnimationFrame(() => {
@@ -559,8 +581,8 @@ function Fields({
 					return;
 				}
 				if (openOffers.length > 0) return;
-				if (moves) setAsking(true);
-				else save.mutate(false);
+				if (moves && !onDone) setAsking(true);
+				else save.mutate(!!onDone);
 			}}
 		>
 			{openOffers.length > 0 && (
@@ -587,7 +609,7 @@ function Fields({
 					</ul>
 				</section>
 			)}
-			{draft && (
+			{draft && !onDone && (
 				<section
 					aria-label={ru ? "Условия не действуют" : "Shartlar ishlamayapti"}
 					className="grid gap-2 rounded-md border border-border bg-warning-soft p-4"
@@ -635,25 +657,27 @@ function Fields({
 				disabled={save.isPending}
 				className="m-0 grid min-w-0 gap-4 border-0 p-0"
 			>
-				<Card
-					title={ru ? "Как покупает клиент?" : "Mijoz qanday sotib oladi?"}
-					hint={
-						ru
-							? "Действует для всего магазина."
-							: "Butun do‘kon uchun amal qiladi."
-					}
-				>
-					<Choices
-						legend={ru ? "Способ заказа" : "Buyurtma usuli"}
-						name="purchase"
-						choices={purchases}
-						value={form.purchase}
-						error={error("path")}
-						required
-						ru={ru}
-						onChange={(purchase) => set({ purchase })}
-					/>
-				</Card>
+				{!onDone && (
+					<Card
+						title={ru ? "Как покупает клиент?" : "Mijoz qanday sotib oladi?"}
+						hint={
+							ru
+								? "Действует для всего магазина."
+								: "Butun do‘kon uchun amal qiladi."
+						}
+					>
+						<Choices
+							legend={ru ? "Способ заказа" : "Buyurtma usuli"}
+							name="purchase"
+							choices={purchases}
+							value={form.purchase}
+							error={error("path")}
+							required
+							ru={ru}
+							onChange={(purchase) => set({ purchase })}
+						/>
+					</Card>
+				)}
 				<Card
 					title={
 						ru ? "Как клиент получит заказ?" : "Mijoz buyurtmani qanday oladi?"
@@ -729,7 +753,7 @@ function Fields({
 												)}
 											</FormField>
 										))}
-										{deadline("pickup_minutes")}
+										{!onDone && deadline("pickup_minutes")}
 									</div>
 								)}
 							</div>
@@ -845,71 +869,118 @@ function Fields({
 								)}
 							</fieldset>
 						))}
-					{pages.payments && choices.payments.some(({ issue }) => issue) && (
-						<p className="m-0 type-small text-muted">
-							{ru
-								? "Другие способы оплаты включаются на странице "
-								: "Boshqa to‘lov usullari shu yerda yoqiladi: "}
-							<Link to="/payments" className="text-link">
-								{ru ? "Способы оплаты" : "To‘lov usullari"}
-							</Link>
-						</p>
+					{!onDone &&
+						pages.payments &&
+						choices.payments.some(({ issue }) => issue) && (
+							<p className="m-0 type-small text-muted">
+								{ru
+									? "Другие способы оплаты включаются на странице "
+									: "Boshqa to‘lov usullari shu yerda yoqiladi: "}
+								<Link to="/payments" className="text-link">
+									{ru ? "Способы оплаты" : "To‘lov usullari"}
+								</Link>
+							</p>
+						)}
+					{!onDone && (
+						<>
+							<fieldset className={group}>
+								<legend className={legend}>
+									{ru
+										? "Сколько времени держать товар для клиента?"
+										: "Mahsulot qancha vaqt band turadi?"}
+								</legend>
+								<p className="m-0 type-small text-muted">
+									{ru
+										? "В это время товар не продаётся другим. Когда время закончится, неоплаченный новый заказ отменится, а товар вернётся в продажу."
+										: "Bu vaqtda mahsulot boshqalarga sotilmaydi. Vaqt tugasa, to‘lanmagan yangi buyurtma bekor bo‘ladi va mahsulot yana sotuvga chiqadi."}
+								</p>
+								<div className={fields}>
+									{deadline("cash_hold_minutes")}
+									{deadline("transfer_minutes")}
+								</div>
+							</fieldset>
+							<div className={cn(fields, "border-t border-divider pt-4")}>
+								{deadline("receipt_review_minutes")}
+							</div>
+							<fieldset className={group}>
+								<legend className={legend}>
+									{ru ? "Предложение цены" : "Narx taklifi"}
+								</legend>
+								<div className={fields}>
+									{deadline("quote_minutes")}
+									{deadline("individual_payment_minutes")}
+								</div>
+							</fieldset>
+						</>
 					)}
-					<fieldset className={group}>
-						<legend className={legend}>
-							{ru
-								? "Сколько времени держать товар для клиента?"
-								: "Mahsulot qancha vaqt band turadi?"}
-						</legend>
-						<p className="m-0 type-small text-muted">
-							{ru
-								? "В это время товар не продаётся другим. Когда время закончится, неоплаченный новый заказ отменится, а товар вернётся в продажу."
-								: "Bu vaqtda mahsulot boshqalarga sotilmaydi. Vaqt tugasa, to‘lanmagan yangi buyurtma bekor bo‘ladi va mahsulot yana sotuvga chiqadi."}
-						</p>
-						<div className={fields}>
-							{deadline("cash_hold_minutes")}
-							{deadline("transfer_minutes")}
-						</div>
-					</fieldset>
-					<div className={cn(fields, "border-t border-divider pt-4")}>
-						{deadline("receipt_review_minutes")}
-					</div>
-					<fieldset className={group}>
-						<legend className={legend}>
-							{ru ? "Предложение цены" : "Narx taklifi"}
-						</legend>
-						<div className={fields}>
-							{deadline("quote_minutes")}
-							{deadline("individual_payment_minutes")}
-						</div>
-					</fieldset>
 				</Card>
-				<p className="m-0 type-small text-muted">
-					{ru
-						? "Новые сроки действуют только для новых заказов и предложений цены."
-						: "Yangi muddatlar faqat yangi buyurtma va narx takliflariga amal qiladi."}
-				</p>
-				<SaveBar
-					ru={ru}
-					dirty={dirty}
-					wait={
-						openOffers.length
-							? ru
-								? "Сначала закройте действующие предложения"
-								: "Avval amaldagi takliflarni yoping"
-							: undefined
-					}
-					valid
-					saved={save.isSuccess && !draft}
-					error={failure || save.error}
-					onReset={() => {
-						setEdits({});
-						setCellEdits({});
-						setDeadlineEdits({});
-						setChecked(false);
-						save.reset();
-					}}
-				/>
+				{!onDone && (
+					<p className="m-0 type-small text-muted">
+						{ru
+							? "Новые сроки действуют только для новых заказов и предложений цены."
+							: "Yangi muddatlar faqat yangi buyurtma va narx takliflariga amal qiladi."}
+					</p>
+				)}
+				{onDone ? (
+					<div className="grid gap-3">
+						{(failure || save.error) && (
+							<p role="alert" className="m-0 type-small text-danger">
+								{failure ||
+									(ru
+										? "Не сохранено. Повторите попытку"
+										: "Saqlanmadi. Qayta urinib ko‘ring")}
+							</p>
+						)}
+						{save.data?.draft && !dirty && (
+							<div role="alert" className="grid gap-1 type-small text-danger">
+								{[
+									...new Set(save.data.draft.issues.map(({ code }) => code)),
+								].map((code) => (
+									<span key={code}>
+										{describe(code, ru)}
+										{code === "PRICE_REQUIRED" && (
+											<>
+												{". "}
+												<Link to="/open/product" className="text-link">
+													{ru ? "Открыть товар" : "Mahsulotni ochish"}
+												</Link>
+											</>
+										)}
+									</span>
+								))}
+							</div>
+						)}
+						<Button
+							type="submit"
+							className="min-h-(--size-tap) px-6 sm:justify-self-start"
+							aria-busy={save.isPending}
+						>
+							{ru ? "Продолжить" : "Davom etish"}
+						</Button>
+					</div>
+				) : (
+					<SaveBar
+						ru={ru}
+						dirty={dirty}
+						wait={
+							openOffers.length
+								? ru
+									? "Сначала закройте действующие предложения"
+									: "Avval amaldagi takliflarni yoping"
+								: undefined
+						}
+						valid
+						saved={save.isSuccess && !draft}
+						error={failure || save.error}
+						onReset={() => {
+							setEdits({});
+							setCellEdits({});
+							setDeadlineEdits({});
+							setChecked(false);
+							save.reset();
+						}}
+					/>
+				)}
 			</fieldset>
 			{asking && (
 				<ConfirmDialog

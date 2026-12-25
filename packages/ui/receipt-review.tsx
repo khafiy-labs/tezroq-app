@@ -2,12 +2,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Button } from "./button";
 import { controlClass } from "./components";
-import { formatMoney, moneyText, parseMoney } from "./format";
+import { formatMoney, moneyText, orderNumber, parseMoney } from "./format";
 import { ApiError, request } from "./session";
 
 type Row = {
 	attempt_id: string;
 	order_id: string;
+	order_number?: number;
 	customer: string;
 	amount_minor: string;
 	currency: string;
@@ -247,7 +248,8 @@ function ReceiptRow({
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div className="min-w-0">
 					<strong className="block">
-						{msg(ru, "Buyurtma", "Заказ")} #{row.order_id.slice(-8)}
+						{msg(ru, "Buyurtma", "Заказ")}{" "}
+						{orderNumber(row.order_number, row.order_id)}
 					</strong>
 					<span className="type-small text-muted">
 						{row.customer || msg(ru, "Mijoz", "Клиент")} ·{" "}

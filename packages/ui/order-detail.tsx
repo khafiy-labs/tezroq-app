@@ -13,7 +13,7 @@ import {
 } from "./courier-actions";
 import { AddressEditor, DeliveryPoint } from "./delivery-point";
 import type { DeliveryLocation } from "./geo";
-import { parseMoney } from "./format";
+import { orderNumber, parseMoney } from "./format";
 import type { OrderWork, ProductionTask } from "./quote-model";
 import { dateTime, Thumb } from "./list";
 import { OrderChat } from "./order-chat";
@@ -133,12 +133,17 @@ type OrderDetail = {
 	contact?: string;
 	recipient_name?: string;
 	recipient_phone?: string;
+	order_number?: number;
+	orderer?: Person;
+	recipient?: Person;
+	other_recipient?: boolean;
 	comment?: string;
 	address?: string;
 	delivery?: boolean;
 	/** Null for a pickup. Missing without the permission to see customers. */
 	location?: DeliveryLocation | null;
 };
+type Person = { name: string; phone: string };
 function HoldDeadline({
 	order,
 	path,
@@ -929,9 +934,7 @@ function Lines({ order, ru }: { order: OrderDetail; ru: boolean }) {
 								<span className="font-semibold break-words">{line.name}</span>
 							)}
 							<span className="type-small text-muted">
-								{[line.options?.join(" "), line.sku]
-									.filter(Boolean)
-									.join(" · ")}
+								{line.options?.join(" ")}
 							</span>
 						</span>
 						<span className="grid shrink-0 justify-items-end gap-0.5 tabular-nums">
@@ -1486,15 +1489,23 @@ function Customer({
 	editable: boolean;
 	done: () => Promise<unknown>;
 }) {
+	const text = (person?: Person) =>
+		[person?.name, person?.phone].filter(Boolean).join(", ");
+	const orderer = text(order.orderer) || order.contact || order.customer_name;
 	const facts = [
-		[ru ? "Клиент" : "Mijoz", order.customer_name],
+		[ru ? "Клиент" : "Mijoz", orderer],
 		[
-			ru ? "Контакт" : "Kontakt",
-			order.contact === order.customer_name ? "" : order.contact,
+			ru ? "Профиль клиента" : "Mijoz profili",
+			order.customer_name === order.orderer?.name ||
+			order.customer_name === orderer
+				? ""
+				: order.customer_name,
 		],
 		[
 			ru ? "Получатель" : "Qabul qiluvchi",
-			[order.recipient_name, order.recipient_phone].filter(Boolean).join(", "),
+			order.other_recipient
+				? text(order.recipient)
+				: orderer && (ru ? "Сам клиент" : "Mijozning o‘zi"),
 		],
 		[ru ? "Адрес" : "Manzil", order.address],
 		[ru ? "Комментарий" : "Izoh", order.comment],
@@ -1539,6 +1550,8 @@ function Customer({
 }
 type DrawerProps = {
 	id: string;
+	/** The number that the caller shows, until the order loads. */
+	number?: number | null;
 	path: string;
 	ru: boolean;
 	/** The status that the list shows, if it shows one. */
@@ -1550,6 +1563,7 @@ type DrawerProps = {
 /** The order beside the page. The main action stays in view at the bottom. */
 export function OrderDrawer({
 	id,
+	number,
 	path,
 	ru,
 	status,
@@ -1603,7 +1617,8 @@ export function OrderDrawer({
 						<div className="grid min-w-0 flex-1 gap-0.5">
 							<div className="flex flex-wrap items-center gap-2">
 								<Dialog.Title className="m-0 type-title">
-									{ru ? "Заказ" : "Buyurtma"} #{id.slice(-8)}
+									{ru ? "Заказ" : "Buyurtma"}{" "}
+									{orderNumber(order?.order_number ?? number, id)}
 								</Dialog.Title>
 								{order?.status && (
 									<StatusBadge tone={toneOf(order.status)}>
@@ -1740,7 +1755,11 @@ export function OrderDrawer({
 								</div>
 								{/* The API sends the contact only to a member who can read customers. */}
 								{order.contact !== undefined && (
-									<OrderChat path={address + "/chat"} ru={ru} />
+									<OrderChat
+										path={address + "/chat"}
+										number={order.order_number}
+										ru={ru}
+									/>
 								)}
 							</>
 						)}
@@ -1778,7 +1797,7 @@ export function OrderLink(props: DrawerProps) {
 				className="cursor-pointer font-semibold text-link underline-offset-4 hover:underline"
 				title={props.id}
 			>
-				#{props.id.slice(-8)}
+				{orderNumber(props.number, props.id)}
 			</Dialog.Trigger>
 		</OrderDrawer>
 	);

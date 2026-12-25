@@ -156,6 +156,21 @@ The text is plain. The API sends it to Telegram without a parse mode, and a clie
 A new general question needs a store that takes questions ([states](payments.md#opening-of-a-store)) or a tester.
 Otherwise the bot tells the buyer that the message was not sent. A question about an order and an open conversation always continue.
 
+### Who takes a new question
+
+`policy.LoadQuestions` decides whether a store takes a new question now. The panel, the Mini App and the bots use this one fact.
+
+| `questions.status` | Meaning | `questions.issue` |
+| --- | --- | --- |
+| `open` | A new question comes in. | empty |
+| `closed` | The state or the sales policy takes no questions. | empty, or `STORE_SUSPENDED` |
+| `unavailable` | The owner takes questions, but the service does not work. | `CHAT_DISABLED`, `BOT_NOT_CONNECTED`, `BOT_CONNECTING` or the error of the bot |
+
+- `GET S/sales-state` returns `questions`. **Xabarlar** and **Savdo holati** show the reason and the next step of the seller.
+- `GET /api/v1/shop/{slug}` returns only `inquiries`, because a buyer does not need the reason. If it is false, the catalog and the cart show no question button.
+- A refused question gets 409 `STORE_CLOSED` for `closed` and 409 `CHAT_DISABLED` for `unavailable`. The Mini App keeps the text of the buyer until it closes.
+- If Telegram refuses the token of a store bot, the API records `BOT_TOKEN_REVOKED`. New questions stop until the bot has a new token.
+
 An answer goes to the bot of the newest message from the buyer. An answer with a quote goes only to the bot of that message.
 The table `tezroq.chat_messages` is the queue. The API saves the message first, and a loop in the API sends it. The worker does not.
 
@@ -177,7 +192,7 @@ The table `tezroq.chat_messages` is the queue. The API saves the message first, 
 
 The admin page **Xabarlar** needs `chat.read`. To write, close or repeat, an account also needs `chat.write`.
 The page shows `sent` as "Telegram qabul qildi", never as read. Before it repeats an `uncertain` message, it warns about a possible duplicate.
-Search takes the name of the buyer or an order number with at least 6 characters.
+Search takes the name of the buyer, the order number (`№1001`, `#1001` or `1001`), or at least 6 characters of the order ID.
 The events of the store are only a signal. After each signal and each reconnect, the page loads the missing messages and the newest page again.
 Without events, it asks every 30 seconds.
 
@@ -187,6 +202,8 @@ An order opens its conversation with **Mijozga yozish**. A chat never changes th
 
 - The buyer writes normal messages. When there are more orders, the bot asks which one the message is about.
 - `/menu` shows the choice again.
+- A message shows the number of the order in its store, for example `№1001`. The panel and the Mini App show the same number. Links use the order ID.
+- If another person receives the order, the notice names the buyer and the recipient on two lines.
 - When an order becomes confirmed, ready or cancelled, the bot tells the buyer once, in Uzbek and Russian.
   It writes only to a buyer who opened the bot, and it does not give the cancel reason.
   A repeated request for the same change sends nothing, also when the chats were off during the change.

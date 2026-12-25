@@ -5,6 +5,7 @@ import {
 	button,
 	field,
 	main,
+	openSettings,
 	origin,
 	overflow,
 	second,
@@ -27,7 +28,6 @@ async function open(page: Page, width = 1440) {
 async function fillRequired(page: Page) {
 	await page.getByLabel("Nomi").fill("Paxta ko‘ylak");
 	await page.getByLabel("Kategoriya").selectOption("cat-1");
-	await page.getByLabel("SKU").fill("KOY-014");
 }
 for (const width of [1440, 768, 390, 360])
 	test(`the product list at ${width}`, async ({ page }) => {
@@ -129,7 +129,7 @@ for (const width of [1440, 768, 390])
 		await expect(button(page, "E’lon qilish")).toBeDisabled();
 		await button(page, "Qoralama saqlash").click();
 		await expect(page.getByLabel("Nomi")).toBeFocused();
-		await expect(page.getByText("Majburiy maydon")).toHaveCount(3);
+		await expect(page.getByText("Majburiy maydon")).toHaveCount(2);
 		expect(writes()).toEqual([]);
 		await fillRequired(page);
 		await button(page, "Qo‘shimcha qo‘shish").click();
@@ -161,8 +161,8 @@ for (const width of [1440, 768, 390])
 			name: "Paxta ko‘ylak",
 			category: "cat-1",
 			unit: "dona",
-			sku: "KOY-014",
 		});
+		expect(writes()[0].key).toBeTruthy();
 		expect(products[0].status).toBe("draft");
 		expect(errors).toEqual([]);
 	});
@@ -292,10 +292,13 @@ test("a repeated save continues after every lost answer", async ({ page }) => {
 		variants: [{ price_minor: "18900000" }],
 	});
 	expect(receipts.size).toBe(1);
-	expect(writes().filter(({ path }) => path === "products")).toHaveLength(1);
+	// The repeated request has the same key, so the server makes one product.
+	const creates = writes().filter(({ path }) => path === "products");
+	expect(creates).toHaveLength(2);
+	expect(creates[1]).toEqual(creates[0]);
 });
 
-test("a taken SKU is shown on its field", async ({ page }) => {
+test("a taken code is shown on its field", async ({ page }) => {
 	const { products } = await serve(page, {
 		before: ({ method, path, raw }) =>
 			method === "POST" && path === "products" && raw.includes("KOY-014")
@@ -304,10 +307,14 @@ test("a taken SKU is shown on its field", async ({ page }) => {
 	});
 	await open(page);
 	await fillRequired(page);
+	await openSettings(page);
+	const sku = field(page, "Mahsulot kodi");
+	await sku.fill("KOY-014");
+	await openSettings(page);
+	await expect(sku).toHaveCount(0);
 	await button(page, "Qoralama saqlash").click();
-	const sku = page.getByLabel("SKU");
 	await expect(sku).toBeFocused();
-	await expect(sku).toHaveAccessibleDescription(/Bu SKU do‘konda bor/);
+	await expect(sku).toHaveAccessibleDescription(/Bu kod do‘konda ishlatilgan/);
 	await sku.fill("KOY-015");
 	await expect(sku).not.toHaveAttribute("aria-invalid");
 	await button(page, "Qoralama saqlash").click();
@@ -408,12 +415,6 @@ test("the keyboard fills and publishes the whole form", async ({ page }) => {
 	await keys.press("Space");
 	await next(button(page, "litr"));
 	await next(button(page, "metr"));
-	await next(page.getByLabel("SKU"));
-	await keys.type("TORT-003");
-	await next(page.getByLabel("Shtrix-kod"));
-	await keys.type("4780012345678");
-	// A scanner types Enter. It must not save the form.
-	await keys.press("Enter");
 	await next(page.getByLabel("Sotuv narxi"));
 	await keys.type("140000");
 	await next(page.getByLabel("Boshlang‘ich qoldiq"));
@@ -432,6 +433,14 @@ test("the keyboard fills and publishes the whole form", async ({ page }) => {
 	await keys.type("12000");
 	await next(page.getByLabel("Hisoblash"));
 	await next(page.getByRole("button", { name: /olib tashlash/ }));
+	await next(page.getByRole("button", { name: /^Qo‘shimcha sozlamalar/ }));
+	await keys.press("Enter");
+	await next(field(page, "Mahsulot kodi"));
+	await keys.type("TORT-003");
+	await next(field(page, "Shtrix-kod"));
+	await keys.type("4780012345678");
+	// A scanner types Enter. It must not save the form.
+	await keys.press("Enter");
 	await next(button(page, "Qoralama saqlash"));
 	await next(button(page, "E’lon qilish"));
 	await keys.press("Enter");
@@ -505,7 +514,7 @@ for (const width of [1440, 768, 390])
 		await shirts12(page);
 		expect(await overflow(page)).toBe(0);
 		const row = (name: string) =>
-			page.getByRole("button", { name: new RegExp(`^${name} KOY`) });
+			page.getByRole("button", { name: new RegExp(`^${name} .*so‘m`) });
 		// Narrow cards hide the fields until the row opens.
 		const wide = await field(page, "Qora XL Narx, so‘m").isVisible();
 		expect(wide).toBe(width === 1440);
@@ -514,17 +523,16 @@ for (const width of [1440, 768, 390])
 			await row("Qora XL").click();
 		}
 		await field(page, "Qora XL Narx, so‘m").fill("199000");
-		await field(page, "Qora XL SKU").fill("MAXSUS-XL");
-		await field(page, "Qora S Shtrix-kod").fill("4780012345678");
 		await field(page, "Qora S Qoldiq, dona").fill("6");
 		// A change of the shared values keeps the edits.
 		await page.getByLabel("Umumiy narx").fill("179000");
-		await page.getByLabel("SKU boshlanishi").fill("KOY-015");
 		await page.getByLabel("Nomi", { exact: false }).first().focus();
-		await expect(field(page, "Qora S SKU")).toHaveValue("KOY-015-QOR-S");
-		await expect(field(page, "Qora XL SKU")).toHaveValue("MAXSUS-XL");
 		await expect(field(page, "Qora XL Narx, so‘m")).toHaveValue(/^199\s000$/);
 		await expect(field(page, "Qora S Narx, so‘m")).toHaveValue(/^179\s000$/);
+		await openSettings(page);
+		await expect(field(page, "Qora S Mahsulot kodi")).toHaveValue("");
+		await field(page, "Qora XL Mahsulot kodi").fill("MAXSUS-XL");
+		await field(page, "Qora S Shtrix-kod").fill("4780012345678");
 		expect(await overflow(page)).toBe(0);
 		if (width === 390)
 			for (const item of await page
@@ -543,10 +551,12 @@ for (const width of [1440, 768, 390])
 		const sent = JSON.parse(writes()[0].raw).variants;
 		expect(sent).toHaveLength(10);
 		expect(sent[0]).toEqual({
-			sku: "KOY-015-QOR-S",
 			barcode: "4780012345678",
 			options: { Rang: "Qora", "O‘lcham": "S" },
 		});
+		expect(sent.map(({ sku }: { sku?: string }) => sku)).toEqual(
+			sent.map((_: object, i: number) => (i === 3 ? "MAXSUS-XL" : undefined)),
+		);
 		const names = sent.map(({ options }: { options: object }) =>
 			Object.values(options).join(" "),
 		);
@@ -554,20 +564,28 @@ for (const width of [1440, 768, 390])
 		expect(names).not.toContain("Ko‘k S");
 		expect(
 			Object.fromEntries(
-				products[0].variants.map((v) => [v.sku, v.price_minor]),
+				products[0].variants.map((v) => [
+					`${v.combination[3]} ${v.combination[1]}`,
+					v.price_minor,
+				]),
 			),
 		).toEqual({
-			"KOY-015-QOR-S": "17900000",
-			"KOY-015-QOR-M": "17900000",
-			"KOY-015-QOR-L": "17900000",
-			"MAXSUS-XL": "19900000",
-			"KOY-015-OQ-S": "17900000",
-			"KOY-015-OQ-M": "17900000",
-			"KOY-015-OQ-L": "17900000",
-			"KOY-015-KOK-M": "17900000",
-			"KOY-015-KOK-L": "17900000",
-			"KOY-015-KOK-XL": "17900000",
+			"Qora S": "17900000",
+			"Qora M": "17900000",
+			"Qora L": "17900000",
+			"Qora XL": "19900000",
+			"Oq S": "17900000",
+			"Oq M": "17900000",
+			"Oq L": "17900000",
+			"Ko‘k M": "17900000",
+			"Ko‘k L": "17900000",
+			"Ko‘k XL": "17900000",
 		});
+		// The open settings show the codes that the server gave.
+		const { sku } = products[0].variants[0];
+		expect(sku).toMatch(/^T-\d+$/);
+		await expect(field(page, "Qora S Mahsulot kodi")).toHaveValue(sku);
+		await expect(field(page, "Qora XL Mahsulot kodi")).toHaveValue("MAXSUS-XL");
 		expect([...receipts.values()].map((raw) => JSON.parse(raw))).toEqual([
 			{
 				warehouse_id: "wh-1",
@@ -624,53 +642,60 @@ test("three attributes give a list", async ({ page }) => {
 	await expect(page.getByText("Qoralama saqlandi")).toBeVisible();
 	expect(products[0].variants).toHaveLength(7);
 	expect(products[0].variants[0]).toMatchObject({
-		sku: "KOY-014-QOR-S-KAL",
 		combination: ["O‘lcham", "S", "Rang", "Qora", "Yeng", "Kalta yeng"],
 	});
 });
 
-test("a repeated SKU in the form stops the save", async ({ page }) => {
+test("a repeated code in the form stops the save", async ({ page }) => {
 	const { products, writes } = await serve(page);
 	await open(page, 390);
 	await shirts12(page);
-	await page.getByRole("button", { name: /^Qora M KOY/ }).click();
-	await field(page, "Qora M SKU").fill("KOY-014-QOR-S");
-	// The error shows before a save, also on the closed row.
+	await openSettings(page);
+	await field(page, "Qora S Mahsulot kodi").fill("KOY-014");
+	await field(page, "Qora M Mahsulot kodi").fill("KOY-014");
+	// The error shows before a save, also on the closed settings.
+	await expect(page.getByText("Bu kod formada takrorlangan")).toHaveCount(2);
+	await openSettings(page);
 	await expect(
-		page.getByText("Bu SKU formada takrorlangan").filter({ visible: true }),
-	).toHaveCount(1);
-	await expect(
-		page.getByRole("button", { name: /^Qora S KOY.*Xato bor/ }),
+		page.getByRole("button", { name: /^Qo‘shimcha sozlamalar.*Xato bor/ }),
 	).toBeVisible();
 	await button(page, "Qoralama saqlash").click();
-	await expect(field(page, "Qora S SKU")).toBeFocused();
+	await expect(field(page, "Qora S Mahsulot kodi")).toBeFocused();
 	expect(writes()).toEqual([]);
-	await shot(page, "variantlar-takror-sku-390");
-	// An empty field takes the generated SKU again.
-	await field(page, "Qora M SKU").fill("");
-	await field(page, "Qora M SKU").blur();
-	await expect(field(page, "Qora M SKU")).toHaveValue("KOY-014-QOR-M");
+	await shot(page, "variantlar-takror-kod-390");
+	// The server gives the code of an empty field.
+	await field(page, "Qora M Mahsulot kodi").fill("");
 	await button(page, "Qoralama saqlash").click();
 	await expect(page.getByText("Qoralama saqlandi")).toBeVisible();
 	expect(products[0].variants).toHaveLength(10);
+	const [small, medium] = products[0].variants;
+	expect(small.sku).toBe("KOY-014");
+	await expect(field(page, "Qora M Mahsulot kodi")).toHaveValue(medium.sku);
+	// A saved variant always has a code, so an empty field takes it again.
+	await field(page, "Qora M Mahsulot kodi").fill("");
+	await field(page, "Qora M Mahsulot kodi").blur();
+	await expect(field(page, "Qora M Mahsulot kodi")).toHaveValue(medium.sku);
 });
 
-test("a SKU that the store has is shown on its variant", async ({ page }) => {
+test("a code that the store has is shown on its variant", async ({ page }) => {
 	let refuse = true;
 	const { products } = await serve(page, {
 		before: ({ method, path }) =>
 			refuse && method === "POST" && path === "products"
-				? { status: 409, code: "SKU_TAKEN", sku: "KOY-014-OQ-M" }
+				? { status: 409, code: "SKU_TAKEN", sku: "KOY-014" }
 				: undefined,
 	});
 	await open(page, 390);
 	await shirts12(page);
+	await openSettings(page);
+	const sku = field(page, "Oq M Mahsulot kodi");
+	await sku.fill("KOY-014");
+	await openSettings(page);
 	await button(page, "Qoralama saqlash").click();
-	const sku = field(page, "Oq M SKU");
 	await expect(sku).toBeFocused();
-	await expect(sku).toHaveAccessibleDescription(/Bu SKU do‘konda bor/);
+	await expect(sku).toHaveAccessibleDescription(/Bu kod do‘konda ishlatilgan/);
 	refuse = false;
-	await sku.fill("KOY-014-OQ-M2");
+	await sku.fill("KOY-015");
 	await button(page, "Qoralama saqlash").click();
 	await expect(page.getByText("Qoralama saqlandi")).toBeVisible();
 	expect(products).toHaveLength(1);
@@ -731,9 +756,9 @@ test("a later save changes only the variants that differ", async ({ page }) => {
 	await page.keyboard.press("Escape");
 	await save();
 	expect(products[0].variants).toMatchObject([
-		{ id: white.id, sku: "KOY-014-OQ", price_minor: "100000" },
+		{ id: white.id, sku: "T-2", price_minor: "100000" },
 		{
-			sku: "KOY-014-KOK",
+			sku: "T-3",
 			price_minor: "100000",
 			combination: ["Rang", "Ko‘k"],
 		},
@@ -747,7 +772,7 @@ test("a later save changes only the variants that differ", async ({ page }) => {
 	await variantSwitch(page).uncheck();
 	await save();
 	expect(products[0].variants).toMatchObject([
-		{ sku: "KOY-014", price_minor: "100000", combination: [] },
+		{ sku: "T-4", price_minor: "100000", combination: [] },
 	]);
 });
 

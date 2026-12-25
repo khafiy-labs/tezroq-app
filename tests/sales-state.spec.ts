@@ -13,14 +13,14 @@ async function open(
 		path_?: string;
 		permissions?: string[];
 		setup?: string;
-		industry?: string;
+		role?: string;
 	} = {},
 ) {
 	const {
 		path_: at = "sales",
 		permissions,
 		setup,
-		industry,
+		role = "owner",
 		...options
 	} = start;
 	const store = {
@@ -45,7 +45,7 @@ async function open(
 							store_id: "a",
 							organization_id: "org",
 							name: "Rayhon Cakes",
-							role: "owner",
+							role,
 							active: true,
 							setup,
 							hidden_sections: store.options.hidden,
@@ -66,14 +66,6 @@ async function open(
 			});
 		const method = route.request().method();
 		const path = pathname.slice("/api/v1/stores/a/".length);
-		if (path === "setup")
-			return route.fulfill({
-				json: {
-					version: 2,
-					answers: { industry, purchase: "self" },
-					completed_at: "2026-12-24T10:00:00Z",
-				},
-			});
 		if (path === "dashboard")
 			return route.fulfill({
 				json: {
@@ -280,6 +272,29 @@ test("B11: a service that does not work is not ready in an open store", async ({
 	);
 });
 
+test("the questions are open, closed or out of order", async ({ page }) => {
+	const now = card(page, "Hozirgi holat");
+	const item = now.getByRole("listitem").filter({ hasText: "Savol" });
+	await open(page);
+	await expect(item).toContainText("Qabul qilinadi");
+	await open(page, { consultation: false });
+	await expect(item).toContainText("Yopiq");
+	await expect(
+		now.getByRole("link", { name: "Savdo shartlarini o‘zgartirish" }),
+	).toHaveAttribute("href", "/terms");
+	await open(page, { silent: "BOT_TOKEN_REVOKED" });
+	await expect(item).toContainText("Ishlamayapti");
+	await expect(now).toContainText("Bot kaliti ishlamayapti.");
+	await expect(
+		now.getByRole("link", { name: "Kalitni almashtirish" }),
+	).toHaveAttribute("href", "/bot");
+	await expect(
+		card(page, "Menyu bo‘limlari")
+			.getByRole("listitem")
+			.filter({ hasText: "Xabarlar" }),
+	).toContainText("Savollar kelmayapti");
+});
+
 test("a refused change shows the reason and the state of the server", async ({
 	page,
 }) => {
@@ -352,25 +367,22 @@ test("a hidden section leaves the menu, and its work stays in view", async ({
 	).toHaveCount(0);
 });
 
-for (const [industry, label] of [
-	["clothing", "Birinchi modelni qo‘shish"],
-	["flowers", "Guldasta qo‘shish"],
-	["other", "Mahsulot qo‘shish"],
-])
-	test(`the first action of ${industry}`, async ({ page }) => {
-		await open(page, {
-			path_: "",
-			state: "draft",
-			ready: [],
-			setup: "done",
-			industry,
-		});
-		const first = page.getByRole("region", { name: "Nimadan boshlaysiz" });
-		await expect(first.getByRole("link").first()).toHaveText(label);
-		await expect(first).toContainText(
-			"Savdo shartlari → Telegram bot → Sinov buyurtmasi",
-		);
+test("a draft of another owner names its first action", async ({ page }) => {
+	await open(page, {
+		state: "draft",
+		ready: [],
+		setup: "done",
+		role: "manager",
 	});
+	const now = card(page, "Hozirgi holat");
+	await expect(now.getByRole("link").first()).toHaveText("Mahsulot qo‘shish");
+	await page.goto(origin);
+	await expect(page.getByText("E’tibor talab qiladi")).toBeVisible();
+	// Only the opening flow leads a new store, so the home page has no second list.
+	await expect(page.getByRole("region", { name: "Savdo holati" })).toHaveCount(
+		0,
+	);
+});
 
 test("a store that sells without a problem has no reminder", async ({
 	page,

@@ -220,7 +220,7 @@ func checkChats(t *testing.T, p *pgxpool.Pool, url string) {
 		t.Fatalf("a stolen link opened %d chats", n)
 	}
 	// A link works once, and a repeated update changes nothing.
-	want(text("9300", buyer, link), "chat-a", "#"+first[28:])
+	want(text("9300", buyer, link), "chat-a", "№1001")
 	if a := raw("9300", `{"update_id":`+strconv.Itoa(updates)+`,"message":{"text":"`+link+`","chat":{"id":8001,"type":"private"},"from":{"id":8001}}}`); a.Text != "" {
 		t.Fatalf("a repeated update got an answer: %+v", a)
 	}
@@ -232,7 +232,7 @@ func checkChats(t *testing.T, p *pgxpool.Pool, url string) {
 
 	// The only destination is certain.
 	exec("UPDATE tezroq.buyer_chats SET selected_at=NULL,order_id=NULL")
-	want(text("9300", buyer, "salom"), "Xabar sotuvchiga yuborildi", "chat-a", "#"+first[28:])
+	want(text("9300", buyer, "salom"), "Xabar sotuvchiga yuborildi", "chat-a", "№1001")
 
 	// One buyer with several orders in two stores must choose.
 	place(orgA, shopA, second, buyerA)
@@ -248,7 +248,7 @@ func checkChats(t *testing.T, p *pgxpool.Pool, url string) {
 			t.Fatalf("Telegram refuses the button %s", row[0].Data)
 		}
 	}
-	pick := "chat-a · buyurtma #" + second[28:]
+	pick := "chat-a · buyurtma №1003"
 	if len(buttons) != 5 || buttons[pick] == "" || buttons["chat-b · umumiy savol"] == "" {
 		t.Fatalf("choices %v", buttons)
 	}
@@ -284,7 +284,7 @@ func checkChats(t *testing.T, p *pgxpool.Pool, url string) {
 	if a = text("9302", buyer, "/menu"); len(a.Markup.Rows) != 2 {
 		t.Fatalf("the menu of a store bot %+v", a)
 	}
-	want(text("9302", buyer, "salom"), "chat-b", "#"+foreign[28:])
+	want(text("9302", buyer, "salom"), "chat-b", "№1001")
 	want(text("9301", buyer, start("chat-buyer-a", buyer, linkA, second, "bot_9301")), pick)
 	want(text("9301", buyer, "salom"), pick)
 

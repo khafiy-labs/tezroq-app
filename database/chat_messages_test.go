@@ -637,7 +637,7 @@ func checkChatMessages(t *testing.T, p *pgxpool.Pool, url string) {
 	}
 	notify("cancelled")
 	drain()
-	if sent = telegram.calls(); notices() != 1 || len(sent) != calls+1 || !strings.Contains(sent[calls].text, "#"+orderA[28:]+" bekor qilindi") ||
+	if sent = telegram.calls(); notices() != 1 || len(sent) != calls+1 || !strings.Contains(sent[calls].text, "Buyurtma №1001 bekor qilindi") ||
 		!strings.Contains(sent[calls].text, "отменён") || strings.Contains(sent[calls].text, "ichki") {
 		t.Fatalf("%d notices, sent %+v", notices(), sent[calls:])
 	}

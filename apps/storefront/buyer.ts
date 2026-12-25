@@ -48,6 +48,8 @@ export class BuyerError extends Error {
 		readonly status: number,
 		readonly code = "",
 		readonly fields: {
+			/** The refused field of the request, for example "recipient.phone". */
+			path?: string;
 			variant_id?: string;
 			available?: string;
 			/** An older server sends none. */
@@ -243,6 +245,8 @@ export type Shop = {
 	/** A store that sells by a quote takes no direct order. */
 	sales_path: "direct" | "quote";
 	consultation: boolean;
+	/** The store takes a new question now. Without it there is no form. */
+	inquiries?: boolean;
 	/** Only the ways that the store offers now. */
 	fulfillment_options: FulfillmentOption[];
 	name?: string;

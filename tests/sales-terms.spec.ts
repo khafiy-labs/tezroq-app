@@ -351,7 +351,6 @@ test("a change on another device is shown before a new try", async ({
 const fillProduct = async (page: Page) => {
 	await page.getByRole("textbox", { name: "Nomi", exact: true }).fill("Tort");
 	await page.getByLabel("Kategoriya").selectOption({ index: 1 });
-	await page.getByLabel("SKU").fill("TORT");
 };
 test("a product with an agreed price is for sale only in a quote store", async ({
 	page,

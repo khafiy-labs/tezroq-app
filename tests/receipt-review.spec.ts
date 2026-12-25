@@ -4,6 +4,7 @@ const order = "99999999-2222-4333-8444-555555555555";
 const row = {
 	attempt_id: id,
 	order_id: order,
+	order_number: 1001,
 	customer: "Sinov mijoz",
 	amount_minor: "5000000",
 	currency: "UZS",

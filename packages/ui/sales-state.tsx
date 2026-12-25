@@ -11,12 +11,11 @@ import { Card } from "./product-form";
 import { describe } from "./sales-terms";
 import { ApiError, request, type Store } from "./session";
 import { ownerReasons, reasons } from "./store-bot";
-import { type Industry, useSetup } from "./store-setup";
 import { Failure } from "./stores";
 
 type Text = [uz: string, ru: string];
 type State = "draft" | "inquiries_only" | "live" | "paused";
-type Target = Exclude<State, "draft">;
+export type Target = Exclude<State, "draft">;
 type StepKey =
 	| "product"
 	| "sales_policy"
@@ -50,6 +49,8 @@ export type SalesState = {
 	path: "direct" | "quote";
 	/** What works now. The state is what the owner selected. */
 	accepts: { inquiries: boolean; offers: boolean; orders: boolean };
+	/** Whether a new question comes in now, and why not. An older API does not send it. */
+	questions?: { status: "open" | "closed" | "unavailable"; issue: string };
 	steps: Step[];
 	missing: Record<"inquiries_only" | "live", StepKey[]>;
 	/** What the platform cannot check yet. It is never ready. An older API does not send it. */
@@ -60,14 +61,26 @@ export type SalesState = {
 
 export const salesStateKey = (id: string) => ["sales-state", id];
 const pathOf = (id: string) => `stores/${encodeURIComponent(id)}/sales-state`;
-export function useSalesState(store: Store, enabled = true) {
+export function useSalesState(
+	store: Store,
+	enabled = true,
+	/** Reads the state again after this time in milliseconds. */
+	interval: (data?: SalesState) => number | false = () => false,
+) {
 	return useQuery({
 		queryKey: salesStateKey(store.store_id),
 		queryFn: ({ signal }) =>
 			request<SalesState>(pathOf(store.store_id), { signal }),
 		enabled,
+		refetchInterval: (query) => interval(query.state.data),
 	});
 }
+/** The server refuses a version that is not the latest one. */
+export const changeState = (store: Store, version: number, state: Target) =>
+	request<SalesState>(
+		pathOf(store.store_id),
+		send("POST", { expected_version: version, state }),
+	);
 
 const states: Record<State, { name: Text; text: Text; tone: Tone }> = {
 	draft: {
@@ -111,7 +124,7 @@ const statuses: Record<Step["status"], { name: Text; tone: Tone }> = {
 	error: { name: ["Xato", "Ошибка"], tone: "danger" },
 	unavailable: { name: ["Ishlamayapti", "Не работает"], tone: "danger" },
 };
-const steps: Record<StepKey, { name: Text; text: Text }> = {
+export const steps: Record<StepKey, { name: Text; text: Text }> = {
 	product: {
 		name: ["Mahsulot", "Товар"],
 		text: [
@@ -148,32 +161,28 @@ const steps: Record<StepKey, { name: Text; text: Text }> = {
 		],
 	},
 };
-const sellerTerms: Record<"name" | "text" | "reason" | "warning", Text> = {
-	name: ["Sotuvchi va oferta", "Продавец и оферта"],
-	text: [
-		"Sotuvchi maqomi, oferta, maxfiylik, fiskal chek va to‘lov hisobi",
-		"Статус продавца, оферта, конфиденциальность, фискальный чек и счёт для оплаты",
-	],
-	reason: [
-		"Ilova buni hozircha tekshirmaydi. Faqat faol savdo yo‘liga tegishli talablarni ochishdan oldin tekshiring.",
-		"Приложение пока это не проверяет. До открытия проверьте требования для выбранного способа продажи.",
-	],
-	warning: [
-		"Sotuvchi ma’lumotlari va oferta ilovada tekshirilmagan. Fiskal chek va to‘lov hisobini ham ochishdan oldin tekshiring.",
-		"Данные продавца и оферта в приложении не проверены. Проверьте также фискальный чек и счёт для оплаты до открытия.",
-	],
-};
-const firstProduct: Partial<Record<Industry, Text>> = {
-	clothing: ["Birinchi modelni qo‘shish", "Добавить первую модель"],
-	cosmetics: ["Birinchi mahsulotni qo‘shish", "Добавить первый товар"],
-	flowers: ["Guldasta qo‘shish", "Добавить букет"],
-};
+export const sellerTerms: Record<"name" | "text" | "reason" | "warning", Text> =
+	{
+		name: ["Sotuvchi va oferta", "Продавец и оферта"],
+		text: [
+			"Sotuvchi maqomi, oferta, maxfiylik, fiskal chek va to‘lov hisobi",
+			"Статус продавца, оферта, конфиденциальность, фискальный чек и счёт для оплаты",
+		],
+		reason: [
+			"Ilova buni hozircha tekshirmaydi. Faqat faol savdo yo‘liga tegishli talablarni ochishdan oldin tekshiring.",
+			"Приложение пока это не проверяет. До открытия проверьте требования для выбранного способа продажи.",
+		],
+		warning: [
+			"Sotuvchi ma’lumotlari va oferta ilovada tekshirilmagan. Fiskal chek va to‘lov hisobini ham ochishdan oldin tekshiring.",
+			"Данные продавца и оферта в приложении не проверены. Проверьте также фискальный чек и счёт для оплаты до открытия.",
+		],
+	};
 
 /** Where the seller finishes the step. Null when the panel cannot help. */
-function actionOf(
-	{ key, status }: Step,
-	industry?: Industry,
-): { to: string; page: string; label: Text } | null {
+function actionOf({
+	key,
+	status,
+}: Step): { to: string; page: string; label: Text } | null {
 	switch (key) {
 		case "product":
 			return status === "progress"
@@ -185,10 +194,7 @@ function actionOf(
 				: {
 						to: "/products/new",
 						page: "products",
-						label: (industry && firstProduct[industry]) ?? [
-							"Mahsulot qo‘shish",
-							"Добавить товар",
-						],
+						label: ["Mahsulot qo‘shish", "Добавить товар"],
 					};
 		case "sales_policy":
 			return {
@@ -230,15 +236,15 @@ function actionOf(
 	}
 }
 /** The first step that opens the orders and has a page for this person. */
-function nextOf(data: SalesState, store: Store, industry?: Industry) {
+function nextOf(data: SalesState, store: Store) {
 	for (const step of data.steps) {
 		if (!data.missing.live.includes(step.key)) continue;
-		const action = actionOf(step, industry);
+		const action = actionOf(step);
 		if (action && canOpen(action.page, store.permissions)) return action;
 	}
 	return null;
 }
-function reasonOf(step: Step, ru: boolean) {
+export function reasonOf(step: Step, ru: boolean) {
 	const i = ru ? 1 : 0;
 	if (step.status === "unavailable")
 		return (
@@ -270,6 +276,157 @@ const workText = (work: Work, ru: boolean, skip?: keyof Work) =>
 		)
 		.join(", ");
 
+type Help = {
+	status: "closed" | "unavailable";
+	title: Text;
+	text: Text;
+	/** Where the store fixes it. Null when only the platform can. */
+	action: { to: string; label: Text; needs?: string } | null;
+};
+const botCheck: Help["action"] = {
+	to: "/bot",
+	label: ["Botni tekshirish", "Проверить бота"],
+};
+const silent: Record<string, Pick<Help, "text" | "action"> | undefined> = {
+	CHAT_DISABLED: {
+		text: [
+			"Xabarlar xizmati hozir ishlamayapti. Tezroq bilan bog‘laning.",
+			"Сервис сообщений сейчас не работает. Свяжитесь с Tezroq.",
+		],
+		action: null,
+	},
+	BOT_NOT_CONNECTED: {
+		text: [
+			"Mijoz savolni Telegram bot orqali yozadi, lekin do‘konga bot ulanmagan.",
+			"Клиент пишет через Telegram-бота, но бот к магазину не подключён.",
+		],
+		action: {
+			to: "/bot",
+			label: ["Telegram botni ulash", "Подключить Telegram-бота"],
+		},
+	},
+	BOT_CONNECTING: {
+		text: [
+			"Bot Telegramga hali to‘liq ulanmagan.",
+			"Бот ещё не полностью подключён к Telegram.",
+		],
+		action: botCheck,
+	},
+	BOT_TOKEN_REVOKED: {
+		text: [
+			"Bot kaliti ishlamayapti. Bot sahifasida yangi kalitni qo‘ying.",
+			"Ключ бота не работает. Вставьте новый на странице бота.",
+		],
+		action: {
+			to: "/bot",
+			label: ["Kalitni almashtirish", "Заменить ключ"],
+		},
+	},
+	BOT_WEBHOOK_FOREIGN: {
+		text: [
+			"Bot boshqa xizmatga ulangan, shuning uchun xabarlar bu yerga kelmaydi.",
+			"Бот подключён к другому сервису, поэтому сообщения сюда не приходят.",
+		],
+		action: botCheck,
+	},
+};
+/** Why the store takes no new question and what to do. Null when it takes them. */
+export function questionHelp(data?: SalesState): Help | null {
+	const { status, issue } = data?.questions ?? { status: "open", issue: "" };
+	if (!data || status === "open") return null;
+	if (status === "unavailable")
+		return {
+			status,
+			title: ["Savollar kelmayapti", "Вопросы не приходят"],
+			...(silent[issue] ?? {
+				text: [
+					"Bot bilan aloqa yo‘q. Bot sahifasida holatini tekshiring.",
+					"Нет связи с ботом. Проверьте его состояние на странице бота.",
+				],
+				action: botCheck,
+			}),
+		};
+	const closed = {
+		status,
+		title: ["Savollar yopiq", "Вопросы закрыты"] satisfies Text,
+	};
+	if (issue === "STORE_SUSPENDED")
+		return {
+			...closed,
+			text: [
+				"Do‘kon to‘xtatilgan, shuning uchun yangi savol kelmaydi.",
+				"Магазин приостановлен, поэтому новые вопросы не приходят.",
+			],
+			action: null,
+		};
+	if (data.state === "draft")
+		return {
+			...closed,
+			text: [
+				"Do‘kon hali ochilmagan. Savollar do‘kon ochilganda keladi.",
+				"Магазин ещё не открыт. Вопросы начнут приходить после открытия.",
+			],
+			action: {
+				to: "/sales",
+				label: ["Do‘konni ochish", "Открыть магазин"],
+				needs: "store.sales_manage",
+			},
+		};
+	if (data.state === "paused")
+		return {
+			...closed,
+			text: [
+				"Do‘kon vaqtincha yopiq. Boshlangan yozishmalar davom etadi.",
+				"Магазин временно закрыт. Начатые переписки продолжаются.",
+			],
+			action: {
+				to: "/sales",
+				label: ["Savdoni qayta ochish", "Снова открыть продажи"],
+				needs: "store.sales_manage",
+			},
+		};
+	return {
+		...closed,
+		text: [
+			"Savdo shartlarida savol qabul qilish o‘chirilgan. Boshlangan yozishmalar davom etadi.",
+			"В условиях продажи приём вопросов выключен. Начатые переписки продолжаются.",
+		],
+		action: {
+			to: "/terms",
+			label: ["Savdo shartlarini o‘zgartirish", "Изменить условия продажи"],
+		},
+	};
+}
+/** The next step of `questionHelp`, or whom to ask without the permission. */
+export function QuestionAction({
+	help: { action },
+	store: { permissions },
+	ru,
+	className,
+}: {
+	help: Help;
+	store: Store;
+	ru: boolean;
+	className?: string;
+}) {
+	if (!action) return null;
+	const i = ru ? 1 : 0;
+	const allowed =
+		canOpen(action.to.slice(1), permissions) &&
+		(!action.needs || !permissions || permissions.includes(action.needs));
+	return allowed ? (
+		<Link to={action.to} className={className}>
+			{action.label[i]}
+		</Link>
+	) : (
+		<span className="type-small text-muted">
+			{ru
+				? "Это может исправить владелец магазина. Сообщите ему."
+				: "Buni do‘kon egasi to‘g‘rilaydi. Unga xabar bering."}
+		</span>
+	);
+}
+
 const linkButton = (variant: "primary" | "secondary") =>
 	cn(
 		buttonVariants({ variant }),
@@ -278,17 +435,16 @@ const linkButton = (variant: "primary" | "secondary") =>
 const sectionName = (key: Section["key"], ru: boolean) =>
 	extra[key][ru ? 1 : 0];
 
-/** What the seller does next. A store that sells without a problem shows nothing. */
+/**
+ * What the seller does next. A store that sells without a problem shows nothing,
+ * and packages/ui/opening leads the owner of a draft.
+ */
 export function NextStep({ store, ru }: { store: Store; ru: boolean }) {
 	const i = ru ? 1 : 0;
 	const { data, isPending } = useSalesState(store);
-	// The label of the first product follows the industry of the store.
-	const draft = data?.state === "draft" && !!store.setup;
-	const setup = useSetup(store.store_id, draft);
-	const waiting = isPending || (draft && setup.isPending);
 	// The card is above the other content, so the page waits for it.
-	useLoading(waiting);
-	if (!data || waiting) return null;
+	useLoading(isPending);
+	if (!data || data.state === "draft") return null;
 	const left = data.sections.filter(
 		({ key, hidden, open }) =>
 			hidden && open > 0 && canOpen(key, store.permissions),
@@ -296,7 +452,7 @@ export function NextStep({ store, ru }: { store: Store; ru: boolean }) {
 	const lacks = data.missing.live;
 	const quiet = data.state === "live" && !lacks.length;
 	if (quiet && !left.length) return null;
-	const next = nextOf(data, store, setup.data?.answers.industry);
+	const next = nextOf(data, store);
 	const later = data.steps
 		.filter(({ key }) => lacks.includes(key))
 		.slice(next ? 1 : 0)
@@ -309,11 +465,7 @@ export function NextStep({ store, ru }: { store: Store; ru: boolean }) {
 			<div className="grid gap-1">
 				<div className="flex flex-wrap items-center justify-between gap-2">
 					<h2 id="next-step" className="m-0 type-heading text-ink">
-						{data.state === "draft"
-							? ru
-								? "С чего начать"
-								: "Nimadan boshlaysiz"
-							: extra.sales[i]}
+						{extra.sales[i]}
 					</h2>
 					<StatusBadge tone={states[data.state].tone}>
 						{states[data.state].name[i]}
@@ -378,7 +530,6 @@ export function NextStep({ store, ru }: { store: Store; ru: boolean }) {
 /** Mount it with the store ID as the key. */
 export function SalesStatePage({ store, ru }: { store: Store; ru: boolean }) {
 	const query = useSalesState(store);
-	const setup = useSetup(store.store_id, !!store.setup);
 	useLoading(query.isPending);
 	if (query.error && !query.data)
 		return (
@@ -391,18 +542,8 @@ export function SalesStatePage({ store, ru }: { store: Store; ru: boolean }) {
 	if (!query.data) return null;
 	return (
 		<div className="grid max-w-4xl gap-4">
-			<Control
-				store={store}
-				data={query.data}
-				industry={setup.data?.answers.industry}
-				ru={ru}
-			/>
-			<Readiness
-				store={store}
-				data={query.data}
-				industry={setup.data?.answers.industry}
-				ru={ru}
-			/>
+			<Control store={store} data={query.data} ru={ru} />
+			<Readiness store={store} data={query.data} ru={ru} />
 			<Sections store={store} data={query.data} ru={ru} />
 		</div>
 	);
@@ -440,19 +581,17 @@ const failures: Record<string, Text> = {
 		"Состояние продаж меняет только владелец магазина",
 	],
 };
-const failureText = (error: Error, ru: boolean) =>
+export const failureText = (error: Error, ru: boolean) =>
 	(error instanceof ApiError && failures[error.code ?? ""]?.[ru ? 1 : 0]) ||
 	(ru ? "Не сохранено. Повторите попытку" : "Saqlanmadi. Qayta urinib ko‘ring");
 
 function Control({
 	store,
 	data,
-	industry,
 	ru,
 }: {
 	store: Store;
 	data: SalesState;
-	industry?: Industry;
 	ru: boolean;
 }) {
 	const i = ru ? 1 : 0;
@@ -463,11 +602,7 @@ function Control({
 	const quote = path === "quote";
 	const owner = store.permissions?.includes("store.sales_manage") ?? true;
 	const change = useMutation({
-		mutationFn: (next: Target) =>
-			request<SalesState>(
-				pathOf(store.store_id),
-				send("POST", { expected_version: data.version, state: next }),
-			),
+		mutationFn: (next: Target) => changeState(store, data.version, next),
 		onSuccess: keep,
 		onError: () =>
 			client.invalidateQueries({ queryKey: salesStateKey(store.store_id) }),
@@ -487,7 +622,7 @@ function Control({
 		paused: ["Vaqtincha yopish", "Временно закрыть"],
 	};
 	const ready = !missing.live.length;
-	const next = ready ? null : nextOf(data, store, industry);
+	const next = ready ? null : nextOf(data, store);
 	const targets: Target[] = [
 		...(ready && state !== "live" ? (["live"] as const) : []),
 		...(!missing.inquiries_only.length && state !== "inquiries_only"
@@ -538,6 +673,7 @@ function Control({
 			keeps +
 			offers,
 	};
+	const help = questionHelp(data);
 	const accepts = (
 		[
 			["orders", "Buyurtma", "Заказы", !quote],
@@ -569,18 +705,44 @@ function Control({
 				{accepts.map(([key, uz, rus]) => (
 					<li key={key} className="flex items-center gap-2">
 						<span className="text-ink">{ru ? rus : uz}</span>{" "}
-						<StatusBadge tone={data.accepts[key] ? "success" : "neutral"}>
-							{data.accepts[key]
-								? ru
-									? "Принимаем"
-									: "Qabul qilinadi"
-								: ru
-									? "Закрыто"
-									: "Yopiq"}
-						</StatusBadge>
+						{key === "inquiries" && help?.status === "unavailable" ? (
+							<StatusBadge tone="danger">
+								{statuses.unavailable.name[i]}
+							</StatusBadge>
+						) : (
+							<StatusBadge tone={data.accepts[key] ? "success" : "neutral"}>
+								{data.accepts[key]
+									? ru
+										? "Принимаем"
+										: "Qabul qilinadi"
+									: ru
+										? "Закрыто"
+										: "Yopiq"}
+							</StatusBadge>
+						)}
 					</li>
 				))}
 			</ul>
+			{help && help.action?.to !== "/sales" && (
+				<div
+					className={cn(
+						"grid justify-items-start type-small",
+						help.status === "unavailable" ? "text-danger" : "text-muted",
+					)}
+				>
+					<span>
+						<strong>{help.title[i]}.</strong> {help.text[i]}
+					</span>
+					{help.action?.to !== next?.to && (
+						<QuestionAction
+							help={help}
+							store={store}
+							ru={ru}
+							className="flex min-h-(--size-tap) items-center font-semibold text-link"
+						/>
+					)}
+				</div>
+			)}
 			{work.orders + work.offers + work.questions > 0 && (
 				<p className="m-0 type-small text-muted">
 					{ru ? "Не закончено: " : "Yakunlash kerak: "}
@@ -638,12 +800,10 @@ function Control({
 function Readiness({
 	store,
 	data,
-	industry,
 	ru,
 }: {
 	store: Store;
 	data: SalesState;
-	industry?: Industry;
 	ru: boolean;
 }) {
 	const i = ru ? 1 : 0;
@@ -667,8 +827,7 @@ function Readiness({
 			<ul className="m-0 list-none p-0">
 				{shown.map((step) => {
 					const { name, text } = steps[step.key];
-					const action =
-						step.status === "ready" ? null : actionOf(step, industry);
+					const action = step.status === "ready" ? null : actionOf(step);
 					const reason = reasonOf(step, ru);
 					return (
 						<li
@@ -758,6 +917,7 @@ function Sections({
 	const shown = data.sections.filter(({ key }) =>
 		canOpen(key, store.permissions),
 	);
+	const help = questionHelp(data);
 	if (!shown.length) return null;
 	const toggle = (key: string, visible: boolean) =>
 		hide.mutate(
@@ -791,13 +951,16 @@ function Sections({
 								</Link>
 								{new_work !== null && (
 									<span className="type-small text-muted">
-										{new_work
-											? ru
-												? "Новая работа принимается"
-												: "Yangi ish qabul qilinadi"
-											: ru
-												? "Новая работа выключена"
-												: "Yangi ish uchun o‘chirilgan"}
+										{key === "messages" &&
+										(help?.status === "unavailable" || (help && new_work))
+											? help.title[ru ? 1 : 0]
+											: new_work
+												? ru
+													? "Новая работа принимается"
+													: "Yangi ish qabul qilinadi"
+												: ru
+													? "Новая работа выключена"
+													: "Yangi ish uchun o‘chirilgan"}
 										{" · "}
 										<Link to="/terms" className="text-link">
 											{extra.terms[ru ? 1 : 0]}

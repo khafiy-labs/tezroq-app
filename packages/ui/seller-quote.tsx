@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Button } from "./button";
+import type { Message } from "./chat-sync";
 import { controlClass, FormField } from "./components";
 import { formatMoney } from "./format";
-import type { Message } from "./chat-sync";
-import { request, ApiError, type Store } from "./session";
-import { quoteMethod, type PriceOffer } from "./quote-model";
+import { phoneError, wrongPhone } from "./phone";
+import { type PriceOffer, quoteMethod } from "./quote-model";
+import { ApiError, request, type Store } from "./session";
 
 type Slot = { id: string; starts_at: string; available: number };
 type Line = {
@@ -78,6 +79,8 @@ export function SellerQuote({
 		[address, setAddress] = useState(""),
 		[phone, setPhone] = useState(""),
 		[delivery, setDelivery] = useState("0");
+	const [phoneTouched, setPhoneTouched] = useState(false);
+	const [refusedPhone, setRefusedPhone] = useState<string>();
 	const [ready, setReady] = useState(
 			local(new Date(Date.now() + 24 * 3600 * 1000)),
 		),
@@ -141,6 +144,7 @@ export function SellerQuote({
 		setFulfillment(a.fulfillment);
 		setAddress(a.address);
 		setPhone(a.phone ?? "");
+		setPhoneTouched(!!a.phone);
 		setDelivery(sum(a.delivery_minor));
 		setReady(local(new Date(a.ready_at)));
 		setSlotID(a.slot_id ?? "");
@@ -201,6 +205,8 @@ export function SellerQuote({
 			Number(slotUnits) > 0 &&
 			Number(slotUnits) <= chosenSlot.available
 		: !requireSlot;
+	const phoneProblem =
+		phoneError(phone, ru) || (phone === refusedPhone ? wrongPhone(ru) : "");
 	const valid =
 		slotValid &&
 		(allowCustom || lines.every((l) => l.variant_id)) &&
@@ -219,7 +225,7 @@ export function SellerQuote({
 		ready &&
 		fromLocal(ready).getTime() > Date.now() &&
 		methods.includes(method) &&
-		(fulfillment === "pickup" || (phone.trim() && priceForm.test(delivery))) &&
+		(fulfillment === "pickup" || (!phoneProblem && priceForm.test(delivery))) &&
 		advanceValid;
 	async function send() {
 		if (!valid || busy) return;
@@ -270,6 +276,10 @@ export function SellerQuote({
 			setNotice("");
 			setConfirmed(true);
 		} catch (e) {
+			if (e instanceof ApiError && e.code === "INVALID_PHONE") {
+				setRefusedPhone(phone);
+				return;
+			}
 			setError(
 				e instanceof ApiError && e.code === "QUOTE_VERSION_STALE"
 					? say(
@@ -602,6 +612,11 @@ export function SellerQuote({
 								<>
 									<FormField
 										label={say("Qabul qiluvchi telefoni", "Телефон получателя")}
+										error={
+											phoneTouched || phone === refusedPhone
+												? phoneProblem
+												: undefined
+										}
 									>
 										{(field) => (
 											<input
@@ -610,6 +625,7 @@ export function SellerQuote({
 												type="tel"
 												value={phone}
 												onChange={(e) => setPhone(e.target.value)}
+												onBlur={() => setPhoneTouched(true)}
 											/>
 										)}
 									</FormField>

@@ -185,6 +185,12 @@ func checkBuyer(t *testing.T, dsn string) {
 	expect(first, "POST", preview, "", order("3", "", ""), 409, "INSUFFICIENT_STOCK", `"available":"2"`)
 	expect(first, "POST", checkout, "stale", order("1", "", "stale"), 409, "PRICE_CHANGED")
 	expect(first, "POST", checkout, "", order("1", "", "stale"), 422)
+	for path, body := range map[string]string{
+		"phone":           strings.Replace(order("1", "", "x"), "90 111 22 33", "00 000 00 00", 1),
+		"recipient.phone": strings.Replace(order("1", delivery, "x"), "901112244", "+998000000000", 1),
+	} {
+		expect(first, "POST", checkout, "zeros", body, 422, "INVALID_FIELD", `"path":"`+path+`"`)
+	}
 
 	// Repeated taps create one order.
 	body := order("1", delivery, quote(first, "1", delivery))
@@ -221,8 +227,21 @@ func checkBuyer(t *testing.T, dsn string) {
 	expect(first, "GET", history+"/not-a-uuid", "", "", 404)
 
 	// The seller receives the order with the contact and confirms it.
-	expect(seller, "GET", "stores/"+shop+"/orders", "", "", 200, id)
-	expect(seller, "GET", "stores/"+shop+"/orders/"+id, "", "", 200, "Ali, +998901112233", "Chilonzor 9", `"recipient_name":"Vali"`, "+998901112244", `"comment":"Qo‘ng‘iroq qiling"`)
+	// The name in Telegram replaces neither the orderer nor the recipient.
+	const people = `"orderer":{"name":"Ali","phone":"+998901112233"}`
+	const recipient = `"recipient":{"name":"Vali","phone":"+998901112244"}`
+	exec("UPDATE tezroq.customers SET display_name='Profil' WHERE id=(SELECT customer_id FROM tezroq.customer_orders WHERE order_id=$1)", id)
+	expect(seller, "GET", "stores/"+shop+"/orders", "", "", 200, id, `"order_number":1001`, `"customer_name":"Ali"`, `"recipient_name":"Vali"`)
+	for _, search := range []string{"1001", "%E2%84%961001", "%231001", "%23" + id[28:], "Vali", "ali,", "901112244"} {
+		expect(seller, "GET", "stores/"+shop+"/orders?q="+search, "", "", 200, id, `"pending":1`)
+	}
+	for _, search := range []string{"1002", "%E2%84%96100", "%231"} {
+		if got := expect(seller, "GET", "stores/"+shop+"/orders?q="+search, "", "", 200, `"pending":0`); strings.Contains(got, id) {
+			t.Fatalf("the search %s found the order", search)
+		}
+	}
+	expect(first, "GET", history+"/"+id, "", "", 200, `"order_number":1001`, people, recipient, `"other_recipient":true`)
+	expect(seller, "GET", "stores/"+shop+"/orders/"+id, "", "", 200, `"order_number":1001`, people, recipient, `"other_recipient":true`, "Ali, +998901112233", "Chilonzor 9", `"recipient_name":"Vali"`, "+998901112244", `"comment":"Qo‘ng‘iroq qiling"`)
 	expect(first, "GET", history, "", "", 200, id, `"status":"pending"`, `"options":["M"]`)
 	expect(seller, "POST", "stores/"+shop+"/orders/"+id+"/transitions", "confirm", `{"expected_version":1,"status":"confirmed","reason":"internal-reason"}`, 200)
 	expect(first, "GET", history, "", "", 200, `"status":"confirmed"`)

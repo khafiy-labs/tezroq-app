@@ -15,6 +15,9 @@ paths:
   /shop/{slug}/me/chat/inquiries:
     post:
       summary: Send a question and optional cart snapshot, without order, reservation or payment
+      description: >
+        409 STORE_CLOSED means that the store takes no new questions. 409 CHAT_DISABLED means that the service that brings
+        the answers does not work now. Keep the text of the buyer in both cases. A repeated key still returns its question
       security: [{buyer: []}]
       parameters:
         - {name: slug, in: path, required: true, schema: {type: string}}
@@ -128,7 +131,7 @@ paths:
       parameters:
         - {name: status, in: query, schema: {type: string, enum: [open, resolved]}}
         - {name: unread, in: query, description: Only conversations with unread messages, schema: {type: string, enum: ['true']}}
-        - {name: q, in: query, description: 'Part of the name, or of an order ID (at least 6 characters, or fewer after #)', schema: {type: string, maxLength: 100}}
+        - {name: q, in: query, description: 'Part of the name, an order number (with or without № or #), or a part of an order ID (at least 6 characters, or fewer after #)', schema: {type: string, maxLength: 100}}
         - {name: cursor, in: query, schema: {type: string}}
         - {$ref: '#/components/parameters/Limit'}
       responses:
@@ -375,6 +378,7 @@ components:
             id: {type: [string, 'null'], format: uuid, description: Null when the buyer never opened the Mini App}
             name: {type: string, description: 'Name in the store, or the name that the buyer chose in Telegram'}
         order_id: {type: [string, 'null'], format: uuid, description: The newest order that a message names}
+        order_number: {type: [integer, 'null'], example: 1001, description: Number of this order in the store. Null without an order}
         status: {type: string, enum: [open, resolved]}
         unread: {type: integer}
         last_seq: {type: string}
@@ -417,6 +421,7 @@ components:
           description: Null without a photo
           anyOf: [{$ref: '#/components/schemas/Photo'}, {type: 'null'}]
         order_id: {type: [string, 'null'], format: uuid}
+        order_number: {type: [integer, 'null'], example: 1001, description: Number of this order in the store. Null without an order}
         reply_to: {type: [string, 'null'], format: uuid}
         actor_id: {type: [string, 'null'], format: uuid, description: The member who wrote it}
         status: {$ref: '#/components/schemas/Delivery'}
@@ -454,7 +459,7 @@ components:
     Error:
       description: >
         INVALID_JSON (400), UNAUTHORIZED (401), INVALID_ORIGIN, FORBIDDEN or STORE_SUSPENDED (403), NOT_FOUND, STORE_NOT_FOUND,
-        ORDER_NOT_FOUND, BOT_NOT_FOUND, CHAT_NOT_FOUND, MESSAGE_NOT_FOUND or PHOTO_NOT_FOUND (404), CHAT_DISABLED,
+        ORDER_NOT_FOUND, BOT_NOT_FOUND, CHAT_NOT_FOUND, MESSAGE_NOT_FOUND or PHOTO_NOT_FOUND (404), CHAT_DISABLED, STORE_CLOSED,
         CHAT_NOT_STARTED, CHAT_BLOCKED, STORE_NOT_SELECTED, IDEMPOTENCY_KEY_REUSED, DELIVERY_UNCERTAIN, ALREADY_SENT or
         PHOTO_NOT_READY (409), INVALID_MESSAGE or INVALID_IMAGE (422), TOO_MANY_LINKS, CHAT_QUEUE_FULL, UPLOAD_LIMIT or
         RATE_LIMITED (429), BOTS_DISABLED, BOT_UNAVAILABLE or MEDIA_UNAVAILABLE (503)

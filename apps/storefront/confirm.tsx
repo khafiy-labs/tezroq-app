@@ -243,6 +243,15 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 
 	function refuse(problem: BuyerError) {
 		setError(problem);
+		if (problem.code === "INVALID_FIELD") {
+			const has = (path: string) => problem.fields.some((f) => f.path === path);
+			basket.setRefused({
+				phone: has("phone") ? form.phone : undefined,
+				recipientPhone: has("recipient.phone")
+					? form.recipientPhone
+					: undefined,
+			});
+		}
 		// The server knows newer rules than this page.
 		if (problem.status === 409) reloadStore();
 	}
@@ -463,8 +472,19 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 			};
 		if (error.code === "ORDER_UNAVAILABLE")
 			return {
-				title: ru ? "Оставьте запрос" : "So‘rov qoldiring",
-				text: problemText(error, ru),
+				title: store?.inquiries
+					? ru
+						? "Оставьте запрос"
+						: "So‘rov qoldiring"
+					: ru
+						? "Заказ сейчас не принять"
+						: "Buyurtma hozir qabul qilinmaydi",
+				text: problemText(
+					store?.inquiries
+						? error
+						: { code: "ORDER_AND_CHAT_UNAVAILABLE", status: 409 },
+					ru,
+				),
 				button: repeat,
 				act: again,
 			};
@@ -517,15 +537,28 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 		};
 	}
 	const alert = alertOf();
+	const asks =
+		asked ||
+		(error?.code === "ORDER_UNAVAILABLE" &&
+			(store?.inquiries || basket.question.stopped));
 	const retry = error && !alert?.act && error.status !== 401;
 	const goods = quote ? BigInt(quote.merchandise_minor) : total(lines);
 	const fee = quote
 		? BigInt(quote.delivery_minor)
 		: deliveryFee(form, lines, store);
 	const zone = wayOf(store, "delivery")?.zones.length ? form.zone : "";
+	const people = (name: string, phone: string) =>
+		[name.trim(), phone.trim()].filter(Boolean).join(", ");
 	const person: [string, string][] = [
-		[ru ? "Имя" : "Ism", form.other ? form.recipient : form.name],
-		[ru ? "Телефон" : "Telefon", form.other ? form.recipientPhone : form.phone],
+		[ru ? "Вы" : "Siz", people(form.name, form.phone)],
+		[
+			ru ? "Получатель" : "Qabul qiluvchi",
+			form.other
+				? people(form.recipient, form.recipientPhone)
+				: ru
+					? "Вы"
+					: "O‘zingiz",
+		],
 		delivery
 			? [
 					ru ? "Адрес" : "Manzil",
@@ -606,11 +639,14 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 					)}
 				</div>
 			)}
-			{(asked || error?.code === "ORDER_UNAVAILABLE") && (
+			{asks && (
 				<ChatInquiry
 					slug={slug}
 					ru={ru}
 					lines={lines}
+					question={basket.question}
+					available={!!store?.inquiries}
+					onStoreChange={reloadStore}
 					primary
 					onSent={(id) => {
 						setAsked(true);
@@ -643,10 +679,12 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 			<LineList lines={lines} images={basket.images} ru={ru} />
 			<section className={panel + " gap-2.5"}>
 				<div className="flex items-center justify-between gap-4">
-					<h2 className={heading}>{ru ? "Получатель" : "Qabul qiluvchi"}</h2>
+					<h2 className={heading}>
+						{ru ? "Контакты и получение" : "Kontakt va qabul qilish"}
+					</h2>
 					<button
 						type="button"
-						className="-my-2.5 -mr-2 min-h-(--size-tap) cursor-pointer px-2 font-semibold underline underline-offset-3"
+						className="-my-2.5 -mr-2 min-h-(--size-tap) shrink-0 cursor-pointer px-2 font-semibold underline underline-offset-3"
 						onClick={() => go("/checkout")}
 					>
 						{ru ? "Изменить" : "O‘zgartirish"}

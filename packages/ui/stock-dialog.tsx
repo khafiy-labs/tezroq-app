@@ -15,14 +15,13 @@ export type StockRow = {
 	variant_id: string;
 	product_name?: string;
 	unit?: string;
-	sku?: string;
 	/** Option names and values in pairs. */
 	combination?: string[];
 	on_hand?: string;
 	reserved?: string;
 	available?: string;
 };
-/** The product, then what tells its variants apart: "Qora M · SKU". */
+/** The product, then what tells its variants apart: "Qora M". */
 export function stockName(row: StockRow) {
 	const options = savedOptions({ combination: row.combination ?? [] });
 	const values = attributesInOrder(Object.keys(options)).map(
@@ -30,7 +29,7 @@ export function stockName(row: StockRow) {
 	);
 	return {
 		name: row.product_name ?? row.variant_id,
-		details: [values.join(" "), row.sku].filter(Boolean).join(" · "),
+		details: values.join(" "),
 	};
 }
 export function stockQuantity(value: string, unit = "", ru = false) {

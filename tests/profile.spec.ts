@@ -428,6 +428,7 @@ async function panel(page: Page, role: string, permissions: string[]) {
 					items: [
 						{
 							id: "order-older",
+							order_number: 1001,
 							status: "completed",
 							currency: "UZS",
 							amount_minor: "12500000",
@@ -435,6 +436,7 @@ async function panel(page: Page, role: string, permissions: string[]) {
 						},
 						{
 							id: "order-newer",
+							order_number: 1002,
 							status: "pending",
 							currency: "UZS",
 							amount_minor: "24500000",
@@ -473,9 +475,9 @@ for (const width of [360, 1280])
 		);
 		// The chat state belongs to the newest order.
 		await expect(card).toContainText("Bot ulangan");
-		await expect(card.getByRole("button", { name: /^#/ })).toHaveText([
-			"#er-newer",
-			"#er-older",
+		await expect(card.getByRole("button", { name: /^№/ })).toHaveText([
+			"№1002",
+			"№1001",
 		]);
 		await shot(page, `admin-${width}`);
 		await card.getByRole("button", { name: /o‘chirish/ }).click();

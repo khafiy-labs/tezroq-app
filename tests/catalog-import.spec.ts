@@ -87,7 +87,9 @@ test("invalid preview cannot be committed and read-only staff see no import", as
 	await dialog.getByLabel("Kategoriya").selectOption("cat-1");
 	await dialog.locator("input[type=file]").setInputFiles(file);
 	await dialog.getByRole("button", { name: "Tekshirish", exact: true }).click();
-	await expect(dialog.getByText(/Bu SKU do‘konda bor/)).toBeVisible();
+	await expect(
+		dialog.getByText(/Bu kodli mahsulot do‘konda bor/),
+	).toBeVisible();
 	await expect(
 		dialog.getByRole("button", { name: "Tasdiqlab saqlash" }),
 	).toBeDisabled();

@@ -20,6 +20,8 @@ export type Store = {
 	suspended_reason?: string;
 	/** State of the first questions. An older store has none. */
 	setup?: "pending" | "done";
+	/** The store opened at least one time. Only a new store that never opened gives false. */
+	launched?: boolean;
 	/** Sections that the owner hid in the menu. */
 	hidden_sections?: string[];
 	/** Set only for the store that a platform admin opened for a limited time. */

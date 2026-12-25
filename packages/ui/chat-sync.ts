@@ -22,6 +22,7 @@ export type Message = {
 	text: string;
 	photo: ChatPhoto | null;
 	order_id: string | null;
+	order_number?: number | null;
 	reply_to: string | null;
 	status: Delivery;
 	error: string;

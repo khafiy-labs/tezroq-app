@@ -18,7 +18,7 @@ import { Select, StatusBadge, toneOf } from "./components";
 import { Journal } from "./finance";
 import { DeliveryLink } from "./courier";
 import { CustomerLink } from "./customer";
-import { formatMoney } from "./format";
+import { formatMoney, orderNumber } from "./format";
 import { NavIcon } from "./icons";
 import { type Invitation, Invitations } from "./invitations";
 import {
@@ -366,6 +366,7 @@ function Records({
 			((reserved || !filter || row.status === filter) &&
 				[...source.columns.map(([k]) => k), "id", "sku"].some((k) =>
 					localized(display(row[k], k, row.currency, ru), ru)
+						.concat(k === "order_id" ? ` №${row.order_number ?? ""}` : "")
 						.toLowerCase()
 						.includes(query.trim().toLowerCase()),
 				)),
@@ -381,8 +382,8 @@ function Records({
 			];
 	const searchLabel = stock
 		? ru
-			? "Товар, SKU или штрихкод"
-			: "Mahsulot, SKU yoki shtrix-kod"
+			? "Название товара"
+			: "Mahsulot nomi"
 		: page === "customers"
 			? ru
 				? "Имя или телефон"
@@ -408,20 +409,23 @@ function Records({
 		if (k === "order_id") {
 			const id = String(row.order_id ?? (reserved ? "" : (row.id ?? "")));
 			if (!id) return "—";
+			const number = row.order_number as number | null | undefined;
 			if (!permissions.includes("order.read"))
 				return page === "delivery" && row.mine === true ? (
 					<DeliveryLink
 						path={`stores/${encodeURIComponent(store?.store_id ?? "")}/deliveries`}
 						id={id}
+						number={number}
 						ru={ru}
 					/>
 				) : (
-					"#" + id.slice(-8)
+					orderNumber(number, id)
 				);
 			return (
 				<OrderLink
 					path={`stores/${encodeURIComponent(store?.store_id ?? "")}/orders`}
 					id={id}
+					number={number}
 					ru={ru}
 					editable={permissions.includes("order.update")}
 					payable={permissions.includes("finance.record")}
@@ -443,6 +447,7 @@ function Records({
 							<OrderLink
 								path={stores + "/orders"}
 								id={order.id}
+								number={order.order_number}
 								ru={ru}
 								editable={permissions.includes("order.update")}
 								payable={permissions.includes("finance.record")}
@@ -523,7 +528,9 @@ function Records({
 							variant="secondary"
 							size="sm"
 							className="max-sm:min-h-(--size-tap) max-sm:w-full"
-							aria-label={`${stockName(row as StockRow).name} ${stockName(row as StockRow).details}: ${edit}`}
+							aria-label={`${Object.values(stockName(row as StockRow))
+								.filter(Boolean)
+								.join(" ")}: ${edit}`}
 							onClick={(e) => {
 								opener.current = e.currentTarget;
 								setEditing(row as StockRow);

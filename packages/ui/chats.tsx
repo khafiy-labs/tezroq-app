@@ -3,7 +3,7 @@ import {
 	useInfiniteQuery,
 	useQuery,
 } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
 	ArrowDown,
 	ChevronLeft,
@@ -22,6 +22,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { canOpen } from "./admin";
 import { Button } from "./button";
 import {
 	type ChatPhoto,
@@ -31,6 +32,7 @@ import {
 } from "./chat-sync";
 import { cn } from "./cn";
 import { ConfirmDialog, imageTypes } from "./components";
+import { orderNumber } from "./format";
 import { NavIcon } from "./icons";
 import { chatPhoto } from "./image-shrink";
 import { dateTime, SearchField, Tabs, useSettled } from "./list";
@@ -50,12 +52,13 @@ import {
 } from "./states";
 import { useBackButton } from "./telegram";
 import { SellerQuote } from "./seller-quote";
-import { useSalesState } from "./sales-state";
+import { QuestionAction, questionHelp, useSalesState } from "./sales-state";
 
 type Conversation = {
 	id: string;
 	customer: { id: string | null; name: string };
 	order_id: string | null;
+	order_number?: number | null;
 	status: "open" | "resolved";
 	unread: number;
 	last_message:
@@ -76,7 +79,6 @@ type Filter = "open" | "unread" | "resolved" | "all";
 type Drafts = Map<string, string>;
 
 const say = (ru: boolean, uz: string, rus: string) => (ru ? rus : uz);
-const short = (order: string) => "#" + order.slice(-8);
 const buyer = (name: string, ru: boolean) =>
 	name || say(ru, "Xaridor", "Покупатель");
 const day = (value: string) => dateTime(value).slice(0, 10);
@@ -158,6 +160,7 @@ export function Chats({
 	ru,
 	chat,
 	order,
+	number,
 }: {
 	store: Store;
 	ru: boolean;
@@ -165,6 +168,7 @@ export function Chats({
 	chat: string;
 	/** Order that the member came from, or empty. */
 	order: string;
+	number?: number;
 }) {
 	const navigate = useNavigate();
 	const root = `stores/${encodeURIComponent(store.store_id)}/chats`;
@@ -189,8 +193,11 @@ export function Chats({
 		getNextPageParam: (page) => page.next_cursor,
 	});
 	const [changes, setChanges] = useState(0);
+	const sales = useSalesState(store);
 	useChatEvents(store.store_id, () => {
 		void inbox.refetch();
+		// A refused token stops the questions without a change of the settings.
+		void sales.refetch();
 		setChanges((n) => n + 1);
 	});
 	useLoading(inbox.isPending);
@@ -217,6 +224,16 @@ export function Chats({
 		).values(),
 	];
 	const unread = inbox.data?.pages[0].unread_chats;
+	const help = questionHelp(sales.data);
+	const narrowed = !!asked || filter !== "open";
+	const link = (help: NonNullable<ReturnType<typeof questionHelp>>) => (
+		<QuestionAction
+			help={help}
+			store={store}
+			ru={ru}
+			className="flex min-h-(--size-tap) items-center font-semibold text-link"
+		/>
+	);
 	return (
 		<section
 			className={cn(
@@ -258,6 +275,20 @@ export function Chats({
 						onChange={(text) => setQuery(text.slice(0, 100))}
 					/>
 				</div>
+				{help && (items.length > 0 || narrowed) && (
+					<div
+						className={cn(
+							"grid justify-items-start border-b border-divider px-4 py-3 type-small",
+							help.status === "unavailable"
+								? "bg-danger-soft text-danger"
+								: "bg-panel-sunken text-muted",
+						)}
+					>
+						<strong>{say(ru, ...help.title)}</strong>
+						<span>{say(ru, ...help.text)}</span>
+						{link(help)}
+					</div>
+				)}
 				{inbox.isError && !items.length ? (
 					<ListError
 						error={inbox.error}
@@ -266,23 +297,47 @@ export function Chats({
 					/>
 				) : !inbox.isPending && !items.length ? (
 					<output className="block">
-						<EmptyState
-							icon={<NavIcon name="messages" />}
-							title={
-								asked || filter !== "open"
-									? say(ru, "Yozishma topilmadi", "Переписок не найдено")
-									: say(ru, "Hali xabar yo‘q", "Сообщений пока нет")
-							}
-							text={
-								asked || filter !== "open"
-									? undefined
-									: say(
-											ru,
-											"Mijoz do‘kon botiga yozganda xabar shu yerda ko‘rinadi. Birinchi bo‘lib yozish uchun buyurtmani oching.",
-											"Здесь появятся сообщения клиентов из бота магазина. Чтобы написать первым, откройте заказ.",
+						{narrowed ? (
+							<EmptyState
+								icon={<NavIcon name="messages" />}
+								title={say(ru, "Yozishma topilmadi", "Переписок не найдено")}
+							/>
+						) : help ? (
+							<EmptyState
+								icon={
+									help.status === "unavailable" ? (
+										<CircleAlert aria-hidden="true" className="text-danger" />
+									) : (
+										<NavIcon name="messages" />
+									)
+								}
+								title={say(ru, ...help.title)}
+								text={say(ru, ...help.text)}
+								action={link(help)}
+							/>
+						) : (
+							!sales.isPending && (
+								<EmptyState
+									icon={<NavIcon name="messages" />}
+									title={say(ru, "Hali xabar yo‘q", "Сообщений пока нет")}
+									text={say(
+										ru,
+										"Mijoz do‘kon botiga yozganda xabar shu yerda ko‘rinadi. Do‘kon botini mijozlarga yuboring. Birinchi bo‘lib yozish uchun buyurtmani oching.",
+										"Здесь появятся сообщения клиентов из бота магазина. Отправьте клиентам бота магазина. Чтобы написать первым, откройте заказ.",
+									)}
+									action={
+										canOpen("bot", store.permissions) && (
+											<Link
+												to="/bot"
+												className="flex min-h-(--size-tap) items-center font-semibold text-link"
+											>
+												{say(ru, "Botni ochish", "Открыть бота")}
+											</Link>
 										)
-							}
-						/>
+									}
+								/>
+							)
+						)}
 					</output>
 				) : (
 					<div className="min-h-0 flex-1 md:overflow-y-auto">
@@ -337,6 +392,7 @@ export function Chats({
 						root={root}
 						id={chat}
 						order={order}
+						number={number}
 						ru={ru}
 						changes={changes}
 						drafts={drafts.current}
@@ -420,7 +476,7 @@ function Row({
 					)}
 					{item.order_id && (
 						<span className="shrink-0 rounded-xs bg-neutral-soft px-1.5 py-0.5 type-caption text-muted tabular-nums">
-							{short(item.order_id)}
+							{orderNumber(item.order_number, item.order_id)}
 						</span>
 					)}
 					{item.unread > 0 && (
@@ -455,6 +511,7 @@ function Thread({
 	root,
 	id,
 	order,
+	number,
 	ru,
 	changes,
 	drafts,
@@ -465,6 +522,7 @@ function Thread({
 	root: string;
 	id: string;
 	order: string;
+	number?: number;
 	ru: boolean;
 	/** Grows with each signal of the store. */
 	changes: number;
@@ -612,19 +670,26 @@ function Thread({
 	const orders = permissions.includes("order.read")
 		? `stores/${encodeURIComponent(store.store_id)}/orders`
 		: "";
-	const link = (number: string) =>
+	const numberOf = (id: string) =>
+		id === order && number
+			? number
+			: [...(items ?? []), ...(head.data ? [head.data] : [])].find(
+					(m) => m.order_id === id && m.order_number,
+				)?.order_number;
+	const link = (id: string) =>
 		orders ? (
 			<ChatAccess value={false}>
 				<OrderLink
 					path={orders}
-					id={number}
+					id={id}
+					number={numberOf(id)}
 					ru={ru}
 					editable={permissions.includes("order.update")}
 					payable={permissions.includes("finance.record")}
 				/>
 			</ChatAccess>
 		) : (
-			short(number)
+			orderNumber(numberOf(id), id)
 		);
 	return (
 		<>
@@ -866,6 +931,7 @@ function Thread({
 							<Composer
 								path={path}
 								topic={topic}
+								label={topic && orderNumber(numberOf(topic), topic)}
 								ru={ru}
 								text={drafts.get(id) ?? ""}
 								keep={(text) => drafts.set(id, text)}
@@ -1147,6 +1213,7 @@ type Attachment = {
 function Composer({
 	path,
 	topic,
+	label,
 	ru,
 	text: kept,
 	keep,
@@ -1156,6 +1223,8 @@ function Composer({
 	path: string;
 	/** Order that the next message is about, or empty. */
 	topic: string;
+	/** The number of this order as text. */
+	label: string;
 	ru: boolean;
 	text: string;
 	keep: (text: string) => void;
@@ -1276,7 +1345,7 @@ function Composer({
 			{order && (
 				<span className="flex w-fit items-center gap-1 rounded-xs bg-neutral-soft ps-2 type-small text-muted">
 					{say(ru, "Buyurtma ", "Заказ ")}
-					{short(order)}
+					{label}
 					<button
 						type="button"
 						className="grid size-8 cursor-pointer place-items-center text-muted hover:text-ink"

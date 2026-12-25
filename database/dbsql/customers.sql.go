@@ -105,7 +105,7 @@ func (q *Queries) IsStoreCustomer(ctx context.Context, arg IsStoreCustomerParams
 }
 
 const ListCustomerOrders = `-- name: ListCustomerOrders :many
-SELECT o.id::text AS id,o.status,o.currency,o.total::text AS amount_minor,h.created_at
+SELECT o.id::text AS id,o.number AS order_number,o.status,o.currency,o.total::text AS amount_minor,h.created_at
 FROM tezroq.customer_orders h JOIN tezroq.orders o ON (o.organization_id,o.store_id,o.id)=(h.organization_id,h.store_id,h.order_id)
 WHERE h.organization_id= $1 AND h.store_id= $2 AND h.customer_id= $3 AND o.id> $4::uuid
 AND ($5::uuid[] IS NULL OR o.branch_id=ANY($5::uuid[]))
@@ -123,6 +123,7 @@ type ListCustomerOrdersParams struct {
 
 type ListCustomerOrdersRow struct {
 	ID          string    `json:"id"`
+	OrderNumber int64     `json:"order_number"`
 	Status      string    `json:"status"`
 	Currency    string    `json:"currency"`
 	AmountMinor string    `json:"amount_minor"`
@@ -147,6 +148,7 @@ func (q *Queries) ListCustomerOrders(ctx context.Context, arg ListCustomerOrders
 		var i ListCustomerOrdersRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.OrderNumber,
 			&i.Status,
 			&i.Currency,
 			&i.AmountMinor,
@@ -221,7 +223,8 @@ func (q *Queries) ListCustomers(ctx context.Context, arg ListCustomersParams) ([
 }
 
 const ListDeliveries = `-- name: ListDeliveries :many
-SELECT o.id::text AS id,coalesce(f.status,o.status)::text AS status,made.created_at,CASE WHEN f.status IS NULL OR f.status IN ('assigned','on_road') THEN coalesce(h.address,'') ELSE '' END::text AS address,CASE WHEN f.status IS NULL OR f.status IN ('assigned','on_road') THEN coalesce(o.recipient_name,'') ELSE '' END::text AS name,
+SELECT o.id::text AS id,o.number AS order_number,coalesce(f.status,o.status)::text AS status,made.created_at,CASE WHEN f.status IS NULL OR f.status IN ('assigned','on_road') THEN coalesce(h.address,'') ELSE '' END::text AS address,CASE WHEN f.status IS NULL OR f.status IN ('assigned','on_road') THEN coalesce(o.recipient_name,'') ELSE '' END::text AS name,
+ CASE WHEN f.status IS NULL OR f.status IN ('assigned','on_road') THEN o.contact ELSE '' END::text AS contact,coalesce(o.recipient_phone,'')::text AS recipient_phone,
  coalesce(nullif(u.name,''),u.email,'')::text AS courier,(h.assignee IS NOT DISTINCT FROM $1::uuid)::bool AS mine
 FROM tezroq.orders o
 JOIN LATERAL (SELECT x.assignee,x.address FROM tezroq.order_history x WHERE x.organization_id=o.organization_id AND x.store_id=o.store_id AND x.order_id=o.id ORDER BY x.version DESC LIMIT 1) h ON true
@@ -244,13 +247,16 @@ type ListDeliveriesParams struct {
 }
 
 type ListDeliveriesRow struct {
-	ID        string    `json:"id"`
-	Status    string    `json:"status"`
-	CreatedAt time.Time `json:"created_at"`
-	Address   string    `json:"address"`
-	Name      string    `json:"name"`
-	Courier   string    `json:"courier"`
-	Mine      bool      `json:"mine"`
+	ID             string    `json:"id"`
+	OrderNumber    int64     `json:"order_number"`
+	Status         string    `json:"status"`
+	CreatedAt      time.Time `json:"created_at"`
+	Address        string    `json:"address"`
+	Name           string    `json:"name"`
+	Contact        string    `json:"contact"`
+	RecipientPhone string    `json:"recipient_phone"`
+	Courier        string    `json:"courier"`
+	Mine           bool      `json:"mine"`
 }
 
 func (q *Queries) ListDeliveries(ctx context.Context, arg ListDeliveriesParams) ([]ListDeliveriesRow, error) {
@@ -272,10 +278,13 @@ func (q *Queries) ListDeliveries(ctx context.Context, arg ListDeliveriesParams) 
 		var i ListDeliveriesRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.OrderNumber,
 			&i.Status,
 			&i.CreatedAt,
 			&i.Address,
 			&i.Name,
+			&i.Contact,
+			&i.RecipientPhone,
 			&i.Courier,
 			&i.Mine,
 		); err != nil {
