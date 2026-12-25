@@ -10,6 +10,125 @@ import (
 	"encoding/json"
 )
 
+const AddProduct = `-- name: AddProduct :one
+INSERT INTO tezroq.products(organization_id,store_id,id,category_id,name,unit,description,characteristics)
+VALUES($1,$2,coalesce($3::uuid,gen_random_uuid()),$4,$5,$6,$7,$8)
+RETURNING id
+`
+
+type AddProductParams struct {
+	OrganizationID  string          `json:"organization_id"`
+	StoreID         string          `json:"store_id"`
+	ID              *string         `json:"id"`
+	CategoryID      string          `json:"category_id"`
+	Name            string          `json:"name"`
+	Unit            string          `json:"unit"`
+	Description     string          `json:"description"`
+	Characteristics json.RawMessage `json:"characteristics"`
+}
+
+func (q *Queries) AddProduct(ctx context.Context, arg AddProductParams) (string, error) {
+	row := q.db.QueryRow(ctx, AddProduct,
+		arg.OrganizationID,
+		arg.StoreID,
+		arg.ID,
+		arg.CategoryID,
+		arg.Name,
+		arg.Unit,
+		arg.Description,
+		arg.Characteristics,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const AddVariant = `-- name: AddVariant :one
+INSERT INTO tezroq.variants(organization_id,store_id,product_id,sku,barcode,combination)
+VALUES($1,$2,$3,$4,nullif($5::text,''),$6::text[]) RETURNING id
+`
+
+type AddVariantParams struct {
+	OrganizationID string   `json:"organization_id"`
+	StoreID        string   `json:"store_id"`
+	ProductID      string   `json:"product_id"`
+	Sku            string   `json:"sku"`
+	Barcode        string   `json:"barcode"`
+	Combination    []string `json:"combination"`
+}
+
+// The database gives a code to a variant with an empty SKU.
+func (q *Queries) AddVariant(ctx context.Context, arg AddVariantParams) (string, error) {
+	row := q.db.QueryRow(ctx, AddVariant,
+		arg.OrganizationID,
+		arg.StoreID,
+		arg.ProductID,
+		arg.Sku,
+		arg.Barcode,
+		arg.Combination,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const ClaimProductRequest = `-- name: ClaimProductRequest :one
+INSERT INTO tezroq.product_requests(organization_id,store_id,user_id,key,digest)
+VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING product_id
+`
+
+type ClaimProductRequestParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+	UserID         string `json:"user_id"`
+	Key            string `json:"key"`
+	Digest         []byte `json:"digest"`
+}
+
+// The request takes the identifier of its future product. No row means that an
+// earlier request has the same key.
+func (q *Queries) ClaimProductRequest(ctx context.Context, arg ClaimProductRequestParams) (string, error) {
+	row := q.db.QueryRow(ctx, ClaimProductRequest,
+		arg.OrganizationID,
+		arg.StoreID,
+		arg.UserID,
+		arg.Key,
+		arg.Digest,
+	)
+	var product_id string
+	err := row.Scan(&product_id)
+	return product_id, err
+}
+
+const GetProductRequest = `-- name: GetProductRequest :one
+SELECT product_id,digest FROM tezroq.product_requests
+WHERE organization_id= $1 AND store_id= $2 AND user_id= $3 AND key= $4
+`
+
+type GetProductRequestParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+	UserID         string `json:"user_id"`
+	Key            string `json:"key"`
+}
+
+type GetProductRequestRow struct {
+	ProductID string `json:"product_id"`
+	Digest    []byte `json:"digest"`
+}
+
+func (q *Queries) GetProductRequest(ctx context.Context, arg GetProductRequestParams) (GetProductRequestRow, error) {
+	row := q.db.QueryRow(ctx, GetProductRequest,
+		arg.OrganizationID,
+		arg.StoreID,
+		arg.UserID,
+		arg.Key,
+	)
+	var i GetProductRequestRow
+	err := row.Scan(&i.ProductID, &i.Digest)
+	return i, err
+}
+
 const GetSalesPath = `-- name: GetSalesPath :one
 SELECT coalesce((SELECT p.terms->>'path' FROM tezroq.sales_policies p
  WHERE p.organization_id= $1 AND p.store_id= $2 AND p.activated_at IS NOT NULL
@@ -27,6 +146,24 @@ func (q *Queries) GetSalesPath(ctx context.Context, arg GetSalesPathParams) (str
 	var path string
 	err := row.Scan(&path)
 	return path, err
+}
+
+const IsSKUUsed = `-- name: IsSKUUsed :one
+SELECT EXISTS(SELECT 1 FROM tezroq.sku_history WHERE organization_id= $1 AND store_id= $2 AND sku= $3)
+`
+
+type IsSKUUsedParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+	Sku            string `json:"sku"`
+}
+
+// A product of the store has or had the SKU.
+func (q *Queries) IsSKUUsed(ctx context.Context, arg IsSKUUsedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, IsSKUUsed, arg.OrganizationID, arg.StoreID, arg.Sku)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const IsVariantActive = `-- name: IsVariantActive :one
@@ -134,4 +271,64 @@ func (q *Queries) ListShowcase(ctx context.Context, arg ListShowcaseParams) ([]L
 		return nil, err
 	}
 	return items, nil
+}
+
+const ListVariantCodes = `-- name: ListVariantCodes :many
+SELECT sku,combination FROM tezroq.variants
+WHERE organization_id= $1 AND store_id= $2 AND product_id= $3 ORDER BY id
+`
+
+type ListVariantCodesParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+	ProductID      string `json:"product_id"`
+}
+
+type ListVariantCodesRow struct {
+	Sku         string   `json:"sku"`
+	Combination []string `json:"combination"`
+}
+
+func (q *Queries) ListVariantCodes(ctx context.Context, arg ListVariantCodesParams) ([]ListVariantCodesRow, error) {
+	rows, err := q.db.Query(ctx, ListVariantCodes, arg.OrganizationID, arg.StoreID, arg.ProductID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListVariantCodesRow{}
+	for rows.Next() {
+		var i ListVariantCodesRow
+		if err := rows.Scan(&i.Sku, &i.Combination); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const PriceVariant = `-- name: PriceVariant :exec
+UPDATE tezroq.variants SET price_minor= $1::bigint,extras=coalesce($2::jsonb,'{}')
+WHERE organization_id= $3 AND store_id= $4 AND id= $5
+`
+
+type PriceVariantParams struct {
+	PriceMinor     *int64          `json:"price_minor"`
+	Extras         json.RawMessage `json:"extras"`
+	OrganizationID string          `json:"organization_id"`
+	StoreID        string          `json:"store_id"`
+	ID             string          `json:"id"`
+}
+
+func (q *Queries) PriceVariant(ctx context.Context, arg PriceVariantParams) error {
+	_, err := q.db.Exec(ctx, PriceVariant,
+		arg.PriceMinor,
+		arg.Extras,
+		arg.OrganizationID,
+		arg.StoreID,
+		arg.ID,
+	)
+	return err
 }
