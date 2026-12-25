@@ -380,12 +380,25 @@ func checkTwoStores(t *testing.T, p, admin *pgxpool.Pool, run int) {
 		}
 	}
 	sent := transport.calls()
-	if len(sent) != 2 || !strings.Contains(sent[0].text, "Taklifingiz yangilandi") || !strings.Contains(sent[1].text, "topshirildi") {
+	if len(sent) != 2 || !strings.Contains(sent[0].text, "Taklifingiz yangilandi") || !strings.Contains(sent[1].text, "topshirildi. Xaridingiz uchun rahmat") {
 		t.Fatalf("wrong notices: %+v", sent)
 	}
 	// Preserve durable evidence after a second scan, even if the chat is deleted.
 	if more, err := chats.QueueNextNotice(ctx); err != nil || more {
 		t.Fatalf("event duplicated %v %v", more, err)
+	}
+	// The same handover of an order without a payment says that the money is open.
+	exec(`UPDATE tezroq.orders SET status='ready' WHERE organization_id=$1 AND store_id=$2 AND id=$3`, org, shops[1], newOrders[1])
+	exec(`INSERT INTO tezroq.pickup_fulfillments(organization_id,store_id,order_id,duration_minutes,due_at) VALUES($1,$2,$3,60,now()+interval '1 hour')`, org, shops[1], newOrders[1])
+	exec(`UPDATE tezroq.pickup_fulfillments SET handed_at=now(),handed_by=$4 WHERE organization_id=$1 AND store_id=$2 AND order_id=$3`, org, shops[1], newOrders[1], owner)
+	if more, err := chats.QueueNextNotice(ctx); err != nil || !more {
+		t.Fatalf("queue the unpaid handover: %v %v", more, err)
+	}
+	if more, err := chats.SendNext(ctx); err != nil || !more {
+		t.Fatalf("send the unpaid handover: %v %v", more, err)
+	}
+	if sent = transport.calls(); !strings.Contains(sent[len(sent)-1].text, "topshirildi. To‘lov kutilmoqda.\nЗаказ передан. Ожидается оплата.") {
+		t.Fatalf("wrong notice: %+v", sent[len(sent)-1])
 	}
 	// A failed optional write is isolated from the actual order transition.
 	cancelled := id(5, 5)
