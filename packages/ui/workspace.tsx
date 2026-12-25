@@ -74,9 +74,9 @@ const sources: Record<string, Source> = {
 		path: "inventory",
 		columns: [
 			["product_name", "Mahsulot", "Товар"],
-			["on_hand", "Omborda", "В наличии"],
-			["reserved", "Bron", "Бронь"],
-			["available", "Sotuvga mavjud", "Доступно к продаже"],
+			["on_hand", "Omborda bor", "Есть на складе"],
+			["reserved", "Band qilingan", "Забронировано"],
+			["available", "Sotish mumkin", "Можно продать"],
 		],
 	},
 	reservations: {
@@ -128,24 +128,24 @@ const labels = new Map<string, [string, string]>([
 	["confirmed", ["Tasdiqlangan", "Подтверждён"]],
 	["processing", ["Jarayonda", "В работе"]],
 	["ready", ["Tayyor", "Готов"]],
-	["completed", ["Yakunlangan", "Выполнен"]],
+	["completed", ["Yakunlangan", "Завершён"]],
 	["cancelled", ["Bekor qilingan", "Отменён"]],
 	["paid", ["To‘langan", "Оплачен"]],
 	["delivered", ["Yetkazilgan", "Доставлен"]],
-	["assigned", ["Biriktirilgan", "Назначен"]],
+	["assigned", ["Kuryer biriktirilgan", "Курьер назначен"]],
 	["on_road", ["Yo‘lda", "В пути"]],
 	["failed", ["Yetkazilmadi", "Не доставлен"]],
-	["returning", ["Qaytmoqda", "Возвращается"]],
-	["returned", ["Qaytarildi", "Возвращён"]],
+	["returning", ["Do‘konga qaytmoqda", "Возвращается в магазин"]],
+	["returned", ["Do‘konga qaytdi", "Возвращён в магазин"]],
 	["owner", ["Egasi", "Владелец"]],
 	["seller", ["Sotuvchi", "Продавец"]],
 	["admin", ["Administrator", "Администратор"]],
 	["courier", ["Kuryer", "Курьер"]],
 	["finance", ["Moliya", "Финансы"]],
 	["warehouse", ["Ombor", "Склад"]],
-	["active", ["Faol", "Активна"]],
-	["released", ["Bo‘shatilgan", "Снята"]],
-	["consumed", ["Topshirilgan", "Выдана"]],
+	["active", ["Faol", "Действует"]],
+	["released", ["Sotuvga qaytgan", "Вернулся в продажу"]],
+	["consumed", ["Topshirilgan", "Выдан"]],
 	["receipt", ["To‘lov", "Оплата"]],
 	["handover", ["Topshirish", "Выдача заказа"]],
 	["refund", ["Pul qaytarish", "Возврат денег"]],
@@ -604,7 +604,7 @@ function Records({
 				)}
 				{reserved && (
 					<Tabs
-						label={ru ? "Фильтр броней" : "Bron filtri"}
+						label={ru ? "Фильтр забронированных" : "Band qilinganlar filtri"}
 						value={filter}
 						onChange={(next) => {
 							setHistory([]);

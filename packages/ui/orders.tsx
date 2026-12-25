@@ -243,8 +243,8 @@ export function Orders({
 							const step =
 								row.status === "ready" && row.pickup_handed_at
 									? row.payment?.status === "paid"
-										? ["completed", "Yakunlash", "Завершить"]
-										: ["payment", "Pulni tasdiqlash", "Подтвердить оплату"]
+										? ["completed", "Buyurtmani yakunlash", "Завершить заказ"]
+										: ["payment", "To‘lovni qabul qilish", "Принять оплату"]
 									: steps[row.status];
 							const more = (row.item_count ?? 0) - 1;
 							const date = dateTime(row.created_at);

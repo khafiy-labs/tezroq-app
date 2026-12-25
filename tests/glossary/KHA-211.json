@@ -1,6 +1,0 @@
-{
-	"packages/ui/order-detail.tsx": ["Bron", "Bekor qilish", "Avans", "Xaridor"],
-	"packages/ui/order-payment.tsx": ["Tranzaksiya"],
-	"packages/ui/stock-dialog.tsx": ["Bron", "Bekor qilish"],
-	"packages/ui/workspace.tsx": ["Bron"]
-}

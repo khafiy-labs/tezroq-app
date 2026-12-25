@@ -1484,10 +1484,13 @@ test("unresolved external sandbox claim shows clear status instead of duplicate 
 		card.getByText(/Asl so‘rov tekshirilmaguncha boshqa kuryer chaqirmang/),
 	).toBeVisible();
 	await expect(
-		card.getByRole("button", { name: "Topshirildi", exact: true }),
+		card.getByRole("button", {
+			name: "Topshirilganini belgilash",
+			exact: true,
+		}),
 	).toHaveCount(0);
 	await expect(
-		card.getByRole("button", { name: "Bekor qilish", exact: true }),
+		card.getByRole("button", { name: "Buyurtmani bekor qilish", exact: true }),
 	).toHaveCount(0);
 	await expect(
 		card.getByRole("heading", { name: "O‘z kuryerimiz" }),

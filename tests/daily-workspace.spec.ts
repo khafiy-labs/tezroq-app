@@ -311,8 +311,8 @@ test("an order shows who, when, the payment and the next step", async ({
 	const row = page.getByRole("row").filter({ hasText: "#00000001" });
 	await expect(row).toContainText("Dilnoza Karimova");
 	await expect(row).toContainText("23.12.2026");
-	await expect(row).toContainText("Chek tekshiruvda");
-	await expect(row).toContainText("Tasdiqlash");
+	await expect(row).toContainText("Chek tekshirilmoqda");
+	await expect(row).toContainText("Buyurtmani tasdiqlash");
 	// One filter holds the statuses with their counts.
 	await expect(
 		page.getByRole("group", { name: "Buyurtma filtri" }),
@@ -342,7 +342,7 @@ test("the order window shows products, payments, history and one main action", a
 	await expect(drawer).toContainText("Toshkent, Chilonzor 5");
 	await expect(drawer).not.toContainText(id(1));
 	await expect(
-		drawer.getByRole("button", { name: "Tasdiqlash", exact: true }),
+		drawer.getByRole("button", { name: "Buyurtmani tasdiqlash", exact: true }),
 	).toBeInViewport();
 	expect((await drawer.boundingBox())?.width).toBeGreaterThan(600);
 });
@@ -439,7 +439,7 @@ test("the stock groups variants and filters what ran out", async ({ page }) => {
 	await expect(group).toContainText("2 ta variant");
 	await expect(page.getByRole("rowheader")).toHaveCount(1);
 	await expect(
-		page.getByRole("columnheader", { name: "Sotuvga mavjud" }),
+		page.getByRole("columnheader", { name: "Sotish mumkin" }),
 	).toBeVisible();
 	await page.getByRole("button", { name: "Tugagan" }).click();
 	await expect(page.getByText("Qizil M")).toHaveCount(0);
@@ -570,7 +570,9 @@ test("pending cash hold shows a deadline and an audited extension form", async (
 	});
 	await page.getByRole("button", { name: "#00000001", exact: true }).click();
 	const drawer = page.getByRole("dialog");
-	await expect(drawer.getByText("Bron muddati", { exact: true })).toBeVisible();
+	await expect(
+		drawer.getByText("Mahsulot shu vaqtgacha band", { exact: true }),
+	).toBeVisible();
 	await drawer.getByRole("button", { name: "Uzaytirish", exact: true }).click();
 	await drawer.getByLabel("Qo‘shimcha soat").fill("2");
 	await drawer.getByLabel("Sabab", { exact: true }).fill("Mijoz so‘radi");
@@ -620,21 +622,27 @@ test("physical pickup is separate from payment and completion", async ({
 	});
 	await page.getByRole("button", { name: "#00000001", exact: true }).click();
 	const drawer = page.getByRole("dialog");
-	await expect(drawer.getByText(/Muddat o‘tdi. Xaridor/)).toBeVisible();
+	await expect(drawer.getByText(/Muddat o‘tdi. Mijoz/)).toBeVisible();
 	await expect(
-		drawer.getByRole("button", { name: "Topshirildi", exact: true }),
+		drawer.getByRole("button", {
+			name: "Topshirilganini belgilash",
+			exact: true,
+		}),
 	).toBeEnabled();
 	await drawer
-		.getByRole("button", { name: "Topshirildi", exact: true })
+		.getByRole("button", { name: "Topshirilganini belgilash", exact: true })
 		.click();
 	await expect(
-		drawer.getByRole("button", { name: "Yakunlash", exact: true }),
+		drawer.getByRole("button", { name: "Buyurtmani yakunlash", exact: true }),
 	).toBeDisabled();
 	await expect(
-		drawer.getByText(/Yakunlash uchun pulni tasdiqlang/),
+		drawer.getByText(/Buyurtma topshirildi. To‘lovni qabul qiling/),
 	).toBeVisible();
 	await expect(
-		drawer.getByRole("button", { name: "Bekor qilish", exact: true }),
+		drawer.getByRole("button", {
+			name: "Buyurtmani bekor qilish",
+			exact: true,
+		}),
 	).toHaveCount(0);
 	expect(body).toMatchObject({ expected_version: 3, status: "handed_over" });
 });
@@ -721,26 +729,31 @@ test("return approval, physical receipt and confirmed money are separate on mobi
 	await page.getByRole("button", { name: "#00000001", exact: true }).click();
 	const drawer = page.getByRole("dialog");
 	await drawer
-		.getByRole("button", { name: "Qaytarishni rasmiylashtirish" })
+		.getByRole("button", { name: "Mahsulotni qaytarib olish" })
 		.click();
 	await drawer.getByLabel("Sabab", { exact: true }).fill("Sinov");
-	await drawer.getByRole("button", { name: "Qaytarishni tasdiqlash" }).click();
-	await expect(
-		drawer.getByText("Jismoniy qaytarilishi kutilmoqda"),
-	).toBeVisible();
-	await expect(drawer.getByText("Qaytarilishi kerak")).toBeVisible();
 	await drawer
-		.getByRole("button", { name: "Qabul qilish", exact: true })
+		.getByRole("button", { name: "Mahsulot qaytarilishini tasdiqlash" })
+		.click();
+	await expect(
+		drawer.getByText("Mahsulot hali omborga qaytmagan"),
+	).toBeVisible();
+	await expect(drawer.getByText("Mijozga qaytarish kerak")).toBeVisible();
+	await drawer
+		.getByRole("button", {
+			name: "Mahsulotni omborga qabul qilish",
+			exact: true,
+		})
 		.click();
 	await drawer
 		.getByRole("combobox", { name: "Ombor", exact: true })
 		.selectOption(id(70));
 	await drawer
-		.getByRole("button", { name: "Haqiqiy qabulni tasdiqlash" })
+		.getByRole("button", { name: "Qabul qilishni tasdiqlash" })
 		.click();
 	await expect(drawer.getByText("Omborga qabul qilindi: 1")).toBeVisible();
 	await drawer
-		.getByRole("button", { name: "Pul qaytarish", exact: true })
+		.getByRole("button", { name: "Pulni qaytarish", exact: true })
 		.click();
 	await drawer
 		.getByRole("combobox", { name: "Asl to‘lov", exact: true })
@@ -748,7 +761,7 @@ test("return approval, physical receipt and confirmed money are separate on mobi
 	await drawer.getByLabel("Summa (so‘m)").fill("70000");
 	await drawer.getByLabel("Sabab", { exact: true }).fill("Sinov");
 	await drawer
-		.getByRole("button", { name: "Qaytarish summasini band qilish" })
+		.getByRole("button", { name: "Qaytariladigan pulni ajratish" })
 		.click();
 	await expect(
 		drawer.getByRole("button", { name: "Pul qaytarildi", exact: true }),
@@ -757,7 +770,7 @@ test("return approval, physical receipt and confirmed money are separate on mobi
 	await drawer
 		.getByRole("button", { name: "Pul qaytarildi", exact: true })
 		.click();
-	await expect(drawer.getByText("Qaytarilishi kerak")).toHaveCount(0);
+	await expect(drawer.getByText("Mijozga qaytarish kerak")).toHaveCount(0);
 	expect(requests).toHaveLength(4);
 	expect(requests[0].body).toMatchObject({ line_no: 1, quantity: "1" });
 	expect(requests[1].body).toMatchObject({
@@ -853,17 +866,17 @@ test("cashier can record a verified late credit without reopening the order", as
 	await page.getByRole("button", { name: "#00000001", exact: true }).click();
 	const drawer = page.getByRole("dialog");
 	await drawer
-		.getByRole("button", { name: "Haqiqiy kirimni qayd etish", exact: true })
+		.getByRole("button", { name: "Kelgan pulni qo‘lda yozish", exact: true })
 		.click();
 	await drawer
 		.getByRole("textbox", { name: "Summa", exact: true })
 		.fill("96000");
-	await drawer.getByLabel("Bank tranzaksiya raqami").fill("BANK-LATE");
-	await drawer.getByLabel("Solishtirish sababi").fill("Kech tushgan pul");
-	await drawer.getByLabel("Pul haqiqatan tushganini tasdiqlayman.").check();
+	await drawer.getByLabel("Bank o‘tkazmasi raqami").fill("BANK-LATE");
+	await drawer.getByLabel("Nega qo‘lda yozyapsiz").fill("Kech tushgan pul");
+	await drawer.getByLabel("Pul haqiqatan keldi.").check();
 	await drawer.getByRole("button", { name: "To‘lovni saqlash" }).click();
 	await expect(
-		drawer.getByText("Qaytarilishi kerak", { exact: true }),
+		drawer.getByText("Mijozga qaytarish kerak", { exact: true }),
 	).toBeVisible();
 	await expect(
 		drawer.getByText("Bekor qilingan", { exact: true }),
@@ -1098,7 +1111,7 @@ test("CLICK refund needs separate review, cannot be manually confirmed on mobile
 		drawer.getByText(/CLICK orqali qaytarish alohida tekshiruvni talab qiladi/),
 	).toBeVisible();
 	await expect(
-		drawer.getByRole("button", { name: "Pul qaytarish", exact: true }),
+		drawer.getByRole("button", { name: "Pulni qaytarish", exact: true }),
 	).toHaveCount(0);
 	await expect(
 		drawer.getByRole("button", { name: "Pul qaytarildi", exact: true }),
@@ -1143,9 +1156,185 @@ test("unconfirmed CLICK payment hides ordinary receipt action (RU desktop)", asy
 		drawer.getByText(/Статус оплаты CLICK пока не подтверждён/),
 	).toBeVisible();
 	await expect(
-		drawer.getByRole("button", { name: "Записать фактическое поступление" }),
+		drawer.getByRole("button", { name: "Записать полученные деньги вручную" }),
 	).toHaveCount(0);
 	await expect(
-		drawer.getByRole("button", { name: "Записать оплату" }),
+		drawer.getByRole("button", { name: "Принять оплату" }),
 	).toHaveCount(0);
 });
+
+const words = {
+	uz: {
+		order: ["Buyurtmani tasdiqlash", "Buyurtmani bekor qilish"],
+		cancel: "Bekor qilish",
+		stock: ["Omborda bor", "Band qilingan", "Sotish mumkin"],
+	},
+	ru: {
+		order: ["Подтвердить заказ", "Отменить заказ"],
+		cancel: "Отменить",
+		stock: ["Есть на складе", "Забронировано", "Можно продать"],
+	},
+};
+for (const lang of ["uz", "ru"] as const)
+	for (const scheme of ["light", "dark"] as const)
+		for (const width of [320, 360, 1440])
+			test(`orders and stock name each state and action (${lang}, ${scheme}, ${width})`, async ({
+				page,
+			}) => {
+				const w = words[lang];
+				const fits = async (name: string) => {
+					expect(
+						await page.evaluate(() => document.documentElement.scrollWidth),
+					).toBe(width);
+					// The order window scrolls on its own.
+					expect(
+						await page
+							.getByRole("dialog")
+							.locator(".overflow-y-auto")
+							.evaluateAll((boxes) =>
+								boxes.some((box) => box.scrollWidth > box.clientWidth),
+							),
+					).toBe(false);
+					if (process.env.SCREENSHOTS)
+						await page.screenshot({
+							path: `${process.env.SCREENSHOTS}/${name}-${lang}-${scheme}-${width}.png`,
+						});
+				};
+				await page.addInitScript(
+					([language, theme]) => {
+						localStorage.setItem("tezroq:lang", language);
+						localStorage.setItem("tezroq:theme", theme);
+					},
+					[lang, scheme],
+				);
+				await open(page, "/orders", width, ["finance.record"]);
+				await expect(
+					page.getByRole("button", { name: `#00000001: ${w.order[0]}` }),
+				).toBeVisible();
+				await fits("orders");
+				await page
+					.getByRole("button", { name: "#00000001", exact: true })
+					.click();
+				const drawer = page.getByRole("dialog");
+				for (const name of w.order)
+					await expect(
+						drawer.getByRole("button", { name, exact: true }),
+					).toBeVisible();
+				await expect(
+					drawer.getByRole("button", { name: w.cancel, exact: true }),
+				).toHaveCount(0);
+				await fits("order");
+
+				await page.goto(origin + "/inventory");
+				for (const name of w.stock)
+					await expect(
+						page.getByText(name, { exact: true }).locator("visible=true"),
+					).not.toHaveCount(0);
+				await fits("inventory");
+			});
+
+for (const lang of ["uz", "ru"] as const)
+	test(`the return and money forms fit 320 px and say what closes (${lang})`, async ({
+		page,
+	}) => {
+		const ru = lang === "ru";
+		await page.addInitScript(
+			(value) => localStorage.setItem("tezroq:lang", value),
+			lang,
+		);
+		await open(page, "/orders", 320, ["finance.record"]);
+		await page.route("**/orders/" + id(1), (route) =>
+			route.fulfill({
+				json: {
+					...(answers["/orders/" + id(1)](new URLSearchParams()) as Record<
+						string,
+						unknown
+					>),
+					status: "completed",
+					total_minor: "32000000",
+					paid_minor: "32000000",
+					payment: {
+						status: "paid",
+						method: "cash",
+						payable_minor: "25000000",
+						received_minor: "33000000",
+						refunded_minor: "1000000",
+						refund_due_minor: "7000000",
+					},
+					can_receive_returns: true,
+					can_refund_returns: true,
+					lines: [
+						{
+							line_no: 1,
+							sku: "R",
+							name: "Atlas",
+							quantity: "1",
+							unit: "dona",
+							total_minor: "7000000",
+						},
+					],
+					receipts: [
+						{
+							id: id(71),
+							method: "cash",
+							amount_minor: "32000000",
+							at: at(23),
+						},
+					],
+					returns: [],
+				},
+			}),
+		);
+		await page.route("**/payments/" + id(71) + "/refunds", (route) =>
+			route.fulfill({ json: { id: id(72) } }),
+		);
+		await page.getByRole("button", { name: "#00000001", exact: true }).click();
+		const drawer = page.getByRole("dialog");
+		const press = (name: string) =>
+			drawer.getByRole("button", { name, exact: true }).click();
+		const fits = () =>
+			expect
+				.poll(() =>
+					drawer
+						.locator(".overflow-y-auto")
+						.evaluateAll((boxes) =>
+							boxes.map((box) => box.scrollWidth - box.clientWidth),
+						),
+				)
+				.toEqual([0]);
+
+		await fits();
+		await press(ru ? "Оформить возврат товара" : "Mahsulotni qaytarib olish");
+		await fits();
+		await press(ru ? "Закрыть без сохранения" : "Saqlamasdan yopish");
+		await expect(
+			drawer.getByRole("button", {
+				name: ru ? "Оформить возврат товара" : "Mahsulotni qaytarib olish",
+			}),
+		).toBeVisible();
+
+		await press(ru ? "Вернуть деньги" : "Pulni qaytarish");
+		await drawer
+			.getByLabel(ru ? "Исходный платёж" : "Asl to‘lov")
+			.selectOption(id(71));
+		await drawer.getByLabel(ru ? "Сумма (сум)" : "Summa (so‘m)").fill("70000");
+		await drawer
+			.getByLabel(ru ? "Причина" : "Sabab", { exact: true })
+			.fill("Test");
+		await fits();
+		await press(
+			ru ? "Отложить деньги для возврата" : "Qaytariladigan pulni ajratish",
+		);
+		await expect(
+			drawer.getByRole("button", {
+				name: ru
+					? "Убрать из отложенных (деньги не переданы)"
+					: "Pul ajratishni bekor qilish (pul berilmagan)",
+			}),
+		).toBeVisible();
+		await fits();
+		if (process.env.SCREENSHOTS)
+			await drawer.screenshot({
+				path: `${process.env.SCREENSHOTS}/refund-${lang}-320.png`,
+			});
+	});
