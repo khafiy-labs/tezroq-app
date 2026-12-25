@@ -6,24 +6,30 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
  SELECT date_trunc('month',moment AT TIME ZONE 'Asia/Tashkent')::date
 $$;
 
+-- A paid plan works for 72 hours after its end, except after a scheduled end.
+CREATE FUNCTION tezroq.plan_access_until(plan_code text,ends_at timestamptz,expiry_grace boolean) RETURNS timestamptz
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
+ SELECT ends_at+CASE WHEN expiry_grace AND plan_code<>'free' THEN interval '72 hours' ELSE interval '0' END
+$$;
+
 -- An active paid grant is first, then a paid grant in its 72 hours, then Free.
 CREATE FUNCTION tezroq.store_plan(moment timestamptz)
-RETURNS TABLE(plan_code text,plan_version integer,starts_at timestamptz,ends_at timestamptz,access_until timestamptz,grant_version bigint)
+RETURNS TABLE(plan_code text,plan_version integer,grant_id uuid)
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
  WITH tenant AS (
   SELECT nullif(current_setting('app.organization_id',true),'')::uuid AS org,
    nullif(current_setting('app.store_id',true),'')::uuid AS shop
  ), grants AS (
-  SELECT g.plan_code,g.plan_version,g.starts_at,g.ends_at,g.version,
-   g.ends_at+CASE WHEN g.expiry_grace AND g.plan_code<>'free' THEN interval '72 hours' ELSE interval '0' END AS access_until
+  SELECT g.plan_code,g.plan_version,g.id,g.starts_at,g.ends_at,
+   tezroq.plan_access_until(g.plan_code,g.ends_at,g.expiry_grace) AS access_until
   FROM tezroq.store_plan_grants g JOIN tenant t ON g.organization_id=t.org AND g.store_id=t.shop
   WHERE g.starts_at<=moment AND (g.ends_at IS NULL OR g.ends_at>g.starts_at)
  )
- SELECT c.plan_code,c.plan_version,c.starts_at,c.ends_at,c.access_until,c.version FROM (
-  SELECT g.*,CASE WHEN g.plan_code='free' THEN 2 WHEN moment<g.ends_at THEN 0 ELSE 1 END AS place
+ SELECT c.plan_code,c.plan_version,c.id FROM (
+  SELECT g.plan_code,g.plan_version,g.id,g.starts_at,CASE WHEN g.plan_code='free' THEN 2 WHEN moment<g.ends_at THEN 0 ELSE 1 END AS place
   FROM grants g WHERE g.access_until IS NULL OR moment<g.access_until
   UNION ALL
-  (SELECT v.plan_code,v.version,NULL,NULL,0,NULL,3 FROM tezroq.plan_versions v,tenant t
+  (SELECT v.plan_code,v.version,NULL,NULL,3 FROM tezroq.plan_versions v,tenant t
    WHERE v.plan_code='free' AND v.published_at<=moment AND t.org IS NOT NULL AND t.shop IS NOT NULL
    ORDER BY v.version DESC LIMIT 1)
  ) c ORDER BY c.place,c.starts_at DESC LIMIT 1
@@ -85,9 +91,9 @@ LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
  ON CONFLICT(organization_id,store_id,metric,period) DO UPDATE SET shadow_refused=u.shadow_refused+1
 $$;
 -- +goose StatementEnd
-REVOKE ALL ON FUNCTION tezroq.plan_month,tezroq.store_plan,tezroq.plan_limit,tezroq.plan_used,tezroq.note_plan_refusal FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION tezroq.plan_month,tezroq.store_plan,tezroq.plan_limit,tezroq.plan_used TO tezroq_api,tezroq_worker;
+REVOKE ALL ON FUNCTION tezroq.plan_month,tezroq.plan_access_until,tezroq.store_plan,tezroq.plan_limit,tezroq.plan_used,tezroq.note_plan_refusal FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION tezroq.plan_month,tezroq.plan_access_until,tezroq.store_plan,tezroq.plan_limit,tezroq.plan_used TO tezroq_api,tezroq_worker;
 GRANT EXECUTE ON FUNCTION tezroq.note_plan_refusal TO tezroq_api;
 
 -- +goose Down
-DROP FUNCTION tezroq.note_plan_refusal,tezroq.plan_used,tezroq.plan_limit,tezroq.store_plan,tezroq.plan_month;
+DROP FUNCTION tezroq.note_plan_refusal,tezroq.plan_used,tezroq.plan_limit,tezroq.store_plan,tezroq.plan_access_until,tezroq.plan_month;

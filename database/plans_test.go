@@ -285,8 +285,8 @@ func TestPlanModel(t *testing.T) {
 			t.Fatalf("got %d rows want %d: %v\n%s", n, want, err, sql)
 		}
 	}
-	const request = `INSERT INTO tezroq.plan_requests(organization_id,store_id,plan_code,requester_id,contact_kind,contact,note,consent_version,request_key,request_digest)
- VALUES($1,$2,'pro',$3,'phone','+998-secret-contact','secret note','v1',$4,sha256('x'))`
+	const request = `INSERT INTO tezroq.plan_requests(organization_id,store_id,plan_code,plan_version,requester_id,contact_kind,contact,note,consent_version,request_key,request_digest)
+ VALUES($1,$2,'pro',1,$3,'phone','+998-secret-contact','secret note','v1',$4,sha256('x'))`
 
 	t.Run("tenant", func(t *testing.T) {
 		if _, err := super.Exec(ctx, `INSERT INTO tezroq.plan_usage(organization_id,store_id,metric,period) VALUES($1,$2,'products','2026-12-01'),($3,$4,'products','2026-12-01')`, planOrgA, planShopA, planOrgB, planShopB); err != nil {
@@ -366,10 +366,19 @@ func TestPlanModel(t *testing.T) {
 		// The request changes no plan.
 		planCount(t, super, 1, "SELECT count(*) FROM tezroq.store_plan_grants WHERE store_id=$1", planShopA)
 		_, err = super.Exec(ctx, "UPDATE tezroq.plan_requests SET contact=NULL")
+		planRefused(t, err, "23514", "plan_request_status")
+		_, err = super.Exec(ctx, "UPDATE tezroq.plan_requests SET status='rejected',closed_at=now(),decided_by=$1,version=version+1", planOwnerB)
 		planRefused(t, err, "23514", "")
-		if _, err = super.Exec(ctx, "UPDATE tezroq.plan_requests SET status='cancelled',closed_at=now(),contact=NULL"); err != nil {
+		if _, err = super.Exec(ctx, "UPDATE tezroq.plan_requests SET status='cancelled',closed_at=now(),version=version+1"); err != nil {
 			t.Fatal(err)
 		}
+		_, err = super.Exec(ctx, "UPDATE tezroq.plan_requests SET status='contacting',closed_at=NULL,decided_by=$1,version=version+1", planOwnerB)
+		planRefused(t, err, "23514", "plan_request_status")
+		if _, err = super.Exec(ctx, "UPDATE tezroq.plan_requests SET contact=NULL,note=NULL"); err != nil {
+			t.Fatal(err)
+		}
+		_, err = as(api, planOrgA, planShopA, planOwnerA, "SELECT reason FROM tezroq.plan_requests")
+		planRefused(t, err, "42501", "")
 		if err = send(planOrgA, planShopA, planOwnerA, planOwnerA, "again"); err != nil {
 			t.Fatal(err)
 		}

@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/plan"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/plan/request"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
@@ -44,7 +45,9 @@ func newPlanWorld(t *testing.T) *planWorld {
 	planFixture(t, super)
 	w := &planWorld{t: t, super: super, api: open(API), worker: open(Worker), router: chi.NewRouter()}
 	w.router.Use(middleware.RequestID)
-	store.Handler{DB: w.api, Origin: origin, Invite: func(string, string) error { return nil }}.Register(w.router)
+	stores := store.Handler{DB: w.api, Origin: origin, Invite: func(string, string) error { return nil }}
+	stores.Register(w.router)
+	request.Register(w.router, stores)
 	for name, s := range planSessions {
 		sum := sha256.Sum256([]byte(name))
 		w.exec("INSERT INTO tezroq.sessions(digest,provider,external_id,organization_id,store_id) VALUES($1,'email',$2,$3,$4)", sum[:], s[0], s[1], s[2])

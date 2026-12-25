@@ -51,11 +51,14 @@ CREATE TABLE tezroq.plan_requests (
  organization_id uuid NOT NULL,
  store_id uuid NOT NULL,
  id uuid NOT NULL DEFAULT gen_random_uuid(),
- plan_code text NOT NULL REFERENCES tezroq.plans CHECK(plan_code<>'free'),
+ plan_code text NOT NULL CHECK(plan_code<>'free'),
+ -- The version that the owner saw.
+ plan_version integer NOT NULL,
  status text NOT NULL DEFAULT 'submitted' CHECK(status IN ('submitted','contacting','activated','rejected','cancelled')),
  requester_id uuid NOT NULL REFERENCES tezroq.users,
  contact_kind text NOT NULL CHECK(contact_kind IN ('telegram','phone','email')),
  contact text CHECK(length(contact) BETWEEN 3 AND 254),
+ contact_verified boolean NOT NULL DEFAULT false,
  note text CHECK(length(note) BETWEEN 1 AND 1000),
  consent_version text NOT NULL CHECK(consent_version<>''),
  consent_at timestamptz NOT NULL DEFAULT now(),
@@ -64,9 +67,15 @@ CREATE TABLE tezroq.plan_requests (
  version bigint NOT NULL DEFAULT 1 CHECK(version>0),
  created_at timestamptz NOT NULL DEFAULT now(),
  closed_at timestamptz,
+ -- The reason and the operator are internal. The API role cannot read them.
+ reason text CHECK(length(btrim(reason)) BETWEEN 1 AND 500),
+ decided_by uuid REFERENCES tezroq.users,
  PRIMARY KEY(organization_id,store_id,id),
  FOREIGN KEY(organization_id,store_id) REFERENCES tezroq.stores,
+ FOREIGN KEY(plan_code,plan_version) REFERENCES tezroq.plan_versions,
  UNIQUE(organization_id,store_id,request_key),
+ CHECK(status<>'rejected' OR reason IS NOT NULL),
+ CHECK(status NOT IN ('contacting','activated','rejected') OR decided_by IS NOT NULL),
  CHECK((status IN ('activated','rejected','cancelled'))=(closed_at IS NOT NULL)),
  -- Retention clears the contact of a closed request only.
  CHECK(contact IS NOT NULL OR closed_at IS NOT NULL),
@@ -174,7 +183,9 @@ GRANT SELECT(organization_id,store_id,id,plan_code,plan_version,starts_at,ends_a
  ON tezroq.store_plan_grants TO tezroq_api,tezroq_worker;
 GRANT SELECT(organization_id,store_id,id,metric,kind,amount,starts_at,ends_at,version)
  ON tezroq.plan_overrides TO tezroq_api,tezroq_worker;
-GRANT SELECT,INSERT(organization_id,store_id,plan_code,requester_id,contact_kind,contact,note,consent_version,request_key,request_digest)
+GRANT SELECT(organization_id,store_id,id,plan_code,plan_version,status,requester_id,contact_kind,contact,contact_verified,note,
+  consent_version,consent_at,request_key,request_digest,version,created_at,closed_at),
+ INSERT(organization_id,store_id,plan_code,plan_version,requester_id,contact_kind,contact,contact_verified,note,consent_version,request_key,request_digest)
  ON tezroq.plan_requests TO tezroq_api;
 
 ALTER TABLE tezroq.plans ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
@@ -232,7 +243,7 @@ CREATE POLICY owner ON tezroq.plan_requests TO tezroq_api USING(
 
 -- The audit log gets neither the contact nor the note.
 CREATE TRIGGER audit AFTER INSERT OR UPDATE ON tezroq.plan_requests
- FOR EACH ROW EXECUTE FUNCTION tezroq.record_change('plan_code','status');
+ FOR EACH ROW EXECUTE FUNCTION tezroq.record_change('plan_code','plan_version','status');
 CREATE TRIGGER audit AFTER INSERT OR UPDATE ON tezroq.store_plan_grants
  FOR EACH ROW EXECUTE FUNCTION tezroq.record_change('plan_code','plan_version','starts_at','ends_at','expiry_grace','source','reason');
 CREATE TRIGGER audit AFTER INSERT OR UPDATE ON tezroq.plan_overrides
@@ -319,6 +330,42 @@ BEGIN
  RETURN NEW;
 END $$;
 -- +goose StatementEnd
+-- +goose StatementBegin
+CREATE FUNCTION tezroq.guard_plan_request() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+DECLARE changing text[] := ARRAY['status','version','closed_at','reason','decided_by','contact','note'];
+BEGIN
+ IF TG_OP='DELETE' THEN
+  RAISE EXCEPTION 'the plan history is permanent' USING ERRCODE='23514',CONSTRAINT='plan_history';
+ END IF;
+ IF TG_OP='INSERT' THEN
+  IF NEW.status<>'submitted' THEN
+   RAISE EXCEPTION 'a request starts as submitted' USING ERRCODE='23514',CONSTRAINT='plan_request_status';
+  END IF;
+  IF NOT EXISTS(SELECT FROM tezroq.plan_versions WHERE plan_code=NEW.plan_code AND version=NEW.plan_version AND published_at IS NOT NULL) THEN
+   RAISE EXCEPTION 'the plan version is not published' USING ERRCODE='23514',CONSTRAINT='plan_version_unpublished';
+  END IF;
+  RETURN NEW;
+ END IF;
+ IF to_jsonb(OLD)-changing<>to_jsonb(NEW)-changing THEN
+  RAISE EXCEPTION 'the plan history is permanent' USING ERRCODE='23514',CONSTRAINT='plan_history';
+ END IF;
+ IF OLD.closed_at IS NOT NULL THEN
+  -- Retention can only clear the personal data of a closed request.
+  IF to_jsonb(OLD)-'contact'-'note'<>to_jsonb(NEW)-'contact'-'note' OR NEW.contact IS NOT NULL OR NEW.note IS NOT NULL THEN
+   RAISE EXCEPTION 'a closed request is permanent' USING ERRCODE='23514',CONSTRAINT='plan_request_status';
+  END IF;
+  RETURN NEW;
+ END IF;
+ IF (NEW.contact,NEW.note) IS DISTINCT FROM (OLD.contact,OLD.note) OR NEW.version<>OLD.version+1
+  OR NEW.status=OLD.status OR NEW.status='submitted' THEN
+  RAISE EXCEPTION 'the request cannot have this status' USING ERRCODE='23514',CONSTRAINT='plan_request_status';
+ END IF;
+ RETURN NEW;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER guard BEFORE INSERT OR UPDATE OR DELETE ON tezroq.plan_requests
+ FOR EACH ROW EXECUTE FUNCTION tezroq.guard_plan_request();
 CREATE TRIGGER guard BEFORE INSERT OR UPDATE OR DELETE ON tezroq.plan_versions
  FOR EACH ROW EXECUTE FUNCTION tezroq.guard_plan_version();
 CREATE TRIGGER guard BEFORE INSERT OR UPDATE OR DELETE ON tezroq.plan_entitlements
@@ -379,7 +426,7 @@ BEGIN
 END $$;
 -- +goose StatementEnd
 REVOKE ALL ON FUNCTION tezroq.guard_plan_version,tezroq.guard_plan_entitlement,tezroq.guard_plan_grant,
- tezroq.guard_plan_override,tezroq.grant_free_plan,tezroq.backfill_free_plans FROM PUBLIC,tezroq_api,tezroq_worker;
+ tezroq.guard_plan_override,tezroq.guard_plan_request,tezroq.grant_free_plan,tezroq.backfill_free_plans FROM PUBLIC,tezroq_api,tezroq_worker;
 
 -- +goose Down
 -- A free grant of a new store follows from the store. Every other record is history.
@@ -396,6 +443,6 @@ END $$;
 DROP TRIGGER free_plan ON tezroq.stores;
 DROP TABLE tezroq.plan_rollout,tezroq.plan_usage_events,tezroq.plan_usage,tezroq.plan_overrides,
  tezroq.store_plan_grants,tezroq.plan_requests,tezroq.plan_entitlements,tezroq.plan_versions,tezroq.plan_metrics,tezroq.plans;
-DROP FUNCTION tezroq.backfill_free_plans,tezroq.grant_free_plan,tezroq.guard_plan_override,
+DROP FUNCTION tezroq.backfill_free_plans,tezroq.grant_free_plan,tezroq.guard_plan_request,tezroq.guard_plan_override,
  tezroq.guard_plan_grant,tezroq.guard_plan_entitlement,tezroq.guard_plan_version;
 DROP EXTENSION btree_gist;

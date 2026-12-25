@@ -13,3 +13,56 @@ FROM clock c JOIN tezroq.plan_metrics m ON m.code= @metric::text;
 
 -- name: NotePlanRefusal :exec
 SELECT tezroq.note_plan_refusal(@metric::text);
+
+-- The plan without an end has no access_until, so ends_at is NULL and the value
+-- of access_until has no meaning.
+-- name: GetCurrentPlan :one
+SELECT n.code,v.version,n.name_uz,n.name_ru,v.price_minor,v.currency,g.starts_at,g.ends_at,
+ coalesce(tezroq.plan_access_until(g.plan_code,g.ends_at,g.expiry_grace),'epoch')::timestamptz AS access_until,
+ coalesce(clock_timestamp()>=g.ends_at,false)::bool AS expired
+FROM tezroq.plan_versions v JOIN tezroq.plans n ON n.code=v.plan_code
+JOIN LATERAL tezroq.store_plan(clock_timestamp()) AS p ON p.plan_code=v.plan_code AND p.plan_version=v.version
+LEFT JOIN tezroq.store_plan_grants g ON g.id=p.grant_id
+ AND g.organization_id=nullif(current_setting('app.organization_id',true),'')::uuid AND g.store_id=nullif(current_setting('app.store_id',true),'')::uuid;
+
+-- The value -1 replaces NULL. The images of one product have no total.
+-- name: ListPlanUsage :many
+WITH clock AS MATERIALIZED (SELECT clock_timestamp() AS moment)
+SELECT m.code AS metric,coalesce(tezroq.plan_limit(m.code,c.moment),-1)::bigint AS cap,
+ CASE WHEN m.code IN ('product_images','import_job_rows') THEN 0 ELSE coalesce(tezroq.plan_used(m.code,c.moment),-1) END::bigint AS used,
+ (m.code IN ('product_images','import_job_rows'))::bool AS each,m.monthly,
+ coalesce((SELECT r.mode='enforce' FROM tezroq.plan_rollout r WHERE r.metric=m.code),false)::bool AS enforced,
+ ((tezroq.plan_month(c.moment)+interval '1 month') AT TIME ZONE 'Asia/Tashkent')::timestamptz AS reset_at
+FROM clock c CROSS JOIN tezroq.plan_metrics m WHERE m.kind='limit' ORDER BY m.code;
+
+-- The last published version of each plan.
+-- name: ListPublishedPlans :many
+SELECT v.plan_code AS code,v.version,p.name_uz,p.name_ru,v.price_minor,v.currency,
+ (SELECT jsonb_object_agg(e.metric,coalesce(to_jsonb(e.amount),to_jsonb(e.enabled))) FROM tezroq.plan_entitlements e
+  WHERE e.plan_code=v.plan_code AND e.plan_version=v.version)::jsonb AS limits
+FROM tezroq.plans p JOIN tezroq.plan_versions v ON v.plan_code=p.code
+WHERE v.published_at IS NOT NULL
+ AND NOT EXISTS(SELECT FROM tezroq.plan_versions n WHERE n.plan_code=v.plan_code AND n.version>v.version AND n.published_at IS NOT NULL)
+ORDER BY p.rank;
+
+-- name: ListPlanRequests :many
+SELECT id::text AS id,plan_code,plan_version,status,contact_kind,contact,note,version,created_at,closed_at FROM tezroq.plan_requests
+WHERE organization_id= @organization_id AND store_id= @store_id ORDER BY created_at DESC,id DESC LIMIT 50;
+
+-- name: FindPlanRequest :one
+SELECT id::text AS id,request_digest FROM tezroq.plan_requests
+WHERE organization_id= @organization_id AND store_id= @store_id AND request_key= @request_key;
+
+-- name: CountPlanRequests :one
+SELECT count(*) FILTER (WHERE created_at>clock_timestamp()-interval '1 day') AS recent,
+ count(*) FILTER (WHERE closed_at IS NULL) AS open FROM tezroq.plan_requests
+WHERE organization_id= @organization_id AND store_id= @store_id;
+
+-- name: CreatePlanRequest :one
+INSERT INTO tezroq.plan_requests(organization_id,store_id,plan_code,plan_version,requester_id,contact_kind,contact,contact_verified,note,
+ consent_version,request_key,request_digest)
+VALUES (@organization_id,@store_id,@plan_code,@plan_version,@requester_id,@contact_kind,@contact,@contact_verified,@note,
+ @consent_version,@request_key,@request_digest) RETURNING id::text;
+
+-- name: CancelPlanRequest :one
+SELECT tezroq.cancel_plan_request(@id::uuid,@version::bigint)::text AS outcome;

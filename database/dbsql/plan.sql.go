@@ -7,8 +7,156 @@ package dbsql
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 )
+
+const CancelPlanRequest = `-- name: CancelPlanRequest :one
+SELECT tezroq.cancel_plan_request($1::uuid,$2::bigint)::text AS outcome
+`
+
+type CancelPlanRequestParams struct {
+	ID      string `json:"id"`
+	Version int64  `json:"version"`
+}
+
+func (q *Queries) CancelPlanRequest(ctx context.Context, arg CancelPlanRequestParams) (string, error) {
+	row := q.db.QueryRow(ctx, CancelPlanRequest, arg.ID, arg.Version)
+	var outcome string
+	err := row.Scan(&outcome)
+	return outcome, err
+}
+
+const CountPlanRequests = `-- name: CountPlanRequests :one
+SELECT count(*) FILTER (WHERE created_at>clock_timestamp()-interval '1 day') AS recent,
+ count(*) FILTER (WHERE closed_at IS NULL) AS open FROM tezroq.plan_requests
+WHERE organization_id= $1 AND store_id= $2
+`
+
+type CountPlanRequestsParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+}
+
+type CountPlanRequestsRow struct {
+	Recent int64 `json:"recent"`
+	Open   int64 `json:"open"`
+}
+
+func (q *Queries) CountPlanRequests(ctx context.Context, arg CountPlanRequestsParams) (CountPlanRequestsRow, error) {
+	row := q.db.QueryRow(ctx, CountPlanRequests, arg.OrganizationID, arg.StoreID)
+	var i CountPlanRequestsRow
+	err := row.Scan(&i.Recent, &i.Open)
+	return i, err
+}
+
+const CreatePlanRequest = `-- name: CreatePlanRequest :one
+INSERT INTO tezroq.plan_requests(organization_id,store_id,plan_code,plan_version,requester_id,contact_kind,contact,contact_verified,note,
+ consent_version,request_key,request_digest)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,
+ $10,$11,$12) RETURNING id::text
+`
+
+type CreatePlanRequestParams struct {
+	OrganizationID  string  `json:"organization_id"`
+	StoreID         string  `json:"store_id"`
+	PlanCode        string  `json:"plan_code"`
+	PlanVersion     int32   `json:"plan_version"`
+	RequesterID     string  `json:"requester_id"`
+	ContactKind     string  `json:"contact_kind"`
+	Contact         *string `json:"contact"`
+	ContactVerified bool    `json:"contact_verified"`
+	Note            *string `json:"note"`
+	ConsentVersion  string  `json:"consent_version"`
+	RequestKey      string  `json:"request_key"`
+	RequestDigest   []byte  `json:"request_digest"`
+}
+
+func (q *Queries) CreatePlanRequest(ctx context.Context, arg CreatePlanRequestParams) (string, error) {
+	row := q.db.QueryRow(ctx, CreatePlanRequest,
+		arg.OrganizationID,
+		arg.StoreID,
+		arg.PlanCode,
+		arg.PlanVersion,
+		arg.RequesterID,
+		arg.ContactKind,
+		arg.Contact,
+		arg.ContactVerified,
+		arg.Note,
+		arg.ConsentVersion,
+		arg.RequestKey,
+		arg.RequestDigest,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const FindPlanRequest = `-- name: FindPlanRequest :one
+SELECT id::text AS id,request_digest FROM tezroq.plan_requests
+WHERE organization_id= $1 AND store_id= $2 AND request_key= $3
+`
+
+type FindPlanRequestParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+	RequestKey     string `json:"request_key"`
+}
+
+type FindPlanRequestRow struct {
+	ID            string `json:"id"`
+	RequestDigest []byte `json:"request_digest"`
+}
+
+func (q *Queries) FindPlanRequest(ctx context.Context, arg FindPlanRequestParams) (FindPlanRequestRow, error) {
+	row := q.db.QueryRow(ctx, FindPlanRequest, arg.OrganizationID, arg.StoreID, arg.RequestKey)
+	var i FindPlanRequestRow
+	err := row.Scan(&i.ID, &i.RequestDigest)
+	return i, err
+}
+
+const GetCurrentPlan = `-- name: GetCurrentPlan :one
+SELECT n.code,v.version,n.name_uz,n.name_ru,v.price_minor,v.currency,g.starts_at,g.ends_at,
+ coalesce(tezroq.plan_access_until(g.plan_code,g.ends_at,g.expiry_grace),'epoch')::timestamptz AS access_until,
+ coalesce(clock_timestamp()>=g.ends_at,false)::bool AS expired
+FROM tezroq.plan_versions v JOIN tezroq.plans n ON n.code=v.plan_code
+JOIN LATERAL tezroq.store_plan(clock_timestamp()) AS p ON p.plan_code=v.plan_code AND p.plan_version=v.version
+LEFT JOIN tezroq.store_plan_grants g ON g.id=p.grant_id
+ AND g.organization_id=nullif(current_setting('app.organization_id',true),'')::uuid AND g.store_id=nullif(current_setting('app.store_id',true),'')::uuid
+`
+
+type GetCurrentPlanRow struct {
+	Code        string     `json:"code"`
+	Version     int32      `json:"version"`
+	NameUz      string     `json:"name_uz"`
+	NameRu      string     `json:"name_ru"`
+	PriceMinor  int64      `json:"price_minor"`
+	Currency    string     `json:"currency"`
+	StartsAt    *time.Time `json:"starts_at"`
+	EndsAt      *time.Time `json:"ends_at"`
+	AccessUntil time.Time  `json:"access_until"`
+	Expired     bool       `json:"expired"`
+}
+
+// The plan without an end has no access_until, so ends_at is NULL and the value
+// of access_until has no meaning.
+func (q *Queries) GetCurrentPlan(ctx context.Context) (GetCurrentPlanRow, error) {
+	row := q.db.QueryRow(ctx, GetCurrentPlan)
+	var i GetCurrentPlanRow
+	err := row.Scan(
+		&i.Code,
+		&i.Version,
+		&i.NameUz,
+		&i.NameRu,
+		&i.PriceMinor,
+		&i.Currency,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.AccessUntil,
+		&i.Expired,
+	)
+	return i, err
+}
 
 const GetPlanCapacity = `-- name: GetPlanCapacity :one
 WITH clock AS MATERIALIZED (SELECT clock_timestamp() AS moment)
@@ -65,6 +213,158 @@ func (q *Queries) GetPlanGate(ctx context.Context, arg GetPlanGateParams) (GetPl
 	var i GetPlanGateRow
 	err := row.Scan(&i.Mode, &i.Frozen)
 	return i, err
+}
+
+const ListPlanRequests = `-- name: ListPlanRequests :many
+SELECT id::text AS id,plan_code,plan_version,status,contact_kind,contact,note,version,created_at,closed_at FROM tezroq.plan_requests
+WHERE organization_id= $1 AND store_id= $2 ORDER BY created_at DESC,id DESC LIMIT 50
+`
+
+type ListPlanRequestsParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+}
+
+type ListPlanRequestsRow struct {
+	ID          string     `json:"id"`
+	PlanCode    string     `json:"plan_code"`
+	PlanVersion int32      `json:"plan_version"`
+	Status      string     `json:"status"`
+	ContactKind string     `json:"contact_kind"`
+	Contact     *string    `json:"contact"`
+	Note        *string    `json:"note"`
+	Version     int64      `json:"version"`
+	CreatedAt   time.Time  `json:"created_at"`
+	ClosedAt    *time.Time `json:"closed_at"`
+}
+
+func (q *Queries) ListPlanRequests(ctx context.Context, arg ListPlanRequestsParams) ([]ListPlanRequestsRow, error) {
+	rows, err := q.db.Query(ctx, ListPlanRequests, arg.OrganizationID, arg.StoreID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPlanRequestsRow{}
+	for rows.Next() {
+		var i ListPlanRequestsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PlanCode,
+			&i.PlanVersion,
+			&i.Status,
+			&i.ContactKind,
+			&i.Contact,
+			&i.Note,
+			&i.Version,
+			&i.CreatedAt,
+			&i.ClosedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const ListPlanUsage = `-- name: ListPlanUsage :many
+WITH clock AS MATERIALIZED (SELECT clock_timestamp() AS moment)
+SELECT m.code AS metric,coalesce(tezroq.plan_limit(m.code,c.moment),-1)::bigint AS cap,
+ CASE WHEN m.code IN ('product_images','import_job_rows') THEN 0 ELSE coalesce(tezroq.plan_used(m.code,c.moment),-1) END::bigint AS used,
+ (m.code IN ('product_images','import_job_rows'))::bool AS each,m.monthly,
+ coalesce((SELECT r.mode='enforce' FROM tezroq.plan_rollout r WHERE r.metric=m.code),false)::bool AS enforced,
+ ((tezroq.plan_month(c.moment)+interval '1 month') AT TIME ZONE 'Asia/Tashkent')::timestamptz AS reset_at
+FROM clock c CROSS JOIN tezroq.plan_metrics m WHERE m.kind='limit' ORDER BY m.code
+`
+
+type ListPlanUsageRow struct {
+	Metric   string    `json:"metric"`
+	Cap      int64     `json:"cap"`
+	Used     int64     `json:"used"`
+	Each     bool      `json:"each"`
+	Monthly  bool      `json:"monthly"`
+	Enforced bool      `json:"enforced"`
+	ResetAt  time.Time `json:"reset_at"`
+}
+
+// The value -1 replaces NULL. The images of one product have no total.
+func (q *Queries) ListPlanUsage(ctx context.Context) ([]ListPlanUsageRow, error) {
+	rows, err := q.db.Query(ctx, ListPlanUsage)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPlanUsageRow{}
+	for rows.Next() {
+		var i ListPlanUsageRow
+		if err := rows.Scan(
+			&i.Metric,
+			&i.Cap,
+			&i.Used,
+			&i.Each,
+			&i.Monthly,
+			&i.Enforced,
+			&i.ResetAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const ListPublishedPlans = `-- name: ListPublishedPlans :many
+SELECT v.plan_code AS code,v.version,p.name_uz,p.name_ru,v.price_minor,v.currency,
+ (SELECT jsonb_object_agg(e.metric,coalesce(to_jsonb(e.amount),to_jsonb(e.enabled))) FROM tezroq.plan_entitlements e
+  WHERE e.plan_code=v.plan_code AND e.plan_version=v.version)::jsonb AS limits
+FROM tezroq.plans p JOIN tezroq.plan_versions v ON v.plan_code=p.code
+WHERE v.published_at IS NOT NULL
+ AND NOT EXISTS(SELECT FROM tezroq.plan_versions n WHERE n.plan_code=v.plan_code AND n.version>v.version AND n.published_at IS NOT NULL)
+ORDER BY p.rank
+`
+
+type ListPublishedPlansRow struct {
+	Code       string          `json:"code"`
+	Version    int32           `json:"version"`
+	NameUz     string          `json:"name_uz"`
+	NameRu     string          `json:"name_ru"`
+	PriceMinor int64           `json:"price_minor"`
+	Currency   string          `json:"currency"`
+	Limits     json.RawMessage `json:"limits"`
+}
+
+// The last published version of each plan.
+func (q *Queries) ListPublishedPlans(ctx context.Context) ([]ListPublishedPlansRow, error) {
+	rows, err := q.db.Query(ctx, ListPublishedPlans)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPublishedPlansRow{}
+	for rows.Next() {
+		var i ListPublishedPlansRow
+		if err := rows.Scan(
+			&i.Code,
+			&i.Version,
+			&i.NameUz,
+			&i.NameRu,
+			&i.PriceMinor,
+			&i.Currency,
+			&i.Limits,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const NotePlanRefusal = `-- name: NotePlanRefusal :exec

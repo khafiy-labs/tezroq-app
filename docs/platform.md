@@ -59,6 +59,15 @@ A new store gets the Free plan in the signup transaction. An older store needs t
 
 A second run adds nothing. The plan limits stay off until `tezroq.plan_rollout` has a row for the metric.
 
+### Plan requests
+
+The owner of a store sends a request for contact with the routes of `contracts/openapi/plan.yaml`.
+
+- A request changes no plan and proves no payment.
+- A store has one open request at a time and can create five requests in 24 hours.
+- The table `tezroq.plan_requests` is the only place for the contact and the note. The outbox and the audit log have no copy.
+- A seller account has a verified email or no verified contact. The API does not know the Telegram username of a seller.
+
 ## Statistics
 
 The worker updates the daily totals every five minutes. The amounts come from `tezroq.daily_report()`.
