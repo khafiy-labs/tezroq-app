@@ -311,7 +311,16 @@ export function Orders({
 									>
 										{date}
 									</td>
-									<td className={cn(cell, "max-md:order-2 max-md:text-end")}>
+									<td
+										className={cn(
+											cell,
+											"max-md:order-2",
+											// The long state takes its own line on a phone.
+											stage === "handed_over_unpaid"
+												? "max-md:col-span-2"
+												: "max-md:text-end",
+										)}
+									>
 										<StatusBadge tone={toneOf(stage)}>
 											{localized(stage, ru)}
 										</StatusBadge>

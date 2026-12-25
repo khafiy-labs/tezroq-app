@@ -422,7 +422,7 @@ function PickupPanel({
 						{localized("handed_over", ru)}
 					</StatusBadge>
 					<span className="type-small text-muted">
-						{displayTime(pickup.handed_at)}
+						{dateTime(pickup.handed_at)}
 					</span>
 				</p>
 			) : pickup.cancelled_at ? (
