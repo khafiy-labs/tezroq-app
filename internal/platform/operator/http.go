@@ -56,6 +56,7 @@ func Register(r chi.Router, stores store.Handler, admin string, bots *bot.Servic
 		r.Post("/stores/{id}/bot/preview", h.preview)
 		r.Post("/stores/{id}/bot/sync", h.sync)
 		r.Delete("/stores/{id}/bot", h.disconnect)
+		h.registerPlans(r)
 	})
 }
 
@@ -190,6 +191,15 @@ func (h handler) limits(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// cause returns the mandatory reason of a change.
+func cause(text string) (string, error) {
+	text = strings.TrimSpace(text)
+	if text == "" || utf8.RuneCountInString(text) > 500 || strings.ContainsRune(text, 0) {
+		return "", invalid("reason")
+	}
+	return text, nil
+}
+
 func (h handler) suspend(w http.ResponseWriter, r *http.Request) {
 	h.change(w, r, func() (map[string]any, error) {
 		var input struct {
@@ -198,9 +208,9 @@ func (h handler) suspend(w http.ResponseWriter, r *http.Request) {
 		if err := decode(r, &input); err != nil {
 			return nil, err
 		}
-		reason := strings.TrimSpace(input.Reason)
-		if reason == "" || utf8.RuneCountInString(reason) > 500 || strings.ContainsRune(reason, 0) {
-			return nil, invalid("reason")
+		reason, err := cause(input.Reason)
+		if err != nil {
+			return nil, err
 		}
 		return map[string]any{"suspended_reason": reason}, nil
 	})

@@ -66,3 +66,13 @@ VALUES (@organization_id,@store_id,@plan_code,@plan_version,@requester_id,@conta
 
 -- name: CancelPlanRequest :one
 SELECT tezroq.cancel_plan_request(@id::uuid,@version::bigint)::text AS outcome;
+
+-- name: IsPlanOperator :one
+SELECT tezroq.plan_operator()::bool AS allowed;
+
+-- The empty outcome means that the store is unknown.
+-- name: ChangeStorePlan :one
+SELECT coalesce(tezroq.platform_plan_change(@store_id::uuid,@operation::text,@change::jsonb,sqlc.narg(key)::text,sqlc.narg(digest)::bytea),'')::text AS outcome;
+
+-- name: GetPlatformPlan :one
+SELECT tezroq.platform_store_plan(@store_id::uuid,sqlc.narg(at)::timestamptz)::jsonb AS plan;

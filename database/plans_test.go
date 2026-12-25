@@ -425,11 +425,11 @@ func TestPlanModel(t *testing.T) {
 			_, err := super.Exec(ctx, sql)
 			planRefused(t, err, "23514", "plan_history")
 		}
-		tag, err := super.Exec(ctx, "UPDATE tezroq.store_plan_grants SET ends_at=now()+interval '9 days',version=version+1"+mine+" AND version=1")
+		tag, err := super.Exec(ctx, "UPDATE tezroq.store_plan_grants SET ends_at=now()+interval '9 days',change_reason='Test',version=version+1"+mine+" AND version=1")
 		if err != nil || tag.RowsAffected() != 1 {
 			t.Fatal("the end did not change", err)
 		}
-		tag, err = super.Exec(ctx, "UPDATE tezroq.store_plan_grants SET ends_at=now()+interval '5 days',version=version+1"+mine+" AND version=1")
+		tag, err = super.Exec(ctx, "UPDATE tezroq.store_plan_grants SET ends_at=now()+interval '5 days',change_reason='Test',version=version+1"+mine+" AND version=1")
 		if err != nil || tag.RowsAffected() != 0 {
 			t.Fatal("a stale version changed the grant", err)
 		}

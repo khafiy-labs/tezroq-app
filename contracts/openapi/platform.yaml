@@ -8,6 +8,7 @@ components:
   securitySchemes:
     seller: {type: apiKey, in: cookie, name: __Host-session}
   parameters:
+    IdempotencyKey: {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
     Origin:
       name: Origin
       in: header
@@ -16,6 +17,117 @@ components:
       schema: {type: string, format: uri}
     ID: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
   schemas:
+    PlanGrant:
+      type: object
+      required: [id, plan_code, plan_version, starts_at, ends_at, access_until, trial, source, reason, change_reason, actor, request_id, version, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        plan_code: {type: string, examples: [free, start, pro]}
+        plan_version: {type: integer}
+        starts_at: {type: string, format: date-time}
+        ends_at: {type: [string, 'null'], format: date-time, description: Null only for the Free plan}
+        access_until: {type: [string, 'null'], format: date-time, description: The end plus 72 hours. A scheduled end has no 72 hours}
+        trial: {type: boolean}
+        source: {type: string, enum: [signup, backfill, operator]}
+        reason: {type: string}
+        change_reason: {type: [string, 'null'], description: Reason of the last change}
+        actor: {type: string, description: Email of the operator}
+        request_id: {type: [string, 'null'], format: uuid}
+        version: {type: integer}
+        created_at: {type: string, format: date-time}
+    StorePlan:
+      type: object
+      description: A grant is a decision of the operator. It is not revenue and proves no payment
+      required: [store_id, at, plan, usage, grants, overrides, requests, audit]
+      properties:
+        store_id: {type: string, format: uuid}
+        at: {type: string, format: date-time, description: The moment of plan and limits. A preview uses the start or the end of the change}
+        plan:
+          type: object
+          properties:
+            code: {type: string}
+            version: {type: integer}
+            grant_id: {type: [string, 'null'], format: uuid}
+            starts_at: {type: [string, 'null'], format: date-time}
+            ends_at: {type: [string, 'null'], format: date-time}
+            access_until: {type: [string, 'null'], format: date-time}
+            trial: {type: boolean}
+        usage:
+          type: array
+          items:
+            type: object
+            properties:
+              metric: {type: string}
+              limit: {type: [integer, 'null']}
+              used: {type: [integer, 'null'], description: Usage now. Null for an unknown value and for a limit of one record}
+              monthly: {type: boolean}
+              ceiling: {type: integer, description: Security limit}
+        grants: {type: array, maxItems: 50, items: {$ref: '#/components/schemas/PlanGrant'}}
+        overrides:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            properties:
+              id: {type: string, format: uuid}
+              metric: {type: string}
+              amount: {type: integer}
+              starts_at: {type: string, format: date-time}
+              ends_at: {type: string, format: date-time}
+              reason: {type: string}
+              change_reason: {type: [string, 'null']}
+              actor: {type: string}
+              version: {type: integer}
+              created_at: {type: string, format: date-time}
+        requests:
+          type: array
+          maxItems: 50
+          description: Without the contact and the note
+          items:
+            type: object
+            properties:
+              id: {type: string, format: uuid}
+              plan_code: {type: string}
+              plan_version: {type: integer}
+              status: {type: string, enum: [submitted, contacting, activated, rejected, cancelled]}
+              reason: {type: [string, 'null'], description: Internal reason. The owner cannot read it}
+              decided_by: {type: string}
+              version: {type: integer}
+              created_at: {type: string, format: date-time}
+              closed_at: {type: [string, 'null'], format: date-time}
+        audit:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            properties:
+              id: {type: string, format: uuid}
+              action: {type: string}
+              resource: {type: string}
+              resource_id: {type: string, format: uuid}
+              diff: {type: object, description: Old and new value of each changed field}
+              actor: {type: string}
+              created_at: {type: string, format: date-time}
+    PlanReason: {type: string, minLength: 1, maxLength: 500}
+    PlanReference:
+      type: object
+      additionalProperties: false
+      required: [id, version]
+      properties:
+        id: {type: string, format: uuid}
+        version: {type: integer, minimum: 1, description: The version on the screen of the operator}
+    PlanEnd:
+      type: object
+      additionalProperties: false
+      description: Exactly one of preview and confirm is true
+      required: [version, reason]
+      properties:
+        version: {type: integer, minimum: 1}
+        ends_at: {type: string, format: date-time}
+        now: {type: boolean}
+        reason: {$ref: '#/components/schemas/PlanReason'}
+        preview: {type: boolean, description: Shows the result and changes nothing}
+        confirm: {type: boolean}
     Error:
       type: object
       required: [error]
@@ -443,3 +555,147 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Origin'}
         '404': {$ref: '#/components/responses/NotFound'}
+  /stores/{id}/plan:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    get:
+      operationId: getPlatformStorePlan
+      summary: Plan, usage and plan history of a store
+      description: The plan operations need the plan permission of the admin. Without it they answer 403 FORBIDDEN.
+      responses:
+        '200': {description: Plan, content: {application/json: {schema: {$ref: '#/components/schemas/StorePlan'}}}}
+        '403': {description: FORBIDDEN, $ref: '#/components/responses/Error'}
+        '404': {description: NOT_FOUND, $ref: '#/components/responses/Error'}
+  /stores/{id}/plan/grants:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    post:
+      operationId: grantStorePlan
+      summary: Give a paid plan or a trial for an exact period
+      description: |
+        A request becomes activated in the same transaction. The field replaces ends
+        another grant at the start of the new one. Two paid grants cannot overlap.
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              description: Exactly one of preview and confirm is true
+              required: [plan_code, plan_version, ends_at, reason]
+              properties:
+                plan_code: {type: string, examples: [start, pro]}
+                plan_version: {type: integer, minimum: 1}
+                starts_at: {type: string, format: date-time, description: Now by default}
+                ends_at: {type: string, format: date-time, description: Up to two years from now}
+                trial: {type: boolean}
+                reason: {$ref: '#/components/schemas/PlanReason'}
+                request: {$ref: '#/components/schemas/PlanReference'}
+                replaces: {$ref: '#/components/schemas/PlanReference'}
+                preview: {type: boolean, description: Shows the result and changes nothing}
+                confirm: {type: boolean}
+      responses:
+        '200': {description: The plan after the change, content: {application/json: {schema: {$ref: '#/components/schemas/StorePlan'}}}}
+        '400': {description: INVALID_JSON, $ref: '#/components/responses/Error'}
+        '403': {description: INVALID_ORIGIN or FORBIDDEN, $ref: '#/components/responses/Error'}
+        '404': {description: NOT_FOUND, $ref: '#/components/responses/Error'}
+        '409': {description: 'PLAN_STALE (another version or a closed request), PLAN_OVERLAP or IDEMPOTENCY_KEY_REUSED', $ref: '#/components/responses/Error'}
+        '422': {description: INVALID_FIELD, $ref: '#/components/responses/Error'}
+  /stores/{id}/plan/grants/{grant_id}/end:
+    parameters:
+      - {$ref: '#/components/parameters/ID'}
+      - {name: grant_id, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: moveStorePlanEnd
+      summary: Extend a grant, schedule its end or stop it now
+      description: |
+        A later ends_at extends the grant. An earlier ends_at is a schedule without
+        the 72 hours. The field now stops the plan at once.
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PlanEnd'}}}}
+      responses:
+        '200': {description: The plan after the change, content: {application/json: {schema: {$ref: '#/components/schemas/StorePlan'}}}}
+        '400': {description: INVALID_JSON, $ref: '#/components/responses/Error'}
+        '403': {description: INVALID_ORIGIN or FORBIDDEN, $ref: '#/components/responses/Error'}
+        '404': {description: NOT_FOUND, $ref: '#/components/responses/Error'}
+        '409': {description: 'PLAN_STALE, PLAN_CLOSED (the plan works no more) or PLAN_OVERLAP', $ref: '#/components/responses/Error'}
+        '422': {description: INVALID_FIELD, $ref: '#/components/responses/Error'}
+  /stores/{id}/plan/overrides:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    post:
+      operationId: overrideStoreLimit
+      summary: Replace one limit of a store for an exact period
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              description: Exactly one of preview and confirm is true
+              required: [metric, amount, ends_at, reason]
+              properties:
+                metric: {type: string, examples: [orders]}
+                amount: {type: integer, minimum: 0, description: Not above the security limit}
+                starts_at: {type: string, format: date-time}
+                ends_at: {type: string, format: date-time}
+                reason: {$ref: '#/components/schemas/PlanReason'}
+                preview: {type: boolean}
+                confirm: {type: boolean}
+      responses:
+        '200': {description: The plan after the change, content: {application/json: {schema: {$ref: '#/components/schemas/StorePlan'}}}}
+        '400': {description: INVALID_JSON, $ref: '#/components/responses/Error'}
+        '403': {description: INVALID_ORIGIN or FORBIDDEN, $ref: '#/components/responses/Error'}
+        '404': {description: NOT_FOUND, $ref: '#/components/responses/Error'}
+        '409': {description: PLAN_OVERLAP or IDEMPOTENCY_KEY_REUSED, $ref: '#/components/responses/Error'}
+        '422': {description: INVALID_FIELD, $ref: '#/components/responses/Error'}
+  /stores/{id}/plan/overrides/{override_id}/end:
+    parameters:
+      - {$ref: '#/components/parameters/ID'}
+      - {name: override_id, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: endStoreOverride
+      summary: Stop an override now
+      description: The field now must be true. The field ends_at has no effect here.
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PlanEnd'}}}}
+      responses:
+        '200': {description: The plan after the change, content: {application/json: {schema: {$ref: '#/components/schemas/StorePlan'}}}}
+        '400': {description: INVALID_JSON, $ref: '#/components/responses/Error'}
+        '403': {description: INVALID_ORIGIN or FORBIDDEN, $ref: '#/components/responses/Error'}
+        '404': {description: NOT_FOUND, $ref: '#/components/responses/Error'}
+        '409': {description: PLAN_STALE or PLAN_CLOSED, $ref: '#/components/responses/Error'}
+        '422': {description: INVALID_FIELD, $ref: '#/components/responses/Error'}
+  /stores/{id}/plan/requests/{request_id}/status:
+    parameters:
+      - {$ref: '#/components/parameters/ID'}
+      - {name: request_id, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: decidePlanRequest
+      summary: Mark a request as contacting or reject it
+      description: Only a grant activates a request.
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, status]
+              properties:
+                version: {type: integer, minimum: 1}
+                status: {type: string, enum: [contacting, rejected]}
+                reason: {$ref: '#/components/schemas/PlanReason', description: Mandatory for rejected}
+      responses:
+        '200': {description: The plan and the requests of the store, content: {application/json: {schema: {$ref: '#/components/schemas/StorePlan'}}}}
+        '400': {description: INVALID_JSON, $ref: '#/components/responses/Error'}
+        '403': {description: INVALID_ORIGIN or FORBIDDEN, $ref: '#/components/responses/Error'}
+        '404': {description: NOT_FOUND, $ref: '#/components/responses/Error'}
+        '409': {description: PLAN_STALE, $ref: '#/components/responses/Error'}
+        '422': {description: INVALID_FIELD, $ref: '#/components/responses/Error'}

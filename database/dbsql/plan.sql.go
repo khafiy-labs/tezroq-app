@@ -27,6 +27,32 @@ func (q *Queries) CancelPlanRequest(ctx context.Context, arg CancelPlanRequestPa
 	return outcome, err
 }
 
+const ChangeStorePlan = `-- name: ChangeStorePlan :one
+SELECT coalesce(tezroq.platform_plan_change($1::uuid,$2::text,$3::jsonb,$4::text,$5::bytea),'')::text AS outcome
+`
+
+type ChangeStorePlanParams struct {
+	StoreID   string          `json:"store_id"`
+	Operation string          `json:"operation"`
+	Change    json.RawMessage `json:"change"`
+	Key       *string         `json:"key"`
+	Digest    []byte          `json:"digest"`
+}
+
+// The empty outcome means that the store is unknown.
+func (q *Queries) ChangeStorePlan(ctx context.Context, arg ChangeStorePlanParams) (string, error) {
+	row := q.db.QueryRow(ctx, ChangeStorePlan,
+		arg.StoreID,
+		arg.Operation,
+		arg.Change,
+		arg.Key,
+		arg.Digest,
+	)
+	var outcome string
+	err := row.Scan(&outcome)
+	return outcome, err
+}
+
 const CountPlanRequests = `-- name: CountPlanRequests :one
 SELECT count(*) FILTER (WHERE created_at>clock_timestamp()-interval '1 day') AS recent,
  count(*) FILTER (WHERE closed_at IS NULL) AS open FROM tezroq.plan_requests
@@ -213,6 +239,33 @@ func (q *Queries) GetPlanGate(ctx context.Context, arg GetPlanGateParams) (GetPl
 	var i GetPlanGateRow
 	err := row.Scan(&i.Mode, &i.Frozen)
 	return i, err
+}
+
+const GetPlatformPlan = `-- name: GetPlatformPlan :one
+SELECT tezroq.platform_store_plan($1::uuid,$2::timestamptz)::jsonb AS plan
+`
+
+type GetPlatformPlanParams struct {
+	StoreID string     `json:"store_id"`
+	At      *time.Time `json:"at"`
+}
+
+func (q *Queries) GetPlatformPlan(ctx context.Context, arg GetPlatformPlanParams) (json.RawMessage, error) {
+	row := q.db.QueryRow(ctx, GetPlatformPlan, arg.StoreID, arg.At)
+	var plan json.RawMessage
+	err := row.Scan(&plan)
+	return plan, err
+}
+
+const IsPlanOperator = `-- name: IsPlanOperator :one
+SELECT tezroq.plan_operator()::bool AS allowed
+`
+
+func (q *Queries) IsPlanOperator(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, IsPlanOperator)
+	var allowed bool
+	err := row.Scan(&allowed)
+	return allowed, err
 }
 
 const ListPlanRequests = `-- name: ListPlanRequests :many

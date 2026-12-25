@@ -93,10 +93,16 @@ CREATE TABLE tezroq.store_plan_grants (
  starts_at timestamptz NOT NULL DEFAULT now(),
  ends_at timestamptz,
  expiry_grace boolean NOT NULL DEFAULT true,
+ -- A trial is free of charge, so a report must not count its price.
+ trial boolean NOT NULL DEFAULT false,
  source text NOT NULL CHECK(source IN ('signup','backfill','operator')),
  reason text NOT NULL CHECK(length(btrim(reason)) BETWEEN 1 AND 500),
  actor_id uuid REFERENCES tezroq.users,
  request_id uuid,
+ -- The reason of the last change. The audit log keeps each value.
+ change_reason text CHECK(length(btrim(change_reason)) BETWEEN 1 AND 500),
+ idempotency_key text CHECK(length(idempotency_key) BETWEEN 1 AND 128),
+ idempotency_digest bytea CHECK(length(idempotency_digest)=32),
  version bigint NOT NULL DEFAULT 1 CHECK(version>0),
  created_at timestamptz NOT NULL DEFAULT now(),
  PRIMARY KEY(organization_id,store_id,id),
@@ -107,6 +113,10 @@ CREATE TABLE tezroq.store_plan_grants (
  CHECK(ends_at>=starts_at),
  CHECK(plan_code='free' OR ends_at IS NOT NULL),
  CHECK(source='operator' OR plan_code='free'),
+ CHECK(plan_code<>'free' OR NOT trial),
+ UNIQUE(organization_id,store_id,idempotency_key),
+ CHECK((idempotency_key IS NULL)=(idempotency_digest IS NULL)),
+ CHECK(version=1 OR change_reason IS NOT NULL),
  CHECK(source<>'operator' OR actor_id IS NOT NULL),
  -- The free plan is the base below a paid grant, so the two can overlap.
  EXCLUDE USING gist (organization_id WITH =,store_id WITH =,(plan_code='free') WITH =,tstzrange(starts_at,ends_at) WITH &&)
@@ -124,12 +134,19 @@ CREATE TABLE tezroq.plan_overrides (
  ends_at timestamptz NOT NULL,
  reason text NOT NULL CHECK(length(btrim(reason)) BETWEEN 1 AND 500),
  actor_id uuid NOT NULL REFERENCES tezroq.users,
+ -- The reason of the last change. The audit log keeps each value.
+ change_reason text CHECK(length(btrim(change_reason)) BETWEEN 1 AND 500),
+ idempotency_key text CHECK(length(idempotency_key) BETWEEN 1 AND 128),
+ idempotency_digest bytea CHECK(length(idempotency_digest)=32),
  version bigint NOT NULL DEFAULT 1 CHECK(version>0),
  created_at timestamptz NOT NULL DEFAULT now(),
  PRIMARY KEY(organization_id,store_id,id),
  FOREIGN KEY(organization_id,store_id) REFERENCES tezroq.stores,
  FOREIGN KEY(metric,kind) REFERENCES tezroq.plan_metrics(code,kind),
  CHECK(ends_at>=starts_at),
+ UNIQUE(organization_id,store_id,idempotency_key),
+ CHECK((idempotency_key IS NULL)=(idempotency_digest IS NULL)),
+ CHECK(version=1 OR change_reason IS NOT NULL),
  EXCLUDE USING gist (organization_id WITH =,store_id WITH =,metric WITH =,tstzrange(starts_at,ends_at) WITH &&)
 );
 
@@ -179,7 +196,7 @@ REVOKE ALL ON tezroq.plans,tezroq.plan_metrics,tezroq.plan_versions,tezroq.plan_
 GRANT SELECT ON tezroq.plans,tezroq.plan_metrics,tezroq.plan_entitlements,tezroq.plan_rollout,
  tezroq.plan_usage TO tezroq_api,tezroq_worker;
 GRANT SELECT(plan_code,version,price_minor,currency,published_at) ON tezroq.plan_versions TO tezroq_api,tezroq_worker;
-GRANT SELECT(organization_id,store_id,id,plan_code,plan_version,starts_at,ends_at,expiry_grace,source,version,created_at)
+GRANT SELECT(organization_id,store_id,id,plan_code,plan_version,starts_at,ends_at,expiry_grace,trial,source,version,created_at)
  ON tezroq.store_plan_grants TO tezroq_api,tezroq_worker;
 GRANT SELECT(organization_id,store_id,id,metric,kind,amount,starts_at,ends_at,version)
  ON tezroq.plan_overrides TO tezroq_api,tezroq_worker;
@@ -245,9 +262,9 @@ CREATE POLICY owner ON tezroq.plan_requests TO tezroq_api USING(
 CREATE TRIGGER audit AFTER INSERT OR UPDATE ON tezroq.plan_requests
  FOR EACH ROW EXECUTE FUNCTION tezroq.record_change('plan_code','plan_version','status');
 CREATE TRIGGER audit AFTER INSERT OR UPDATE ON tezroq.store_plan_grants
- FOR EACH ROW EXECUTE FUNCTION tezroq.record_change('plan_code','plan_version','starts_at','ends_at','expiry_grace','source','reason');
+ FOR EACH ROW EXECUTE FUNCTION tezroq.record_change('plan_code','plan_version','starts_at','ends_at','expiry_grace','trial','source','reason','change_reason');
 CREATE TRIGGER audit AFTER INSERT OR UPDATE ON tezroq.plan_overrides
- FOR EACH ROW EXECUTE FUNCTION tezroq.record_change('metric','amount','starts_at','ends_at','reason');
+ FOR EACH ROW EXECUTE FUNCTION tezroq.record_change('metric','amount','starts_at','ends_at','reason','change_reason');
 CREATE TRIGGER audit AFTER INSERT ON tezroq.plan_usage_events
  FOR EACH ROW WHEN (NEW.kind<>'count') EXECUTE FUNCTION tezroq.record_change('metric','period','kind','delta','reason');
 
@@ -299,13 +316,14 @@ END $$;
 -- +goose StatementBegin
 CREATE FUNCTION tezroq.guard_plan_grant() RETURNS trigger
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+DECLARE changing text[] := ARRAY['ends_at','expiry_grace','change_reason','version'];
 BEGIN
  IF TG_OP='DELETE' THEN
   RAISE EXCEPTION 'the plan history is permanent' USING ERRCODE='23514',CONSTRAINT='plan_history';
  END IF;
  IF TG_OP='UPDATE' THEN
   -- Only the end can change. A new plan is a new row.
-  IF to_jsonb(OLD)-'ends_at'-'expiry_grace'-'version'<>to_jsonb(NEW)-'ends_at'-'expiry_grace'-'version' OR NEW.version<>OLD.version+1 THEN
+  IF to_jsonb(OLD)-changing<>to_jsonb(NEW)-changing OR NEW.version<>OLD.version+1 THEN
    RAISE EXCEPTION 'the plan history is permanent' USING ERRCODE='23514',CONSTRAINT='plan_history';
   END IF;
   RETURN NEW;
@@ -319,9 +337,10 @@ END $$;
 -- +goose StatementBegin
 CREATE FUNCTION tezroq.guard_plan_override() RETURNS trigger
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+DECLARE changing text[] := ARRAY['ends_at','change_reason','version'];
 BEGIN
  IF TG_OP='DELETE' OR (TG_OP='UPDATE' AND
-  (to_jsonb(OLD)-'ends_at'-'version'<>to_jsonb(NEW)-'ends_at'-'version' OR NEW.version<>OLD.version+1)) THEN
+  (to_jsonb(OLD)-changing<>to_jsonb(NEW)-changing OR NEW.version<>OLD.version+1)) THEN
   RAISE EXCEPTION 'the plan history is permanent' USING ERRCODE='23514',CONSTRAINT='plan_history';
  END IF;
  IF NEW.amount>(SELECT ceiling FROM tezroq.plan_metrics WHERE code=NEW.metric) THEN

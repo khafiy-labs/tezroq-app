@@ -68,6 +68,23 @@ The owner of a store sends a request for contact with the routes of `contracts/o
 - The table `tezroq.plan_requests` is the only place for the contact and the note. The outbox and the audit log have no copy.
 - A seller account has a verified email or no verified contact. The API does not know the Telegram username of a seller.
 
+### Plan operator
+
+A platform admin needs one more permission to read and change the plan of a store.
+
+1. Connect to PostgreSQL as `tezroq_migrate`.
+2. Run `SELECT tezroq.allow_plan_operator('name@example.org');`. The answer must be `t`.
+
+To remove the permission, run `SELECT tezroq.allow_plan_operator('name@example.org',false);`.
+The function `tezroq.remove_platform_admin` removes it too.
+
+- A paid plan has an exact end, and two paid plans cannot overlap.
+- A later end is an extension. An earlier end is a schedule without the 72 hours.
+- An override replaces one limit for a period. It cannot exceed the security limit.
+- Each change needs a reason. The audit log of the store keeps the operator, the old value and the new value.
+- The reason of a rejected request stays in `tezroq.plan_requests`. The owner cannot read it.
+- A grant is not revenue. The API accepts no payment data.
+
 ## Statistics
 
 The worker updates the daily totals every five minutes. The amounts come from `tezroq.daily_report()`.
