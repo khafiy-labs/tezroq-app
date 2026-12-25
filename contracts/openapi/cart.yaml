@@ -90,6 +90,7 @@ paths:
                           type: array
                           description: The statuses that the member can send to transitions now, the preferred one first. Empty without order.update. The server checks the step again
                           items: {type: string, enum: [confirmed, ready, processing, handed_over, completed, cancelled]}
+                        payment_action: {type: [string, 'null'], enum: [record, complete, null], description: 'How the member takes the money that the next step waits for. The amount is payment.due_minor. record: the receipt goes to orders/{id}/payments and opens the next step. complete: the buyer has the order, so the receipt goes to orders/{id}/payments/completion and the full payment completes the order. Null when another step comes first, without finance.record, during the review of a receipt and during a provider payment'}
         default: {$ref: '#/components/responses/Error'}
     post:
       parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}]
@@ -104,7 +105,7 @@ paths:
       - {name: id, in: path, required: true, schema: {type: string}}
     get:
       responses:
-        '200': {description: 'Order with order_number, the number of the order in this store. The order has frozen lines, current address, required_advance_minor and paid_minor (receipts without refunds). payment has method, status (unpaid, pending_review, partial, paid, rejected, refunded), due_minor, paid_minor, refunded_minor, payable_minor, return_approved_minor and refund_due_minor, without the account. location is the delivery point (status confirmed, approximate or unconfirmed, then lat, lng, source, accuracy and confirmed_at), null for pickup, and needs customer.read or the own delivery assignment. Contact, recipient_name, recipient_phone, comment, customer_id and customer_name need customer.read. So do orderer and recipient, each with name and phone, and other_recipient, which is true when another person receives the order. customer_name is the name of the profile. work contains the requested date, negotiated date, calendar flag and immutable custom lines. production contains the task, status, version and audited history when present. history has the status changes with their time. next_actions and handed_over_at are as in the list. quick_ready is true when each line is ready stock, so the order can go from confirmed to ready. receipts has the received payments with method, amount_minor and at. A line also has line_no, options, product_id, total_minor and image_url. returns lists approved line returns and physical receipt evidence. courier contains the internal delivery state, assignee and cash_authorized. courier_options lists active couriers for a ready delivery when order.update is permitted. An active sandbox external_delivery_state (uncertain or booked) replaces courier_options for that operator; it is not a physical delivery status or an external reference. courier_cash lists payment_id, amount_minor, courier name and settled flag only with finance.record'}
+        '200': {description: 'Order with order_number, the number of the order in this store. The order has frozen lines, current address, required_advance_minor and paid_minor (receipts without refunds). payment has method, status (unpaid, pending_review, partial, paid, rejected, refunded), due_minor, paid_minor, refunded_minor, payable_minor, return_approved_minor and refund_due_minor, without the account. location is the delivery point (status confirmed, approximate or unconfirmed, then lat, lng, source, accuracy and confirmed_at), null for pickup, and needs customer.read or the own delivery assignment. Contact, recipient_name, recipient_phone, comment, customer_id and customer_name need customer.read. So do orderer and recipient, each with name and phone, and other_recipient, which is true when another person receives the order. customer_name is the name of the profile. work contains the requested date, negotiated date, calendar flag and immutable custom lines. production contains the task, status, version and audited history when present. history has the status changes with their time. next_actions, payment_action and handed_over_at are as in the list. quick_ready is true when each line is ready stock, so the order can go from confirmed to ready. receipts has the received payments with method, amount_minor and at. A line also has line_no, options, product_id, total_minor and image_url. returns lists approved line returns and physical receipt evidence. courier contains the internal delivery state, assignee and cash_authorized. courier_options lists active couriers for a ready delivery when order.update is permitted. An active sandbox external_delivery_state (uncertain or booked) replaces courier_options for that operator; it is not a physical delivery status or an external reference. courier_cash lists payment_id, amount_minor, courier name and settled flag only with finance.record'}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/orders/{id}/returns:
     parameters:
@@ -205,6 +206,40 @@ paths:
                 reason: {type: string, minLength: 1, maxLength: 500}
       responses:
         '200': {description: 'Agreed pickup time and deadline recorded in one audited revision'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/orders/{id}/payments/completion:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      description: finance.record and order.update. Records one confirmed cash or bank receipt for an order that the buyer already has. The full payment then completes the order in a second transaction. A failure of the completion keeps the receipt and gives completed false. A repeated request with the same key and body records no money and completes the order.
+      parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 128}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [amount_minor, currency, method, reference, confirmed]
+              properties:
+                amount_minor: {type: string, pattern: '^[1-9][0-9]*$', description: Not more than the unpaid amount}
+                currency: {type: string, const: UZS}
+                method: {type: string, enum: [cash, bank]}
+                reference: {type: string, description: 'Unique in the store. The number of the bank transfer, or a value of the client for cash'}
+                confirmed: {type: boolean, const: true, description: The member has the money}
+      responses:
+        '200':
+          description: The receipt is recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [payment_id, remaining_minor, completed]
+                properties:
+                  payment_id: {type: string, format: uuid}
+                  remaining_minor: {type: string, description: Unpaid amount after the receipt}
+                  completed: {type: boolean, description: False after a partial payment and after a failed completion}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/orders/{id}/transitions:
     parameters:

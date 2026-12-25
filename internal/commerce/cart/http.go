@@ -94,6 +94,9 @@ type StatusHook func(ctx context.Context, tx pgx.Tx, org, shop, user, order, sta
 func Register(router chi.Router, h store.Handler, changed ...StatusHook) {
 	registerBuyer(router, h)
 	slots := api.NewLimiter(64)
+	router.Post("/api/v1/stores/{store_id}/orders/{id}/payments/completion", slots.Wrap("cart", "", func(w http.ResponseWriter, r *http.Request) {
+		Service{Changed: changed}.settle(w, r, h)
+	}))
 	for _, route := range append(customerRoutes, "POST carts", "GET carts/{id}", "PUT carts/{id}/items/{line_id}", "POST checkout/preview", "POST checkout", "POST orders", "GET orders", "GET orders/{id}", "POST orders/{id}/transitions", "PATCH orders/{id}/address", "PATCH orders/{id}/deadline", "PATCH orders/{id}/pickup-time", "POST orders/{id}/returns", "POST orders/{id}/returns/{return_id}/receive", "POST deliveries/{id}/actions") {
 		method, path, _ := strings.Cut(route, " ")
 		router.MethodFunc(method, "/api/v1/stores/{store_id}/"+path, slots.Wrap("cart", "", func(w http.ResponseWriter, r *http.Request) {
@@ -478,6 +481,7 @@ func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id strin
 	}
 	item["payment"], item["quick_ready"] = summary, state[o.ID].readyStock
 	item["handed_over_at"], item["next_actions"] = state[o.ID].handedAt, state[o.ID].next(m)
+	item["payment_action"] = state[o.ID].payment(m, summary)
 	item["paid_minor"] = strconv.FormatInt(paid, 10)
 	item["can_confirm_no_money"] = m.Can(access.FinanceRecord, access.Target{BranchID: o.BranchID})
 	item["can_refund_returns"] = m.Can(access.OrderRefund, access.Target{BranchID: o.BranchID})

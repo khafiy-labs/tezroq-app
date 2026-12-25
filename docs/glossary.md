@@ -259,6 +259,8 @@ The seller panel, the store and the messages of the bot must show the same state
 | `rejected` | Chek qabul qilinmadi / Чек не принят | Chekni rad etish / Отклонить чек |
 | `refunded` | Pul qaytarilgan / Деньги возвращены | Pulni qaytarish / Вернуть деньги |
 
+The button that takes the money shows the amount after the action: «To‘lovni qabul qilish · 265 000 so‘m» / «Принять оплату · 265 000 сум». When the payment also completes the order, the button of the form is «To‘lovni saqlab, buyurtmani yakunlash» / «Сохранить оплату и завершить заказ». In other conditions it is «To‘lovni saqlash» / «Сохранить оплату».
+
 A payment is not a sale. A refund is not an expense. An amount for later is not a late debt. Do not join these numbers under one name.
 
 ## Internal names

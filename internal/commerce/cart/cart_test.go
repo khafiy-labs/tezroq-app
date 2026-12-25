@@ -4,8 +4,11 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 )
 
 func TestSharedDraft(t *testing.T) {
@@ -116,6 +119,50 @@ func TestProgressSteps(t *testing.T) {
 		}
 		if !slices.Equal(got, x.want) {
 			t.Errorf("%s: %v, want %v", name, got, x.want)
+		}
+	}
+}
+
+func TestPaymentAction(t *testing.T) {
+	facts := OrderFacts{SlotAvailable: true, Quick: true, Fulfillment: "picked_up"}
+	advance := facts
+	advance.RequiredAdvance = 50
+	now := time.Now()
+	owner := access.Member{Permissions: map[access.Action]access.Scope{access.FinanceRecord: access.ScopeStore, access.OrderUpdate: access.ScopeStore}}
+	finance := access.Member{Permissions: map[access.Action]access.Scope{access.FinanceRecord: access.ScopeStore}}
+	seller := access.Member{Permissions: map[access.Action]access.Scope{access.OrderUpdate: access.ScopeStore}}
+	unpaid := payment.Summary{Status: payment.Unpaid, Due: 100}
+	handed := orderProgress{handedAt: &now, state: progress{facts: facts, status: "ready", pickup: true, handed: true}}
+	at := func(state progress) orderProgress { return orderProgress{state: state} }
+	for name, x := range map[string]struct {
+		order  orderProgress
+		member access.Member
+		sum    payment.Summary
+		want   string
+	}{
+		"advance first":     {at(progress{facts: advance, status: "pending"}), owner, unpaid, "record"},
+		"confirm first":     {at(progress{facts: facts, status: "pending"}), owner, unpaid, ""},
+		"prepare first":     {at(progress{facts: facts, status: "confirmed"}), owner, unpaid, ""},
+		"hand over first":   {at(progress{facts: facts, status: "ready", pickup: true}), owner, unpaid, ""},
+		"no handover yet":   {at(progress{facts: facts, status: "ready"}), owner, unpaid, "record"},
+		"with the courier":  {at(progress{facts: facts, status: "ready", courier: "on_road"}), owner, unpaid, ""},
+		"courier service":   {at(progress{facts: facts, status: "ready", external: true}), owner, unpaid, ""},
+		"handed over":       {handed, owner, unpaid, "complete"},
+		"delivered":         {orderProgress{handedAt: &now, state: progress{facts: facts, status: "ready", courier: "delivered"}}, owner, unpaid, "complete"},
+		"only finance":      {handed, finance, unpaid, "record"},
+		"no finance":        {handed, seller, unpaid, ""},
+		"nothing due":       {handed, owner, payment.Summary{Status: payment.Paid}, ""},
+		"receipt in review": {handed, owner, payment.Summary{Status: payment.PendingReview, Due: 100}, ""},
+		"provider pending":  {handed, owner, payment.Summary{Status: payment.Unpaid, Due: 100, ProviderPending: true}, ""},
+		"closed":            {at(progress{facts: facts, status: "completed"}), owner, unpaid, ""},
+	} {
+		x.order.state.total = 100
+		got := ""
+		if action := x.order.payment(x.member, x.sum); action != nil {
+			got = *action
+		}
+		if got != x.want {
+			t.Errorf("%s: %q, want %q", name, got, x.want)
 		}
 	}
 }

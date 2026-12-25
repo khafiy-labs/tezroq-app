@@ -4,12 +4,18 @@ import { mockTelegram, type Probe } from "./telegram-mock";
 
 // The API here follows next_actions and handed_over_at of the contracts.
 // database/order_stages_test.go runs the same steps against the real API.
+// database/order_settlement_test.go does the same for the payment.
 const orderID = "019fcf2b-6666-7000-8000-000000000001";
-const paidStates = { unpaid: "26500000", paid: "0" } as const;
+const total = 26500000;
+type Receipt = { key: string; body: Record<string, unknown>; path: string };
 const state = () => ({
 	status: "confirmed",
 	version: 2,
-	payment: "unpaid" as keyof typeof paidStates,
+	paid: 0,
+	receipts: [] as Receipt[],
+	/** "lost" records the receipt and drops the answer. "open" cannot complete. */
+	trouble: "" as "" | "lost" | "open",
+	permissions: ["order.read", "order.update", "finance.record"],
 	handed: null as string | null,
 	next: ["ready", "processing", "cancelled"],
 	quick: true,
@@ -23,6 +29,13 @@ const state = () => ({
 	fault: undefined as number | undefined,
 });
 type State = ReturnType<typeof state>;
+const waits = (s: State) =>
+	s.handed &&
+	s.status === "ready" &&
+	s.paid < total &&
+	s.permissions.includes("finance.record")
+		? "complete"
+		: null;
 const order = (s: State) => ({
 	order_id: orderID,
 	status: s.status,
@@ -34,14 +47,15 @@ const order = (s: State) => ({
 	handed_over_at: s.handed,
 	payment: {
 		method: "cash",
-		status: s.payment,
-		payable_minor: "26500000",
-		remaining_minor: paidStates[s.payment],
+		status: s.paid === total ? "paid" : s.paid ? "partial" : "unpaid",
+		payable_minor: String(total),
+		remaining_minor: String(total - s.paid),
+		due_minor: String(s.status === "completed" ? 0 : total - s.paid),
 	},
 });
 const page1 = (s: State) => ({
 	...order(s),
-	paid_minor: s.payment === "paid" ? "26500000" : "0",
+	paid_minor: String(s.paid),
 	delivery_minor: "0",
 	advance_minor: "0",
 	address: null,
@@ -74,12 +88,15 @@ function move(s: State, to: string) {
 	if (to === "handed_over") s.handed = "2026-12-24T08:30:00Z";
 	else {
 		s.status = to;
-		s.history.push({ status: to, at: "2026-12-24T07:00:00Z" });
+		s.history.push({
+			status: to,
+			at: to === "completed" ? "2026-12-24T08:50:00Z" : "2026-12-24T07:00:00Z",
+		});
 	}
 	s.next =
 		s.status === "ready"
 			? s.handed
-				? s.payment === "paid"
+				? s.paid === total
 					? ["completed"]
 					: []
 				: ["handed_over", "cancelled"]
@@ -134,11 +151,32 @@ async function seller(page: Page, s: State, width: number, ru = false) {
 							name: "Atlas",
 							active: true,
 							role: "owner",
-							permissions: ["order.read", "order.update", "finance.record"],
+							permissions: s.permissions,
 						},
 					],
 				},
 			});
+		if (path.startsWith(`/orders/${orderID}/payments`)) {
+			const body = request.postDataJSON();
+			const key = request.headers()["idempotency-key"];
+			const known = s.receipts.some((x) => x.key === key);
+			s.receipts.push({ key, body, path });
+			if (!known) s.paid += Number(body.amount_minor);
+			if (s.trouble !== "open" && s.paid === total && s.status === "ready")
+				move(s, "completed");
+			else if (s.paid === total) s.next = ["completed"];
+			if (s.trouble === "lost") {
+				s.trouble = "";
+				return route.abort();
+			}
+			return route.fulfill({
+				json: {
+					payment_id: key,
+					remaining_minor: String(total - s.paid),
+					completed: s.status === "completed",
+				},
+			});
+		}
 		if (path === `/orders/${orderID}/transitions`) {
 			const body = request.postDataJSON();
 			s.moves.push(body);
@@ -161,6 +199,7 @@ async function seller(page: Page, s: State, width: number, ru = false) {
 						{
 							...order(s),
 							next_actions: s.next,
+							payment_action: waits(s),
 							customer_name: "Dilnoza Karimova",
 							item_name: "Atlas ko‘ylak",
 							item_count: 1,
@@ -171,7 +210,9 @@ async function seller(page: Page, s: State, width: number, ru = false) {
 				},
 			});
 		if (path === `/orders/${orderID}`)
-			return route.fulfill({ json: { ...page1(s), next_actions: s.next } });
+			return route.fulfill({
+				json: { ...page1(s), next_actions: s.next, payment_action: waits(s) },
+			});
 		return route.fulfill({
 			json: { items: [], capabilities: {}, layers: {}, members: [] },
 		});
@@ -224,23 +265,29 @@ for (const [width, ru] of [
 		});
 		await expect(give).toBeEnabled();
 		await give.click();
-		const waits = ru
+		const stage = ru
 			? "Выдан · Ожидает оплаты"
 			: "Topshirildi · To‘lov kutilmoqda";
-		await expect(drawer.getByText(waits, { exact: true })).toBeVisible();
+		await expect(drawer.getByText(stage, { exact: true })).toBeVisible();
 		expect(s.moves.map((body) => [body.expected_version, body.status])).toEqual(
 			[
 				[2, "ready"],
 				[3, "handed_over"],
 			],
 		);
-		// The API permits no step before the payment.
+		// The payment is the only main action, and the button has the amount.
 		await expect(give).toHaveCount(0);
+		const accept = ru ? "Принять оплату" : "To‘lovni qabul qilish";
+		const pay = drawer.getByRole("button", { name: accept });
+		await expect(pay).toHaveCount(1);
+		await expect(pay).toHaveText(
+			ru ? /^Принять оплату · 265\s000\sсум$/ : /· 265\s000\sso‘m$/,
+		);
 		await expect(
 			drawer.getByRole("button", {
 				name: ru ? "Завершить заказ" : "Buyurtmani yakunlash",
 			}),
-		).toBeDisabled();
+		).toHaveCount(0);
 		await expect(
 			drawer.getByRole("button", {
 				name: ru ? "Отменить заказ" : "Buyurtmani bekor qilish",
@@ -261,34 +308,173 @@ for (const [width, ru] of [
 		await drawer
 			.getByRole("button", { name: ru ? "Закрыть" : "Yopish" })
 			.click();
-		await expect(row).toContainText(waits);
-		await expect(
-			row.getByRole("button", {
-				name: ru ? "Принять оплату" : "To‘lovni qabul qilish",
-			}),
-		).toBeVisible();
+		await expect(row).toContainText(stage);
 		await fits(page, width);
 		await page.screenshot({ path: info.outputPath("list.png") });
 
-		// The payment opens the last step.
-		s.payment = "paid";
-		s.next = ["completed"];
-		await emit(page, "payment.recorded.v1");
-		await expect(row).not.toContainText(waits);
-		await row
-			.getByRole("button", {
-				name: ru ? "Завершить заказ" : "Buyurtmani yakunlash",
-			})
-			.click();
-		await drawer
-			.getByRole("button", {
-				name: ru ? "Завершить заказ" : "Buyurtmani yakunlash",
-			})
-			.click();
+		// One confirmation of the seller records the money and completes the order.
+		await row.getByRole("button", { name: accept }).click();
+		await pay.click();
+		expect(s.receipts).toHaveLength(0);
+		await expect(drawer.getByLabel(ru ? "Сумма" : "Summa")).toHaveValue(
+			/^265\s000$/,
+		);
+		await page.screenshot({ path: info.outputPath("form.png") });
+		await fits(page, width);
+		const save = drawer.getByRole("button", {
+			name: ru
+				? "Сохранить оплату и завершить заказ"
+				: "To‘lovni saqlab, buyurtmani yakunlash",
+		});
+		await save.dblclick();
 		await expect(
 			drawer.getByText(ru ? "Завершён" : "Yakunlangan").first(),
 		).toBeVisible();
+		expect(new Set(s.receipts.map((x) => x.key)).size).toBe(1);
+		expect(s.receipts[0].path).toMatch(/\/payments\/completion$/);
+		expect(s.receipts[0].body).toEqual({
+			amount_minor: String(total),
+			currency: "UZS",
+			method: "cash",
+			reference: s.receipts[0].key,
+			confirmed: true,
+		});
+		await expect(pay).toHaveCount(0);
+		await expect(
+			drawer.getByRole("button", {
+				name: ru
+					? "Записать полученные деньги вручную"
+					: "Kelgan pulni qo‘lda yozish",
+			}),
+		).toBeVisible();
+		await page.screenshot({ path: info.outputPath("done.png") });
 	});
+
+/** An order that the buyer has and did not pay. */
+const received = () => {
+	const s = state();
+	move(s, "ready");
+	move(s, "handed_over");
+	return s;
+};
+const accept = "To‘lovni qabul qilish";
+const finish = "To‘lovni saqlab, buyurtmani yakunlash";
+
+for (const [width, scheme] of [
+	[360, "light"],
+	[1440, "dark"],
+] as const)
+	test(`a part of the money keeps the order open ${width} ${scheme}`, async ({
+		page,
+	}, info) => {
+		const s = received();
+		await page.addInitScript(
+			(scheme) => localStorage.setItem("tezroq:theme", scheme),
+			scheme,
+		);
+		const { row, drawer } = await seller(page, s, width);
+		await open(page);
+		await drawer.getByRole("button", { name: accept }).click();
+		const amount = drawer.getByLabel("Summa");
+		await amount.fill("265001");
+		await drawer.getByRole("button", { name: "To‘lovni saqlash" }).click();
+		await expect(drawer.getByRole("alert")).toContainText("oshmagan");
+		expect(s.receipts).toHaveLength(0);
+		await amount.fill("100000");
+		await expect(drawer.getByRole("alert")).toHaveCount(0);
+		await expect(drawer).toContainText(/Yana to‘lanadi: 165\s000/);
+		await page.screenshot({ path: info.outputPath("part.png") });
+		await drawer.getByRole("button", { name: "To‘lovni saqlash" }).click();
+		const rest = drawer.getByRole("button", {
+			name: /^Qolgan to‘lovni qabul qilish · 165\s000/,
+		});
+		await expect(rest).toBeVisible();
+		await expect(drawer.getByText("Topshirildi · To‘lov")).toBeVisible();
+		await drawer.getByRole("button", { name: "Yopish" }).click();
+		await expect(
+			row.getByRole("button", { name: /Qolgan to‘lovni .* · 165\s000/ }),
+		).toBeVisible();
+		await fits(page, width);
+		await open(page);
+		await rest.click();
+		await drawer.getByRole("button", { name: finish }).click();
+		await expect(drawer.getByText("Yakunlangan").first()).toBeVisible();
+		expect(s.receipts.map((x) => x.body.amount_minor)).toEqual([
+			"10000000",
+			"16500000",
+		]);
+	});
+
+test("a lost answer repeats one receipt", async ({ page }) => {
+	const s = received();
+	s.trouble = "lost";
+	const { drawer } = await seller(page, s, 390);
+	await open(page);
+	await drawer.getByRole("button", { name: accept }).click();
+	const save = drawer.getByRole("button", { name: finish });
+	await save.click();
+	await expect(drawer.getByRole("alert")).toContainText(
+		"ikki marta yozilmaydi",
+	);
+	await save.click();
+	await expect(drawer.getByText("Yakunlangan").first()).toBeVisible();
+	expect(s.receipts).toHaveLength(2);
+	expect(s.receipts[1]).toEqual(s.receipts[0]);
+	expect(s.paid).toBe(total);
+});
+
+test("a failed completion keeps the receipt and offers only the completion", async ({
+	page,
+}) => {
+	const s = received();
+	s.trouble = "open";
+	const { drawer } = await seller(page, s, 390);
+	await open(page);
+	await drawer.getByRole("button", { name: accept }).click();
+	await drawer.getByRole("button", { name: finish }).click();
+	await expect(
+		drawer.getByText(/To‘lov saqlandi, lekin buyurtma yakunlanmadi/),
+	).toBeVisible();
+	await expect(drawer.getByRole("button", { name: accept })).toHaveCount(0);
+	await drawer.getByRole("button", { name: "Buyurtmani yakunlash" }).click();
+	await expect(drawer.getByText("Yakunlangan").first()).toBeVisible();
+	expect(s.receipts).toHaveLength(1);
+	expect(s.moves).toMatchObject([{ status: "completed" }]);
+});
+
+test("a receipt of another person closes the open form", async ({ page }) => {
+	const s = received();
+	const { drawer } = await seller(page, s, 390);
+	await open(page);
+	await drawer.getByRole("button", { name: accept }).click();
+	await expect(drawer.getByLabel("Summa")).toBeVisible();
+	s.paid = 10000000;
+	await emit(page, "payment.recorded.v1");
+	await expect(drawer.getByLabel("Summa")).toHaveCount(0);
+	await expect(
+		drawer.getByRole("button", { name: /^Qolgan to‘lovni .* · 165\s000/ }),
+	).toBeVisible();
+});
+
+test("a member without finance.record sees who takes the money", async ({
+	page,
+}) => {
+	const s = received();
+	s.permissions = ["order.read", "order.update"];
+	const { row, drawer } = await seller(page, s, 390);
+	await expect(row.getByRole("button", { name: accept })).toHaveCount(0);
+	await open(page);
+	await expect(drawer).toContainText(
+		"To‘lovni kassir yoki do‘kon egasi yozadi",
+	);
+	await expect(drawer.getByRole("button", { name: accept })).toHaveCount(0);
+	await expect(
+		drawer.getByRole("button", { name: "Kelgan pulni qo‘lda yozish" }),
+	).toHaveCount(0);
+	await expect(
+		drawer.getByRole("button", { name: "Buyurtmani yakunlash" }),
+	).toBeDisabled();
+});
 
 test("a made-to-order product keeps the preparation", async ({ page }) => {
 	const s = state();
@@ -362,7 +548,7 @@ test("an open order follows the changes of another person", async ({
 	await expect(drawer.getByRole("alert")).toHaveCount(0);
 
 	// Without any event the page reads the order every 30 seconds.
-	s.payment = "paid";
+	s.paid = total;
 	s.next = ["completed"];
 	await page.clock.runFor(31_000);
 	await expect(
@@ -471,7 +657,7 @@ for (const [width, ru] of [
 		await fits(page, width);
 
 		// The store takes the money while the page is open.
-		s.payment = "paid";
+		s.paid = total;
 		await back(page);
 		await expect(page.getByRole("heading", { name: waits })).toHaveCount(0);
 		move(s, "completed");
