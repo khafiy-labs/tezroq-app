@@ -37,10 +37,12 @@ import { NoStore, Products } from "./products";
 import { SalesStatePage } from "./sales-state";
 import { SalesTermsPage } from "./sales-terms";
 import {
+	forgetPage,
 	lastStore,
 	openStore,
 	rememberPage,
 	signedIn,
+	useSessionCheck,
 	useSignedOut,
 	useStores,
 	useSwitching,
@@ -243,6 +245,14 @@ export function mount(
 			rememberPage();
 			void navigate({ to: "/sign-in", replace: true });
 		}, [leave, navigate]);
+		useEffect(() => {
+			if (landing) forgetPage();
+		}, [landing]);
+		function enter() {
+			signedIn();
+			void client.resetQueries({ queryKey: ["my-stores"] });
+		}
+		useSessionCheck(landing, enter);
 		const store = known?.find((s) => s.active);
 		const permissions = store?.permissions;
 		const support = store?.support_until;
@@ -324,17 +334,22 @@ export function mount(
 					{page && catalog?.(lang === "ru", page, opened)}
 				</ShopShell>
 			);
-		if (landing) return <Landing ru={lang === "ru"} setLang={setLang} />;
+		if (landing)
+			return (
+				<Landing
+					ru={lang === "ru"}
+					setLang={setLang}
+					dark={dark}
+					setDark={setDark}
+				/>
+			);
 		if (page === "sign-in")
 			return (
 				<SignInPage
 					ru={lang === "ru"}
 					ready={!!known}
 					checking={!signedOut && stores.isPending}
-					onSignedIn={() => {
-						signedIn();
-						void client.resetQueries({ queryKey: ["my-stores"] });
-					}}
+					onSignedIn={enter}
 				>
 					{!telegram && language("app-language")}
 					{!telegram && theme}
