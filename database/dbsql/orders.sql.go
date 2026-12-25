@@ -554,7 +554,6 @@ SELECT (SELECT h.created_at FROM tezroq.order_history h WHERE (h.organization_id
  (o.recipient_phone IS NOT NULL)::bool AS delivery,
  o.hold_expires_at,
  current_hold.expires_at AS current_hold_expires_at,hold_store.time_zone AS hold_time_zone,
- coalesce(o.source='buyer' AND o.payment_snapshot ? 'deadlines' AND NOT EXISTS(SELECT FROM tezroq.reservations r WHERE (r.organization_id,r.store_id,r.id)=(o.organization_id,o.store_id,o.reservation_id) AND r.slot_id IS NOT NULL),false)::bool AS quick_ready,
  (SELECT json_agg(json_build_object('status',a.status,'at',a.created_at) ORDER BY a.version) FROM tezroq.order_history a
  WHERE (a.organization_id,a.store_id,a.order_id)=(o.organization_id,o.store_id,o.id) AND a.status IS DISTINCT FROM a.previous_status AND a.edit_key IS NULL)::json AS history,
  (SELECT coalesce(json_agg(json_build_object('id',p.id,'method',p.method,'amount_minor',p.amount_minor::text,'at',p.created_at) ORDER BY p.created_at,p.id),'[]') FROM tezroq.payments p
@@ -586,7 +585,6 @@ type GetOrderDetailsRow struct {
 	HoldExpiresAt        *time.Time      `json:"hold_expires_at"`
 	CurrentHoldExpiresAt *time.Time      `json:"current_hold_expires_at"`
 	HoldTimeZone         string          `json:"hold_time_zone"`
-	QuickReady           bool            `json:"quick_ready"`
 	History              json.RawMessage `json:"history"`
 	Receipts             json.RawMessage `json:"receipts"`
 	Lines                json.RawMessage `json:"lines"`
@@ -603,7 +601,6 @@ func (q *Queries) GetOrderDetails(ctx context.Context, arg GetOrderDetailsParams
 		&i.HoldExpiresAt,
 		&i.CurrentHoldExpiresAt,
 		&i.HoldTimeZone,
-		&i.QuickReady,
 		&i.History,
 		&i.Receipts,
 		&i.Lines,
@@ -888,8 +885,7 @@ func (q *Queries) LockOrder(ctx context.Context, arg LockOrderParams) (LockOrder
 }
 
 const LockOrderFacts = `-- name: LockOrderFacts :one
-SELECT o.required_advance,(o.recipient_phone IS NOT NULL)::bool AS delivery,
- coalesce(o.source='buyer' AND o.payment_snapshot ? 'deadlines' AND r.slot_id IS NULL,false)::bool AS quick_ready
+SELECT o.required_advance,(o.recipient_phone IS NOT NULL)::bool AS delivery
 FROM tezroq.orders o JOIN tezroq.reservations r ON (r.organization_id,r.store_id,r.id)=(o.organization_id,o.store_id,o.reservation_id)
 WHERE o.organization_id= $1 AND o.store_id= $2 AND o.id= $3 FOR UPDATE OF o
 `
@@ -903,13 +899,12 @@ type LockOrderFactsParams struct {
 type LockOrderFactsRow struct {
 	RequiredAdvance int64 `json:"required_advance"`
 	Delivery        bool  `json:"delivery"`
-	QuickReady      bool  `json:"quick_ready"`
 }
 
 func (q *Queries) LockOrderFacts(ctx context.Context, arg LockOrderFactsParams) (LockOrderFactsRow, error) {
 	row := q.db.QueryRow(ctx, LockOrderFacts, arg.OrganizationID, arg.StoreID, arg.ID)
 	var i LockOrderFactsRow
-	err := row.Scan(&i.RequiredAdvance, &i.Delivery, &i.QuickReady)
+	err := row.Scan(&i.RequiredAdvance, &i.Delivery)
 	return i, err
 }
 

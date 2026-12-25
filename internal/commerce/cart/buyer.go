@@ -585,13 +585,18 @@ func (s Service) buyerOrders(r *http.Request, t pgx.Tx, telegram string) (any, e
 	if err != nil {
 		return nil, err
 	}
+	states, err := s.orderProgress(ctx, t, ids, payments)
+	if err != nil {
+		return nil, err
+	}
 	type item struct {
 		dbsql.ListBuyerOrdersRow
-		Payment any `json:"payment"`
+		Payment      any        `json:"payment"`
+		HandedOverAt *time.Time `json:"handed_over_at"`
 	}
 	items := make([]item, len(rows))
 	for i, row := range rows {
-		items[i] = item{row, payments[row.OrderID]}
+		items[i] = item{row, payments[row.OrderID], states[row.OrderID].handedAt}
 	}
 	return result{"items": items, "next_cursor": next}, nil
 }
@@ -619,6 +624,10 @@ func (s Service) buyerOrder(ctx context.Context, t pgx.Tx, telegram, id string) 
 	if err != nil {
 		return nil, err
 	}
+	state, err := s.orderProgress(ctx, t, []string{id}, nil)
+	if err != nil {
+		return nil, err
+	}
 	var deliveryStatus string
 	if order.Delivery {
 		task, err := getCourierTask(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
@@ -637,7 +646,9 @@ func (s Service) buyerOrder(ctx context.Context, t pgx.Tx, telegram, id string) 
 		Pickup         *dbsql.GetPickupRow `json:"pickup"`
 		Work           *quote.WorkTerms    `json:"work,omitempty"`
 		DeliveryStatus string              `json:"delivery_status,omitempty"`
-	}{order, location.Show(point, order.Delivery), paid, pickup, work, deliveryStatus}, err
+		HandedOverAt   *time.Time          `json:"handed_over_at"`
+		QuickReady     bool                `json:"quick_ready"`
+	}{order, location.Show(point, order.Delivery), paid, pickup, work, deliveryStatus, state[order.OrderID].handedAt, state[order.OrderID].readyStock}, err
 }
 
 // buyerAttempt starts the payment of an own order.

@@ -97,39 +97,25 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 	if err != nil {
 		return 0, err
 	}
+	state := progress{status: from, pickup: hasPickup, handed: pickup.HandedAt != nil, pickupCancelled: pickup.CancelledAt != nil}
 	// An unresolved external claim cannot be cancelled/completed by the
 	// generic status button. No automatic external dispatch is implemented.
 	if e.Status == "completed" || e.Status == "cancelled" || e.Assignee != "" {
-		active, err := activeExternalCourier(ctx, t, org, shop, e.OrderID)
+		state.external, err = activeExternalCourier(ctx, t, org, shop, e.OrderID)
 		if err != nil {
 			return 0, err
-		}
-		if active {
-			return 409, nil
 		}
 	}
 	// Internal courier assignment and custody can only change through the
 	// dedicated lifecycle. A generic status button cannot consume stock twice.
+	if e.Assignee != "" && (state.external || courier != nil) {
+		return 409, nil
+	}
 	if courier != nil {
-		if e.Assignee != "" {
-			return 409, nil
-		}
-		if e.Status == "completed" {
-			if courier.Status != "delivered" {
-				return 409, nil
-			}
-			f.Fulfillment = "delivered"
-			f.Paid, err = q.GetPaidTotal(ctx, e.OrderID)
-			if err != nil {
-				return 0, err
-			}
-		}
-		if e.Status == "cancelled" && courier.Status != "assigned" && courier.Status != "failed" && courier.Status != "returning" && courier.Status != "returned" {
-			return 409, nil
-		}
+		state.courier = courier.Status
 	}
 	if e.Status == "handed_over" {
-		if !hasPickup || from != "ready" || pickup.HandedAt != nil || pickup.CancelledAt != nil {
+		if !state.allows(e.Status) {
 			return 409, nil
 		}
 		n, err := q.AddTransition(ctx, dbsql.AddTransitionParams{ActorID: actor, Reason: "pickup_handover: " + e.Reason, Note: e.Note, TransitionKey: key, TransitionHash: hash[:], OrganizationID: org, StoreID: shop, OrderID: e.OrderID, Version: e.ExpectedVersion, Status: from})
@@ -149,28 +135,20 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 		if n != 1 {
 			return 409, ErrConflict
 		}
-		return 200, nil
+		return 200, s.publishChange(ctx, t, e.OrderID)
 	}
-	if hasPickup && e.Status == "cancelled" && pickup.HandedAt != nil {
-		return 409, nil
-	}
-	if hasPickup && e.Status == "completed" {
-		if pickup.HandedAt == nil || pickup.CancelledAt != nil {
-			return 409, nil
-		}
+	if e.Status == "completed" && (hasPickup || courier != nil) {
 		f.Fulfillment = "picked_up"
+		if courier != nil {
+			f.Fulfillment = "delivered"
+		}
 		f.Paid, err = q.GetPaidTotal(ctx, e.OrderID)
 		if err != nil {
 			return 0, err
 		}
 	}
-	// Transfers with no separate advance require the full sum before
-	// preparation. A submitted but unreviewed image is not a payment.
 	if e.Status == "confirmed" && (order.PaymentMethod == "transfer" || order.PaymentMethod == "click") {
-		if advance == 0 {
-			advance = total
-		}
-		f.RequiredAdvance = advance
+		f.RequiredAdvance = confirmationAdvance(order.PaymentMethod, advance, total)
 		f.Paid, err = q.GetPaidTotal(ctx, e.OrderID)
 		if err != nil {
 			return 0, err
@@ -183,7 +161,8 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 		}
 		total = max(0, total-returned)
 	}
-	if !f.permits(from, e.Status, total) {
+	state.facts, state.total = f, total
+	if !state.allows(e.Status) {
 		return 409, nil
 	}
 	if e.Status == "ready" {
@@ -217,7 +196,7 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 	}
 	switch e.Status {
 	case "":
-		return 200, nil
+		return 200, s.publishChange(ctx, t, e.OrderID)
 	case "confirmed", "cancelled", "completed":
 		if e.Status == "confirmed" && f.Paid > 0 {
 			res, err = inventory.RefreshOrder(ctx, t, org, shop, res, actor)
@@ -260,6 +239,9 @@ func (s Service) TransitionOrder(ctx context.Context, t pgx.Tx, actor, key strin
 		if err == nil {
 			err = hook(ctx, t, org, shop, actor, e.OrderID, e.Status)
 		}
+	}
+	if err == nil {
+		err = s.publishChange(ctx, t, e.OrderID)
 	}
 	return 200, err
 }

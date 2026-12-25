@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
 
@@ -60,6 +61,15 @@ func (s *Service) QueueNextNotice(ctx context.Context) (bool, error) {
 		}
 		outcome := "skipped"
 		if valid {
+			if kind == "handover" {
+				paid, err := payment.OrderSummary(ctx, tx, org, shop, order)
+				if err != nil {
+					return err
+				}
+				if paid.Remaining > 0 {
+					kind = "handover_unpaid"
+				}
+			}
 			text := eventNoticeText(title, order, quote, version, kind)
 			queued, err := s.queueNotice(ctx, tx, org, shop, actor, telegram, order, noticeKey+key, text)
 			if errors.Is(err, errNoticeQueueFull) {
@@ -92,7 +102,8 @@ func eventNoticeText(shop, order, quote string, version int, kind string) string
 		"created":          {"Buyurtmangiz yaratildi. Keyingi qadamni Mini App’da ko‘ring.", "Заказ создан. Следующий шаг в мини-приложении."},
 		"payment":          {"Tasdiqlangan to‘lov qayd etildi. Qoldiqni Mini App’da tekshiring.", "Подтверждённый платёж записан. Остаток в мини-приложении."},
 		"receipt_rejected": {"Chek tasdiqlanmadi. Buyurtma holatini tekshiring.", "Чек не подтверждён. Проверьте статус заказа."},
-		"handover":         {"Buyurtma topshirildi. Hisob-kitob holatini Mini App’da ko‘ring.", "Заказ передан. Проверьте расчёт в мини-приложении."},
+		"handover":         {"Buyurtma topshirildi. Xaridingiz uchun rahmat.", "Заказ передан. Спасибо за покупку."},
+		"handover_unpaid":  {"Buyurtma topshirildi. To‘lov kutilmoqda.", "Заказ передан. Ожидается оплата."},
 	}[kind]
 	return shop + "\n" + number + " · " + words[0] + "\n" + words[1]
 }
