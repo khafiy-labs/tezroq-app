@@ -660,6 +660,8 @@ export function ProductForm({
 	const root = `stores/${encodeURIComponent(store.store_id)}/`;
 	const canWrite = !!store.permissions?.includes("catalog.write");
 	const flow = useContext(StepProduct);
+	const openingSetup = useSetup(store.store_id, !!flow);
+	const madeOnly = !!flow && openingSetup.data?.answers.preparation === "made";
 	/** What the owner typed in an earlier visit of the opening flow. */
 	const [restored] = useState(() =>
 		flow?.value.name === undefined ? undefined : flow.value,
@@ -676,6 +678,7 @@ export function ProductForm({
 	// between the product and its stock continues here.
 	const canStock =
 		(!product || stockWaited) &&
+		(!madeOnly || stockWaited) &&
 		!!store.permissions?.includes("inventory.adjust");
 	const canUpload = !!store.permissions?.includes("media.write");
 	const client = useQueryClient();
@@ -1190,6 +1193,9 @@ export function ProductForm({
 		);
 	}
 	const paths = categoryPaths(categories.data ?? []);
+	const suggested = (categories.data ?? [])
+		.filter((item) => item.display_name !== undefined)
+		.slice(0, 8);
 	const plain = onSale({});
 	const hasTable = !!product && savedKeys.size > 0 && !plain;
 	const removed = product
@@ -1322,6 +1328,33 @@ export function ProductForm({
 							</FormField>
 							<div className="grid items-start gap-4 md:grid-cols-2">
 								<div className="grid gap-2">
+									{flow && suggested.length > 0 && (
+										<fieldset
+											aria-label={
+												russian
+													? "Рекомендуемые категории"
+													: "Tavsiya kategoriyalari"
+											}
+											className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0"
+										>
+											{suggested.map((item) => (
+												<Button
+													key={item.id}
+													variant="secondary"
+													aria-pressed={typed.category === item.id}
+													className={cn(
+														tap,
+														"type-small shadow-none",
+														typed.category === item.id &&
+															"border-accent bg-accent-soft text-link",
+													)}
+													onClick={() => set({ category: item.id })}
+												>
+													{item.display_name ?? item.name}
+												</Button>
+											))}
+										</fieldset>
+									)}
 									<FormField
 										label={t.category}
 										required
@@ -1584,12 +1617,15 @@ export function ProductForm({
 							}
 						/>
 
-						<Card title={t.about} hint={t.aboutHint}>
+						<Card
+							title={flow ? t.description : t.about}
+							hint={flow ? t.optional : t.aboutHint}
+						>
 							<FormField label={t.description}>
 								{(props) => (
 									<textarea
 										{...props}
-										rows={5}
+										rows={flow ? 2 : 5}
 										maxLength={5000}
 										className={cn(controlClass, "resize-y")}
 										placeholder={t.descriptionExample}
@@ -1602,262 +1638,283 @@ export function ProductForm({
 									/>
 								)}
 							</FormField>
-							<div className="flex items-center justify-between gap-3">
-								<h3 className="m-0 type-small font-semibold text-ink">
-									{t.characteristics}
-								</h3>
-								<Button
-									ref={addCharacteristic}
-									variant="secondary"
-									className={cn(tap, "shrink-0")}
-									disabled={typed.characteristics.length >= 30}
-									onClick={() => {
-										const key = crypto.randomUUID();
-										newCharacteristic.current = key;
-										set({
-											characteristics: [
-												...typed.characteristics,
-												{ key, name: "", value: "" },
-											],
-										});
-									}}
-								>
-									<Plus aria-hidden="true" size={18} />
-									{t.addCharacteristic}
-								</Button>
-							</div>
-							{typed.characteristics.map((item) => (
-								<div
-									key={item.key}
-									className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-t border-divider pt-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto]"
-								>
-									<FormField
-										label={t.characteristic}
-										error={error("characteristic:" + item.key)}
-									>
-										{(props) => (
-											<input
-												{...props}
-												maxLength={100}
-												className={control}
-												placeholder={t.characteristicExample}
-												ref={(input) => {
-													if (!input || newCharacteristic.current !== item.key)
-														return;
-													newCharacteristic.current = "";
-													input.focus();
+							{(!flow || typed.characteristics.length > 0) && (
+								<>
+									<div className="flex items-center justify-between gap-3">
+										<h3 className="m-0 type-small font-semibold text-ink">
+											{t.characteristics}
+										</h3>
+										<Button
+											ref={addCharacteristic}
+											variant="secondary"
+											className={cn(tap, "shrink-0")}
+											disabled={typed.characteristics.length >= 30}
+											onClick={() => {
+												const key = crypto.randomUUID();
+												newCharacteristic.current = key;
+												set({
+													characteristics: [
+														...typed.characteristics,
+														{ key, name: "", value: "" },
+													],
+												});
+											}}
+										>
+											<Plus aria-hidden="true" size={18} />
+											{t.addCharacteristic}
+										</Button>
+									</div>
+									{typed.characteristics.map((item) => (
+										<div
+											key={item.key}
+											className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-t border-divider pt-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto]"
+										>
+											<FormField
+												label={t.characteristic}
+												error={error("characteristic:" + item.key)}
+											>
+												{(props) => (
+													<input
+														{...props}
+														maxLength={100}
+														className={control}
+														placeholder={t.characteristicExample}
+														ref={(input) => {
+															if (
+																!input ||
+																newCharacteristic.current !== item.key
+															)
+																return;
+															newCharacteristic.current = "";
+															input.focus();
+														}}
+														value={item.name}
+														onChange={(e) =>
+															setCharacteristic(item.key, {
+																name: e.target.value,
+															})
+														}
+													/>
+												)}
+											</FormField>
+											<div className="max-md:col-span-2 max-md:row-start-2">
+												<FormField
+													label={t.characteristicValue}
+													error={error("characteristicValue:" + item.key)}
+												>
+													{(props) => (
+														<input
+															{...props}
+															maxLength={500}
+															className={control}
+															placeholder={t.characteristicValueExample}
+															value={item.value}
+															onChange={(e) =>
+																setCharacteristic(item.key, {
+																	value: e.target.value,
+																})
+															}
+														/>
+													)}
+												</FormField>
+											</div>
+											<Button
+												variant="ghost"
+												className="mt-6.5 size-(--size-tap) p-0"
+												aria-label={t.removeCharacteristic(item.name.trim())}
+												onClick={() => {
+													set({
+														characteristics: typed.characteristics.filter(
+															({ key }) => key !== item.key,
+														),
+													});
+													addCharacteristic.current?.focus();
 												}}
-												value={item.name}
-												onChange={(e) =>
-													setCharacteristic(item.key, { name: e.target.value })
-												}
-											/>
-										)}
-									</FormField>
-									<div className="max-md:col-span-2 max-md:row-start-2">
+											>
+												<Trash2
+													aria-hidden="true"
+													size={20}
+													strokeWidth={1.8}
+												/>
+											</Button>
+										</div>
+									))}
+								</>
+							)}
+						</Card>
+
+						{(!flow || typed.extras.length > 0) && (
+							<Card
+								title={t.extras}
+								hint={t.extrasHint}
+								aside={
+									<button
+										ref={addButton}
+										type="button"
+										aria-label={t.addExtra}
+										className={buttonVariants({
+											variant: "secondary",
+											className: cn(tap, "shrink-0"),
+										})}
+										onClick={() => {
+											const key = crypto.randomUUID();
+											newExtra.current = key;
+											set({
+												extras: [
+													...typed.extras,
+													{ key, name: "", price: "", perLine: false },
+												],
+											});
+										}}
+									>
+										<Plus aria-hidden="true" size={18} />
+										<span className="md:hidden">{t.add}</span>
+										<span className="max-md:hidden">{t.addExtra}</span>
+									</button>
+								}
+							>
+								{typed.extras.map((extra) => (
+									<div
+										key={extra.key}
+										className="grid items-start gap-3 border-t border-divider pt-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1.5fr)_auto]"
+									>
 										<FormField
-											label={t.characteristicValue}
-											error={error("characteristicValue:" + item.key)}
+											label={t.extraName}
+											required
+											error={error("name:" + extra.key)}
 										>
 											{(props) => (
 												<input
 													{...props}
-													maxLength={500}
+													required
 													className={control}
-													placeholder={t.characteristicValueExample}
-													value={item.value}
+													ref={(input) => {
+														if (!input || newExtra.current !== extra.key)
+															return;
+														newExtra.current = "";
+														input.focus();
+													}}
+													value={extra.name}
 													onChange={(e) =>
-														setCharacteristic(item.key, {
-															value: e.target.value,
-														})
+														setExtra(extra.key, { name: e.target.value })
 													}
 												/>
 											)}
 										</FormField>
+										<FormField
+											label={t.extraPrice}
+											required
+											error={error("price:" + extra.key)}
+										>
+											{(props) => (
+												<MoneyInput
+													{...props}
+													required
+													affix={t.som}
+													pattern={undefined}
+													placeholder="0"
+													className={tap}
+													value={extra.price}
+													onChange={(e) =>
+														setExtra(extra.key, { price: e.target.value })
+													}
+													onBlur={(e) => {
+														const price = groupMoney(e.target.value);
+														if (price !== extra.price)
+															setExtra(extra.key, { price });
+													}}
+												/>
+											)}
+										</FormField>
+										<FormField label={t.extraKind}>
+											{(props) => (
+												<Select
+													{...props}
+													className={cn(tap, "mt-1.5")}
+													value={extra.perLine ? "line" : "unit"}
+													onChange={(e) =>
+														setExtra(extra.key, {
+															perLine: e.target.value === "line",
+														})
+													}
+												>
+													<option value="unit">{t.perUnit}</option>
+													<option value="line">{t.perLine}</option>
+												</Select>
+											)}
+										</FormField>
+										<Button
+											variant="ghost"
+											className="size-(--size-tap) p-0 max-md:justify-self-end md:mt-6.5"
+											aria-label={t.removeExtra(extra.name.trim())}
+											onClick={() => {
+												set({
+													extras: typed.extras.filter(
+														(item) => item.key !== extra.key,
+													),
+												});
+												addButton.current?.focus();
+											}}
+										>
+											<Trash2 aria-hidden="true" size={20} strokeWidth={1.8} />
+										</Button>
 									</div>
-									<Button
-										variant="ghost"
-										className="mt-6.5 size-(--size-tap) p-0"
-										aria-label={t.removeCharacteristic(item.name.trim())}
-										onClick={() => {
-											set({
-												characteristics: typed.characteristics.filter(
-													({ key }) => key !== item.key,
-												),
-											});
-											addCharacteristic.current?.focus();
-										}}
-									>
-										<Trash2 aria-hidden="true" size={20} strokeWidth={1.8} />
-									</Button>
-								</div>
-							))}
-						</Card>
+								))}
+							</Card>
+						)}
 
-						<Card
-							title={t.extras}
-							hint={t.extrasHint}
-							aside={
-								<button
-									ref={addButton}
-									type="button"
-									aria-label={t.addExtra}
-									className={buttonVariants({
-										variant: "secondary",
-										className: cn(tap, "shrink-0"),
-									})}
-									onClick={() => {
-										const key = crypto.randomUUID();
-										newExtra.current = key;
-										set({
-											extras: [
-												...typed.extras,
-												{ key, name: "", price: "", perLine: false },
-											],
-										});
-									}}
-								>
-									<Plus aria-hidden="true" size={18} />
-									<span className="md:hidden">{t.add}</span>
-									<span className="max-md:hidden">{t.addExtra}</span>
-								</button>
-							}
-						>
-							{typed.extras.map((extra) => (
-								<div
-									key={extra.key}
-									className="grid items-start gap-3 border-t border-divider pt-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1.5fr)_auto]"
-								>
-									<FormField
-										label={t.extraName}
-										required
-										error={error("name:" + extra.key)}
-									>
-										{(props) => (
-											<input
-												{...props}
-												required
-												className={control}
-												ref={(input) => {
-													if (!input || newExtra.current !== extra.key) return;
-													newExtra.current = "";
-													input.focus();
-												}}
-												value={extra.name}
-												onChange={(e) =>
-													setExtra(extra.key, { name: e.target.value })
-												}
-											/>
-										)}
-									</FormField>
-									<FormField
-										label={t.extraPrice}
-										required
-										error={error("price:" + extra.key)}
-									>
-										{(props) => (
-											<MoneyInput
-												{...props}
-												required
-												affix={t.som}
-												pattern={undefined}
-												placeholder="0"
-												className={tap}
-												value={extra.price}
-												onChange={(e) =>
-													setExtra(extra.key, { price: e.target.value })
-												}
-												onBlur={(e) => {
-													const price = groupMoney(e.target.value);
-													if (price !== extra.price)
-														setExtra(extra.key, { price });
-												}}
-											/>
-										)}
-									</FormField>
-									<FormField label={t.extraKind}>
-										{(props) => (
-											<Select
-												{...props}
-												className={cn(tap, "mt-1.5")}
-												value={extra.perLine ? "line" : "unit"}
-												onChange={(e) =>
-													setExtra(extra.key, {
-														perLine: e.target.value === "line",
-													})
-												}
-											>
-												<option value="unit">{t.perUnit}</option>
-												<option value="line">{t.perLine}</option>
-											</Select>
-										)}
-									</FormField>
-									<Button
-										variant="ghost"
-										className="size-(--size-tap) p-0 max-md:justify-self-end md:mt-6.5"
-										aria-label={t.removeExtra(extra.name.trim())}
-										onClick={() => {
-											set({
-												extras: typed.extras.filter(
-													(item) => item.key !== extra.key,
-												),
-											});
-											addButton.current?.focus();
-										}}
-									>
-										<Trash2 aria-hidden="true" size={20} strokeWidth={1.8} />
-									</Button>
-								</div>
-							))}
-						</Card>
-
-						<ExtraSettings
-							ru={russian}
-							open={settings}
-							wrong={codeKeys.some((key) => error(key))}
-							onOpen={setSettings}
-						>
-							<ProductCodes
+						{(!flow || settings || codeKeys.some((key) => error(key))) && (
+							<ExtraSettings
 								ru={russian}
-								rows={
-									withVariants
-										? rows
-												.filter(({ on }) => on)
-												.map((row) => ({
-													...row,
-													saved: savedKeys.get(combinationKey(row.options))
-														?.sku,
-													error: error(rowError.sku(row.key)),
-												}))
-										: [
-												{
-													key: "",
-													name: "",
-													sku: typed.sku,
-													barcode: typed.barcode,
-													saved: plain?.sku,
-													error: error("sku"),
-												},
-											]
-								}
-								onChange={(key, change) =>
-									setTyped((now) =>
-										key
-											? {
-													...now,
-													variants: {
-														...now.variants,
-														edits: {
-															...now.variants.edits,
-															[key]: { ...now.variants.edits[key], ...change },
-														},
+								open={settings}
+								wrong={codeKeys.some((key) => error(key))}
+								onOpen={setSettings}
+							>
+								<ProductCodes
+									ru={russian}
+									rows={
+										withVariants
+											? rows
+													.filter(({ on }) => on)
+													.map((row) => ({
+														...row,
+														saved: savedKeys.get(combinationKey(row.options))
+															?.sku,
+														error: error(rowError.sku(row.key)),
+													}))
+											: [
+													{
+														key: "",
+														name: "",
+														sku: typed.sku,
+														barcode: typed.barcode,
+														saved: plain?.sku,
+														error: error("sku"),
 													},
-												}
-											: { ...now, ...change },
-									)
-								}
-							/>
-						</ExtraSettings>
+												]
+									}
+									onChange={(key, change) =>
+										setTyped((now) =>
+											key
+												? {
+														...now,
+														variants: {
+															...now.variants,
+															edits: {
+																...now.variants.edits,
+																[key]: {
+																	...now.variants.edits[key],
+																	...change,
+																},
+															},
+														},
+													}
+												: { ...now, ...change },
+										)
+									}
+								/>
+							</ExtraSettings>
+						)}
 					</fieldset>
 
 					{!isLive && !flow && (

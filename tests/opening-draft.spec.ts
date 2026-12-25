@@ -607,3 +607,71 @@ test("manual Telegram creation and fresh bot consent are safe in opening", async
 	await nothingStored(page, token);
 	expect(JSON.stringify(s.drafts)).not.toContain(token);
 });
+
+test("opening shows a short first product form and one-tap category, not advanced codes", async ({
+	page,
+}) => {
+	const s = draft("product");
+	await serve(page, s);
+	await page.route("**/categories?**", (route) =>
+		route.fulfill({
+			json: {
+				items: [
+					{
+						id: "cat-1",
+						name: "Ko‘ylaklar",
+						parent_id: null,
+						display_name: "Ko‘ylaklar",
+					},
+				],
+			},
+		}),
+	);
+	await page.setViewportSize({ width: 360, height: 800 });
+	await page.goto(origin);
+	await nameOf(page).fill("Paxta ko‘ylak");
+	await button(page, "Ko‘ylaklar").click();
+	await expect(categoryOf(page)).toHaveValue("cat-1");
+	await expect(page.getByText("Qo‘shimcha sozlamalar")).toHaveCount(0);
+	await expect(
+		page.getByRole("button", { name: "Xususiyat qo‘shish" }),
+	).toHaveCount(0);
+	await expect(page.getByLabel("Tavsif")).toHaveAttribute("rows", "2");
+	await page.getByLabel("Sotuv narxi").fill("85000");
+	await page.getByLabel("Boshlang‘ich qoldiq").fill("5");
+	await button(page, "E’lon qilish").click();
+	await expect(heading(page)).toHaveText("Olish va to‘lov");
+	expect(s.products).toHaveLength(1);
+	expect(s.products[0].variants[0].sku).toBeTruthy();
+	expect(s.receipts.size).toBe(1);
+	await page.getByRole("link", { name: "Orqaga" }).click();
+	await expect(nameOf(page)).toHaveValue("Paxta ko‘ylak");
+	expect(s.products).toHaveLength(1);
+	expect(s.receipts.size).toBe(1);
+	expect(await overflow(page)).toBe(0);
+});
+
+test("a made-to-order first product has no initial stock field", async ({
+	page,
+}) => {
+	const s = draft("product", {
+		answers: {
+			industry: "confectionery",
+			preparation: "made",
+			purchase: "quote",
+			variants: false,
+			date: true,
+		},
+	});
+	await serve(page, s);
+	await page.goto(origin);
+	await expect(nameOf(page)).toBeVisible();
+	await expect(page.getByLabel("Boshlang‘ich qoldiq")).toHaveCount(0);
+	await nameOf(page).fill("Tort");
+	await categoryOf(page).selectOption("cat-1");
+	await page.getByLabel("Sotuv narxi").fill("85000");
+	await button(page, "E’lon qilish").click();
+	await expect(heading(page)).toHaveText("Olish va to‘lov");
+	expect(s.products).toHaveLength(1);
+	expect(s.receipts.size).toBe(0);
+});
