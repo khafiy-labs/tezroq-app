@@ -9,7 +9,13 @@ import {
 	QuantityInput,
 	VariantBuilder,
 } from "./components";
-import { formatMoney, groupMoney, parseMoney } from "./format";
+import {
+	formatMoney,
+	formatQuantity,
+	groupMoney,
+	parseMoney,
+	parseQuantity,
+} from "./format";
 import { Switch, VariantList, VariantMatrix } from "./inputs";
 import {
 	maxAttributes,
@@ -159,6 +165,16 @@ export function ProductVariants({
 	const used = usedAttributes(attributes);
 	const live = rows.filter(({ on }) => on);
 	const summary = t.summary(rows.length, live.length);
+	// Exact six-decimal sum; never round an inventory quantity through Number.
+	const parsedStock = live.map(({ stock }) =>
+		parseQuantity(stock.trim() || "0"),
+	);
+	const total = parsedStock.every((q) => q !== undefined)
+		? parsedStock.reduce((sum, q) => {
+				const [whole, decimal = ""] = (q ?? "0").split(".");
+				return sum + BigInt(whole) * 1000000n + BigInt(decimal.padEnd(6, "0"));
+			}, 0n)
+		: undefined;
 	const byValues = new Map(rows.map((row) => [row.values.join("\n"), row]));
 	const cell = (...parts: string[]) => byValues.get(parts.join("\n"));
 	const still = locked || !!fixed;
@@ -300,6 +316,13 @@ export function ProductVariants({
 						)}
 					</div>
 
+					{!still && stock && (
+						<p className="m-0 type-small text-muted">
+							{russian
+								? "После записи остатков на склад свойства и варианты с остатком нельзя удалить."
+								: "Qoldiq omborga yozilgach, xususiyatlar va qoldiqli variantlarni olib tashlab bo‘lmaydi."}
+						</p>
+					)}
 					{rows.length > 0 && (
 						<div className="grid min-w-0 gap-2">
 							<h3 className={subheading}>{t.onSale}</h3>
@@ -351,6 +374,20 @@ export function ProductVariants({
 								</span>
 							)}
 							{warehouse}
+							{stock && total !== undefined && (
+								<output
+									className="type-small font-semibold text-ink"
+									aria-live="polite"
+								>
+									{russian
+										? "Всего начальный остаток: "
+										: "Jami boshlang‘ich qoldiq: "}
+									{formatQuantity(
+										`${total / 1000000n}.${(total % 1000000n).toString().padStart(6, "0")}`,
+									)}{" "}
+									{unit}
+								</output>
+							)}
 							<div
 								aria-hidden="true"
 								className={cn(

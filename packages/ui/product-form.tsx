@@ -448,8 +448,13 @@ function check(
 	if (values.variants.on) {
 		const { attributes } = values.variants;
 		const used = usedAttributes(attributes);
-		if (!used.length && attributes.length)
-			errors[`values:${attributes[0].key}`] = t.needValue;
+		for (const attribute of attributes) {
+			if (!attribute.values.some((value) => value.trim()))
+				errors[`values:${attribute.key}`] = attribute.name.trim()
+					? attribute.name.trim() + ": " + t.needValue
+					: t.needValue;
+		}
+		if (!attributes.length) errors.variants = t.needVariant;
 		const attributeNames = new Set<string>();
 		for (const { key, name } of used) {
 			if (!name.trim()) errors[`attribute:${key}`] = t.required;

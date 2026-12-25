@@ -675,3 +675,62 @@ test("a made-to-order first product has no initial stock field", async ({
 	expect(s.products).toHaveLength(1);
 	expect(s.receipts.size).toBe(0);
 });
+
+for (const width of [360, 1440]) {
+	test(`opening variants visible add, exact stock and shared price ${width}`, async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width, height: 850 });
+		const s = draft("product", {
+			answers: {
+				industry: "clothing",
+				preparation: "ready",
+				purchase: "self",
+				variants: true,
+			},
+		});
+		await serve(page, s);
+		await page.goto(origin);
+		await nameOf(page).fill("Paxta ko‘ylak");
+		await categoryOf(page).selectOption("cat-1");
+		await page.getByLabel("Umumiy narx").fill("85000");
+		await button(page, "Rang: qiymat qo‘shish").click();
+		await page
+			.getByRole("textbox", { name: "Rang: qiymat qo‘shish" })
+			.fill("Oq,Qora");
+		await button(page, "Rang: qiymat qo‘shish: Qiymat").click();
+		await button(page, "E’lon qilish").click();
+		await expect(
+			page.getByText("O‘lcham: Kamida bitta qiymat qo‘shing"),
+		).toBeVisible();
+		expect(s.products).toHaveLength(0);
+		await button(page, "O‘lcham: qiymat qo‘shish").click();
+		await page
+			.getByRole("textbox", { name: "O‘lcham: qiymat qo‘shish" })
+			.fill("M,L");
+		await button(page, "O‘lcham: qiymat qo‘shish: Qiymat").click();
+		for (const [index, row] of ["Oq M", "Oq L", "Qora M", "Qora L"].entries()) {
+			await expect(page.getByRole("switch", { name: row })).toBeChecked();
+			const stock = page.getByLabel(row + " Qoldiq, dona");
+			if (!(await stock.isVisible()))
+				await page.getByRole("button", { name: new RegExp("^" + row) }).click();
+			await stock.fill(String(index + 1));
+			if (index === 3) await page.getByLabel(row + " Narx, so‘m").fill("90000");
+		}
+		await expect(
+			page.getByText("Jami boshlang‘ich qoldiq: 10 dona"),
+		).toBeVisible();
+		await button(page, "E’lon qilish").click();
+		await expect(heading(page)).toHaveText("Olish va to‘lov");
+		expect(s.products).toHaveLength(1);
+		expect(s.products[0].variants.map((v) => v.price_minor)).toEqual([
+			"8500000",
+			"8500000",
+			"8500000",
+			"9000000",
+		]);
+		expect(new Set(s.products[0].variants.map((v) => v.sku)).size).toBe(4);
+		expect(s.receipts.size).toBe(4);
+		expect(await overflow(page)).toBe(0);
+	});
+}

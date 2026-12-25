@@ -617,6 +617,7 @@ export function VariantBuilder({
 }) {
 	const [text, setText] = useState<string>();
 	const opener = useRef<HTMLButtonElement>(null);
+	const apply = useRef<HTMLButtonElement>(null);
 	const errorId = useId();
 	const fixed = (value: string) =>
 		typeof locked === "function" ? locked(value) : !!locked;
@@ -673,40 +674,63 @@ export function VariantBuilder({
 					{add}
 				</button>
 			) : (
-				<input
-					// The seller just opened this input.
-					ref={(node) => {
-						if (node && !node.dataset.ready) {
-							node.dataset.ready = "true";
-							node.focus();
-						}
-					}}
-					aria-label={addLabel}
-					autoComplete="off"
-					className={cn(
-						controlClass,
-						"mt-0 min-h-(--size-tap) w-36 rounded-full",
-					)}
-					value={text}
-					onChange={(e) => {
-						const typed = e.target.value;
-						if (!typed.includes(",")) return setText(typed);
-						const end = typed.lastIndexOf(",");
-						commit(typed.slice(0, end));
-						setText(typed.slice(end + 1).trimStart());
-					}}
-					onKeyDown={(e) => {
-						if (e.key === "Enter") {
-							e.preventDefault();
+				<div className="flex min-w-0 flex-wrap items-center gap-2">
+					<input
+						// The seller just opened this input.
+						ref={(node) => {
+							if (node && !node.dataset.ready) {
+								node.dataset.ready = "true";
+								node.focus();
+							}
+						}}
+						aria-label={addLabel}
+						autoComplete="off"
+						className={cn(
+							controlClass,
+							"mt-0 min-h-(--size-tap) w-36 rounded-full",
+						)}
+						value={text}
+						onChange={(e) => {
+							const typed = e.target.value;
+							if (!typed.includes(",")) return setText(typed);
+							const end = typed.lastIndexOf(",");
+							commit(typed.slice(0, end));
+							setText(typed.slice(end + 1).trimStart());
+						}}
+						onKeyDown={(e) => {
+							if (e.key === "Enter") {
+								e.preventDefault();
+								commit(text);
+								setText("");
+							} else if (e.key === "Escape") {
+								setText(undefined);
+								requestAnimationFrame(() => opener.current?.focus());
+							}
+						}}
+						onBlur={(e) => {
+							if (e.relatedTarget === apply.current) return;
 							commit(text);
-							setText("");
-						} else if (e.key === "Escape") setText(undefined);
-					}}
-					onBlur={() => {
-						commit(text);
-						setText(undefined);
-					}}
-				/>
+							setText(undefined);
+						}}
+					/>
+					<Button
+						ref={apply}
+						type="button"
+						variant="secondary"
+						aria-label={addLabel + ": " + add}
+						disabled={!text.trim()}
+						className="min-h-(--size-tap)"
+						onMouseDown={(e) => e.preventDefault()}
+						onClick={() => {
+							commit(text);
+							setText(undefined);
+							requestAnimationFrame(() => opener.current?.focus());
+						}}
+					>
+						<Plus aria-hidden="true" size={16} />
+						{add}
+					</Button>
+				</div>
 			)}
 			{error && (
 				<span id={errorId} className="w-full type-small text-danger">
