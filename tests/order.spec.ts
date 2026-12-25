@@ -87,6 +87,8 @@ async function shop(
 		comment: false,
 		consultation: false,
 		salesPath: "direct",
+		industry: undefined as string | undefined,
+		askDate: undefined as boolean | undefined,
 		inquiries: [] as { key: string; body: Record<string, unknown> }[],
 		inquiryLost: false,
 		/** The store takes no question, whatever its terms say. */
@@ -175,6 +177,8 @@ async function shop(
 					...sells(...(ways ?? (delivery ? [pickup, zoned] : [pickup]))),
 					consultation: state.consultation,
 					sales_path: state.salesPath,
+					industry: state.industry,
+					ask_date: state.askDate,
 					inquiries:
 						!state.silent &&
 						(state.consultation ||
@@ -1584,6 +1588,32 @@ test("buyer request dates are wishes and survive lost-response retries on mobile
 	);
 });
 
+for (const [industry, label, askDate] of [
+	["confectionery", "Tort qaysi kunga kerak?", true],
+	["flowers", "Gullar qaysi kunga kerak?", true],
+	["furniture", "Mebelni qaysi kunga yetkazish kerak?", true],
+	["clothing", "Buyurtma qaysi kunga kerak?", false],
+] as const) {
+	test("buyer contextual date question: " + industry, async ({ page }) => {
+		await page.setViewportSize({ width: 360, height: 800 });
+		const state = await shop(page, { delivery: false });
+		state.salesPath = "quote";
+		state.consultation = true;
+		state.industry = industry;
+		state.askDate = askDate;
+		await page.goto(`${origin}/?tgWebAppStartParam=atlas_${id}`);
+		await page.getByText("XL").click();
+		await page.getByText("Savatchaga qo‘shish").click();
+		await page.getByText("Savatchani ochish").click();
+		await expect(page.getByLabel(label + " (ixtiyoriy)")).toHaveCount(
+			askDate ? 1 : 0,
+		);
+		await page.getByLabel("Savolingiz").fill("Savolim bor");
+		await page.getByRole("button", { name: "Savolni yuborish" }).click();
+		await expect(page.getByRole("status")).toContainText("Savol yuborildi");
+		expect(state.inquiries[0].body.requested_date).toBeUndefined();
+	});
+}
 for (const width of [390, 1440])
 	test(
 		"seller production review and rework are explicit " + width,

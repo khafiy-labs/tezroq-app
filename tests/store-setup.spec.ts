@@ -83,7 +83,9 @@ test("a computer continues the draft of the phone", async ({ browser }) => {
 	await expect(page).toHaveURL(`${origin}/open/product`);
 	await page.getByRole("link", { name: "Orqaga" }).click();
 	await expect(page).toHaveURL(`${origin}/open/store`);
-	await expect(page.getByRole("radio", { name: /Tayyor mahsulot sotaman/ })).toBeChecked();
+	await expect(
+		page.getByRole("radio", { name: /Tayyor mahsulot sotaman/ }),
+	).toBeChecked();
 	await expect(
 		page.getByRole("radio", { name: "Ha, rang va o‘lcham bo‘yicha" }),
 	).toBeChecked();
@@ -228,7 +230,9 @@ test("answers of another device are shown before a new try", async ({
 	await expect(
 		page.getByRole("radio", { name: "Hozircha kerak emas" }).first(),
 	).toBeChecked();
-	await expect(page.getByRole("radio", { name: /Tayyor mahsulot sotaman/ })).toBeChecked();
+	await expect(
+		page.getByRole("radio", { name: /Tayyor mahsulot sotaman/ }),
+	).toBeChecked();
 	await page.getByRole("button", { name: "Qayta urinish" }).click();
 	await expect(heading(page)).toHaveText("Birinchi mahsulot");
 	expect(state.answers).toEqual({

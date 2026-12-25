@@ -92,7 +92,9 @@ test("the answers and the address of step 1 come back", async ({ page }) => {
 		.fill("atlas-market-2");
 	// The page saves at once when it closes.
 	await page.reload();
-	await expect(page.getByRole("radio", { name: /Tayyor mahsulot sotaman/ })).toBeChecked();
+	await expect(
+		page.getByRole("radio", { name: /Tayyor mahsulot sotaman/ }),
+	).toBeChecked();
 	await expect(
 		page.getByRole("textbox", { name: "Do‘kon manzili" }),
 	).toHaveValue("atlas-market-2");
@@ -248,7 +250,20 @@ test("a failed save has a retry, and a lost one is not a conflict", async ({
 	await page.getByLabel("Ish vaqti").focus();
 	await state(page, "saved");
 	await page.getByLabel("Naqd pul").first().selectOption("receipt");
-	await expect.poll(() => s.typed.sales.values.payments).toHaveLength(1);
+	await expect
+		.poll(() => s.typed.sales.values.payments)
+		.toEqual([
+			expect.objectContaining({
+				fulfillment: "pickup",
+				method: "cash",
+				timing: "receipt",
+			}),
+			expect.objectContaining({
+				fulfillment: "delivery",
+				method: "cash",
+				timing: "receipt",
+			}),
+		]);
 	await page.reload();
 	await expect(page.getByLabel("Manzil")).toHaveValue("Chilonzor 9");
 	await expect(page.getByLabel("Ish vaqti")).toHaveValue("9:00");
