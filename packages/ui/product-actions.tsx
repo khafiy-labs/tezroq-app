@@ -84,6 +84,7 @@ export function ProductActions({
 	unsaved,
 	explain,
 	onConflict,
+	onOpeningRemove,
 }: {
 	store: Store;
 	/** The product that the employee saw, with its version. */
@@ -95,6 +96,8 @@ export function ProductActions({
 	explain: (error: unknown) => string;
 	/** Another employee changed the product. Without it the product loads again. */
 	onConflict?: () => void;
+	/** Return to a new first-product form after removing it from sale. */
+	onOpeningRemove?: () => Promise<void>;
 }) {
 	const t = russian ? ru : uz;
 	const client = useQueryClient();
@@ -111,11 +114,21 @@ export function ProductActions({
 
 	const { id, name, status } = product;
 	const actions = [
-		...(product.variants?.length
+		...(!onOpeningRemove && product.variants?.length
 			? [{ key: "copy", label: t.copy, icon: Copy }]
 			: []),
-		...(status !== "archived"
-			? [{ key: "archive", label: t.archive, icon: Archive }]
+		...(status !== "archived" && (!onOpeningRemove || status === "published")
+			? [
+					{
+						key: "archive",
+						label: onOpeningRemove
+							? russian
+								? "Снять с продажи"
+								: "Sotuvdan olish"
+							: t.archive,
+						icon: Archive,
+					},
+				]
 			: []),
 		...(status === "draft"
 			? [{ key: "remove", label: t.remove, icon: Trash2 }]
@@ -146,9 +159,10 @@ export function ProductActions({
 		}
 		if (action === "archive") {
 			await archiveProduct(store.store_id, product);
-			return reopen(id);
+			return onOpeningRemove ? onOpeningRemove() : reopen(id);
 		}
 		await deleteProduct(store.store_id, product);
+		if (onOpeningRemove) return onOpeningRemove();
 		return navigate({ to: "/products", ignoreBlocker: true });
 	}
 	async function confirm() {
@@ -189,7 +203,7 @@ export function ProductActions({
 	};
 	return (
 		<>
-			<div className="flex gap-2 max-md:hidden">
+			<div className="flex flex-wrap gap-2 max-md:hidden">
 				{actions.map(({ key, label }) => (
 					<Button
 						key={key}
@@ -262,7 +276,15 @@ export function ProductActions({
 						.join(" ")}
 					error={error}
 					cancel={t.back}
-					confirm={busy ? t.working : t.archive}
+					confirm={
+						busy
+							? t.working
+							: onOpeningRemove
+								? russian
+									? "Снять с продажи"
+									: "Sotuvdan olish"
+								: t.archive
+					}
 				/>
 			)}
 			{open === "remove" && (

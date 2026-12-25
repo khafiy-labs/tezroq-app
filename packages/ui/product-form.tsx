@@ -994,7 +994,8 @@ export function ProductForm({
 		try {
 			const product = await save.refresh();
 			// The page of an archived product has no form.
-			if (product.status === "archived") return await reopen(product.id);
+			if (product.status === "archived")
+				return flow ? await flow.remove() : await reopen(product.id);
 			const fresh = toValues(product);
 			if (!fresh) return setProblem(new ApiError(422, "UNUSUAL_VARIANTS"));
 			const before = saved ?? blank;
@@ -1024,7 +1025,7 @@ export function ProductForm({
 				{shopLink && (
 					<ProductShare href={shopLink} ru={russian} name={saved?.name ?? ""} />
 				)}
-				{canWrite && save.base && !stepSaved && (
+				{canWrite && save.base && (
 					<ProductActions
 						store={store}
 						product={save.base}
@@ -1033,6 +1034,7 @@ export function ProductForm({
 						unsaved={unsaved}
 						explain={(error) => failure(error, t)}
 						onConflict={() => setConflict("open")}
+						onOpeningRemove={flow?.remove}
 					/>
 				)}
 			</ProductHeading>
@@ -1206,9 +1208,6 @@ export function ProductForm({
 		);
 	}
 	const paths = categoryPaths(categories.data ?? []);
-	const suggested = (categories.data ?? [])
-		.filter((item) => item.display_name !== undefined)
-		.slice(0, 8);
 	const plain = onSale({});
 	const hasTable = !!product && savedKeys.size > 0 && !plain;
 	const removed = product
@@ -1341,33 +1340,6 @@ export function ProductForm({
 							</FormField>
 							<div className="grid items-start gap-4 md:grid-cols-2">
 								<div className="grid gap-2">
-									{flow && suggested.length > 0 && (
-										<fieldset
-											aria-label={
-												russian
-													? "Рекомендуемые категории"
-													: "Tavsiya kategoriyalari"
-											}
-											className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0"
-										>
-											{suggested.map((item) => (
-												<Button
-													key={item.id}
-													variant="secondary"
-													aria-pressed={typed.category === item.id}
-													className={cn(
-														tap,
-														"type-small shadow-none",
-														typed.category === item.id &&
-															"border-accent bg-accent-soft text-link",
-													)}
-													onClick={() => set({ category: item.id })}
-												>
-													{item.display_name ?? item.name}
-												</Button>
-											))}
-										</fieldset>
-									)}
 									<FormField
 										label={t.category}
 										required
@@ -1568,12 +1540,14 @@ export function ProductForm({
 							<StockCard
 								stock={onHand}
 								name={product.name}
+								opening={!!flow}
 								unit={unitShort}
 								ru={russian}
 							/>
 						)}
 
 						<ProductVariants
+							compact={!!flow}
 							ru={russian}
 							values={typed.variants}
 							rows={rows}
@@ -1971,7 +1945,8 @@ export function ProductForm({
 
 				<div
 					className={cn(
-						"sticky bottom-0 z-10 -mx-4 mt-4 -mb-4",
+						"-mx-4 mt-4 -mb-4",
+						!flow && "sticky bottom-0 z-10",
 						flow ? "md:-mx-5 md:-mb-5" : "md:-mx-6 md:-mb-6 xl:-mx-8 xl:-mb-8",
 					)}
 				>

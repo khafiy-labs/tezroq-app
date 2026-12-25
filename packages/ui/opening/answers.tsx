@@ -119,8 +119,8 @@ export const purchases: Choice<Purchase>[] = [
 		value: "quote",
 		label: ["Avval kelishish", "Сначала договориться"],
 		hint: [
-			"Narx, muddat yoki mavjudlikni aniqlayman",
-			"Уточняю цену, срок или наличие",
+			"Avval narx va muddatni kelishasiz, mavjudlikni aniqlaysiz",
+			"Согласуйте цену и срок, уточните наличие",
 		],
 	},
 	{
@@ -130,8 +130,8 @@ export const purchases: Choice<Purchase>[] = [
 			"Заказывает сам или сначала задаёт вопрос",
 		],
 		hint: [
-			"Mijoz o‘zi buyurtma beradi yoki savol yozadi",
-			"Клиент заказывает сам или задаёт вопрос",
+			"Buyurtma ham, savol-javob ham ochiq",
+			"Доступны заказы и переписка",
 		],
 	},
 ];

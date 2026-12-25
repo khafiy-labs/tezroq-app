@@ -235,10 +235,11 @@ test("a failed save has a retry, and a lost one is not a conflict", async ({
 	const s = draft("sales");
 	await serve(page, s);
 	await page.goto(origin);
-	s.draftReplies = [503];
+	s.draftReplies = [503, 503];
 	await page.getByRole("switch", { name: "Olib ketish" }).check();
 	await state(page, "failed");
 	await expect(page.getByRole("switch", { name: "Olib ketish" })).toBeChecked();
+	s.draftReplies = [];
 	await button(page, "Qayta urinish").click();
 	await state(page, "saved");
 	expect(s.typed.sales.values).toEqual({ pickup: true });
@@ -623,7 +624,7 @@ test("manual Telegram creation and fresh bot consent are safe in opening", async
 	expect(JSON.stringify(s.drafts)).not.toContain(token);
 });
 
-test("opening shows a short first product form and one-tap category, not advanced codes", async ({
+test("opening shows a short first product form and single category selector, not advanced codes", async ({
 	page,
 }) => {
 	const s = draft("product");
@@ -645,7 +646,10 @@ test("opening shows a short first product form and one-tap category, not advance
 	await page.setViewportSize({ width: 360, height: 800 });
 	await page.goto(origin);
 	await nameOf(page).fill("Paxta ko‘ylak");
-	await button(page, "Ko‘ylaklar").click();
+	await categoryOf(page).selectOption("cat-1");
+	await expect(
+		page.getByRole("group", { name: "Tavsiya kategoriyalari" }),
+	).toHaveCount(0);
 	await expect(categoryOf(page)).toHaveValue("cat-1");
 	await expect(page.getByText("Qo‘shimcha sozlamalar")).toHaveCount(0);
 	await expect(
@@ -717,6 +721,8 @@ for (const width of [360, 1440]) {
 			page.getByText("O‘lcham: Kamida bitta variant kiriting"),
 		).toBeVisible();
 		expect(s.products).toHaveLength(0);
+		// The invalid collapsed attribute opens automatically.
+		await expect(button(page, "O‘lcham qo‘shish")).toBeVisible();
 		await button(page, "O‘lcham qo‘shish").click();
 		await page.getByRole("textbox", { name: "O‘lcham qo‘shish" }).fill("M,L");
 		await button(page, "O‘lcham qo‘shish: Qo‘shish").click();
@@ -758,4 +764,67 @@ test("a published opening product can receive its first stock on return", async 
 	await expect(heading(page)).toHaveText("Olish va to‘lov");
 	expect(s.products).toHaveLength(1);
 	expect(s.receipts.size).toBe(1);
+});
+
+test("1024x640 draft store can archive its first published product and create a replacement", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1024, height: 640 });
+	const s = draft("sales", {
+		products: [shirt({ name: "TEST — atirgul guldastasi" })],
+	});
+	await serve(page, s);
+	await page.goto(origin + "/open/product");
+	await expect(nameOf(page)).toHaveValue("TEST — atirgul guldastasi");
+	await expect(
+		page.getByText("Do‘kon ishga tushmaguncha mijozlar uni ko‘rmaydi", {
+			exact: false,
+		}),
+	).toBeVisible();
+	await expect(page.getByRole("link", { name: "Omborda ochish" })).toHaveCount(
+		0,
+	);
+	await expect(
+		page.getByText("Ombor boshqaruvi do‘kon ishga tushgach ochiladi", {
+			exact: false,
+		}),
+	).toBeVisible();
+	await button(page, "Sotuvdan olish").click();
+	await expect(page.getByRole("alertdialog")).toBeVisible();
+	await page
+		.getByRole("alertdialog")
+		.getByRole("button", { name: "Sotuvdan olish" })
+		.click();
+	await expect.poll(() => s.products[0].status).toBe("archived");
+	await expect(nameOf(page)).toHaveValue("");
+	await expect(page).toHaveURL(origin + "/open/product");
+	await expect(page.getByRole("link", { name: "Buyurtmalar" })).toHaveCount(0);
+	await page.reload();
+	await expect(nameOf(page)).toHaveValue("");
+	await fillProduct(page);
+	await button(page, "Sotuvga chiqarish").click();
+	await expect(heading(page)).toHaveText("Olish va to‘lov");
+	expect(s.products.filter((p) => p.status === "published")).toHaveLength(1);
+	expect(s.launched).toBe(false);
+	expect(await overflow(page)).toBe(0);
+});
+
+test("a saved draft product can be deleted without opening the store", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1024, height: 640 });
+	const s = draft("product", { products: [shirt({ status: "draft" })] });
+	await serve(page, s);
+	await page.goto(origin + "/open/product");
+	await expect(nameOf(page)).toHaveValue("Paxta ko‘ylak");
+	await button(page, "O‘chirish").click();
+	await page
+		.getByRole("alertdialog")
+		.getByRole("button", { name: "O‘chirish" })
+		.click();
+	await expect.poll(() => s.products.length).toBe(0);
+	await expect(nameOf(page)).toHaveValue("");
+	await page.reload();
+	await expect(nameOf(page)).toHaveValue("");
+	expect(s.launched).toBe(false);
 });

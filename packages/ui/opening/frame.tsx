@@ -31,7 +31,7 @@ export function OpeningFrame({
 				data-opening-window
 				className="min-w-0 md:flex md:h-[min(90dvh,56rem)] md:w-full md:max-w-[960px] md:flex-col md:overflow-hidden md:rounded-lg md:border md:border-divider md:bg-panel md:shadow-pop"
 			>
-				<header className="sticky top-0 z-30 flex h-(--bar) items-center gap-2 border-b border-divider bg-panel px-4 pt-(--tg-safe-top) md:shrink-0 md:px-6">
+				<header className="md:relative sticky top-0 z-30 flex h-(--bar) items-center gap-2 border-b border-divider bg-panel px-4 pt-(--tg-safe-top) md:shrink-0 md:px-6">
 					<img
 						src={logo}
 						alt="Selgo"
@@ -166,7 +166,7 @@ export function StepBody({
 			</div>
 			<div className="grid min-w-0 gap-4">{children}</div>
 			{action && (
-				<div className="sticky bottom-0 z-10 -mx-4 -mb-4 grid gap-3 border-t border-divider bg-panel px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] md:-mx-5 md:-mb-5 md:p-4">
+				<div className="-mx-4 -mb-4 grid gap-3 border-t border-divider bg-panel px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] md:-mx-5 md:-mb-5 md:p-4">
 					{action}
 				</div>
 			)}

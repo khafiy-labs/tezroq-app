@@ -3,11 +3,13 @@ import { Link } from "@tanstack/react-router";
 import { Lock, SearchX } from "lucide-react";
 import {
 	type ReactNode,
+	useContext,
 	useEffect,
 	useState,
 	useSyncExternalStore,
 } from "react";
-import { buttonVariants } from "./button";
+import { Button, buttonVariants } from "./button";
+import { StepProduct } from "./opening/state";
 import { categoryPaths, useCategories } from "./categories";
 import { formatMoney, type Money } from "./format";
 import { ImageQueue } from "./image-queue";
@@ -152,6 +154,7 @@ function ProductView({
 }) {
 	const t = russian ? ru : uz;
 	const own = texts[russian ? "ru" : "uz"];
+	const flow = useContext(StepProduct);
 	const categories = useCategories(store, true, russian ? "ru" : "uz-Latn");
 	const stock = useStock(store, product.id);
 	const canSeeImages = !!store.permissions?.includes("media.write");
@@ -226,6 +229,7 @@ function ProductView({
 						product={product}
 						ru={russian}
 						explain={(error) => failure(error, t)}
+						onOpeningRemove={flow?.remove}
 					/>
 				)}
 			</ProductHeading>
@@ -339,6 +343,7 @@ export function ProductPage({
 	const t = russian ? ru : uz;
 	const own = texts[russian ? "ru" : "uz"];
 	const can = (permission: string) => !!store.permissions?.includes(permission);
+	const flow = useContext(StepProduct);
 	const canRead = can("catalog.read") || can("catalog.write");
 	const query = useQuery({
 		queryKey: ["product", store.store_id, id],
@@ -385,9 +390,15 @@ export function ProductPage({
 				title={own.missing}
 				text={own.missingText}
 				action={
-					<Link to="/products" className={action}>
-						{own.openList}
-					</Link>
+					flow ? (
+						<Button onClick={() => void flow.remove()}>
+							{russian ? "Добавить другой товар" : "Boshqa mahsulot qo‘shish"}
+						</Button>
+					) : (
+						<Link to="/products" className={action}>
+							{own.openList}
+						</Link>
+					)
 				}
 			/>,
 		);
@@ -411,6 +422,17 @@ export function ProductPage({
 	const product: Detail = can("product.cost_read") ? query.data : rest;
 	const values = toValues(product);
 	const archived = product.status === "archived";
+	if (archived && flow)
+		return state(
+			<EmptyState
+				title={own.archived}
+				action={
+					<Button onClick={() => void flow.remove()}>
+						{russian ? "Добавить другой товар" : "Boshqa mahsulot qo‘shish"}
+					</Button>
+				}
+			/>,
+		);
 	if (!can("catalog.write") || !values || archived)
 		return (
 			<ProductView

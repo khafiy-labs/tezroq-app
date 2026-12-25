@@ -140,6 +140,7 @@ export const StepProduct = createContext<
 			/** Adds the key or the ID of the product to the typed values. */
 			keep: (typed: DraftOf<"product">["value"]) => void;
 			request: KeptRequest;
+			remove: () => Promise<void>;
 	  })
 	| undefined
 >(undefined);

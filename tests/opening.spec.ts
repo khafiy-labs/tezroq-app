@@ -367,7 +367,7 @@ test("desktop setup has a centered modal with separate scrollable content", asyn
 	await page.getByLabel("Do‘kon nomi").focus();
 	await expect(page.getByLabel("Do‘kon nomi")).toBeFocused();
 	await page.keyboard.type("Saqlangan do‘kon");
-	await expect(button(page, "Keyinroq")).toBeVisible();
+	await expect(button(page, "Saqlab chiqish")).toBeVisible();
 	expect(await overflow(page)).toBe(0);
 });
 
@@ -383,7 +383,14 @@ test("desktop Later flushes the draft and leaves without opening the panel", asy
 	await page.goto(origin);
 	await page.getByLabel("Do‘kon nomi").fill("Saqlangan do‘kon");
 	await pick(page, "Kiyim");
-	await button(page, "Keyinroq").click();
+	await button(page, "Saqlab chiqish").click();
+	await expect(page.getByRole("alertdialog")).toContainText(
+		"Qayta kirganda sozlashni davom ettirasiz",
+	);
+	await page
+		.getByRole("alertdialog")
+		.getByRole("button", { name: "Saqlab chiqish" })
+		.click();
 	await expect(page).toHaveURL(`${origin}/sign-in`);
 	expect(state.typed.store.values).toMatchObject({
 		name: "Saqlangan do‘kon",
@@ -441,7 +448,7 @@ for (const width of [320, 360, 390, 430]) {
 		await at(page, "store");
 		await expect(page.locator("[data-opening-progress]")).toHaveText("1/4");
 		expect(await overflow(page)).toBe(0);
-		await expect(button(page, "Keyinroq")).toBeVisible();
+		await expect(button(page, "Saqlab chiqish")).toBeVisible();
 	});
 }
 
@@ -567,6 +574,11 @@ for (const [industry, uz, ru] of [
 			const fields = page.getByRole("textbox", {
 				name: language === "uz" ? "Xususiyat nomi" : "Название свойства",
 			});
+			await expect(fields).toHaveCount(1);
+			await page
+				.locator("details summary")
+				.filter({ hasText: (language === "uz" ? uz : ru)[1] })
+				.click();
 			await expect(fields).toHaveCount(2);
 			await expect(fields.nth(0)).toHaveValue((language === "uz" ? uz : ru)[0]);
 			await expect(fields.nth(1)).toHaveValue((language === "uz" ? uz : ru)[1]);
@@ -719,3 +731,60 @@ test("success omits any link if the authorized link is no longer available", asy
 		page.getByRole("link", { name: "Telegramda ulashish" }),
 	).toHaveCount(0);
 });
+
+test("short desktop opening keeps the draft status and footer in scroll flow", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1024, height: 640 });
+	await serve(page, draft("product"));
+	await page.goto(origin);
+	await at(page, "product");
+	const content = page.locator("[data-opening-content]");
+	const exit = button(page, "Saqlab chiqish");
+	await expect(exit).toBeVisible();
+	await expect(exit.locator("..")).not.toHaveCSS("position", "sticky");
+	await content.evaluate((el) => {
+		el.scrollTop = el.scrollHeight;
+	});
+	await expect(button(page, "Sotuvga chiqarish")).toBeInViewport();
+	await expect(
+		button(page, "Sotuvga chiqarish").locator("../.."),
+	).not.toHaveCSS("position", "sticky");
+	await expect(await overflow(page)).toBe(0);
+});
+
+for (const step of ["product", "telegram"] as const)
+	test(`save and exit explains logout and resumes ${step} after sign-in`, async ({
+		page,
+		browser,
+	}) => {
+		const s = draft(step);
+		await page.setViewportSize({ width: 1024, height: 640 });
+		await serve(page, s);
+		await page.route("**/api/v1/auth/logout", (route) =>
+			route.fulfill({ status: 204 }),
+		);
+		await page.goto(origin);
+		await at(page, step);
+		await button(page, "Saqlab chiqish").click();
+		await page
+			.getByRole("alertdialog")
+			.getByRole("button", { name: "Qolish" })
+			.click();
+		await at(page, step);
+		await button(page, "Saqlab chiqish").click();
+		await page
+			.getByRole("alertdialog")
+			.getByRole("button", { name: "Saqlab chiqish" })
+			.click();
+		await expect(page).toHaveURL(origin + "/sign-in");
+		expect(s.launched).toBe(false);
+		const another = await browser.newPage();
+		try {
+			await serve(another, s);
+			await another.goto(origin);
+			await at(another, step);
+		} finally {
+			await another.close();
+		}
+	});

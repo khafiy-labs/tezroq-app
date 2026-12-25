@@ -38,7 +38,7 @@ is `telegram`, because that step has the launch. After the launch `step` is null
 | Step | Page | Ready when | Codes in `issues` |
 |---|---|---|---|
 | `store` | `/open/store` | The answers are complete and finished. If the deployment has a base domain, the store has an address | `INDUSTRY_REQUIRED`, `PREPARATION_REQUIRED`, `PURCHASE_REQUIRED`, `FINISH_REQUIRED`, `ADDRESS_REQUIRED` |
-| `product` | `/open/product` | A buyer can see one product. `product_id` is the product that the step continues with | `PRODUCT_REQUIRED`, `PRODUCT_NOT_ON_SALE` |
+| `product` | `/open/product` | At least one product is published; a draft store is still invisible to buyers until launch. `product_id` is the product that the step continues with | `PRODUCT_REQUIRED`, `PRODUCT_NOT_ON_SALE` |
 | `sales` | `/open/sales` | The latest sales terms are active, with one way to receive an order and one payment method that works for it | `TERMS_REQUIRED`, `TERMS_NOT_ACTIVE`, `FULFILLMENT_REQUIRED`, `PAYMENT_REQUIRED`, and the codes of the sales policy |
 | `telegram` | `/open/telegram` | The store has its own bot, and Telegram accepted its webhook | `BOT_REQUIRED`, `BOT_NOT_CONNECTED`, and the error codes of the bot |
 
@@ -68,6 +68,8 @@ Each piece of information has one place in the flow.
 | Home checklist, bot | The connection of the bot | 4 |
 | Home checklist, tests | The test question and the test order | 4 |
 | **Savdo holati** | The first opening | 4 |
+
+KHA-216: "Save and exit" explicitly describes the logout and resume behavior and requires confirmation. If the latest draft has not saved, the owner receives the existing unsaved-change warning. The product step offers the normal catalog archive action for a published product and delete for a saved draft. These preserve the server version checks and do not open the shop; on success the flow forgets the removed product and reads readiness again. An archived product remains in history. Warehouse management stays behind the launch gate; the first product form explains this rather than linking back into onboarding. The step requires publication before continuing, not public visibility before launch. The setup uses one category selector and keeps secondary variant attribute editors folded by default.
 
 The server creates the starter categories together with the business type. See
 [starter categories](#starter-categories). Step 1 does not show them yet. The owner

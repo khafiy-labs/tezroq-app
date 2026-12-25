@@ -1,5 +1,5 @@
 import { ChevronDown, Plus, Trash2 } from "lucide-react";
-import { useRef, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
 import {
@@ -123,6 +123,7 @@ export function rowErrors(key: string) {
 /** Attributes, the switch of each combination, and the price and stock of each variant. */
 export function ProductVariants({
 	ru: russian,
+	compact = false,
 	values,
 	rows,
 	error,
@@ -140,6 +141,7 @@ export function ProductVariants({
 	onChange,
 }: {
 	ru: boolean;
+	compact?: boolean;
 	values: VariantValues;
 	rows: VariantRow[];
 	error: (key: string) => string | undefined;
@@ -171,6 +173,7 @@ export function ProductVariants({
 }) {
 	const t = russian ? ru : uz;
 	const addButton = useRef<HTMLButtonElement>(null);
+	const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 	const { attributes } = values;
 	const used = usedAttributes(attributes);
 	const live = rows.filter(({ on }) => on);
@@ -242,9 +245,9 @@ export function ProductVariants({
 			{values.on && (
 				<>
 					<div className="grid min-w-0 gap-4 border-t border-divider pt-4">
-						{attributes.map((item) => {
+						{attributes.map((item, index) => {
 							const name = item.name.trim() || t.attribute;
-							return (
+							const content = (
 								<div key={item.key} className="grid min-w-0 gap-2">
 									<div className="flex items-start gap-2">
 										<div className="max-w-72 min-w-0 flex-1">
@@ -307,6 +310,39 @@ export function ProductVariants({
 										}
 									/>
 								</div>
+							);
+							const invalid = !!(
+								error(`attribute:${item.key}`) || error(`values:${item.key}`)
+							);
+							return compact ? (
+								<details
+									key={item.key}
+									open={invalid || (expanded[item.key] ?? index === 0)}
+									onToggle={(event) => {
+										const open = event.currentTarget.open;
+										setExpanded((now) =>
+											now[item.key] === open
+												? now
+												: { ...now, [item.key]: open },
+										);
+									}}
+									className="group min-w-0 rounded-sm border border-divider p-3"
+								>
+									<summary className="flex min-h-8 cursor-pointer items-center justify-between gap-2 type-small font-semibold text-ink">
+										<span>
+											{name}
+											{item.values.length > 0 ? ` · ${item.values.length}` : ""}
+										</span>
+										<ChevronDown
+											aria-hidden="true"
+											size={16}
+											className="group-open:rotate-180"
+										/>
+									</summary>
+									<div className="mt-3">{content}</div>
+								</details>
+							) : (
+								<div key={item.key}>{content}</div>
 							);
 						})}
 						{attributes.length < maxAttributes && !still && (

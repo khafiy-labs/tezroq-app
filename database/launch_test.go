@@ -184,6 +184,35 @@ func checkLaunchFlow(t *testing.T, p *pgxpool.Pool, url string, firstSale bool) 
 	at("product", "PRODUCT_REQUIRED")
 
 	category := id(call("owner", "POST", seat+"/categories", `{"name":"Futbolkalar"}`, 201), "id")
+	// KHA-216: both cleanup actions work before opening, with ordinary catalog
+	// permissions/version checks and no bypass of the readiness gate. Keep the
+	// extra fixtures in the isolated first-sale database only.
+	if firstSale {
+		temp := id(call("owner", "POST", seat+"/products", `{"category":"`+category+`","name":"TEST draft","unit":"dona","variants":[{}]}`, 201), "id")
+		path := seat + "/products/" + temp
+		if w := send("owner", "DELETE", path, "", parseVersion(t, call("owner", "GET", path, "", 200))); w.Code != 200 {
+			t.Fatalf("delete unopened product: %d %s", w.Code, w.Body)
+		}
+		at("product", "PRODUCT_REQUIRED")
+		temp = id(call("owner", "POST", seat+"/products", `{"category":"`+category+`","name":"TEST archive","unit":"dona","variants":[{}]}`, 201), "id")
+		path = seat + "/products/" + temp
+		var made struct {
+			Variants []struct {
+				ID string `json:"id"`
+			} `json:"variants"`
+		}
+		if err := json.Unmarshal([]byte(call("owner", "GET", path, "", 200)), &made); err != nil || len(made.Variants) != 1 {
+			t.Fatal("temporary product variant", err)
+		}
+		patch(seat+"/variants/"+made.Variants[0].ID, `{"price_minor":"10000000"}`)
+		patch(path, `{"status":"published"}`)
+		at("sales", "FULFILLMENT_REQUIRED")
+		patch(path, `{"status":"archived"}`)
+		if f := at("product", "PRODUCT_REQUIRED"); f.Steps[1].Product != "" {
+			t.Fatal("archived product remained in onboarding", f.Steps[1])
+		}
+		launched("owner", false)
+	}
 	product := id(call("owner", "POST", seat+"/products", `{"category":"`+category+`","name":"Oq M futbolka","unit":"dona","variants":[{"options":{"Rang":"Oq","O‘lcham":"M"}}]}`, 201), "id")
 	if f := at("product", "PRODUCT_NOT_ON_SALE"); f.Steps[1].Product != product {
 		t.Fatalf("the flow continues with product %q", f.Steps[1].Product)
