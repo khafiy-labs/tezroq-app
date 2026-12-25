@@ -645,6 +645,11 @@ func (s Service) buyerOrder(ctx context.Context, t pgx.Tx, telegram, id string) 
 	work, err := quote.TermsForOrder(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
 	return struct {
 		dbsql.GetBuyerOrderRow
+		customer.People
+		// These three fields hide the raw columns of the row.
+		Contact        *string             `json:"contact,omitempty"`
+		RecipientName  *string             `json:"recipient_name,omitempty"`
+		RecipientPhone *string             `json:"recipient_phone,omitempty"`
 		Location       any                 `json:"location"`
 		Payment        any                 `json:"payment"`
 		Pickup         *dbsql.GetPickupRow `json:"pickup"`
@@ -652,7 +657,9 @@ func (s Service) buyerOrder(ctx context.Context, t pgx.Tx, telegram, id string) 
 		DeliveryStatus string              `json:"delivery_status,omitempty"`
 		HandedOverAt   *time.Time          `json:"handed_over_at"`
 		QuickReady     bool                `json:"quick_ready"`
-	}{order, location.Show(point, order.Delivery), paid, pickup, work, deliveryStatus, state[order.OrderID].handedAt, state[order.OrderID].readyStock}, err
+	}{GetBuyerOrderRow: order, People: customer.PeopleOf(order.Contact, order.RecipientName, order.RecipientPhone),
+		Location: location.Show(point, order.Delivery), Payment: paid, Pickup: pickup, Work: work, DeliveryStatus: deliveryStatus,
+		HandedOverAt: state[order.OrderID].handedAt, QuickReady: state[order.OrderID].readyStock}, err
 }
 
 // buyerAttempt starts the payment of an own order.

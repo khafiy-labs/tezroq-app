@@ -154,6 +154,7 @@ test("dashboard separates handovers, advances and yesterday", async ({
 						Kind: "handover",
 						ID: "sale",
 						OrderID: "order-00000001",
+						OrderNumber: 1001,
 						Value: "90000000",
 						Day: 0,
 					},
@@ -161,6 +162,7 @@ test("dashboard separates handovers, advances and yesterday", async ({
 						Kind: "receipt",
 						ID: "advance",
 						OrderID: "order-00000002",
+						OrderNumber: 1002,
 						Value: "20050",
 						Day: 0,
 					},
@@ -174,9 +176,9 @@ test("dashboard separates handovers, advances and yesterday", async ({
 	await expect(sales).toContainText("900 000");
 	await expect(sales).toContainText("400 so‘m");
 	await sales.click();
-	await expect(page.locator("li")).toHaveText("Buyurtma #00000001900 000 so‘m");
+	await expect(page.locator("li")).toHaveText("Buyurtma №1001900 000 so‘m");
 	await page.getByRole("button", { name: /Tushum/ }).click();
-	await expect(page.locator("li")).toHaveText("Buyurtma #00000002200,50 so‘m");
+	await expect(page.locator("li")).toHaveText("Buyurtma №1002200,50 so‘m");
 	await expect(page.getByText(/Kam qoldiq/)).toHaveCount(0);
 });
 
@@ -202,7 +204,14 @@ test("dashboard rows name the product and open it or the order", async ({
 		actions: { "catalog.read": "store" } as Record<string, string>,
 		items: [
 			low,
-			{ Kind: "tasks", ID: order, OrderID: order, Value: "pending", Day: 0 },
+			{
+				Kind: "tasks",
+				ID: order,
+				OrderID: order,
+				OrderNumber: 1001,
+				Value: "pending",
+				Day: 0,
+			},
 		],
 	};
 	await page.route("**/dashboard", (route) => route.fulfill({ json: data }));
@@ -223,10 +232,10 @@ test("dashboard rows name the product and open it or the order", async ({
 	// Both lists are on the first screen without a click.
 	const items = page.getByRole("main").locator("li");
 	await expect(items).toHaveText([
-		"Buyurtma #4a7b66acKutilmoqda",
+		"Buyurtma №1001Kutilmoqda",
 		"Ko‘ylak · XL1 dona",
 	]);
-	await page.getByRole("button", { name: "#4a7b66ac" }).click();
+	await page.getByRole("button", { name: "№1001" }).click();
 	await expect(page.getByRole("dialog")).toContainText("Jami · 10");
 	await page.getByRole("button", { name: "Yopish" }).click();
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(

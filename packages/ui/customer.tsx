@@ -20,6 +20,7 @@ type Customer = {
 };
 export type CustomerOrder = {
 	id: string;
+	order_number?: number;
 	status: string;
 	currency: string;
 	amount_minor: string;
@@ -211,6 +212,7 @@ function Card({
 				{telegram && newest && (
 					<OrderChat
 						path={stores + "/orders/" + encodeURIComponent(newest.id) + "/chat"}
+						number={newest.order_number}
 						ru={ru}
 					/>
 				)}

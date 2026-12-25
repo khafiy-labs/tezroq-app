@@ -25,7 +25,8 @@ import {
 	type Way,
 	ways,
 } from "./sales-policy";
-import { Choices, type Purchase, purchases } from "./store-setup";
+import { Choices, purchases } from "./opening/answers";
+import type { Purchase } from "./opening/state";
 import { Failure } from "./stores";
 
 type Text = [uz: string, ru: string];
@@ -169,7 +170,16 @@ function termsOf(form: Form, cells: Cells, methods: Method[]): Terms {
 }
 
 /** Mount it with the store ID as the key. */
-export function SalesTermsPage({ store, ru }: { store: Store; ru: boolean }) {
+export function SalesTermsPage({
+	store,
+	ru,
+	onDone,
+}: {
+	store: Store;
+	ru: boolean;
+	/** The opening flow uses the form as a step. It calls this when the terms work. */
+	onDone?: () => void;
+}) {
 	const front = useStorefront(store);
 	const policy = useSalesPolicy(store);
 	useLoading(policy.isPending);
@@ -186,7 +196,15 @@ export function SalesTermsPage({ store, ru }: { store: Store; ru: boolean }) {
 			/>
 		);
 	if (!front.query.data || !policy.data) return null;
-	return <Fields store={store} front={front} policy={policy.data} ru={ru} />;
+	return (
+		<Fields
+			store={store}
+			front={front}
+			policy={policy.data}
+			ru={ru}
+			onDone={onDone}
+		/>
+	);
 }
 
 function Fields({
@@ -194,11 +212,13 @@ function Fields({
 	front,
 	policy,
 	ru,
+	onDone,
 }: {
 	store: Store;
 	front: ReturnType<typeof useStorefront>;
 	policy: SalesPolicy;
 	ru: boolean;
+	onDone?: () => void;
 }) {
 	const i = ru ? 1 : 0;
 	const client = useQueryClient();
@@ -247,14 +267,15 @@ function Fields({
 		JSON.stringify(termsOf(form, cells, methods)) !==
 			JSON.stringify(termsOf(saved, savedCells, methods)) || deadlinesChanged;
 	const dirty = newTerms || Object.keys(point).length > 0;
-	const quote = form.purchase === "quote";
+	/** A shop that agrees each sale can leave these empty, but a new store selects both. */
+	const free = form.purchase === "quote" && !onDone;
 
 	const wrong: Record<string, string> = {};
 	const refuse = (key: string, code: string) => {
 		wrong[key] ??= describe(code, ru);
 	};
 	if (!form.purchase) refuse("path", "PATH_REQUIRED");
-	if (!form.pickup && !form.delivery && !quote)
+	if (!form.pickup && !form.delivery && !free)
 		refuse("ways", "FULFILLMENT_REQUIRED");
 	const empty = ru ? "Заполните поле" : "Maydonni to‘ldiring";
 	if (form.pickup || saved.address)
@@ -265,7 +286,7 @@ function Fields({
 		const used = choices.payments.filter(
 			({ method }) => cells[cellKey(way, method)]?.timing,
 		);
-		if (!used.length && !quote) refuse(way, "PAYMENT_REQUIRED");
+		if (!used.length && !free) refuse(way, "PAYMENT_REQUIRED");
 		for (const { method, issue } of used) {
 			const key = cellKey(way, method);
 			const { timing, percent, amount } = cells[key];
@@ -303,7 +324,7 @@ function Fields({
 					terms: next,
 				});
 				keep(result);
-			} else if (Object.keys(point).length)
+			} else if (Object.keys(point).length || onDone)
 				result = await request<SalesPolicy>(policyPath(id));
 			if ((activate || dirty) && result.draft && !result.draft.issues.length)
 				result = await write("activate", "POST", {
@@ -319,11 +340,12 @@ function Fields({
 				void client.invalidateQueries({ queryKey });
 			return result;
 		},
-		onSuccess: () => {
+		onSuccess: (result) => {
 			setEdits({});
 			setCellEdits({});
 			setDeadlineEdits({});
 			setChecked(false);
+			if (!result.draft) onDone?.();
 		},
 		onError: (failure) => {
 			if (failure instanceof ApiError && [409, 422].includes(failure.status)) {
@@ -375,7 +397,7 @@ function Fields({
 			className="grid min-w-0 max-w-4xl gap-4"
 			onSubmit={(e) => {
 				e.preventDefault();
-				if (!dirty || save.isPending) return;
+				if ((!dirty && !onDone) || save.isPending) return;
 				if (!valid) {
 					setChecked(true);
 					requestAnimationFrame(() => {
@@ -388,8 +410,8 @@ function Fields({
 					return;
 				}
 				if (openOffers.length > 0) return;
-				if (moves) setAsking(true);
-				else save.mutate(false);
+				if (moves && !onDone) setAsking(true);
+				else save.mutate(!!onDone);
 			}}
 		>
 			{openOffers.length > 0 && (
@@ -416,7 +438,7 @@ function Fields({
 					</ul>
 				</section>
 			)}
-			{draft && (
+			{draft && !onDone && (
 				<section
 					aria-label={ru ? "Условия не действуют" : "Shartlar ishlamayapti"}
 					className="grid gap-2 rounded-md border border-border bg-warning-soft p-4"
@@ -464,25 +486,27 @@ function Fields({
 				disabled={save.isPending}
 				className="m-0 grid min-w-0 gap-4 border-0 p-0"
 			>
-				<Card
-					title={ru ? "Как покупает клиент" : "Xaridor qanday sotib oladi"}
-					hint={
-						ru
-							? "Действует для всего магазина."
-							: "Butun do‘kon uchun amal qiladi."
-					}
-				>
-					<Choices
-						legend={ru ? "Способ заказа" : "Buyurtma usuli"}
-						name="purchase"
-						choices={purchases}
-						value={form.purchase}
-						error={error("path")}
-						required
-						ru={ru}
-						onChange={(purchase) => set({ purchase })}
-					/>
-				</Card>
+				{!onDone && (
+					<Card
+						title={ru ? "Как покупает клиент" : "Xaridor qanday sotib oladi"}
+						hint={
+							ru
+								? "Действует для всего магазина."
+								: "Butun do‘kon uchun amal qiladi."
+						}
+					>
+						<Choices
+							legend={ru ? "Способ заказа" : "Buyurtma usuli"}
+							name="purchase"
+							choices={purchases}
+							value={form.purchase}
+							error={error("path")}
+							required
+							ru={ru}
+							onChange={(purchase) => set({ purchase })}
+						/>
+					</Card>
+				)}
 				{ways.map((way) => {
 					const pickup = way === "pickup";
 					const title = pickup
@@ -677,85 +701,132 @@ function Fields({
 						{error("ways")}
 					</p>
 				)}
-				{pages.payments && choices.payments.some(({ issue }) => issue) && (
-					<p className="m-0 type-small text-muted">
-						{ru
-							? "Другие способы оплаты включаются на странице "
-							: "Boshqa to‘lov usullari shu yerda yoqiladi: "}
-						<Link to="/payments" className="text-link">
-							{ru ? "Способы оплаты" : "To‘lov usullari"}
-						</Link>
-					</p>
-				)}
-				<Card title={ru ? "Сроки" : "Muddatlar"}>
-					<p className="m-0 type-small text-muted">
-						{ru
-							? "Новые сроки применяются только к новым заказам и предложениям. Единица: минуты."
-							: "Yangi muddatlar faqat yangi buyurtma va takliflarga amal qiladi. Birlik: daqiqa."}
-					</p>
-					<div className="grid gap-3 sm:grid-cols-2">
-						{(
-							[
-								["cash_hold_minutes", "Naqd bron", "Резерв при наличных"],
-								["transfer_minutes", "Bank o‘tkazmasi", "Банковский перевод"],
-								["receipt_review_minutes", "Chek tekshiruvi", "Проверка чека"],
-								["quote_minutes", "Narx taklifi", "Предложение цены"],
+				{!onDone &&
+					pages.payments &&
+					choices.payments.some(({ issue }) => issue) && (
+						<p className="m-0 type-small text-muted">
+							{ru
+								? "Другие способы оплаты включаются на странице "
+								: "Boshqa to‘lov usullari shu yerda yoqiladi: "}
+							<Link to="/payments" className="text-link">
+								{ru ? "Способы оплаты" : "To‘lov usullari"}
+							</Link>
+						</p>
+					)}
+				{!onDone && (
+					<Card title={ru ? "Сроки" : "Muddatlar"}>
+						<p className="m-0 type-small text-muted">
+							{ru
+								? "Новые сроки применяются только к новым заказам и предложениям. Единица: минуты."
+								: "Yangi muddatlar faqat yangi buyurtma va takliflarga amal qiladi. Birlik: daqiqa."}
+						</p>
+						<div className="grid gap-3 sm:grid-cols-2">
+							{(
 								[
-									"individual_payment_minutes",
-									"Individual ish to‘lovi",
-									"Оплата индивидуального заказа",
-								],
-								["pickup_minutes", "Olib ketish", "Самовывоз"],
-							] as const
-						).map(([key, uz, russian]) => (
-							<label key={key} className="grid gap-1">
-								<span>{ru ? russian : uz}</span>
-								<input
-									aria-label={ru ? russian : uz}
-									className={controlClass}
-									type="number"
-									min={1}
-									max={525600}
-									step={1}
-									value={deadlineEdits[key] ?? savedDeadlines[key]}
-									onChange={(e) => {
-										setDeadlineEdits({
-											...deadlineEdits,
-											[key]: e.target.value,
-										});
-										save.reset();
-									}}
-								/>
-								{error(key) && (
-									<span role="alert" className="type-small text-danger">
-										{error(key)}
+									["cash_hold_minutes", "Naqd bron", "Резерв при наличных"],
+									["transfer_minutes", "Bank o‘tkazmasi", "Банковский перевод"],
+									[
+										"receipt_review_minutes",
+										"Chek tekshiruvi",
+										"Проверка чека",
+									],
+									["quote_minutes", "Narx taklifi", "Предложение цены"],
+									[
+										"individual_payment_minutes",
+										"Individual ish to‘lovi",
+										"Оплата индивидуального заказа",
+									],
+									["pickup_minutes", "Olib ketish", "Самовывоз"],
+								] as const
+							).map(([key, uz, russian]) => (
+								<label key={key} className="grid gap-1">
+									<span>{ru ? russian : uz}</span>
+									<input
+										aria-label={ru ? russian : uz}
+										className={controlClass}
+										type="number"
+										min={1}
+										max={525600}
+										step={1}
+										value={deadlineEdits[key] ?? savedDeadlines[key]}
+										onChange={(e) => {
+											setDeadlineEdits({
+												...deadlineEdits,
+												[key]: e.target.value,
+											});
+											save.reset();
+										}}
+									/>
+									{error(key) && (
+										<span role="alert" className="type-small text-danger">
+											{error(key)}
+										</span>
+									)}
+								</label>
+							))}
+						</div>
+					</Card>
+				)}
+				{onDone ? (
+					<div className="grid gap-3">
+						{(failure || save.error) && (
+							<p role="alert" className="m-0 type-small text-danger">
+								{failure ||
+									(ru
+										? "Не сохранено. Повторите попытку"
+										: "Saqlanmadi. Qayta urinib ko‘ring")}
+							</p>
+						)}
+						{save.data?.draft && !dirty && (
+							<div role="alert" className="grid gap-1 type-small text-danger">
+								{[
+									...new Set(save.data.draft.issues.map(({ code }) => code)),
+								].map((code) => (
+									<span key={code}>
+										{describe(code, ru)}
+										{code === "PRICE_REQUIRED" && (
+											<>
+												{". "}
+												<Link to="/open/product" className="text-link">
+													{ru ? "Открыть товар" : "Mahsulotni ochish"}
+												</Link>
+											</>
+										)}
 									</span>
-								)}
-							</label>
-						))}
+								))}
+							</div>
+						)}
+						<Button
+							type="submit"
+							className="min-h-(--size-tap) px-6 sm:justify-self-start"
+							aria-busy={save.isPending}
+						>
+							{ru ? "Продолжить" : "Davom etish"}
+						</Button>
 					</div>
-				</Card>
-				<SaveBar
-					ru={ru}
-					dirty={dirty}
-					wait={
-						openOffers.length
-							? ru
-								? "Сначала закройте действующие предложения"
-								: "Avval amaldagi takliflarni yoping"
-							: undefined
-					}
-					valid
-					saved={save.isSuccess && !draft}
-					error={failure || save.error}
-					onReset={() => {
-						setEdits({});
-						setCellEdits({});
-						setDeadlineEdits({});
-						setChecked(false);
-						save.reset();
-					}}
-				/>
+				) : (
+					<SaveBar
+						ru={ru}
+						dirty={dirty}
+						wait={
+							openOffers.length
+								? ru
+									? "Сначала закройте действующие предложения"
+									: "Avval amaldagi takliflarni yoping"
+								: undefined
+						}
+						valid
+						saved={save.isSuccess && !draft}
+						error={failure || save.error}
+						onReset={() => {
+							setEdits({});
+							setCellEdits({});
+							setDeadlineEdits({});
+							setChecked(false);
+							save.reset();
+						}}
+					/>
+				)}
 			</fieldset>
 			{asking && (
 				<ConfirmDialog

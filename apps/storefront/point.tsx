@@ -2,7 +2,7 @@ import { confirmedPin, type Pin, useMap } from "@tezroq/ui/geo";
 import { MapPicker } from "@tezroq/ui/map-picker";
 import { Action } from "@tezroq/ui/storefront";
 import { useState } from "react";
-import { samePerson, validPhone } from "./phone";
+import { samePerson, validPhone } from "@tezroq/ui/phone";
 import type { Place, Profile } from "./profile";
 import type { Form } from "./purchase";
 

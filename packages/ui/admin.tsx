@@ -4,7 +4,7 @@ import { buttonVariants } from "./button";
 import { cn } from "./cn";
 import { StatusBadge, toneOf } from "./components";
 import { DashboardTrend, type TrendDay } from "./dashboard-trend";
-import { moneyText } from "./format";
+import { moneyText, orderNumber } from "./format";
 import { NavIcon } from "./icons";
 import { dateTime, Segments } from "./list";
 import { KpiCard } from "./order";
@@ -59,6 +59,7 @@ export const extra = {
 	plan: ["Tarif", "Тариф"],
 	create: ["Yaratish", "Создать"],
 	menu: ["Menyu", "Меню"],
+	open: ["Do‘kon ochish", "Открыть магазин"],
 	invite: ["Taklif", "Приглашение"],
 	"sign-in": ["Kirish", "Вход"],
 };
@@ -214,6 +215,7 @@ type Item = {
 	Value: string;
 	Day: number;
 	OrderID?: string;
+	OrderNumber?: number;
 	ProductID?: string;
 	Name?: string;
 	Unit?: string;
@@ -226,6 +228,7 @@ type WorkItem = {
 	kind: string;
 	id: string;
 	order_id: string;
+	order_number?: number | null;
 	due: string;
 	count: number;
 };
@@ -423,11 +426,13 @@ function WorkQueue({
 										search={{ receipt_order: row.order_id }}
 										className="text-link type-small font-semibold"
 									>
-										{ru ? "Проверить" : "Tekshirish"} #{row.order_id.slice(-8)}
+										{ru ? "Проверить" : "Tekshirish"}{" "}
+										{orderNumber(row.order_number, row.order_id)}
 									</Link>
 								) : row.order_id && actions["order.read"] ? (
 									<OrderLink
 										id={row.order_id}
+										number={row.order_number}
 										path={
 											"stores/" + encodeURIComponent(store.store_id) + "/orders"
 										}
@@ -589,11 +594,14 @@ export function Overview({
 				? `Прошлые ${days} дней`
 				: `Oldingi ${days} kun`;
 	const orders = `stores/${encodeURIComponent(store.store_id)}/orders`;
-	function order(id: string, status?: string) {
-		if (!data.orders) return <strong>#{id.slice(-8)}</strong>;
+	function order(row: Item, status?: string) {
+		const id = row.OrderID ?? row.ID;
+		if (!data.orders)
+			return <strong>{orderNumber(row.OrderNumber, id)}</strong>;
 		return (
 			<OrderLink
 				id={id}
+				number={row.OrderNumber}
 				path={orders}
 				ru={ru}
 				status={status}
@@ -711,8 +719,7 @@ export function Overview({
 						<li key={row.ID} className={shortRow}>
 							<span className="grid min-w-0 gap-1">
 								<span>
-									{ru ? "Заказ" : "Buyurtma"}{" "}
-									{order(row.OrderID ?? row.ID, row.Value)}
+									{ru ? "Заказ" : "Buyurtma"} {order(row, row.Value)}
 								</span>
 								{row.Customer && (
 									<span className="type-small text-muted">{row.Customer}</span>
@@ -749,8 +756,7 @@ export function Overview({
 								<li key={row.ID} className={shortRow}>
 									<span className="grid min-w-0 gap-0.5">
 										<span>
-											{ru ? "Заказ" : "Buyurtma"}{" "}
-											{order(row.OrderID ?? row.ID, row.Value)}
+											{ru ? "Заказ" : "Buyurtma"} {order(row, row.Value)}
 										</span>
 										{(row.Customer || row.Created) && (
 											<span className="type-small text-muted [overflow-wrap:anywhere]">
@@ -853,7 +859,7 @@ export function Overview({
 											<span>
 												{row.OrderID ? (
 													<>
-														{ru ? "Заказ" : "Buyurtma"} {order(row.OrderID)}
+														{ru ? "Заказ" : "Buyurtma"} {order(row)}
 													</>
 												) : (
 													metrics[row.Kind][i]

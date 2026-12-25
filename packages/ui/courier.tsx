@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { Button } from "./button";
 import { CourierSelfActions, type CourierTask } from "./courier-actions";
 import { DeliveryPoint } from "./delivery-point";
+import { orderNumber } from "./format";
 import type { DeliveryLocation } from "./geo";
 import { ApiError, request } from "./session";
 
@@ -21,10 +22,12 @@ type Contact = {
 /** The order number for a courier. It opens the destination of the own delivery. */
 export function DeliveryLink({
 	id,
+	number,
 	path,
 	ru,
 }: {
 	id: string;
+	number?: number | null;
 	/** Address of the delivery list of the active store. */
 	path: string;
 	ru: boolean;
@@ -54,14 +57,14 @@ export function DeliveryLink({
 			}}
 		>
 			<Dialog.Trigger className="min-h-(--size-tap) cursor-pointer font-semibold text-link underline-offset-4 hover:underline">
-				#{id.slice(-8)}
+				{orderNumber(number, id)}
 			</Dialog.Trigger>
 			<Dialog.Portal>
 				<Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim" />
 				<Dialog.Popup className="fixed inset-y-0 end-0 z-50 flex w-full max-w-md flex-col gap-5 overflow-y-auto bg-panel p-4 pt-[max(1rem,var(--tg-safe-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] text-ink shadow-pop [overflow-wrap:anywhere] sm:p-6">
 					<div className="flex items-center justify-between gap-3">
 						<Dialog.Title className="m-0 type-title">
-							{ru ? "Доставка" : "Yetkazish"} #{id.slice(-8)}
+							{ru ? "Доставка" : "Yetkazish"} {orderNumber(number, id)}
 						</Dialog.Title>
 						<Dialog.Close
 							aria-label={ru ? "Закрыть" : "Yopish"}

@@ -93,6 +93,7 @@ paths:
         default: {$ref: '#/components/responses/Stale'}
     post:
       summary: Version negotiated terms for the buyer of the inquiry, without reserving or charging
+      description: A delivery needs a phone in the full format. A wrong phone or a phone with only zeros gets INVALID_PHONE (422) with the field phone
       requestBody:
         required: true
         content: {application/json: {schema: {$ref: '#/components/schemas/OfferDraft'}}}

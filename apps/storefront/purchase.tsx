@@ -138,6 +138,7 @@ const emptyForm = {
 	/** The buyer wants to keep these values for the next order. */
 	save: false,
 };
+type Refused = { phone?: string; recipientPhone?: string };
 export function useBasket(slug: string) {
 	const key = "tezroq:basket:" + slug + (account ? ":" + account : "");
 	const [initial] = useState(() => restore(key));
@@ -149,6 +150,8 @@ export function useBasket(slug: string) {
 	// Undefined until the server answers, null when it does not.
 	const [profile, setProfile] = useState<Profile | null>();
 	const [checked, setChecked] = useState(false);
+	/** Phones that the server refused. The checkout marks them until they change. */
+	const [refused, setRefused] = useState<Refused>({});
 	const [volatile, setVolatile] = useState(false);
 	// Image URLs expire, so the device does not keep them with the lines.
 	const [images, setImages] = useState<Images>({});
@@ -208,6 +211,7 @@ export function useBasket(slug: string) {
 		}
 		replace([]);
 		setForm(emptyForm);
+		setRefused({});
 		// The next order reads what this one saved.
 		setProfile(undefined);
 		return persisted;
@@ -226,6 +230,8 @@ export function useBasket(slug: string) {
 		setForm,
 		profile,
 		setProfile,
+		refused,
+		setRefused,
 		checked,
 		setChecked,
 		save,
@@ -439,6 +445,7 @@ const chips = {
 };
 /** One order or draft in a list. */
 export function OrderCard({
+	title,
 	tone,
 	status,
 	extra,
@@ -447,6 +454,8 @@ export function OrderCard({
 	sum,
 	onOpen,
 }: {
+	/** The number of the order. A draft has none. */
+	title?: string;
 	tone: keyof typeof chips;
 	status: string;
 	/** Second state, for example of the payment. */
@@ -463,6 +472,7 @@ export function OrderCard({
 			onClick={onOpen}
 		>
 			<span className="grid min-w-0 flex-1 justify-items-start gap-2">
+				{title && <span className="font-bold tabular-nums">{title}</span>}
 				<span className="flex flex-wrap gap-1.5">
 					{[{ tone, text: status }, ...(extra ? [extra] : [])].map((chip) => (
 						<span

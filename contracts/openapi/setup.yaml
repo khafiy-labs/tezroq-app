@@ -6,7 +6,7 @@ paths:
   /stores/{store_id}/setup:
     parameters: [{$ref: '#/components/parameters/Store'}]
     get:
-      summary: First answers about a new store (no pagination)
+      summary: First answers about a new store and the step of the opening flow (no pagination)
       description: store.settings_update. Each device continues from this answer. A store that is older than the setup gets 404.
       responses:
         '200': {$ref: '#/components/responses/Setup'}
@@ -15,8 +15,10 @@ paths:
       summary: Save the answers of one screen
       description: >
         store.settings_update. The body replaces all answers. An absent answer means that the owner selected nothing.
-        A repeated request changes nothing. Another version than expected_version gets 409 STALE_SETUP. A finished setup
-        gets 409 SETUP_COMPLETED.
+        A repeated request changes nothing. Another version than expected_version gets 409 STALE_SETUP. The answers of a
+        finished setup can change until the launch. They must stay complete, or the request gets 422 SETUP_INCOMPLETE. A new
+        purchase answer then also changes the path of the sales policy. A finished setup of a launched store gets
+        409 SETUP_COMPLETED.
       parameters: [{$ref: '#/components/parameters/Origin'}]
       requestBody:
         required: true
@@ -66,16 +68,38 @@ components:
     Origin: {name: Origin, in: header, required: true, description: Must equal LOGIN_ORIGIN, schema: {type: string}}
   responses:
     Setup:
-      description: Saved answers
+      description: Saved answers and the steps of the opening flow
       content:
         application/json:
           schema:
             type: object
-            required: [version, answers, completed_at]
+            required: [version, answers, completed_at, launched_at, step, steps]
             properties:
               version: {type: integer}
               answers: {$ref: '#/components/schemas/Answers'}
               completed_at: {type: [string, 'null'], format: date-time}
+              launched_at: {type: [string, 'null'], format: date-time, description: First opening of the store. A pause does not change it}
+              step:
+                type: [string, 'null']
+                enum: [store, product, sales, telegram, null]
+                description: The first step that is not ready. A store with four ready steps stays at telegram until the launch. Null after the launch
+              steps:
+                type: array
+                minItems: 4
+                maxItems: 4
+                description: The steps in their order. The server finds their state in the data of the store
+                items: {$ref: '#/components/schemas/Step'}
+          example:
+            version: 2
+            answers: {industry: clothing, preparation: ready, purchase: self}
+            completed_at: '2026-12-24T10:00:00Z'
+            launched_at: null
+            step: product
+            steps:
+              - {key: store, ready: true, issues: []}
+              - {key: product, ready: false, issues: [PRODUCT_NOT_ON_SALE], product_id: 7b1c0a52-0c1f-4e0a-9d8e-3f2b7a6c5d41}
+              - {key: sales, ready: false, issues: [FULFILLMENT_REQUIRED]}
+              - {key: telegram, ready: false, issues: [BOT_REQUIRED]}
     Error:
       description: >
         INVALID_JSON (400), UNAUTHORIZED (401), FORBIDDEN, INVALID_ORIGIN or STORE_SUSPENDED (403), NOT_FOUND (404), STALE_SETUP,
@@ -96,6 +120,21 @@ components:
                     type: array
                     items: {type: object, properties: {path: {type: string, example: purchase}}}
   schemas:
+    Step:
+      type: object
+      required: [key, ready, issues]
+      properties:
+        key: {type: string, enum: [store, product, sales, telegram]}
+        ready: {type: boolean}
+        issues:
+          type: array
+          description: >
+            What is missing. store has INDUSTRY_REQUIRED, PREPARATION_REQUIRED, PURCHASE_REQUIRED, FINISH_REQUIRED or
+            ADDRESS_REQUIRED. ADDRESS_REQUIRED needs a base domain on the server. product has PRODUCT_REQUIRED or
+            PRODUCT_NOT_ON_SALE. sales has TERMS_REQUIRED, TERMS_NOT_ACTIVE or an issue code of policy.yaml. telegram has
+            BOT_REQUIRED, BOT_NOT_CONNECTED or a sync_error of bots.yaml. A client must accept a new code.
+          items: {type: string}
+        product_id: {type: string, format: uuid, description: The product that the step continues with. Absent when the store has none}
     Answers:
       type: object
       additionalProperties: false

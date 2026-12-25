@@ -70,7 +70,13 @@ func (s *Service) QueueNextNotice(ctx context.Context) (bool, error) {
 					kind = "handover_unpaid"
 				}
 			}
-			text := eventNoticeText(title, order, quote, version, kind)
+			var facts orderFacts
+			if quote == "" {
+				if facts, err = loadFacts(ctx, tx, org, shop, order); err != nil {
+					return err
+				}
+			}
+			text := eventNoticeText(title, facts, quote, version, kind)
 			queued, err := s.queueNotice(ctx, tx, org, shop, actor, telegram, order, noticeKey+key, text)
 			if errors.Is(err, errNoticeQueueFull) {
 				_, err = tx.Exec(ctx, `UPDATE tezroq.buyer_notice_events SET next_attempt_at=clock_timestamp()+interval '30 seconds' WHERE organization_id=$1 AND store_id=$2 AND id=$3 AND handled_at IS NULL`, org, shop, id)
@@ -89,7 +95,7 @@ func (s *Service) QueueNextNotice(ctx context.Context) (bool, error) {
 	return worked, err
 }
 
-func eventNoticeText(shop, order, quote string, version int, kind string) string {
+func eventNoticeText(shop string, o orderFacts, quote string, version int, kind string) string {
 	if kind == "offer" {
 		uz, ru := "Taklifingiz tayyor.", "Предложение готово."
 		if version > 1 {
@@ -97,7 +103,6 @@ func eventNoticeText(shop, order, quote string, version int, kind string) string
 		}
 		return shop + "\n#" + quote[max(0, len(quote)-8):] + " · " + uz + " Narx va shartlarni Mini App’da ko‘ring.\n" + ru + " Цена и условия в мини-приложении."
 	}
-	number := "#" + order[max(0, len(order)-8):]
 	words := map[string][2]string{
 		"created":          {"Buyurtmangiz yaratildi. Keyingi qadamni Mini App’da ko‘ring.", "Заказ создан. Следующий шаг в мини-приложении."},
 		"payment":          {"Tasdiqlangan to‘lov qayd etildi. Qoldiqni Mini App’da tekshiring.", "Подтверждённый платёж записан. Остаток в мини-приложении."},
@@ -105,5 +110,9 @@ func eventNoticeText(shop, order, quote string, version int, kind string) string
 		"handover":         {"Buyurtma topshirildi. Xaridingiz uchun rahmat.", "Заказ выдан. Спасибо за покупку."},
 		"handover_unpaid":  {"Buyurtma topshirildi. To‘lov kutilmoqda.", "Заказ выдан. Ожидает оплаты."},
 	}[kind]
-	return shop + "\n" + number + " · " + words[0] + "\n" + words[1]
+	text := shop + "\n" + o.label + " · " + words[0] + "\n" + words[1]
+	if kind == "created" || kind == "handover" || kind == "handover_unpaid" {
+		text += o.people
+	}
+	return text
 }

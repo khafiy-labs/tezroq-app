@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { cn } from "./cn";
+import { orderNumber } from "./format";
 import {
 	dateTime,
 	ListPanel,
@@ -27,6 +28,7 @@ type Entry = {
 	currency: string;
 	amount_minor: string;
 	order_id?: string | null;
+	order_number?: number | null;
 	reason?: string | null;
 };
 type Page = { items: Entry[]; next_cursor?: string | null };
@@ -251,13 +253,14 @@ export function Journal({
 													{permissions.includes("order.read") ? (
 														<OrderLink
 															id={entry.order_id}
+															number={entry.order_number}
 															path={`stores/${encodeURIComponent(id)}/orders`}
 															ru={ru}
 															editable={permissions.includes("order.update")}
 															payable={permissions.includes("finance.record")}
 														/>
 													) : (
-														"#" + entry.order_id.slice(-8)
+														orderNumber(entry.order_number, entry.order_id)
 													)}
 												</>
 											) : (

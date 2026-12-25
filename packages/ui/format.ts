@@ -74,6 +74,11 @@ export function formatSize(bytes: number, locale: Locale = "uz") {
 	return `${formatQuantity(`${Math.floor(tenths / 10)}.${tenths % 10}`)}${NBSP}${names[1]}`;
 }
 
+/** An order as people name it. orders.Label on the server writes the same text. */
+export const orderNumber = (number: number | null | undefined, id: string) =>
+	// The end of the ID appears only when the number is unknown.
+	number ? `№${number}` : `#${id.slice(-8)}`;
+
 /** The first letters of at most two words, for a store without a logo. */
 export const initials = (name: string) =>
 	name

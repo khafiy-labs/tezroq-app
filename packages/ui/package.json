@@ -19,6 +19,7 @@
 		"./icons": "./icons.tsx",
 		"./map-picker": "./map-picker.tsx",
 		"./order": "./order.tsx",
+		"./phone": "./phone.ts",
 		"./photo-viewer": "./photo-viewer.tsx",
 		"./session": "./session.ts",
 		"./shell": "./shell.tsx",

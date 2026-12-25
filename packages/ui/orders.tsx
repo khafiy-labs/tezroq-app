@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { StatusBadge, toneOf } from "./components";
+import { orderNumber } from "./format";
 import {
 	dateTime,
 	ListPanel,
@@ -30,12 +31,15 @@ import { display, localized } from "./workspace";
 
 type Row = {
 	order_id: string;
+	order_number?: number;
 	status: string;
 	currency: string;
 	total_minor: string;
 	delivery?: boolean;
 	created_at?: string;
 	customer_name?: string | null;
+	/** Present only when another person receives the order. */
+	recipient_name?: string;
 	item_name?: string | null;
 	item_count?: number;
 	pickup_handed_at?: string | null;
@@ -283,7 +287,7 @@ export function Orders({
 											className="cursor-pointer font-semibold text-link underline-offset-4 hover:underline"
 											onClick={() => show(row)}
 										>
-											#{row.order_id.slice(-8)}
+											{orderNumber(row.order_number, row.order_id)}
 										</button>
 										{row.item_name && (
 											<span className="block type-small text-muted [overflow-wrap:anywhere]">
@@ -299,6 +303,12 @@ export function Orders({
 										)}
 									>
 										{row.customer_name || "—"}
+										{row.recipient_name && (
+											<span className="block type-small text-muted">
+												{ru ? "Получатель" : "Qabul qiluvchi"}:{" "}
+												{row.recipient_name}
+											</span>
+										)}
 										<span className="block type-small text-muted tabular-nums xl:hidden">
 											{row.created_at && date}
 										</span>
@@ -361,7 +371,7 @@ export function Orders({
 													variant="secondary"
 													size="sm"
 													className="max-md:min-h-(--size-tap) max-md:w-full"
-													aria-label={`#${row.order_id.slice(-8)}: ${step[ru ? 2 : 1]}`}
+													aria-label={`${orderNumber(row.order_number, row.order_id)}: ${step[ru ? 2 : 1]}`}
 													onClick={() => show(row)}
 												>
 													{step[ru ? 2 : 1]}
@@ -390,6 +400,7 @@ export function Orders({
 				<OrderDrawer
 					key={opened.order_id}
 					id={opened.order_id}
+					number={opened.order_number}
 					path={path}
 					ru={ru}
 					status={opened.status}

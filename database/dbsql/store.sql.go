@@ -459,6 +459,7 @@ SELECT s.organization_id::text AS organization_id,s.id::text AS store_id,s.name,
  coalesce(s.suspended_reason,'')::text AS suspended_reason,
  coalesce((SELECT CASE WHEN u.completed_at IS NULL THEN 'pending' ELSE 'done' END FROM tezroq.store_setups u
   WHERE u.organization_id=s.organization_id AND u.store_id=s.id),'')::text AS setup,
+ (NOT EXISTS (SELECT FROM tezroq.store_setups l WHERE l.organization_id=s.organization_id AND l.store_id=s.id AND l.launched_at IS NULL))::bool AS launched,
  coalesce((SELECT h.hidden FROM tezroq.store_panels h WHERE h.organization_id=s.organization_id AND h.store_id=s.id),'{}')::text[] AS hidden_sections
 FROM tezroq.memberships m JOIN tezroq.stores s ON s.organization_id=m.organization_id AND s.id=m.store_id
 WHERE m.user_id= $1 AND m.blocked_at IS NULL ORDER BY s.name,s.id LIMIT 200
@@ -473,6 +474,7 @@ type ListUserStoresRow struct {
 	Permissions     []string `json:"permissions"`
 	SuspendedReason string   `json:"suspended_reason"`
 	Setup           string   `json:"setup"`
+	Launched        bool     `json:"launched"`
 	HiddenSections  []string `json:"hidden_sections"`
 }
 
@@ -494,6 +496,7 @@ func (q *Queries) ListUserStores(ctx context.Context, userID string) ([]ListUser
 			&i.Permissions,
 			&i.SuspendedReason,
 			&i.Setup,
+			&i.Launched,
 			&i.HiddenSections,
 		); err != nil {
 			return nil, err

@@ -16,9 +16,20 @@ type Profile struct {
 	Consents    map[string]bool
 }
 
-var international = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
-var separators = strings.NewReplacer(" ", "", "-", "", "(", "", ")", "", "\t", "")
+// ErrPhone means that a phone has a wrong format or no real digits.
+var ErrPhone = errors.New("invalid customer phone")
 
+var (
+	international = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
+	uzbek         = regexp.MustCompile(`^\+998[1-9][0-9]{8}$`)
+	// A country code of one to three digits before zeros only.
+	zeros = regexp.MustCompile(`^\+[1-9][0-9]{0,2}0+$`)
+)
+var separators = strings.NewReplacer(" ", "", "\u00a0", "", "-", "", "(", "", ")", "", "\t", "")
+
+// NormalizePhone checks a typed phone and returns the format that the database
+// stores. packages/ui/phone.ts repeats these rules. Do not check a stored
+// phone with it: an old order can have a phone that these rules refuse.
 func NormalizePhone(raw string) (string, error) {
 	n := separators.Replace(strings.TrimSpace(raw))
 	switch {
@@ -29,8 +40,8 @@ func NormalizePhone(raw string) (string, error) {
 	case len(n) == 12 && strings.HasPrefix(n, "998"):
 		n = "+" + n
 	}
-	if !international.MatchString(n) {
-		return "", errors.New("invalid customer phone")
+	if !international.MatchString(n) || zeros.MatchString(n) || strings.HasPrefix(n, "+998") && !uzbek.MatchString(n) {
+		return "", ErrPhone
 	}
 	return n, nil
 }

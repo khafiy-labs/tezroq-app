@@ -21,6 +21,7 @@ function message(seq: number, more: object = {}) {
 		text: `Xabar ${seq}`,
 		photo: null as object | null,
 		order_id: null as string | null,
+		order_number: null as number | null,
 		reply_to: null,
 		actor_id: null,
 		status: "received",
@@ -36,13 +37,21 @@ function message(seq: number, more: object = {}) {
 async function admin(page: Page, permissions = all) {
 	const api = {
 		messages: [
-			message(1, { text: "Assalomu alaykum", order_id: orderID }),
+			message(1, {
+				text: "Assalomu alaykum",
+				order_id: orderID,
+				order_number: 1001,
+			}),
 			message(2, {
 				direction: "out",
 				text: "Vaalaykum assalom!",
 				status: "sent",
 			}),
-			message(3, { text: "Ko‘k rangi bormi?", order_id: orderID }),
+			message(3, {
+				text: "Ko‘k rangi bormi?",
+				order_id: orderID,
+				order_number: 1001,
+			}),
 		] as Row[],
 		unread: 1,
 		status: "open",
@@ -61,6 +70,8 @@ async function admin(page: Page, permissions = all) {
 		calendar: false,
 		slots: [] as { id: string; starts_at: string; available: number }[],
 		quote: undefined as any,
+		/** The server refuses the phone of the next offer. */
+		refusePhone: false,
 	};
 	const chat = (id: string, name: string) => {
 		const last = api.messages.at(-1);
@@ -68,6 +79,7 @@ async function admin(page: Page, permissions = all) {
 			id,
 			customer: { id: null, name },
 			order_id: id === chatID ? orderID : null,
+			order_number: id === chatID ? 1001 : null,
 			status: api.status,
 			unread: id === chatID ? api.unread : 0,
 			last_seq: last?.seq ?? "0",
@@ -141,6 +153,10 @@ async function admin(page: Page, permissions = all) {
 					tracks_stock: !api.calendar,
 					made_to_order: api.calendar,
 				});
+			if (api.refusePhone) {
+				api.refusePhone = false;
+				return json({ error: { code: "INVALID_PHONE", field: "phone" } }, 422);
+			}
 			const d = JSON.parse(sent.body);
 			api.quote = {
 				id: "quote-1",
@@ -218,6 +234,7 @@ async function admin(page: Page, permissions = all) {
 					status: "pending",
 					text,
 					order_id: order_id ?? null,
+					order_number: order_id ? 1001 : null,
 					photo: photo_id
 						? { id: photo_id, status: "ready", error: "", width: 4, height: 3 }
 						: null,
@@ -254,6 +271,7 @@ async function admin(page: Page, permissions = all) {
 				: json({ enabled: true, state: api.state });
 		const order = {
 			order_id: orderID,
+			order_number: 1001,
 			status: "pending",
 			currency: "UZS",
 			total_minor: "100000",
@@ -289,7 +307,7 @@ for (const width of [360, 390, 1440])
 		await open(page, "");
 		const row = page.getByRole("button", { name: /Ali Valiyev/ });
 		await expect(row).toContainText("Ko‘k rangi bormi?");
-		await expect(row).toContainText("#55555555");
+		await expect(row).toContainText("№1001");
 		await expect(row).toContainText("1 o‘qilmagan");
 		await shot(page, `list-${width}`);
 		await row.focus();
@@ -524,10 +542,10 @@ test("the order opens its chat, and the chat never changes the order", async ({
 }) => {
 	const api = await admin(page);
 	await page.goto("https://chat.test/orders");
-	await page.getByText("#55555555").click();
+	await page.getByText("№1001").click();
 	await page.getByRole("button", { name: "Mijozga yozish" }).click();
 	await expect(page).toHaveURL(
-		`https://chat.test/messages?chat=${chatID}&order=${orderID}`,
+		`https://chat.test/messages?chat=${chatID}&order=${orderID}&number=1001`,
 	);
 	await page.getByRole("textbox", { name: "Xabar matni" }).fill("Umumiy");
 	await page.getByRole("button", { name: "Buyurtmasiz yozish" }).click();
@@ -538,7 +556,7 @@ test("the order opens its chat, and the chat never changes the order", async ({
 	});
 	// The number opens the order beside the chat, without a second way to the chat.
 	await page
-		.getByRole("button", { name: "#55555555", exact: true })
+		.getByRole("button", { name: "№1001", exact: true })
 		.first()
 		.click();
 	const drawer = page.getByRole("dialog");
@@ -713,14 +731,14 @@ test("the text of a buyer stays text, and a notice has its own label", async ({
 			direction: "out",
 			status: "sent",
 			automatic: true,
-			text: "Atlas\nBuyurtma #55555555 tasdiqlandi.",
+			text: "Atlas\nBuyurtma №1001 tasdiqlandi.",
 		}),
 	);
 	await open(page);
 	await expect(bubble(page, "<img src=x onerror=alert(1)>")).toBeVisible();
 	await expect(page.getByRole("log").locator("img")).toHaveCount(0);
 	await expect(
-		bubble(page, "Atlas\nBuyurtma #55555555 tasdiqlandi."),
+		bubble(page, "Atlas\nBuyurtma №1001 tasdiqlandi."),
 	).toContainText("Avtomatik xabar");
 });
 
@@ -737,9 +755,9 @@ test("another store never shows the open chat", async ({ page }) => {
 test("permissions decide who sees and who writes", async ({ page }) => {
 	await admin(page, ["order.read", "customer.read"]);
 	await page.goto("https://chat.test/orders");
-	await expect(page.getByText("#55555555")).toBeVisible();
+	await expect(page.getByText("№1001")).toBeVisible();
 	await expect(page.getByRole("link", { name: "Xabarlar" })).toHaveCount(0);
-	await page.getByText("#55555555").click();
+	await page.getByText("№1001").click();
 	await expect(page.getByText("Bot ulangan")).toBeVisible();
 	await expect(
 		page.getByRole("button", { name: "Mijozga yozish" }),
@@ -809,6 +827,51 @@ test("seller creates a buyer quote from the exact chat inquiry on mobile", async
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
 		390,
 	);
+});
+
+test("an offer with delivery needs a real phone", async ({ page }, info) => {
+	await page.setViewportSize({ width: 360, height: 800 });
+	const api = await admin(page, [...all, "order.create"]);
+	api.offerMode = true;
+	api.messages.push(
+		message(4, {
+			text: "Narxi qancha?",
+			inquiry_cart: [
+				{ variant_id: "v1", quantity: "2", name: "Atlas", options: ["XL"] },
+			],
+		}),
+	);
+	await open(page);
+	await page.getByRole("button", { name: "Narx taklifi", exact: true }).click();
+	const section = page.getByRole("region", {
+		name: "Narx taklifini tayyorlash",
+	});
+	await section.getByLabel("Bir dona narxi, so‘m").fill("250000");
+	await section.getByLabel("Topshirish usuli").selectOption("delivery");
+	await section.getByLabel("Manzil", { exact: true }).fill("Navoiy 1");
+	const phone = section.getByLabel("Oluvchi telefoni");
+	const submit = section.getByRole("button", { name: "Taklif yuborish" });
+	await phone.fill("000000000");
+	await phone.blur();
+	await expect(phone).toHaveAttribute("aria-invalid", "true");
+	await expect(
+		section.getByText("Raqam faqat nollardan iborat bo‘lmaydi."),
+	).toBeVisible();
+	await expect(submit).toBeDisabled();
+	await phone.fill("90 123");
+	const wrong = section.getByText(/Raqamni to‘liq yozing/);
+	await expect(wrong).toBeVisible();
+	await page.screenshot({ path: info.outputPath("offer-phone.png") });
+	await phone.fill("90 123-45-67");
+	await expect(wrong).toHaveCount(0);
+	// The answer of the server also appears under the field.
+	api.refusePhone = true;
+	await submit.click();
+	await expect(wrong).toBeVisible();
+	await phone.fill("90 123-45-68");
+	await submit.click();
+	await expect(section.getByRole("status")).toContainText("Taklif saqlandi");
+	expect(api.quote.agreement.phone).toBe("90 123-45-68");
 });
 
 test("seller selects an available calendar time, not a full slot", async ({
