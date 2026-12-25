@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/catalog/starter"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
@@ -43,6 +44,7 @@ func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 		var input struct {
 			Name     string `json:"name"`
 			Industry string `json:"industry"`
+			Locale   string `json:"locale"`
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		dec.DisallowUnknownFields()
@@ -55,12 +57,17 @@ func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 			fail(422, "INVALID_INDUSTRY")
 			return
 		}
+		if !starter.KnownLocale(input.Locale) {
+			fail(422, "INVALID_LOCALE")
+			return
+		}
 		var request []byte
 		if key := r.Header.Get("Idempotency-Key"); len(key) > 128 {
 			fail(400, "INVALID_IDEMPOTENCY_KEY")
 			return
 		} else if key != "" {
-			// JSON keeps the border between the parts.
+			// JSON keeps the border between the parts. The locale is not a part, so
+			// a retry in another language gets the same store.
 			parts := []string{key, name}
 			if answers != (Answers{}) {
 				parts = append(parts, input.Industry)
@@ -97,6 +104,10 @@ func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 					return quota
 				}
 				if err := provision(ctx, tx, user, name, ids, answers); err != nil {
+					return err
+				}
+				shop := starter.Shop{Organization: ids.Organization, ID: ids.Store, User: user}
+				if err := starter.Apply(ctx, tx, shop, answers.Industry, input.Locale); err != nil {
 					return err
 				}
 			}

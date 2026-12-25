@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/database/dbsql"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/catalog/starter"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/policy"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
@@ -32,10 +33,13 @@ type draft struct {
 	Steps []step  `json:"steps"`
 }
 
-// change is the body of both writes. The finish has no answers.
+// change is the body of both writes. The finish has no answers and no locale.
 type change struct {
 	Expected *int64                `json:"expected_version"`
 	Answers  *organization.Answers `json:"answers"`
+	// Locale is the language of the panel. It gives the names of new starter
+	// categories. An older client does not send it.
+	Locale string `json:"locale"`
 }
 
 // Register mounts the setup routes of the seller panel. addresses reports
@@ -69,9 +73,12 @@ func Register(router chi.Router, h store.Handler, addresses bool) {
 				if (c.Answers == nil) != (route.method == http.MethodPost) {
 					return nil, e.problem(http.StatusUnprocessableEntity, "INVALID_FIELD", "answers")
 				}
+				if !starter.KnownLocale(c.Locale) || c.Answers == nil && c.Locale != "" {
+					return nil, e.problem(http.StatusUnprocessableEntity, "INVALID_FIELD", "locale")
+				}
 				var err error
 				if c.Answers != nil {
-					err = e.save(ctx, *c.Expected, *c.Answers)
+					err = e.save(ctx, *c.Expected, *c.Answers, c.Locale)
 				} else {
 					err = e.finish(ctx, *c.Expected)
 				}
@@ -121,8 +128,9 @@ func (e editor) load(ctx context.Context) (draft, error) {
 }
 
 // save replaces the answers. After the finish the answers stay complete, and
-// a new purchase answer also changes the path of the sales policy.
-func (e editor) save(ctx context.Context, expected int64, a organization.Answers) error {
+// a new purchase answer also changes the path of the sales policy. Before the
+// launch a new business type also brings its starter categories.
+func (e editor) save(ctx context.Context, expected int64, a organization.Answers, locale string) error {
 	if wrong := a.Invalid(); len(wrong) > 0 {
 		return e.problem(http.StatusUnprocessableEntity, "INVALID_FIELD", wrong...)
 	}
@@ -152,6 +160,12 @@ func (e editor) save(ctx context.Context, expected int64, a organization.Answers
 	}
 	if saved != 1 {
 		return e.problem(http.StatusConflict, "STALE_SETUP")
+	}
+	if before, business := d.Answers.Industry, a.Industry; business != before && d.Launched == nil {
+		// The new version of the setup holds the lock that Apply needs.
+		if err = starter.Apply(ctx, e.tx, starter.Shop{Organization: e.org, ID: e.shop, User: e.user}, business, locale); err != nil {
+			return err
+		}
 	}
 	if d.Completed == nil || a.Purchase == d.Answers.Purchase {
 		return nil

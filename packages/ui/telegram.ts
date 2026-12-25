@@ -96,6 +96,18 @@ export function webApp(): WebApp | undefined {
 export function isTelegram() {
 	return webApp() !== undefined;
 }
+/** True for an address that Telegram or a link of a store opened for a buyer. */
+export function isBuyerLink({
+	search,
+	hash,
+}: Pick<Location, "search" | "hash">) {
+	const params = new URLSearchParams(search);
+	const fragment = new URLSearchParams(hash.replace(/^#/, ""));
+	return (
+		["bot", "startapp", "tgWebAppStartParam"].some((key) => params.has(key)) ||
+		["tgWebAppData", "tgWebAppStartParam"].some((key) => fragment.has(key))
+	);
+}
 
 /** True when this Telegram app can ask the user for the phone. */
 export function sharesContact() {
