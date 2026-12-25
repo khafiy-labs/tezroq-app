@@ -1,3 +1,4 @@
+import { useNavigate } from "@tanstack/react-router";
 import {
 	Expand,
 	LayoutGrid,
@@ -28,12 +29,11 @@ import {
 	VariantPicker,
 } from "@tezroq/ui/storefront";
 import { isTelegram } from "@tezroq/ui/telegram";
-import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { asError, bot, canOrder, enter, type Shop, useShop } from "./buyer";
-import { closedText } from "./problems";
 import { ChatInquiry } from "./chat";
+import { closedText } from "./problems";
 import { Flow, freshFor, type Line, load, useBasket } from "./purchase";
 import "./storefront.css";
 
@@ -832,12 +832,16 @@ function Catalog({
 	catalog,
 	openProduct,
 	onQuotes,
+	question,
+	reloadShop,
 }: {
 	ru: boolean;
 	shop: Shop | null | undefined;
 	catalog: ReturnType<typeof useCatalog>;
 	openProduct: (id: string) => void;
 	onQuotes: () => void;
+	question: ReturnType<typeof useBasket>["question"];
+	reloadShop: () => void;
 }) {
 	const {
 		cursor,
@@ -918,13 +922,17 @@ function Catalog({
 					{closedText(shop, ru)}
 				</output>
 			)}
-			{canOrder &&
-				slug &&
-				(shop?.state === "inquiries_only" ||
-					(shop?.open &&
-						(shop.consultation || shop.sales_path === "quote"))) && (
-					<ChatInquiry slug={slug} ru={ru} lines={[]} onSent={() => {}} />
-				)}
+			{canOrder && slug && (
+				<ChatInquiry
+					slug={slug}
+					ru={ru}
+					lines={[]}
+					question={question}
+					available={!!shop?.inquiries}
+					onSent={() => {}}
+					onStoreChange={reloadShop}
+				/>
+			)}
 
 			<label className="relative block">
 				<Search
@@ -1159,6 +1167,8 @@ function Buyer({
 				shop={shop}
 				catalog={catalog}
 				onQuotes={() => go("/history")}
+				question={basket.question}
+				reloadShop={reloadShop}
 				openProduct={(id) => {
 					cover();
 					open(`/?startapp=${slug}_${id}`);

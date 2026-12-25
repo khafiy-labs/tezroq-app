@@ -2,8 +2,7 @@
 	"apps/storefront/chat.tsx": ["Kerakli sana"],
 	"apps/storefront/order.tsx": ["Kerakli sana"],
 	"apps/storefront/quote-offers.tsx": ["Kerakli sana"],
-	"internal/platform/events/plan.go": ["SKU"],
-	"packages/ui/catalog-import.tsx": ["SKU", "E’lon qilish", "Bron"],
+	"packages/ui/catalog-import.tsx": ["E’lon qilish", "Bron"],
 	"packages/ui/categories.tsx": ["Bekor qilish"],
 	"packages/ui/chats.tsx": ["Kerakli sana"],
 	"packages/ui/image-crop.tsx": ["Bekor qilish", "Xaridor"],
@@ -16,24 +15,19 @@
 		"Xaridor"
 	],
 	"packages/ui/order-detail.tsx": ["Kerakli sana"],
-	"packages/ui/plan-limit.tsx": ["SKU"],
-	"packages/ui/product-actions.tsx": ["SKU", "Prefiks", "Bekor qilish"],
+	"packages/ui/product-actions.tsx": ["Bekor qilish"],
 	"packages/ui/product-form.tsx": [
-		"SKU",
 		"E’lon qilish",
 		"Qiymat qo‘shish",
 		"Bekor qilish",
 		"Xaridor"
 	],
-	"packages/ui/product-page.tsx": ["SKU"],
-	"packages/ui/product-values.ts": ["SKU"],
-	"packages/ui/product-variant-fields.tsx": ["SKU", "Qiymat qo‘shish"],
-	"packages/ui/products.tsx": ["SKU", "E’lon qilish"],
+	"packages/ui/product-variant-fields.tsx": ["Qiymat qo‘shish"],
+	"packages/ui/products.tsx": ["E’lon qilish"],
 	"packages/ui/sales-state.tsx": ["E’lon qilish"],
 	"packages/ui/sales-terms.tsx": ["E’lon qilish"],
 	"packages/ui/seller-quote.tsx": ["Kerakli sana"],
 	"packages/ui/settings.tsx": ["Bekor qilish", "Xaridor"],
 	"packages/ui/store-design.tsx": ["Xaridor"],
-	"packages/ui/store-form.tsx": ["Xaridor"],
-	"packages/ui/workspace.tsx": ["SKU"]
+	"packages/ui/store-form.tsx": ["Xaridor"]
 }

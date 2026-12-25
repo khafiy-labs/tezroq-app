@@ -15,6 +15,9 @@ paths:
   /shop/{slug}/me/chat/inquiries:
     post:
       summary: Send a question and optional cart snapshot, without order, reservation or payment
+      description: >
+        409 STORE_CLOSED means that the store takes no new questions. 409 CHAT_DISABLED means that the service that brings
+        the answers does not work now. Keep the text of the buyer in both cases. A repeated key still returns its question
       security: [{buyer: []}]
       parameters:
         - {name: slug, in: path, required: true, schema: {type: string}}
@@ -454,7 +457,7 @@ components:
     Error:
       description: >
         INVALID_JSON (400), UNAUTHORIZED (401), INVALID_ORIGIN, FORBIDDEN or STORE_SUSPENDED (403), NOT_FOUND, STORE_NOT_FOUND,
-        ORDER_NOT_FOUND, BOT_NOT_FOUND, CHAT_NOT_FOUND, MESSAGE_NOT_FOUND or PHOTO_NOT_FOUND (404), CHAT_DISABLED,
+        ORDER_NOT_FOUND, BOT_NOT_FOUND, CHAT_NOT_FOUND, MESSAGE_NOT_FOUND or PHOTO_NOT_FOUND (404), CHAT_DISABLED, STORE_CLOSED,
         CHAT_NOT_STARTED, CHAT_BLOCKED, STORE_NOT_SELECTED, IDEMPOTENCY_KEY_REUSED, DELIVERY_UNCERTAIN, ALREADY_SENT or
         PHOTO_NOT_READY (409), INVALID_MESSAGE or INVALID_IMAGE (422), TOO_MANY_LINKS, CHAT_QUEUE_FULL, UPLOAD_LIMIT or
         RATE_LIMITED (429), BOTS_DISABLED, BOT_UNAVAILABLE or MEDIA_UNAVAILABLE (503)

@@ -12,7 +12,13 @@ const (
 // A message never goes to a store that the buyer did not clearly select.
 func TestDecide(t *testing.T) {
 	at := func(shop, order string, fresh bool, orders ...string) linked {
-		return linked{Place{Shop: shop, Order: order}, fresh, orders}
+		return linked{Place{Shop: shop, Order: order}, fresh, orders, true}
+	}
+	// shut takes messages only about its orders.
+	shut := func(shop string, orders ...string) linked {
+		l := at(shop, "", false, orders...)
+		l.asks = false
+		return l
 	}
 	for name, tc := range map[string]struct {
 		list        []linked
@@ -27,6 +33,9 @@ func TestDecide(t *testing.T) {
 		"old selection":            {list: []linked{at("a", "1", false, "1"), at("b", "", false)}, choices: 3},
 		"selected order":           {list: []linked{at("a", "1", true), at("b", "", false, "2")}, shop: "a", order: "1"},
 		"selected general":         {list: []linked{at("a", "", true, "1", "2")}, shop: "a"},
+		"shut, several orders":     {list: []linked{shut("a", "1", "2")}, choices: 2},
+		"shut, two stores":         {list: []linked{shut("a", "1"), at("b", "", false)}, choices: 2},
+		"nobody takes a message":   {list: []linked{shut("a"), shut("b")}, shop: "a"},
 		"old selection, one order": {list: []linked{at("a", "9", false, "1")}, shop: "a", order: "1"},
 	} {
 		got := decide(tc.list)

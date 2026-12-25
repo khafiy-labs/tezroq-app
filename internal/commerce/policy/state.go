@@ -42,7 +42,9 @@ type stateView struct {
 	State   string  `json:"state"`
 	Path    string  `json:"path"`
 	Accepts accepts `json:"accepts"`
-	Steps   []step  `json:"steps"`
+	// Questions says why the store takes no new question.
+	Questions Questions `json:"questions"`
+	Steps     []step    `json:"steps"`
 	// Missing has the steps that each state still needs.
 	Missing map[string][]string `json:"missing"`
 	// Unchecked has the conditions that the platform cannot check yet.
@@ -148,7 +150,7 @@ func (e stateEditor) view(ctx context.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := stateView{Version: sales.Version, State: sales.State, Path: sales.Path, Accepts: l.accepts(), Steps: l.steps(), Work: work, Missing: map[string][]string{}, Unchecked: unchecked}
+	out := stateView{Version: sales.Version, State: sales.State, Path: sales.Path, Accepts: l.accepts(), Questions: l.questions(), Steps: l.steps(), Work: work, Missing: map[string][]string{}, Unchecked: unchecked}
 	for _, state := range []string{store.InquiriesOnly, store.Live} {
 		out.Missing[state] = missing(out.Steps, state)
 	}

@@ -6,7 +6,7 @@ type Text = [uz: string, ru: string];
 /** The limits in the order of the plan page. */
 export const planMetrics: Record<string, Text> = {
 	products: ["Mahsulotlar", "Товары"],
-	skus: ["Variantlar (SKU)", "Варианты (SKU)"],
+	skus: ["Variantlar", "Варианты"],
 	orders: ["Buyurtmalar, oyiga", "Заказы в месяц"],
 	staff: ["Xodimlar", "Сотрудники"],
 	categories: ["Kategoriyalar", "Категории"],

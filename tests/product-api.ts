@@ -90,6 +90,33 @@ export type Call = {
 	match?: string;
 };
 
+/** The seller opens the codes on purpose. */
+export const openSettings = (page: Page) =>
+	page
+		.getByRole("button", {
+			name: /^(Qo‘shimcha sozlamalar|Дополнительные настройки)/,
+		})
+		.click();
+/** Words and values of codes that the page shows or tells a screen reader. */
+export const codesOn = (page: Page, values: string[] = []) =>
+	page.evaluate((values) => {
+		const texts = [document.body.innerText, document.title];
+		for (const node of document.querySelectorAll("body *")) {
+			if (!node.checkVisibility()) continue;
+			for (const name of ["aria-label", "placeholder", "title", "alt"])
+				texts.push(node.getAttribute(name) ?? "");
+			if (node instanceof HTMLInputElement) texts.push(node.value);
+		}
+		const words =
+			/\bsku\b|shtrix|штрих|barcode|prefiks|префикс|артикул|mahsulot kodi|код товара|\bT-\d+/i;
+		return texts
+			.flatMap((text) => text.split("\n"))
+			.filter(
+				(text) =>
+					words.test(text) || values.some((value) => text.includes(value)),
+			);
+	}, values);
+
 /** A small copy of the API rules: unique SKU, If-Match versions, idempotent receipts and uploads. */
 export async function serve(
 	page: Page,
@@ -131,14 +158,17 @@ export async function serve(
 	const receipts = new Map<string, string>();
 	/** Reserved media, and true after the upload. */
 	const media = new Map<string, boolean>();
+	/** Products of the requests with an Idempotency-Key. */
+	const requests = new Map<string, { raw: string; id: string }>();
 	let next = 0;
+	let codes = 0;
 	const created = (
-		body: { sku: string; barcode?: string; options?: Record<string, string> },
+		body: { sku?: string; barcode?: string; options?: Record<string, string> },
 		more = {},
 	) => ({
 		id: `variant-${++next}`,
 		version: 1,
-		sku: body.sku,
+		sku: body.sku || `T-${++codes}`,
 		barcode: body.barcode ?? null,
 		price_minor: null,
 		combination: Object.entries(body.options ?? {})
@@ -147,8 +177,8 @@ export async function serve(
 		extras: {},
 		...more,
 	});
-	const taken = (sku: string) =>
-		products.some((p) => p.variants.some((v) => v.sku === sku));
+	const taken = (sku?: string) =>
+		!!sku && products.some((p) => p.variants.some((v) => v.sku === sku));
 	const calls: Call[] = [];
 	const errors: string[] = [];
 	page.on("pageerror", (error) => errors.push(error.message));
@@ -305,7 +335,11 @@ export async function serve(
 			}
 			return route.fulfill({ json });
 		}
-		if (path === "categories") {
+		const first = method === "POST" && requests.get(call.key ?? "");
+		if (first && first.raw !== path + raw)
+			return fail(route, 409, "IDEMPOTENCY_KEY_REUSED");
+		if (first) json = { id: first.id };
+		else if (path === "categories") {
 			categories.push({
 				id: "cat-new",
 				name: body.name,
@@ -334,7 +368,7 @@ export async function serve(
 			}
 			json = { id };
 		} else if (path === "products") {
-			const wanted: { sku: string }[] = body.variants ?? [body];
+			const wanted: { sku?: string }[] = body.variants ?? [body];
 			for (const { sku } of wanted)
 				if (taken(sku)) return fail(route, 409, "SKU_TAKEN", sku);
 			const number = products.length + 1;
@@ -355,6 +389,8 @@ export async function serve(
 				variants: wanted.map((item) => created(item)),
 			});
 			json = { id: `product-${number}` };
+			if (call.key)
+				requests.set(call.key, { raw: path + raw, id: `product-${number}` });
 		} else if (path === "inventory/movements") {
 			const seen = receipts.get(call.key ?? "");
 			if (!call.key || (seen !== undefined && seen !== raw))
@@ -386,20 +422,18 @@ export async function serve(
 			if (match !== target.version) return fail(route, 409, "CONFLICT");
 			if (method === "POST") {
 				// The server copies the variants without prices, barcodes and extras.
-				const skus = product.variants.map(({ sku }) => body.prefix + sku);
-				const used = skus.find(taken);
-				if (used) return fail(route, 409, "SKU_TAKEN", used);
 				const copy = `product-${++next}`;
 				products.push({
 					...product,
 					id: copy,
 					version: 1,
 					status: "draft",
-					variants: product.variants.map(({ combination }, i) => ({
-						...created({ sku: skus[i] }),
+					variants: product.variants.map(({ combination }) => ({
+						...created({}),
 						combination,
 					})),
 				});
+				if (call.key) requests.set(call.key, { raw: path + raw, id: copy });
 				if ((await options.after?.(call)) === "lost") return route.abort();
 				return route.fulfill({ status: 201, json: { id: copy } });
 			}

@@ -37,7 +37,7 @@ func planMessage(ctx context.Context, tx pgx.Tx, id string) (func(string) string
 
 var planMetrics = map[string][2]string{
 	"products":      {"mahsulotlar", "товары"},
-	"skus":          {"variantlar (SKU)", "варианты (SKU)"},
+	"skus":          {"variantlar", "варианты"},
 	"orders":        {"shu oydagi buyurtmalar", "заказы за месяц"},
 	"staff":         {"xodimlar", "сотрудники"},
 	"categories":    {"kategoriyalar", "категории"},

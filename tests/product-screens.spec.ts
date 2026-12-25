@@ -3,7 +3,9 @@ import {
 	all,
 	black,
 	button,
+	field,
 	men,
+	openSettings,
 	origin,
 	overflow,
 	serve,
@@ -62,11 +64,9 @@ async function openShirt(page: Page, options: Options = {}) {
 async function fill(page: Page) {
 	await nameField(page).fill("Paxta ko‘ylak");
 	await page.getByLabel("Kategoriya").selectOption("cat-1");
-	await page.getByLabel("SKU").fill("KOY-014");
 	await page.getByLabel("Sotuv narxi").fill("189 000");
 }
 async function fillRest(page: Page) {
-	await page.getByLabel("Shtrix-kod").fill("4780012345678");
 	await page.getByLabel("Boshlang‘ich qoldiq").fill("24");
 	await page
 		.locator("input[type=file]")
@@ -162,7 +162,7 @@ const screens: Record<
 			await openNew(page);
 			await fill(page);
 			await threeByFour(page);
-			await page.getByRole("button", { name: /^Qora S KOY/ }).click();
+			await page.getByRole("button", { name: /^Qora S .*so‘m/ }).click();
 		},
 	},
 	"M4-Tort": {
@@ -240,9 +240,10 @@ const screens: Record<
 					shirt({ id: "other", variants: [variant("o", { sku: "BAND" })] }),
 				],
 			});
-			await page.getByLabel("SKU").fill("BAND");
+			await openSettings(page);
+			await field(page, "Mahsulot kodi").fill("BAND");
 			await button(page, "O‘zgarishlarni saqlash").click();
-			await expect(page.getByLabel("SKU")).toBeFocused();
+			await expect(field(page, "Mahsulot kodi")).toBeFocused();
 			await nameField(page).fill("");
 			await page.getByLabel("Sotuv narxi").fill("12a");
 			await button(page, "O‘zgarishlarni saqlash").click();
@@ -369,7 +370,7 @@ const screens: Record<
 		open: async (page) => {
 			await openShirt(page);
 			await choose(page, "Nusxalash");
-			await page.getByLabel("SKU prefiksi").fill("YOZ");
+			await expect(page.getByRole("alertdialog")).toBeVisible();
 		},
 	},
 	"D3-Arxiv": {

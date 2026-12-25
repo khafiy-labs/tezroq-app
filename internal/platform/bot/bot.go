@@ -203,6 +203,12 @@ func Find(ctx context.Context, tx pgx.Tx, id int64) (*Bot, error) {
 	return b, tenant.Scope(ctx, tx, b.org, b.shop)
 }
 
+// MarkRevoked records that Telegram refused the token of b. The caller holds
+// the lock of LockForUse, so the token is still the one that Telegram refused.
+func MarkRevoked(ctx context.Context, tx pgx.Tx, b *Bot) error {
+	return dbsql.New(tx).MarkBotRevoked(ctx, dbsql.MarkBotRevokedParams{OrganizationID: b.org, StoreID: b.shop, BotID: b.number})
+}
+
 func (b *Bot) Number() int64 { return b.number }
 
 // Store returns the organization and the store of the bot.

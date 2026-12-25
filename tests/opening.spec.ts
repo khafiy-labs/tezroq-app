@@ -51,7 +51,6 @@ for (const width of [360, 1440])
 		// A draft of the product does not finish the step.
 		await page.getByLabel("Nomi").fill("Paxta ko‘ylak");
 		await page.getByLabel("Kategoriya").selectOption("cat-1");
-		await page.getByLabel("SKU").fill("KOY-014");
 		await button(page, "Qoralama saqlash").click();
 		await expect(
 			page.getByText("Davom etish uchun mahsulotni sotuvga chiqaring"),
