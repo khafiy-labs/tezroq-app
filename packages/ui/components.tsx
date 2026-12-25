@@ -831,6 +831,8 @@ const tones: Record<string, Tone> = {
 	committed: "info",
 	active: "info",
 	ready: "accent",
+	handed_over: "success",
+	handed_over_unpaid: "warning",
 	accepted: "accent",
 	completed: "success",
 	paid: "success",

@@ -34,6 +34,7 @@ import {
 } from "./list";
 import { useLoading } from "./loader";
 import { OrderLink } from "./order-detail";
+import { handedStages } from "./order-state";
 import { ListError, Orders } from "./orders";
 import { useWarehouses } from "./product-stock";
 import { ReceiptQueue } from "./receipt-review";
@@ -128,6 +129,9 @@ const labels = new Map<string, [string, string]>([
 	["confirmed", ["Tasdiqlangan", "Подтверждён"]],
 	["processing", ["Jarayonda", "В работе"]],
 	["ready", ["Tayyor", "Готов"]],
+	...Object.entries(handedStages).map(
+		([stage, [uz, ru]]): [string, [string, string]] => [stage, [uz, ru]],
+	),
 	["completed", ["Yakunlangan", "Завершён"]],
 	["cancelled", ["Bekor qilingan", "Отменён"]],
 	["paid", ["To‘langan", "Оплачен"]],

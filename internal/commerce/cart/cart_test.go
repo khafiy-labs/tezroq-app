@@ -2,6 +2,7 @@ package cart
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
@@ -85,5 +86,36 @@ func TestTransitions(t *testing.T) {
 	f.Paid = 100
 	if !f.permits("ready", "completed", 100) {
 		t.Fatal("delivery")
+	}
+}
+
+func TestProgressSteps(t *testing.T) {
+	quick := OrderFacts{Paid: 100, SlotAvailable: true, Quick: true, Fulfillment: "picked_up"}
+	made := OrderFacts{Paid: 100, SlotAvailable: true, Fulfillment: "picked_up"}
+	unpaid := OrderFacts{SlotAvailable: true, Quick: true, Fulfillment: "picked_up"}
+	for name, x := range map[string]struct {
+		state progress
+		want  []string
+	}{
+		"ready stock":      {progress{facts: quick, status: "confirmed"}, []string{"ready", "processing", "cancelled"}},
+		"made to order":    {progress{facts: made, status: "confirmed"}, []string{"processing", "cancelled"}},
+		"waits for pickup": {progress{facts: quick, status: "ready", pickup: true}, []string{"handed_over", "cancelled"}},
+		"handed, unpaid":   {progress{facts: unpaid, status: "ready", pickup: true, handed: true}, nil},
+		"handed, paid":     {progress{facts: quick, status: "ready", pickup: true, handed: true}, []string{"completed"}},
+		"with the courier": {progress{facts: quick, status: "ready", courier: "dispatched"}, nil},
+		"delivery failed":  {progress{facts: quick, status: "ready", courier: "failed"}, []string{"cancelled"}},
+		"delivered":        {progress{facts: quick, status: "ready", courier: "delivered"}, []string{"completed"}},
+		"courier service":  {progress{facts: quick, status: "ready", external: true}, nil},
+	} {
+		x.state.total = 100
+		var got []string
+		for _, step := range orderSteps {
+			if x.state.allows(step) {
+				got = append(got, step)
+			}
+		}
+		if !slices.Equal(got, x.want) {
+			t.Errorf("%s: %v, want %v", name, got, x.want)
+		}
 	}
 }

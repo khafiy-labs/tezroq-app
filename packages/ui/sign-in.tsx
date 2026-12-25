@@ -8,7 +8,7 @@ import { Button } from "./button";
 import { cn } from "./cn";
 import { controlClass, fieldLabel } from "./components";
 import { ProviderButtons, useProviders } from "./providers";
-import { request, takePage } from "./session";
+import { takePage, useSessionCheck } from "./session";
 
 const failures: Record<number, [string, string]> = {
 	422: ["Email manzilini tekshiring", "Проверьте адрес почты"],
@@ -38,34 +38,21 @@ const providerFailures: Record<string, [string, string]> = {
 	],
 };
 
-/**
- * Email login. The link opens the API page /login, which sets the session
- * cookie, so this screen checks the session again when its window gets focus.
- */
-function EmailSignIn({ ru, onReady }: { ru: boolean; onReady: () => void }) {
+/** Email login. The link opens the API page /login, which sets the session cookie. */
+function EmailSignIn({
+	ru,
+	check,
+}: {
+	ru: boolean;
+	/** False means that there is no session yet. */
+	check: () => Promise<boolean>;
+}) {
 	const [email, setEmail] = useState("");
 	const [sent, setSent] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [failure, setFailure] = useState<number>();
 	const [waiting, setWaiting] = useState(false);
 	const i = ru ? 1 : 0;
-
-	async function check() {
-		const ready = await request("stores").then(
-			() => true,
-			() => false,
-		);
-		if (ready) onReady();
-		return ready;
-	}
-	const latest = useRef(check);
-	latest.current = check;
-	useEffect(() => {
-		if (!sent) return;
-		const focus = () => void latest.current();
-		window.addEventListener("focus", focus);
-		return () => window.removeEventListener("focus", focus);
-	}, [sent]);
 
 	async function send() {
 		setBusy(true);
@@ -198,6 +185,10 @@ export function SignInPage({
 	useEffect(() => {
 		if (done) latest.current();
 	}, [done]);
+	const check = useSessionCheck(!ready && !checking, () => {
+		setCode(null);
+		onSignedIn();
+	});
 	const items = providers.data ?? [];
 
 	return (
@@ -282,13 +273,7 @@ export function SignInPage({
 										</div>
 									</>
 								)}
-								<EmailSignIn
-									ru={ru}
-									onReady={() => {
-										setCode(null);
-										onSignedIn();
-									}}
-								/>
+								<EmailSignIn ru={ru} check={check} />
 							</>
 						)}
 					</div>

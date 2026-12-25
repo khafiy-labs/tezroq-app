@@ -389,7 +389,11 @@ for (const width of [360, 1440])
 		await create.click();
 		const header = page.getByRole("banner");
 		await expect(header).toContainText("Atlas");
-		expect(sent[0].body).toEqual({ name: "Atlas", industry: "clothing" });
+		expect(sent[0].body).toEqual({
+			name: "Atlas",
+			industry: "clothing",
+			locale: "uz-Latn",
+		});
 		expect(sent[0].key).toBeTruthy();
 		expect(sent[1]).toEqual(sent[0]);
 		// One store gives nothing to switch and nothing to add.
@@ -462,7 +466,11 @@ for (const width of [360, 1440])
 			"Atlas",
 			"Bahor",
 		]);
-		expect(body).toEqual({ name: "Bahor", industry: "clothing" });
+		expect(body).toEqual({
+			name: "Bahor",
+			industry: "clothing",
+			locale: "uz-Latn",
+		});
 		await expect(open).toHaveCount(0);
 		await expect(page.getByLabel("Do‘kon nomi")).toHaveCount(0);
 		expect(

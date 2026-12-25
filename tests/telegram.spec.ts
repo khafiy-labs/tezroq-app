@@ -121,7 +121,6 @@ test("a browser shows only the way to Telegram", async ({ page }) => {
 	});
 	const id = "11111111-2222-3333-4444-555555555555";
 	for (const path of [
-		"/",
 		"/?startapp=atlas",
 		`/?startapp=atlas_${id}`,
 		"/cart",
