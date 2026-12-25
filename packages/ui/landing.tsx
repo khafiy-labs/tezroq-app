@@ -4,6 +4,8 @@ import {
 	BatteryFull,
 	CircleCheck,
 	PackageCheck,
+	Moon,
+	Sun,
 	Palette,
 	Signal,
 	Store,
@@ -21,6 +23,7 @@ import { type ReactNode, useState } from "react";
 import collection from "./assets/forma.webp?url";
 import hero from "./assets/selgo-hero.svg";
 import logoLight from "./assets/selgo-wordmark-primary.svg";
+import logoDark from "./assets/selgo-wordmark-reverse.svg";
 import telegram from "./assets/telegram.svg";
 import { cn } from "./cn";
 import { initials } from "./format";
@@ -135,9 +138,10 @@ const cardTitle =
 	"font-bold tracking-[-0.028em] text-[1.5rem]/[1.18] text-balance";
 const card = "rounded-3xl p-6 sm:p-9";
 const move = "transition-colors duration-300 motion-reduce:transition-none";
-// The page has fixed colors, so the focus ring does not follow the theme.
+// The phone preview has fixed colors; the surrounding page follows the selected theme.
 const onDark = "[&_:focus-visible]:outline-selgo-300";
-const onLight = "[&_:focus-visible]:outline-gray-950";
+const onLight =
+	"[&_:focus-visible]:outline-gray-950 dark:[&_:focus-visible]:outline-selgo-300";
 
 function OpenStore({ children }: { children: ReactNode }) {
 	return (
@@ -158,7 +162,7 @@ const tour: [LucideIcon, Text][] = [
 ];
 const order = [goods[0], goods[2]];
 const surface =
-	"rounded-3xl border border-gray-200/80 bg-white p-5 text-left shadow-[0_14px_44px_-16px_#231b6526,0_3px_8px_-4px_#231b6514]";
+	"rounded-3xl border border-gray-200/80 bg-white p-5 text-left dark:border-divider dark:bg-panel dark:text-ink shadow-[0_14px_44px_-16px_#231b6526,0_3px_8px_-4px_#231b6514]";
 
 function Phone({
 	view,
@@ -330,9 +334,13 @@ function Phone({
 export function Landing({
 	ru,
 	setLang,
+	dark,
+	setDark,
 }: {
 	ru: boolean;
 	setLang: (lang: "uz-Latn" | "ru") => void;
+	dark: boolean;
+	setDark: (dark: boolean) => void;
 }) {
 	const [view, setView] = useState(0);
 	const [name, setName] = useState("");
@@ -344,25 +352,34 @@ export function Landing({
 	const quiet =
 		"inline-flex min-h-11 cursor-pointer items-center rounded-full px-3 font-medium whitespace-nowrap transition-colors sm:px-4";
 	return (
-		<div className="min-h-dvh overflow-x-clip bg-white text-base/[1.6] text-gray-950 [color-scheme:light]">
+		<div className="min-h-dvh overflow-x-clip bg-white text-base/[1.6] text-gray-950 dark:bg-canvas dark:text-ink">
 			<div className={cn("pt-(--tg-safe-top)", onLight)} id="top">
-				<div className="sticky top-0 z-30 border-b border-gray-200/80 bg-white/95 backdrop-blur-md">
+				<div className="sticky top-0 z-30 border-b border-gray-200/80 bg-white/95 backdrop-blur-md dark:border-divider dark:bg-panel/95">
 					<header
 						className={cn(
 							wide,
 							"relative flex h-16 items-center justify-between gap-2 text-sm sm:h-18",
 						)}
 					>
-						<img src={logoLight} alt="Selgo" className="h-auto w-25 sm:w-29" />
+						<img
+							src={logoLight}
+							alt="Selgo"
+							className="h-auto w-25 sm:w-29 dark:hidden"
+						/>
+						<img
+							src={logoDark}
+							alt="Selgo"
+							className="hidden h-auto w-25 sm:w-29 dark:block"
+						/>
 						<nav
 							aria-label={t("Sahifa bo‘limlari", "Разделы страницы")}
-							className="absolute left-1/2 hidden -translate-x-1/2 gap-8 font-medium text-gray-600 lg:flex"
+							className="absolute left-1/2 hidden -translate-x-1/2 gap-8 font-medium text-gray-600 dark:text-gray-300 lg:flex"
 						>
 							{sections.map(([id, text]) => (
 								<a
 									key={id}
 									href={`#${id}`}
-									className="transition-colors hover:text-selgo-600"
+									className="transition-colors hover:text-selgo-600 dark:hover:text-selgo-300"
 								>
 									{text[i]}
 								</a>
@@ -373,14 +390,36 @@ export function Landing({
 								type="button"
 								lang={ru ? "uz-Latn" : "ru"}
 								aria-label={ru ? "O‘zbekcha" : "Русский"}
-								className={cn(quiet, "px-3 hover:bg-gray-100 sm:px-3")}
+								className={cn(
+									quiet,
+									"px-3 hover:bg-gray-100 dark:hover:bg-gray-800 sm:px-3",
+								)}
 								onClick={() => setLang(ru ? "uz-Latn" : "ru")}
 							>
 								{ru ? "UZ" : "RU"}
 							</button>
+							<button
+								type="button"
+								aria-label={t("Qorong‘i rejim", "Тёмный режим")}
+								aria-pressed={dark}
+								className={cn(
+									quiet,
+									"!px-2 hover:bg-gray-100 dark:hover:bg-gray-800",
+								)}
+								onClick={() => setDark(!dark)}
+							>
+								{dark ? (
+									<Sun aria-hidden="true" size={19} />
+								) : (
+									<Moon aria-hidden="true" size={19} />
+								)}
+							</button>
 							<Link
 								to="/sign-in"
-								className={cn(quiet, "max-sm:bg-gray-100 hover:bg-gray-100")}
+								className={cn(
+									quiet,
+									"max-sm:bg-gray-100 dark:max-sm:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-800 dark:text-ink",
+								)}
 							>
 								{t("Kirish", "Войти")}
 							</Link>
@@ -388,7 +427,7 @@ export function Landing({
 								to="/open"
 								className={cn(
 									quiet,
-									"min-h-10 bg-gray-950 text-white hover:bg-gray-800 max-sm:hidden sm:px-5",
+									"min-h-10 bg-gray-950 text-white hover:bg-gray-800 dark:bg-selgo-600 dark:hover:bg-selgo-700 max-sm:hidden sm:px-5",
 								)}
 							>
 								{open}
@@ -405,7 +444,7 @@ export function Landing({
 					>
 						<h1 className="text-balance text-[clamp(2.25rem,9.8vw,4.25rem)]/[1.06] font-[670] tracking-[-0.033em]">
 							{t("Do‘koningiz endi", "Ваш магазин теперь")}{" "}
-							<span className="block text-selgo-600">
+							<span className="block text-selgo-600 dark:text-selgo-300">
 								{ru && "в "}
 								<img
 									className="me-[0.17em] inline-block size-[0.85em] align-[-0.04em]"
@@ -415,7 +454,7 @@ export function Landing({
 								{t("Telegramda", "Telegram")}
 							</span>
 						</h1>
-						<p className="mt-5 max-w-145 text-balance text-[17px]/[1.55] text-gray-600 sm:text-xl/[1.55]">
+						<p className="mt-5 max-w-145 text-balance text-[17px]/[1.55] text-gray-600 dark:text-gray-300 sm:text-xl/[1.55]">
 							{t(
 								"Mijozlar Telegramda buyurtma beradi. Siz buyurtmalarni qabul qilasiz va ombordagi qoldiqni bir joyda ko‘rasiz.",
 								"Клиенты выбирают товары и оформляют заказы в Telegram. Вы управляете продажами и складом в одной панели.",
@@ -424,21 +463,21 @@ export function Landing({
 						<div className="mt-7">
 							<OpenStore>{open}</OpenStore>
 						</div>
-						<p className="mt-3 text-sm text-gray-600">
+						<p className="mt-3 text-sm text-gray-600 dark:text-gray-300">
 							{t(
-								"Dasturchi ham, alohida sayt ham kerak emas.",
-								"Без программиста и отдельного сайта.",
+								"Birinchi kirishda hisob o‘zi ochiladi.",
+								"При первом входе он создаётся сам.",
 							)}
 						</p>
 					</div>
 					<div className="relative isolate mt-10 pb-14 sm:mt-11 sm:pb-23">
 						<div
 							aria-hidden="true"
-							className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_50%_54%,var(--selgo-100),transparent_70%)]"
+							className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_50%_54%,var(--selgo-100),transparent_70%)] dark:opacity-15"
 						/>
 						<fieldset
 							aria-label={t("Do‘kon namoyishi", "Обзор магазина")}
-							className="mx-auto mb-6 flex w-fit max-w-full items-center rounded-full border border-gray-200 bg-white p-1 shadow-sm"
+							className="mx-auto mb-6 flex w-fit max-w-full items-center rounded-full border border-gray-200 bg-white p-1 shadow-sm dark:border-divider dark:bg-panel"
 						>
 							{tour.map(([Icon, labels], n) => (
 								<button
@@ -446,7 +485,7 @@ export function Landing({
 									key={labels[0]}
 									aria-pressed={n === view}
 									onClick={() => setView(n)}
-									className="flex min-h-11 items-center justify-center gap-1.5 rounded-full px-2.5 text-[13px] font-medium text-gray-600 transition-colors hover:text-selgo-600 aria-pressed:bg-selgo-50 aria-pressed:text-selgo-600 sm:px-4 sm:text-sm"
+									className="flex min-h-11 items-center justify-center gap-1.5 rounded-full px-2.5 text-[13px] font-medium text-gray-600 dark:text-gray-300 transition-colors hover:text-selgo-600 dark:hover:text-selgo-300 aria-pressed:bg-selgo-50 aria-pressed:text-selgo-600 dark:aria-pressed:bg-accent-soft dark:aria-pressed:text-accent sm:px-4 sm:text-sm"
 								>
 									<Icon
 										aria-hidden="true"
@@ -476,12 +515,12 @@ export function Landing({
 									<span className="flex items-center gap-2">
 										<Palette
 											size={17}
-											className="text-selgo-600"
+											className="text-selgo-600 dark:text-selgo-300"
 											aria-hidden="true"
 										/>
 										{t("Sinab ko‘ring", "Попробуйте")}
 									</span>
-									<span className="text-xs font-medium text-gray-600">
+									<span className="text-xs font-medium text-gray-600 dark:text-gray-300">
 										{t("Do‘kon nomi", "Название магазина")}
 									</span>
 									<input
@@ -490,11 +529,11 @@ export function Landing({
 										value={name}
 										onChange={(e) => setName(e.target.value)}
 										placeholder="Forma"
-										className="h-11 min-w-0 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 text-base font-medium text-gray-950 placeholder:text-gray-600"
+										className="h-11 min-w-0 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 text-base font-medium text-gray-950 dark:border-divider dark:bg-panel-sunken dark:text-ink placeholder:text-gray-600 dark:placeholder:text-gray-400"
 									/>
 								</label>
 								<fieldset className="min-w-0">
-									<legend className="text-xs font-medium text-gray-600">
+									<legend className="text-xs font-medium text-gray-600 dark:text-gray-300">
 										{t("Do‘kon rangi", "Цвет магазина")}
 									</legend>
 									<div className="mt-1 flex justify-between">
@@ -534,7 +573,7 @@ export function Landing({
 										<div className="truncate font-semibold">
 											{name.trim() || "Forma"}
 										</div>
-										<div className="text-gray-600">
+										<div className="text-gray-600 dark:text-gray-300">
 											{t("Yangi buyurtma", "Новый заказ")} #1042
 										</div>
 									</div>
@@ -560,7 +599,7 @@ export function Landing({
 											<span className="tabular-nums">{item.price}</span>
 										</div>
 									))}
-									<div className="flex justify-between border-t border-gray-200 pt-3 font-semibold">
+									<div className="flex justify-between border-t border-gray-200 dark:border-divider pt-3 font-semibold">
 										<span>{t("Jami", "Итого")}</span>
 										<span>240 000 {t("so‘m", "сум")}</span>
 									</div>
@@ -573,7 +612,7 @@ export function Landing({
 						className={cn(
 							wide,
 							section,
-							"flex flex-col gap-12 border-t border-gray-200",
+							"flex flex-col gap-12 border-t border-gray-200 dark:border-divider",
 						)}
 					>
 						<h2 className={cn(title, "mx-auto text-center")}>
@@ -591,7 +630,7 @@ export function Landing({
 									<h3 className="font-bold tracking-[-0.028em] text-2xl/[1.12]">
 										{head[i]}
 									</h3>
-									<p className="text-gray-700">{text[i]}</p>
+									<p className="text-gray-700 dark:text-gray-300">{text[i]}</p>
 								</li>
 							))}
 						</ol>
@@ -599,13 +638,16 @@ export function Landing({
 
 					<section
 						id="imkoniyatlar"
-						className={cn("scroll-mt-16 bg-gray-50", onLight)}
+						className={cn(
+							"scroll-mt-16 bg-gray-50 dark:bg-panel-sunken",
+							onLight,
+						)}
 					>
 						<div
 							className={cn(
 								wide,
 								section,
-								"flex flex-col gap-12 border-t border-gray-200",
+								"flex flex-col gap-12 border-t border-gray-200 dark:border-divider",
 							)}
 						>
 							<h2 className={cn(title, "mx-auto max-w-175 text-center")}>
@@ -677,7 +719,7 @@ export function Landing({
 								<div
 									className={cn(
 										card,
-										"flex flex-col gap-6 bg-white lg:col-span-5",
+										"flex flex-col gap-6 bg-white dark:bg-panel lg:col-span-5",
 									)}
 								>
 									<div className="flex flex-col gap-3">
@@ -687,7 +729,7 @@ export function Landing({
 												"Цену доставки назначаете вы",
 											)}
 										</h3>
-										<p className="text-gray-700">
+										<p className="text-gray-700 dark:text-gray-300">
 											{t(
 												"Har bir hududga alohida narx. Olib ketish ham bor.",
 												"Своя цена для каждой зоны. Есть и самовывоз.",
@@ -698,7 +740,7 @@ export function Landing({
 										{zones.map(([zone, price]) => (
 											<div
 												key={zone[0]}
-												className="flex justify-between gap-4 border-t border-gray-200 py-3"
+												className="flex justify-between gap-4 border-t border-gray-200 dark:border-divider py-3"
 											>
 												<dt>{zone[i]}</dt>
 												<dd className="font-semibold whitespace-nowrap tabular-nums">
@@ -711,7 +753,7 @@ export function Landing({
 								<div
 									className={cn(
 										card,
-										"flex flex-col justify-between gap-7 bg-selgo-100 lg:col-span-5",
+										"flex flex-col justify-between gap-7 bg-selgo-100 dark:bg-selgo-950 lg:col-span-5",
 									)}
 								>
 									<div className="flex flex-col gap-3">
@@ -753,7 +795,7 @@ export function Landing({
 								<div
 									className={cn(
 										card,
-										"flex justify-between gap-8 bg-white max-sm:flex-col sm:items-center lg:col-span-7",
+										"flex justify-between gap-8 bg-white dark:bg-panel max-sm:flex-col sm:items-center lg:col-span-7",
 									)}
 								>
 									<div className="flex min-w-0 flex-1 flex-col gap-3 self-start">
@@ -763,7 +805,7 @@ export function Landing({
 												"Управляйте продажами с телефона",
 											)}
 										</h3>
-										<p className="text-gray-700">
+										<p className="text-gray-700 dark:text-gray-300">
 											{t(
 												"Yangi buyurtma, ombordagi qoldiq, mijozlar va hisobotlar bitta panelda.",
 												"Новые заказы, остатки на складе, клиенты и отчёты в одной панели.",
@@ -774,7 +816,7 @@ export function Landing({
 										{panel.map(([Icon, text]) => (
 											<li
 												key={text[0]}
-												className="flex min-h-13.5 items-center gap-3.5 rounded-2xl bg-gray-100 px-4"
+												className="flex min-h-13.5 items-center gap-3.5 rounded-2xl bg-gray-100 dark:bg-panel-raised px-4"
 											>
 												<Icon aria-hidden="true" size={22} strokeWidth={1.75} />
 												{text[i]}
@@ -798,12 +840,12 @@ export function Landing({
 						<h2 className={title}>
 							{t("Ko‘p so‘raladigan savollar", "Частые вопросы")}
 						</h2>
-						<div className="border-b border-gray-200">
+						<div className="border-b border-gray-200 dark:border-divider">
 							{questions.map(([question, answer], n) => (
 								<details
 									key={question[0]}
 									open={n === 0}
-									className="group border-t border-gray-200"
+									className="group border-t border-gray-200 dark:border-divider"
 								>
 									<summary className="flex min-h-19 cursor-pointer list-none items-center justify-between gap-5 py-4 text-lg/[1.35] font-semibold [&::-webkit-details-marker]:hidden">
 										{question[i]}
@@ -813,7 +855,9 @@ export function Landing({
 											className="shrink-0 group-open:rotate-45 motion-safe:transition-[rotate]"
 										/>
 									</summary>
-									<p className="pe-12 pb-6.5 text-gray-700">{answer[i]}</p>
+									<p className="pe-12 pb-6.5 text-gray-700 dark:text-gray-300">
+										{answer[i]}
+									</p>
 								</details>
 							))}
 						</div>
@@ -847,13 +891,18 @@ export function Landing({
 				className={cn(
 					wide,
 					onLight,
-					"flex flex-wrap items-center justify-between gap-4 pt-6 pb-12 text-base text-gray-700",
+					"flex flex-wrap items-center justify-between gap-4 pt-6 pb-12 text-base text-gray-700 dark:text-gray-300",
 				)}
 			>
-				<img src={logoLight} alt="Selgo" className="h-auto w-29" />
+				<img src={logoLight} alt="Selgo" className="h-auto w-29 dark:hidden" />
+				<img
+					src={logoDark}
+					alt="Selgo"
+					className="hidden h-auto w-29 dark:block"
+				/>
 				<a
 					href="#top"
-					className="inline-flex min-h-11 items-center font-medium transition-colors hover:text-selgo-600"
+					className="inline-flex min-h-11 items-center font-medium transition-colors hover:text-selgo-600 dark:hover:text-selgo-300"
 				>
 					{t("Yuqoriga", "Наверх")}
 				</a>

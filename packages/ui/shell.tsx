@@ -343,7 +343,15 @@ export function mount(
 					{page && catalog?.(lang === "ru", page, opened)}
 				</ShopShell>
 			);
-		if (landing) return <Landing ru={lang === "ru"} setLang={setLang} />;
+		if (landing)
+			return (
+				<Landing
+					ru={lang === "ru"}
+					setLang={setLang}
+					dark={dark}
+					setDark={setDark}
+				/>
+			);
 		if (page === "sign-in")
 			return (
 				<SignInPage

@@ -39,6 +39,10 @@ import (
 // checkLaunch takes one store through the opening flow. The server finds the
 // step in the data of the store, and the launch happens one time.
 func checkLaunch(t *testing.T, p *pgxpool.Pool, url string) {
+	checkLaunchFlow(t, p, url, false)
+}
+
+func checkLaunchFlow(t *testing.T, p *pgxpool.Pool, url string, firstSale bool) {
 	ctx := t.Context()
 	admin, err := pgx.Connect(ctx, url)
 	if err != nil {
@@ -224,17 +228,19 @@ func checkLaunch(t *testing.T, p *pgxpool.Pool, url string) {
 	at("telegram", "BOT_NOT_CONNECTED")
 	exec(`UPDATE tezroq.store_bots SET pending='{}' WHERE store_id=$1`, shop)
 	at("telegram")
-	// Replace the deliberately incomplete fixture with the actual bot-owner
-	// connection code, confirmed against the isolated Telegram transport.
-	exec("DELETE FROM tezroq.store_bots WHERE store_id=$1", shop)
-	var preview struct {
-		Revision string `json:"revision"`
+	if firstSale {
+		// Replace the deliberately incomplete fixture with the actual bot-owner
+		// connection code, confirmed against the isolated Telegram transport.
+		exec("DELETE FROM tezroq.store_bots WHERE store_id=$1", shop)
+		var preview struct {
+			Revision string `json:"revision"`
+		}
+		if err := json.Unmarshal([]byte(call("owner", "POST", seat+"/bot/preview", fmt.Sprintf(`{"token":%q}`, token), 200)), &preview); err != nil || preview.Revision == "" {
+			t.Fatal("bot preview", err)
+		}
+		call("owner", "PUT", seat+"/bot", fmt.Sprintf(`{"token":%q,"revision":%q}`, token, preview.Revision), 200, `"pending":[]`)
+		at("telegram")
 	}
-	if err := json.Unmarshal([]byte(call("owner", "POST", seat+"/bot/preview", fmt.Sprintf(`{"token":%q}`, token), 200)), &preview); err != nil || preview.Revision == "" {
-		t.Fatal("bot preview", err)
-	}
-	call("owner", "PUT", seat+"/bot", fmt.Sprintf(`{"token":%q,"revision":%q}`, token, preview.Revision), 200, `"pending":[]`)
-	at("telegram")
 
 	// Two more members of the draft. Neither of them owns it.
 	for user, role := range map[string]string{"manager": "admin", "seller": "seller"} {
@@ -300,7 +306,9 @@ func checkLaunch(t *testing.T, p *pgxpool.Pool, url string) {
 		launched(user, true)
 	}
 	call("owner", "PUT", seat+"/setup", fmt.Sprintf(`{"expected_version":%d,"answers":{"industry":"other","preparation":"made","purchase":"self"}}`, first.Version), 409, "SETUP_COMPLETED")
-	checkB23FirstSale(t, admin, router, telegram, shop, product, row.Variants[0].ID, warehouse, token)
+	if firstSale {
+		checkB23FirstSale(t, admin, router, telegram, shop, product, row.Variants[0].ID, warehouse, token)
+	}
 
 	// A pause and a broken bot do not return the store to the flow.
 	call("owner", "POST", seat+"/sales-state", `{"expected_version":`+version()+`,"state":"paused"}`, 200)
@@ -317,6 +325,42 @@ func checkLaunch(t *testing.T, p *pgxpool.Pool, url string) {
 	launched("owner", true)
 	exec(`DELETE FROM tezroq.chat_messages WHERE store_id=$1`, shop)
 	exec(`DELETE FROM tezroq.outbox WHERE store_id=$1`, shop)
+}
+
+// TestB23FirstSale owns an independent database: it must not change global
+// counts or queue fixtures of the older shared regression suite.
+func TestB23FirstSale(t *testing.T) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("disposable PostgreSQL required")
+	}
+	ctx := t.Context()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	admin, err := pgx.Connect(ctx, url)
+	must(err)
+	defer admin.Close(ctx)
+	name := fmt.Sprintf("first_sale_%d", time.Now().UnixNano())
+	must(execOK(admin.Exec(ctx, "CREATE DATABASE "+name+" OWNER tezroq_migrate")))
+	defer func() { _, _ = admin.Exec(ctx, "DROP DATABASE "+name+" WITH (FORCE)") }()
+	u, err := urlpkg.Parse(url)
+	must(err)
+	u.Path = "/" + name
+	u.User = urlpkg.User(Migrator)
+	owner, err := Open(ctx, u.String(), Migrator, "1", 2*time.Second)
+	must(err)
+	must(Migrate(ctx, owner))
+	owner.Close()
+	u.User = urlpkg.User(API)
+	runtime, err := Open(ctx, u.String(), API, "1", 2*time.Second)
+	must(err)
+	defer runtime.Close()
+	u.User = urlpkg.User("postgres")
+	checkLaunchFlow(t, runtime, u.String(), true)
 }
 
 // checkB23FirstSale connects the newly launched shop's real bot code to a fake

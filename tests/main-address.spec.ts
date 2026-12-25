@@ -127,7 +127,7 @@ async function open(page: Page, v: Visit, path = "/") {
 	await page.goto(origin + path);
 }
 const start = (page: Page) =>
-	page.getByRole("main").getByRole("link", { name: "Do‘kon ochish" });
+	page.getByRole("main").getByRole("link", { name: "Do‘kon ochish" }).first();
 const login = (page: Page) =>
 	page.getByRole("banner").getByRole("link", { name: "Kirish" });
 const provider = (page: Page, name: string) =>
