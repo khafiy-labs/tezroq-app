@@ -460,7 +460,26 @@ for (const mode of ["free", "fixed"] as const) {
 				.fill("25000");
 		await page.getByLabel("Naqd pul").selectOption("receipt");
 		await expect.poll(() => s.typed.sales.values.delivery_mode).toBe(mode);
+		if (mode === "fixed")
+			await expect
+				.poll(() => s.typed.sales.values.delivery_price)
+				.toBe("25000");
+		await expect
+			.poll(() => s.typed.sales.values.payments)
+			.toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						fulfillment: "delivery",
+						method: "cash",
+						timing: "receipt",
+					}),
+				]),
+			);
 		await page.reload();
+		if (mode === "fixed")
+			await expect(
+				page.getByRole("textbox", { name: "Yetkazib berish narxi" }),
+			).toHaveValue("25000");
 		await expect(
 			page.getByRole("radio", {
 				name: mode === "free" ? "Bepul" : "Belgilangan narx",
