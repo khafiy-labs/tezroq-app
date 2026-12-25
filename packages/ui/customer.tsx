@@ -31,15 +31,15 @@ type Orders = { items: CustomerOrder[]; next_cursor: string | null };
 const refused = (error: unknown, ru: boolean) =>
 	error instanceof ApiError && error.status === 403
 		? ru
-			? "Нет доступа"
-			: "Ruxsat yo‘q"
+			? "Нет доступа. Обратитесь к владельцу магазина."
+			: "Ruxsat yo‘q. Do‘kon egasidan so‘rang."
 		: error instanceof ApiError && error.status === 404
 			? ru
-				? "Клиент не найден"
-				: "Mijoz topilmadi"
+				? "Клиент не найден. Обновите список."
+				: "Mijoz topilmadi. Ro‘yxatni yangilang."
 			: ru
-				? "Не удалось загрузить данные"
-				: "Ma’lumotlarni yuklab bo‘lmadi";
+				? "Данные не загрузились. Повторите."
+				: "Ma’lumot yuklanmadi. Qayta urining.";
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
 	return (
@@ -202,7 +202,9 @@ function Card({
 							</a>
 						) : (
 							<span className="type-small text-muted">
-								{ru ? "Без имени пользователя" : "Username yo‘q"}
+								{ru
+									? "Имени пользователя (@) нет"
+									: "Foydalanuvchi nomi (@) yo‘q"}
 							</span>
 						)}
 					</div>

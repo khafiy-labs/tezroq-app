@@ -78,15 +78,16 @@ for (const width of [360, 390, 768, 1440]) {
 for (const [status, message] of [
 	[403, "Ruxsat yo‘q"],
 	[409, "Ma’lumot o‘zgardi"],
-	[422, "Kiritilgan"],
-	[429, "So‘rovlar ko‘p"],
-	[0, "Tarmoq"],
+	[422, "Yozganlaringizni tekshirib"],
+	[429, "Juda ko‘p urinish"],
+	[0, "Internetni tekshirib"],
 ] as const) {
 	test("store error " + status, async ({ page }) => {
 		await page.route("**/dashboard", (route) =>
 			status ? route.fulfill({ status }) : route.abort(),
 		);
 		await page.goto(origin);
+		await expect(page.getByRole("alert")).toContainText("Ma’lumot yuklanmadi");
 		await expect(page.getByRole("alert")).toContainText(message);
 	});
 }

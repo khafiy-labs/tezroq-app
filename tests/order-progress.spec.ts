@@ -372,7 +372,9 @@ test("an open order follows the changes of another person", async ({
 	// A member who lost the access does not see the old answer.
 	s.fault = 403;
 	await emit(page, "order.updated.v1");
-	await expect(drawer).toContainText("Yuklashda xato");
+	await expect(drawer).toContainText(
+		"Bu buyurtmani ko‘rishga ruxsatingiz yo‘q",
+	);
 	await expect(drawer).not.toContainText("Atlas ko‘ylak");
 });
 

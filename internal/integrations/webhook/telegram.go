@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -69,23 +70,27 @@ func read(w http.ResponseWriter, r *http.Request) (u update, ok bool) {
 // that a retry cannot fix is acknowledged with 200. The seller learns the
 // outcome from the callback answer in the response body. Only a database
 // failure returns 500, so Telegram retries it.
-var replies = map[int]string{
-	200: "Buyurtma jarayonga olindi.",
-	403: "Bu amal uchun ruxsatingiz yo‘q.",
-	404: "Buyurtma topilmadi.",
-	409: "Buyurtma allaqachon o‘zgargan. Ro‘yxatni yangilang.",
-	422: "Bu amalni bajarib bo‘lmaydi.",
+var replies = map[int]bilingual{
+	200: {"Buyurtma jarayonda. Endi uni tayyorlang.", "Заказ в работе. Теперь подготовьте его."},
+	403: {"Bu amal uchun ruxsatingiz yo‘q. Do‘kon egasidan so‘rang.", "Нет доступа к этому действию. Обратитесь к владельцу магазина."},
+	404: {"Buyurtma topilmadi. Buyurtmalarni boshqaruv panelida ko‘ring.", "Заказ не найден. Посмотрите заказы в панели управления."},
+	409: {"Buyurtma allaqachon o‘zgargan. Uning holatini boshqaruv panelida ko‘ring.", "Заказ уже изменился. Посмотрите его статус в панели управления."},
+	422: {"Bu amal bajarilmadi. Buyurtmani boshqaruv panelida oching.", "Действие не выполнено. Откройте заказ в панели управления."},
 }
 
-const (
-	unlinked    = "Bu Telegram akkaunt do‘koningizga ulanmagan."
-	suspended   = "Do‘kon vaqtincha to‘xtatilgan."
-	unsupported = "Bu tugma endi ishlamaydi."
+var (
+	unlinked    = bilingual{"Bu Telegram akkaunt do‘koningizga ulanmagan. Buyurtmani boshqaruv panelida oching.", "Этот аккаунт Telegram не привязан к вашему магазину. Откройте заказ в панели управления."}
+	suspended   = bilingual{"Do‘kon vaqtincha to‘xtatilgan, buyurtma o‘zgarmadi. Tijoratchi bilan bog‘laning.", "Магазин временно приостановлен, заказ не изменён. Свяжитесь с Tijoratchi."}
+	unsupported = bilingual{"Bu tugma endi ishlamaydi. Buyurtmani boshqaruv panelida oching.", "Эта кнопка больше не работает. Откройте заказ в панели управления."}
 )
 
-func answer(w http.ResponseWriter, callback, text string) {
+// bilingual has the text in Uzbek and in Russian. Telegram shows at most 200 characters.
+type bilingual [2]string
+
+func answer(w http.ResponseWriter, callback, language string, text bilingual) {
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]string{"method": "answerCallbackQuery", "callback_query_id": callback, "text": text})
+	_ = json.NewEncoder(w).Encode(map[string]string{"method": "answerCallbackQuery", "callback_query_id": callback,
+		"text": say(strings.HasPrefix(language, "ru"), text[0], text[1])})
 }
 
 // Telegram serves the shared bot with the ID ref. Every other ID is the bot of a store.
@@ -135,12 +140,12 @@ func Telegram(pool *pgxpool.Pool, ref, secret string, bots *bot.Service, chats *
 		}
 		match := process.FindStringSubmatch(c.Data)
 		if match == nil {
-			answer(w, c.ID, unsupported)
+			answer(w, c.ID, c.From.Language, unsupported)
 			return
 		}
 		version, err := strconv.ParseInt(match[2], 10, 64)
 		if err != nil {
-			answer(w, c.ID, unsupported)
+			answer(w, c.ID, c.From.Language, unsupported)
 			return
 		}
 		ctx := r.Context()
@@ -189,17 +194,17 @@ func Telegram(pool *pgxpool.Pool, ref, secret string, bots *bot.Service, chats *
 		case duplicate:
 			w.WriteHeader(200)
 		case errors.Is(err, errUnlinked):
-			answer(w, c.ID, unlinked)
+			answer(w, c.ID, c.From.Language, unlinked)
 		case errors.Is(err, errSuspended):
-			answer(w, c.ID, suspended)
+			answer(w, c.ID, c.From.Language, suspended)
 		case errors.Is(err, store.ErrNotMember), errors.Is(err, access.ErrNotMember):
-			answer(w, c.ID, replies[403])
+			answer(w, c.ID, c.From.Language, replies[403])
 		case err == nil, errors.Is(err, errRejected):
 			text, ok := replies[status]
 			if !ok {
 				text = replies[422]
 			}
-			answer(w, c.ID, text)
+			answer(w, c.ID, c.From.Language, text)
 		default:
 			w.WriteHeader(500)
 		}

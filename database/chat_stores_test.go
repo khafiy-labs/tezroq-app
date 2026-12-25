@@ -380,7 +380,7 @@ func checkTwoStores(t *testing.T, p, admin *pgxpool.Pool, run int) {
 		}
 	}
 	sent := transport.calls()
-	if len(sent) != 2 || !strings.Contains(sent[0].text, "Taklifingiz yangilandi") || !strings.Contains(sent[1].text, "topshirildi. Xaridingiz uchun rahmat") {
+	if len(sent) != 2 || !strings.Contains(sent[0].text, "narx taklifini yangiladi") || !strings.Contains(sent[1].text, "topshirildi. Xaridingiz uchun rahmat") {
 		t.Fatalf("wrong notices: %+v", sent)
 	}
 	// Preserve durable evidence after a second scan, even if the chat is deleted.

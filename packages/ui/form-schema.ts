@@ -12,7 +12,7 @@ export type FormMessages = {
 
 export const uzMessages: FormMessages = {
 	required: "Majburiy maydon",
-	format: "Noto‘g‘ri format",
+	format: "Noto‘g‘ri yozilgan, tuzating",
 	minLength: (n) => `Kamida ${n} belgi`,
 	maxLength: (n) => `Ko‘pi bilan ${n} belgi`,
 	min: (n) => `Kamida ${n}`,
@@ -21,7 +21,7 @@ export const uzMessages: FormMessages = {
 
 export const ruMessages: FormMessages = {
 	required: "Обязательное поле",
-	format: "Неверный формат",
+	format: "Введено неверно, исправьте",
 	minLength: (n) => `Минимум ${n} символов`,
 	maxLength: (n) => `Максимум ${n} символов`,
 	min: (n) => `Не меньше ${n}`,

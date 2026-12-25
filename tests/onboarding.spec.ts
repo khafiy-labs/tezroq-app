@@ -94,12 +94,12 @@ test("a refused token does not stay in the form, and a managed request can stop"
 	await page.getByRole("button", { name: "So‘rovni bekor qilish" }).click();
 	await expect(start).toBeVisible();
 	await page.getByRole("button", { name: "Mavjud botni ulash" }).click();
-	await page.getByLabel("Bot tokeni").fill("synthetic-invalid");
+	await page.getByLabel("Bot kaliti").fill("synthetic-invalid");
 	await page.getByRole("button", { name: "Botni tekshirish" }).click();
 	await expect(page.getByRole("alert")).toContainText(
-		"Telegram bu tokenni tanimadi",
+		"Kalit noto‘g‘ri yoki eskirgan",
 	);
-	await expect(page.getByLabel("Bot tokeni")).toHaveValue("");
+	await expect(page.getByLabel("Bot kaliti")).toHaveValue("");
 	expect(await overflow(page)).toBe(0);
 });
 

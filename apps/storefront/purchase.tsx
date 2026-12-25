@@ -543,7 +543,7 @@ function DraftStatus({ draft, basket, ru, go }: Props & { draft: Draft }) {
 				</h1>
 				<p className="m-0 text-muted">
 					{ru
-						? "Заказ не отправлен, товары не зарезервированы. Чтобы отправить его, снова откройте ссылку магазина в Telegram."
+						? "Заказ не отправлен, товары не забронированы. Чтобы отправить его, снова откройте ссылку магазина в Telegram."
 						: "Buyurtma yuborilmagan, mahsulotlar band qilinmagan. Yuborish uchun do‘kon havolasini Telegramda qayta oching."}
 				</p>
 			</section>
@@ -687,7 +687,7 @@ export function Flow(props: Props) {
 	)
 		return (
 			<div className={column}>
-				<PageTitle>{ru ? "Вопрос продавцу" : "Sotuvchiga so‘rov"}</PageTitle>
+				<PageTitle>{ru ? "Вопрос магазину" : "Do‘konga savol"}</PageTitle>
 				<ChatInquiry
 					slug={slug}
 					ru={ru}

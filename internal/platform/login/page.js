@@ -9,7 +9,7 @@ function finish(text) {
 	link.hidden = false;
 }
 const invalid =
-	"Havola yaroqsiz yoki eskirgan. Yangi havola oling. · Ссылка недействительна или устарела. Запросите новую.";
+	"Havola noto‘g‘ri yoki eskirgan. Kirish sahifasida yangisini oling. · Ссылка неверная или устарела. Запросите новую на странице входа.";
 if (!token) finish(invalid);
 button.onclick = async () => {
 	button.disabled = true;
@@ -21,7 +21,7 @@ button.onclick = async () => {
 	button.disabled = false;
 	if (response?.ok)
 		finish(
-			"Siz kirdingiz. Avvalgi oynaga qayting yoki adminkani oching. · Вы вошли. Вернитесь в прежнее окно или откройте панель.",
+			"Siz kirdingiz. Avvalgi oynaga qayting yoki boshqaruv panelini oching. · Вы вошли. Вернитесь в прежнее окно или откройте панель управления.",
 		);
 	else if (response?.status === 401) finish(invalid);
 	else

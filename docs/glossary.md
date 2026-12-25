@@ -178,6 +178,7 @@ The server keeps minutes. The seller reads days, hours or minutes, and the large
 | Menyu tugmasi | Seller. The button near the message field that opens the store. | Menyu tugmasi / Кнопка меню | Do‘konni ochadigan tugma | Кнопка, которая открывает магазин |
 | **Mini App** | Both. The store inside Telegram. A buyer reads only «do‘kon» / «магазин». | Mini App, Mini ilova / мини-приложение | Telegramdagi do‘kon | Магазин в Telegram |
 | Do‘kon manzili | Seller. The internet address that opens the store in Telegram. | Havola nomi, Do‘kon havolasi / Адрес в ссылке | Do‘kon manzili | Адрес магазина |
+| Mini App, button | Seller. «Configure Mini App» is permitted only as the name of the button in BotFather. | Main Mini App: yoqilmagan | Telegramdagi do‘kon: yoqilmagan | Магазин в Telegram: не включён |
 | **Sinxronlash** | Seller. The data of the bot goes to Telegram. | Sinxronlash tugamagan / Синхронизация не завершена | Telegramga yuborish tugamadi | Отправка в Telegram не завершена |
 | **/start** | Seller. The first message of the bot. | /start xabari / Сообщение на /start | Salomlashish xabari | Приветствие |
 | **Navbatga qo‘yildi** | Seller. Telegram did not confirm the message yet. | Xabar navbatga qo‘yildi / Сообщение поставлено в очередь | Xabar yuborilmoqda | Сообщение отправляется |
@@ -195,12 +196,13 @@ The server keeps minutes. The seller reads days, hours or minutes, and the large
 | Band manzil | A different store has the address. | Bu manzil band / Этот адрес занят | Bu manzil band. Boshqasini yozing yoki taklif qilinganini tanlang. | Этот адрес занят. Введите другой или выберите из предложенных. |
 | Yaroqsiz kalit | Telegram refused the key. | Telegram bu tokenni tanimadi / Telegram не принял этот токен | Kalit noto‘g‘ri yoki eskirgan. BotFather’dan yangisini nusxalab, qayta qo‘ying. | Ключ неверный или устарел. Скопируйте новый в BotFather и вставьте снова. |
 | Band bot | A different store has the bot. | Bu bot band / Этот бот занят | Bu bot boshqa do‘konga ulangan. Boshqa bot yarating. | Этот бот подключён к другому магазину. Создайте другого бота. |
-| Yetkazish narxi, seller | The delivery has no price. | Yetkazish narxi hali sozlanmagan / Стоимость доставки ещё не настроена | Yetkazish narxi kiritilmagan. Narxni yozing yoki «Bepul»ni tanlang. | Стоимость доставки не указана. Введите её или выберите «Бесплатно». |
+| Yetkazish narxi, seller | The delivery has no price. Use it on a page with a field for the price. | Yetkazish narxi hali sozlanmagan / Стоимость доставки ещё не настроена | Yetkazish narxi kiritilmagan. Narxni yozing yoki «Bepul»ni tanlang. | Стоимость доставки не указана. Введите её или выберите «Бесплатно». |
 | Yetkazish narxi, buyer | The same situation in the store. | Narxi aniqlanmagan / Стоимость не определена | Bu hududga yetkazish narxi hali yo‘q. Boshqa usulni tanlang yoki do‘konga yozing. | Стоимость доставки в эту зону ещё не указана. Выберите другой способ или напишите магазину. |
 | Variant, seller | A product has a price and no variant. | Kamida bitta variantni yoqing / Включите хотя бы один вариант | Qaysi rang va o‘lcham sotuvda ekanini belgilang. | Отметьте, какие цвета и размеры есть в продаже. |
-| Variant, buyer | The buyer did not select a variant. | Variantni tanlang / Выберите вариант | Rang va o‘lchamni tanlang. | Выберите цвет и размер. |
+| Variant, buyer | The buyer did not select a variant. The button names only the missing options. | Variantni tanlang / Выберите вариант | Tanlang: rang, o‘lcham | Выберите: цвет, размер |
 | Uzilish | The device has no internet. | Internet yo‘q / Нет интернета | Internet yo‘q. Yozganlaringiz saqlanib turibdi, ulangach qayta urining. | Нет интернета. Введённые данные сохранены, повторите после подключения. |
 | Yopiq yozishmalar, seller | The conversations are off. | Yozishmalar hozircha o‘chirilgan / Переписка пока отключена | Yozishmalar yopiq. Ularni savdo holatida oching. | Переписка закрыта. Откройте её в состоянии продаж. |
+| Yozishmalar ishlamayapti, seller | The service for messages is off. The store cannot change it. | Yozishmalar hozircha o‘chirilgan / Переписка пока отключена | Yozishmalar hozir ishlamayapti. Tijoratchi bilan bog‘laning. | Переписка сейчас не работает. Свяжитесь с Tijoratchi. |
 | Yopiq yozishmalar, buyer | The store does not take questions. | Do‘kon hozir yozishmalarni qabul qilmayapti | Do‘kon hozir savol qabul qilmayapti. Buyurtma berish mumkin. | Магазин сейчас не принимает вопросы. Заказ оформить можно. |
 
 Write «saqlanib turibdi» / «сохранены» only when the form keeps the data. Write «Buyurtma berish mumkin» / «Заказ оформить можно» only when the store takes orders.
@@ -283,7 +285,7 @@ pnpm exec playwright test -c tests/playwright.config.ts --project=desktop tests/
 
 ### Pending lists
 
-The files `tests/glossary/KHA-210.json`, `KHA-211.json` and `KHA-212.json` contain the old phrases that each issue must replace. A list has the path of a file and the names of the phrases, without line numbers.
+The file `tests/glossary/KHA-210.json` contains the old phrases that KHA-210 must replace. The list has the path of a file and the names of the phrases, without line numbers.
 
 1. Replace all texts with the phrase in the file. The message of the check gives an example of the new term.
 2. Select the text for the context from this document.

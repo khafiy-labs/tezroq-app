@@ -232,7 +232,7 @@ func checkChats(t *testing.T, p *pgxpool.Pool, url string) {
 
 	// The only destination is certain.
 	exec("UPDATE tezroq.buyer_chats SET selected_at=NULL,order_id=NULL")
-	want(text("9300", buyer, "salom"), "Xabar sotuvchiga yuborildi", "chat-a", "№1001")
+	want(text("9300", buyer, "salom"), "Xabar do‘konga yuborildi", "chat-a", "№1001")
 
 	// One buyer with several orders in two stores must choose.
 	place(orgA, shopA, second, buyerA)

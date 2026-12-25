@@ -175,7 +175,7 @@ test("a change of the store and a sign-out ask too", async ({ page }) => {
 	await button(page, "Chiqish").click();
 	await button(page, "Formaga qaytish").click();
 	await expect(dialog(page)).toHaveCount(0);
-	await button(page, "Bekor qilish").click();
+	await button(page, "Yopish").click();
 	await expect(nameField(page)).toHaveValue("Yangi nom");
 	expect(sent).toEqual([]);
 	await button(page, "Hisob").click();
@@ -233,7 +233,7 @@ test("a copy whose answer was lost is found again", async ({ page }) => {
 	});
 	await choose(page, "Nusxalash");
 	await button(page, "Nusxa yaratish").click();
-	await expect(dialog(page)).toContainText("Internet aloqasi uzildi");
+	await expect(dialog(page)).toContainText("Javob kelmadi");
 	await button(page, "Nusxa yaratish").click();
 	await expect(page).toHaveURL(/\/products\/product-\d+$/);
 	expect(products).toHaveLength(2);

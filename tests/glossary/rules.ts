@@ -147,6 +147,8 @@ export const rules: Rule[] = [
 	{
 		old: "Mini App",
 		find: /mini.?(app|ilova)|мини.?(апп|приложени)/iu,
+		// The button in BotFather has this name.
+		except: /«Configure Mini App»/g,
 		uz: "Telegramdagi do‘kon",
 		ru: "Магазин в Telegram",
 	},
@@ -231,7 +233,5 @@ export const oneLanguageFiles: Record<string, string> = {
 	"internal/platform/bot/bot.go":
 		"Telegram keeps one menu button for all languages.",
 	"internal/platform/bot/managed.go": "One button has both languages.",
-	"internal/platform/events/notify.go":
-		"The Uzbek text has no special letters, so the reader does not see it.",
 	"internal/platform/login/page.go": "One page has both languages.",
 };

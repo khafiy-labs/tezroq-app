@@ -53,7 +53,7 @@ const headings: Record<string, [string, string, string, string]> = {
 		"Telegram bot",
 		"Telegram-бот",
 		"Do‘kon botining nomi, rasmi va matnlarini shu yerda o‘zgartirasiz.",
-		"Здесь меняются имя, фото и тексты бота магазина.",
+		"Здесь меняются название, фото и тексты бота магазина.",
 	],
 	plan: [
 		"Tarif",
@@ -135,7 +135,7 @@ export function SaveBar({
 				<p role="alert" className="m-0 type-small text-danger">
 					{(typeof error === "string" && error) ||
 						(error instanceof ApiError && errors[error.status]?.[ru ? 1 : 0]) ||
-						(ru ? "Не сохранено" : "Saqlanmadi")}
+						(ru ? "Не сохранено. Повторите." : "Saqlanmadi. Qayta urining.")}
 				</p>
 			) : saved && !dirty ? (
 				<output className="type-small font-semibold text-success">

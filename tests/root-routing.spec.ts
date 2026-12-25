@@ -91,7 +91,7 @@ test("the legacy bot address keeps its query and Telegram data fragment", async 
 		origin + "/app/?bot=77&tgWebAppStartParam=atlas#tgWebAppData=fixture",
 	);
 	await expect(
-		page.getByRole("heading", { name: /404/ }).first(),
+		page.getByRole("heading", { name: "Sahifa topilmadi" }).first(),
 	).toBeVisible();
 });
 
@@ -149,7 +149,7 @@ test("a browser sees 404 for buyer URLs without requesting any shop data", async
 	]) {
 		await page.goto(origin + path);
 		await expect(
-			page.getByRole("heading", { name: "404 · Sahifa topilmadi" }),
+			page.getByRole("heading", { name: "Sahifa topilmadi" }),
 		).toBeVisible();
 		await expect(page.getByRole("navigation")).toBeHidden();
 		await expect(page.locator("header, aside, footer, nav")).toHaveCount(0);
