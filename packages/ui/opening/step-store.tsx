@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown } from "lucide-react";
-import { type RefObject, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { Button } from "../button";
 import { controlClass, FormField } from "../components";
 import { ImagePicker, useOneImage } from "../image-picker";
@@ -23,6 +23,7 @@ import {
 	summaries,
 	usual,
 } from "./answers";
+import { useDraft } from "./draft";
 import { StepBody } from "./frame";
 import {
 	type Answers,
@@ -169,19 +170,20 @@ export function NewStore({
 }) {
 	const client = useQueryClient();
 	const form = useRef<HTMLFormElement>(null);
-	const [name, setName] = useState("");
-	const [industry, setIndustry] = useState<Industry>();
+	const typed = useDraft("store");
+	const { name = "", industry } = typed.value;
 	const [checked, setChecked] = useState(false);
-	// A retry after a lost answer repeats the key, so the server returns the same store.
-	const sent = useRef({ body: "", key: "" });
+	// The server keeps the key with the draft, so a retry gives the same store also
+	// after a refresh. This one is only for a draft that the server refused.
+	const [ownKey] = useState(() => crypto.randomUUID());
 	const sending = useRef(false);
 	const create = useMutation({
 		mutationFn: async (industry: Industry) => {
-			const body = { name: name.trim(), industry };
-			const text = JSON.stringify(body);
-			if (sent.current.body !== text)
-				sent.current = { body: text, key: crypto.randomUUID() };
-			const created = await createStore(body, sent.current.key);
+			if (!(await typed.flush())) throw new ApiError(0);
+			const created = await createStore(
+				{ name: name.trim(), industry },
+				typed.draft.key ?? ownKey,
+			);
 			rememberStore(created.store_id);
 			await client.invalidateQueries({ queryKey: ["my-stores"] });
 		},
@@ -245,12 +247,12 @@ export function NewStore({
 							industry={industry}
 							checked={checked}
 							ru={ru}
-							onName={(value) => {
-								setName(value);
+							onName={(name) => {
+								typed.set({ name });
 								create.reset();
 							}}
-							onIndustry={(value) => {
-								setIndustry(value);
+							onIndustry={(industry) => {
+								typed.set({ industry });
 								create.reset();
 							}}
 						/>
@@ -274,15 +276,19 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 	const form = useRef<HTMLFormElement>(null);
 	const place = useRef<HTMLDivElement>(null);
 	const front = useStorefront(store);
-	const image = useOneImage(id);
+	const typed = useDraft("store");
+	const { name = store.name, address: slug, logo_media, ...edits } = typed.value;
+	const image = useOneImage(id, logo_media);
 	const address = useOnboarding(store);
 	useLoading(address.isPending);
-	const [name, setName] = useState(store.name);
-	/** The answers of this device that the server does not have yet. */
-	const [edits, setEdits] = useState<Answers>({});
-	const [plain, setPlain] = useState(false);
+	/** The owner removed the saved logo. */
+	const plain = logo_media === "";
 	const [checked, setChecked] = useState(false);
-	const [renaming, setRenaming] = useState(!setup.answers.industry);
+	const [renaming, setRenaming] = useState(
+		!setup.answers.industry ||
+			typed.value.name !== undefined ||
+			edits.industry !== undefined,
+	);
 	const [addressNeeded, setAddressNeeded] = useState(false);
 	const sending = useRef(false);
 	const answers: Answers = { ...setup.answers, ...edits };
@@ -290,9 +296,17 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 	const upload = store.permissions?.includes("media.write") ?? true;
 	const { picture, uploading, queue } = image;
 	const logo = picture?.preview ?? (plain ? "" : front.logo);
+	const { set: keep } = typed;
+	const media = picture?.media;
+	const lostLogo = picture?.problem === "expired";
+	useEffect(() => {
+		if (media) keep({ logo_media: media });
+		else if (lostLogo) keep({ logo_media: undefined });
+	}, [media, lostLogo, keep]);
 
 	const save = useMutation({
 		mutationFn: async () => {
+			if (!(await typed.flush())) throw new ApiError(0);
 			const text = name.trim();
 			if (text !== store.name) {
 				await renameStore(id, text);
@@ -307,16 +321,15 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 						},
 				);
 			}
-			if (picture?.media || plain) {
-				await front.save({ logo: "", logo_media: picture?.media ?? "" });
+			if (media || plain) {
+				await front.save({ logo: "", logo_media: media ?? "" });
 				queue.clear();
-				setPlain(false);
+				keep({ logo_media: undefined });
 			}
 			let saved = setup;
 			if (Object.keys(edits).length) {
 				saved = await saveAnswers(id, setup.version, answers);
 				client.setQueryData(setupKey(id), saved);
-				setEdits({});
 			}
 			if (!saved.completed_at) {
 				client.setQueryData(
@@ -326,6 +339,7 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 				// The product step needs the new state of the questions.
 				await client.invalidateQueries({ queryKey: ["my-stores"] });
 			}
+			typed.clear();
 			return await next();
 		},
 		onSettled: () => {
@@ -341,7 +355,7 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 		},
 	});
 	const set = (change: Answers) => {
-		setEdits({ ...edits, ...change });
+		keep(change);
 		save.reset();
 	};
 	const advice = industry ? usual[industry] : {};
@@ -472,11 +486,11 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 										}
 										ru={ru}
 										onSelect={() => {
-											setPlain(false);
+											keep({ logo_media: undefined });
 											save.reset();
 										}}
 										onRemove={() => {
-											setPlain(!!front.logo);
+											keep({ logo_media: front.logo ? "" : undefined });
 											save.reset();
 										}}
 									/>
@@ -490,7 +504,7 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 								checked={checked}
 								ru={ru}
 								onName={(value) => {
-									setName(value);
+									keep({ name: value });
 									save.reset();
 								}}
 								onIndustry={(value) => set({ industry: value })}
@@ -536,7 +550,7 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 						)}
 						<details
 							className="group grid gap-3"
-							open={others.some((key) => setup.answers[key] !== undefined)}
+							open={others.some((key) => answers[key] !== undefined)}
 						>
 							<summary className="flex min-h-(--size-tap) cursor-pointer items-center gap-1 type-small font-semibold text-link">
 								{ru ? "Другие возможности" : "Boshqa imkoniyatlar"}
@@ -568,7 +582,13 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 										: "Avval do‘kon manzilini saqlang"}
 								</p>
 							)}
-							<Address store={store} state={address.data} ru={ru} />
+							<Address
+								store={store}
+								state={address.data}
+								ru={ru}
+								typed={slug}
+								onType={(address) => keep({ address })}
+							/>
 						</Card>
 					</div>
 				)

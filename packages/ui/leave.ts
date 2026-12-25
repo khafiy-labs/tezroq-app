@@ -1,21 +1,23 @@
 import { useEffect } from "react";
 
 type Question = () => Promise<boolean>;
-let question: Question | undefined;
+const questions = new Set<Question>();
 
 /**
- * Asks the open form before an action that closes it without a navigation, for
- * example a change of the store. False means that the employee stays.
+ * Asks the open forms before an action that closes them without a navigation,
+ * for example a change of the store. False means that the employee stays.
  */
-export function mayLeave() {
-	return question ? question() : Promise.resolve(true);
+export async function mayLeave() {
+	for (const ask of [...questions]) if (!(await ask())) return false;
+	return true;
 }
 /** The form gives its question while it has unsaved changes. */
 export function useLeaveQuestion(ask: Question | undefined) {
 	useEffect(() => {
-		question = ask;
+		if (!ask) return;
+		questions.add(ask);
 		return () => {
-			question = undefined;
+			questions.delete(ask);
 		};
 	}, [ask]);
 }

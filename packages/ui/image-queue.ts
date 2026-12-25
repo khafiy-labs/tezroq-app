@@ -7,6 +7,8 @@ export type ImageProblem =
 	| "size"
 	/** The server cannot read the file as an image. */
 	| "image"
+	/** The server deleted an upload that no product used for one day. */
+	| "expired"
 	| "offline"
 	| "quota"
 	/** The plan of the store has no room for the file. */
@@ -102,15 +104,29 @@ export class ImageQueue {
 			),
 		]);
 	}
-	/** The server gives a preview only to the employee who uploaded the image. */
-	loadPreviews() {
+	/**
+	 * The server gives a preview only to the employee who uploaded the image.
+	 * `restored` has the uploads of an earlier visit, which can be gone.
+	 */
+	loadPreviews(restored: readonly string[] = []) {
 		for (const { key, file, media, preview } of this.items)
 			if (!file && media && !preview)
 				request<{ preview_url?: string }>(
 					this.root + encodeURIComponent(media),
 				).then(
 					({ preview_url }) => this.update(key, { preview: preview_url }),
-					() => {},
+					(error) => {
+						if (
+							restored.includes(media) &&
+							error instanceof ApiError &&
+							error.status === 404
+						)
+							this.update(key, {
+								state: "error",
+								problem: "expired",
+								media: undefined,
+							});
+					},
 				);
 	}
 	/** Applies the changes of another employee and keeps the changes of this form. */
