@@ -168,7 +168,7 @@ const problems: Record<string, Text> = {
 		"Выберите хотя бы один способ оплаты",
 	],
 	PRICE_REQUIRED: [
-		"E’londagi ba’zi mahsulotlarda narx yo‘q. Avval ularga narx kiriting",
+		"Sotuvdagi ba’zi mahsulotlarda narx yo‘q. Avval ularga narx kiriting",
 		"У некоторых товаров на витрине нет цены. Сначала укажите её",
 	],
 	PICKUP_POINT_REQUIRED: [
@@ -1273,7 +1273,7 @@ function Fields({
 								: "Mijoz endi savatni o‘zi rasmiylashtira olmaydi. Avval narx va muddatni siz kelishasiz. Eski buyurtmalar o‘zgarmaydi."
 							: ru
 								? "Клиент сам оформит корзину по цене на витрине. У каждого товара на витрине должна быть цена. Старые заказы не изменятся."
-								: "Mijoz savatni vitrinadagi narxda o‘zi rasmiylashtiradi. E’londagi har bir mahsulotning narxi bo‘lishi kerak. Eski buyurtmalar o‘zgarmaydi."
+								: "Mijoz savatni vitrinadagi narxda o‘zi rasmiylashtiradi. Sotuvdagi har bir mahsulotning narxi bo‘lishi kerak. Eski buyurtmalar o‘zgarmaydi."
 					}
 					busy={save.isPending}
 					cancel={ru ? "Закрыть" : "Yopish"}

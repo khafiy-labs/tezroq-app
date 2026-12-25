@@ -138,7 +138,7 @@ for (const width of [1440, 390])
 		expect(await overflow(page)).toBe(0);
 		await shot(page, `tahrirlash-variantli-${width}`);
 
-		await button(page, "Rang: qiymat qo‘shish").click();
+		await button(page, "Rang qo‘shish").click();
 		await page.keyboard.type("Oq,");
 		await page.keyboard.press("Escape");
 		// A value without a saved variant can still go.
@@ -291,7 +291,7 @@ for (const status of [500, 0])
 		expect(await entries(page)).toEqual(typed);
 		expect(await overflow(page)).toBe(0);
 		await shot(page, `yarim-saqlangan-${status}-390`);
-		await expect(button(page, "E’lon qilish")).toBeDisabled();
+		await expect(button(page, "Sotuvga chiqarish")).toBeDisabled();
 		broken = false;
 		const before = writes().length;
 		await button(page, "Narxlarni qayta saqlash").click();

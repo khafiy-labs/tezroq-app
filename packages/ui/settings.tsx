@@ -28,8 +28,8 @@ const headings: Record<string, [string, string, string, string]> = {
 	design: [
 		"Do‘kon dizayni",
 		"Дизайн магазина",
-		"Xaridor Telegramda ko‘radigan vitrinani shu yerda sozlaysiz.",
-		"Настройте витрину, которую покупатель видит в Telegram.",
+		"Mijoz Telegramda ko‘radigan vitrinani shu yerda sozlaysiz.",
+		"Настройте витрину, которую клиент видит в Telegram.",
 	],
 	sales: [
 		"Savdo holati",
@@ -40,14 +40,14 @@ const headings: Record<string, [string, string, string, string]> = {
 	terms: [
 		"Savdo shartlari",
 		"Условия продажи",
-		"Xaridor qanday buyurtma berishi, olishi va to‘lashini shu yerda belgilaysiz.",
-		"Укажите, как покупатель заказывает, получает и оплачивает.",
+		"Mijoz qanday buyurtma berishi, olishi va to‘lashini shu yerda belgilaysiz.",
+		"Укажите, как клиент заказывает, получает и оплачивает.",
 	],
 	payments: [
 		"To‘lov usullari",
 		"Способы оплаты",
-		"Xaridor buyurtma uchun qanday to‘lashini shu yerda sozlaysiz.",
-		"Настройте, как покупатель платит за заказ.",
+		"Mijoz buyurtma uchun qanday to‘lashini shu yerda sozlaysiz.",
+		"Настройте, как клиент платит за заказ.",
 	],
 	bot: [
 		"Telegram bot",
@@ -127,7 +127,7 @@ export function SaveBar({
 				</Button>
 				{dirty && (
 					<Button variant="ghost" onClick={onReset}>
-						{ru ? "Отменить" : "Bekor qilish"}
+						{ru ? "Закрыть" : "Yopish"}
 					</Button>
 				)}
 			</div>

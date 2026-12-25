@@ -72,7 +72,7 @@ test("a computer continues the draft of the phone", async ({ browser }) => {
 	await pick(small, "Kiyim");
 	await next(small).click();
 	await pick(small, /Tayyor mahsulot/);
-	await pick(small, "Variantlarni qo‘shish");
+	await pick(small, "Ha, rang va o‘lcham bo‘yicha");
 	await pick(small, /O‘zi rasmiylashtiradi/);
 	await next(small).click();
 	await expect(heading(small)).toHaveText("Birinchi mahsulot");
@@ -83,9 +83,9 @@ test("a computer continues the draft of the phone", async ({ browser }) => {
 	await expect(page).toHaveURL(`${origin}/open/product`);
 	await page.getByRole("link", { name: "Orqaga" }).click();
 	await expect(page).toHaveURL(`${origin}/open/store`);
-	await expect(page.getByRole("radio", { name: /Tayyor/ })).toBeChecked();
+	await expect(page.getByRole("radio", { name: /Tayyor mahsulot sotaman/ })).toBeChecked();
 	await expect(
-		page.getByRole("radio", { name: "Variantlarni qo‘shish" }),
+		page.getByRole("radio", { name: "Ha, rang va o‘lcham bo‘yicha" }),
 	).toBeChecked();
 	await page.getByRole("button", { name: "O‘zgartirish" }).click();
 	await expect(page.getByLabel("Do‘kon nomi")).toHaveValue("Atlas");
@@ -115,7 +115,7 @@ test("a new industry keeps the selected options and the name can change", async 
 	await expect(
 		page.getByRole("radio", { name: "Variantlarni qo‘shish" }),
 	).toBeChecked();
-	await pick(page, /Ikkala usul/);
+	await pick(page, /O‘zi buyurtma beradi yoki avval savol yozadi/);
 	await next(page).click();
 	await expect(heading(page)).toHaveText("Birinchi mahsulot");
 	expect(state.name).toBe("Gulzor");
@@ -183,7 +183,7 @@ test("an error and a double tap keep the answers and one store", async ({
 	await next(page).click();
 	await expect(page.getByText("Bitta javobni tanlang")).toHaveCount(2);
 	await pick(page, /Ikkalasi/);
-	await pick(page, /Ikkala usul/);
+	await pick(page, /O‘zi buyurtma beradi yoki avval savol yozadi/);
 	// The answers are saved, and the end of the questions fails.
 	state.replies = ["lost"];
 	await next(page).evaluate(twice);
@@ -228,7 +228,7 @@ test("answers of another device are shown before a new try", async ({
 	await expect(
 		page.getByRole("radio", { name: "Hozircha kerak emas" }).first(),
 	).toBeChecked();
-	await expect(page.getByRole("radio", { name: /Tayyor/ })).toBeChecked();
+	await expect(page.getByRole("radio", { name: /Tayyor mahsulot sotaman/ })).toBeChecked();
 	await page.getByRole("button", { name: "Qayta urinish" }).click();
 	await expect(heading(page)).toHaveText("Birinchi mahsulot");
 	expect(state.answers).toEqual({
@@ -257,7 +257,10 @@ for (const ru of [false, true])
 			"confectionery",
 			["Qandolat", "Кондитерские изделия"],
 			["Buyurtma tushgach tayyorlayman", "Изготавливаю после заказа"],
-			["Ikkala usul", "Оба способа"],
+			[
+				"O‘zi buyurtma beradi yoki avval savol yozadi",
+				"Заказывает сам или сначала задаёт вопрос",
+			],
 			"both",
 		],
 		[

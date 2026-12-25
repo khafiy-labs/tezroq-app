@@ -102,7 +102,7 @@ const uz = {
 	uploading: "Rasm yuklanmoqda",
 	save: "Saqlash",
 	saving: "Saqlanmoqda…",
-	cancel: "Bekor qilish",
+	cancel: "Yopish",
 	required: "Majburiy maydon",
 	exists: "Bu yerda shunday nomli kategoriya bor. Boshqa nom yozing",
 	offline:
@@ -146,7 +146,7 @@ const ru: typeof uz = {
 	uploading: "Фото загружается",
 	save: "Сохранить",
 	saving: "Сохранение…",
-	cancel: "Отмена",
+	cancel: "Закрыть",
 	required: "Обязательное поле",
 	exists: "Здесь уже есть категория с таким названием. Введите другое",
 	offline:

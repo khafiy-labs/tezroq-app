@@ -866,7 +866,7 @@ function WorkPanel({
 		<Part title={ru ? "Подготовка" : "Tayyorlash"}>
 			{work?.requested_date && (
 				<p className="m-0 type-small">
-					{ru ? "Желаемая дата клиента:" : "Mijoz so‘ragan sana:"}{" "}
+					{ru ? "День, к которому нужен заказ:" : "Mijozga kerak bo‘lgan kun:"}{" "}
 					<strong>{work.requested_date.split("-").reverse().join(".")}</strong>
 				</p>
 			)}

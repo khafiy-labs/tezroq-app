@@ -237,7 +237,7 @@ export function BuyerQuoteInbox({
 							</p>
 							{a.requested_date && (
 								<p className="m-0 text-muted">
-									{say("Siz so‘ragan sana", "Ваша желаемая дата")}:{" "}
+									{say("Siz tanlagan kun", "Выбранный вами день")}:{" "}
 									{a.requested_date.split("-").reverse().join(".")}
 								</p>
 							)}

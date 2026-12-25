@@ -290,8 +290,8 @@ function FirstSale({ store, ru }: { store: Store; ru: boolean }) {
 			</h2>
 			<p className="m-0 type-small text-muted">
 				{ru
-					? "Магазин открыт. Поделитесь ссылкой с покупателями и добавьте другие товары."
-					: "Do‘kon ochiq. Havolani xaridorlarga ulashing va boshqa mahsulotlarni qo‘shing."}
+					? "Магазин открыт. Поделитесь ссылкой с клиентами и добавьте другие товары."
+					: "Do‘kon ochiq. Havolani mijozlarga ulashing va boshqa mahsulotlarni qo‘shing."}
 			</p>
 			{link ? (
 				<div className="grid gap-2">

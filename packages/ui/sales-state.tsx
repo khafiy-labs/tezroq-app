@@ -141,8 +141,8 @@ export const steps: Record<StepKey, { name: Text; text: Text }> = {
 	product: {
 		name: ["Mahsulot", "Товар"],
 		text: [
-			"Kamida bitta mahsulot e’lon qilinadi",
-			"Опубликован хотя бы один товар",
+			"Kamida bitta mahsulot sotuvga chiqariladi",
+			"Хотя бы один товар в продаже",
 		],
 	},
 	sales_policy: {
@@ -214,7 +214,10 @@ function actionOf({
 				? {
 						to: "/products",
 						page: "products",
-						label: ["Mahsulotni e’lon qilish", "Опубликовать товар"],
+						label: [
+							"Mahsulotni sotuvga chiqarish",
+							"Выставить на продажу товар",
+						],
 					}
 				: {
 						to: "/products/new",

@@ -21,10 +21,15 @@ const words = {
 		price: "Sotuv narxi",
 		variants: "Variantlar",
 		attribute: "Xususiyat nomi",
-		add: (name: string) => `${name}: qiymat qo‘shish`,
+		add: (name: string) =>
+			name === "Rang"
+				? "Rang qo‘shish"
+				: name === "O‘lcham"
+					? "O‘lcham qo‘shish"
+					: `${name}: yangisini qo‘shish`,
 		save: "Qoralama saqlash",
-		publish: "E’lon qilish",
-		published: "Mahsulot e’lon qilindi",
+		publish: "Sotuvga chiqarish",
+		published: "Mahsulot sotuvga chiqarildi",
 		more: "Boshqa amallar",
 		copy: "Nusxalash",
 		code: "Mahsulot kodi",
@@ -36,10 +41,15 @@ const words = {
 		price: "Цена продажи",
 		variants: "Варианты",
 		attribute: "Название свойства",
-		add: (name: string) => `${name}: добавить значение`,
+		add: (name: string) =>
+			name === "Цвет"
+				? "Добавить цвет"
+				: name === "Размер"
+					? "Добавить размер"
+					: `${name}: добавить ещё`,
 		save: "Сохранить черновик",
-		publish: "Опубликовать",
-		published: "Товар опубликован",
+		publish: "Выставить на продажу",
+		published: "Товар выставлен на продажу",
 		more: "Другие действия",
 		copy: "Копировать",
 		code: "Код товара",

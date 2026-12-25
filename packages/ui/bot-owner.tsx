@@ -244,7 +244,10 @@ function ManualIdentity({
 			</FormField>
 			<CopyIdentity
 				value={username}
-				label={t("Username’ni nusxalash", "Скопировать имя пользователя")}
+				label={t(
+					"Bot foydalanuvchi nomini nusxalash",
+					"Скопировать имя пользователя",
+				)}
 				ru={ru}
 			/>
 		</div>
@@ -456,7 +459,10 @@ export function ManagedCreate({
 						/>
 						<CopyIdentity
 							value={username}
-							label={t("Username’ni nusxalash", "Скопировать имя пользователя")}
+							label={t(
+								"Bot foydalanuvchi nomini nusxalash",
+								"Скопировать имя пользователя",
+							)}
 							ru={ru}
 						/>
 					</div>

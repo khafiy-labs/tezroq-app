@@ -433,7 +433,11 @@ export function SellerQuote({
 						<>
 							{message.requested_date && (
 								<p className="m-0 text-sm">
-									{say("Mijoz so‘ragan sana", "Желаемая дата клиента")}:{" "}
+									{say(
+										"Mijozga kerak bo‘lgan kun",
+										"День, к которому нужен заказ",
+									)}
+									:{" "}
 									<strong>
 										{message.requested_date.split("-").reverse().join(".")}
 									</strong>

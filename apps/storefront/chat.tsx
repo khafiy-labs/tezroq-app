@@ -113,6 +113,8 @@ export function ChatInquiry({
 	onStoreChange,
 	primary = false,
 	quote = false,
+	industry,
+	askDate = true,
 }: {
 	slug: string;
 	ru: boolean;
@@ -125,9 +127,28 @@ export function ChatInquiry({
 	onStoreChange: () => void;
 	primary?: boolean;
 	quote?: boolean;
+	industry?: string;
+	askDate?: boolean;
 }) {
 	const { text, setText, date, setDate, stopped, setStopped, pending } =
 		question;
+	const dateQuestion =
+		industry === "confectionery"
+			? ru
+				? "На какой день нужен торт?"
+				: "Tort qaysi kunga kerak?"
+			: industry === "flowers"
+				? ru
+					? "На какой день нужны цветы?"
+					: "Gullar qaysi kunga kerak?"
+				: industry === "furniture"
+					? ru
+						? "К какому дню нужна мебель?"
+						: "Mebelni qaysi kunga yetkazish kerak?"
+					: ru
+						? "На какой день нужен заказ?"
+						: "Buyurtma qaysi kunga kerak?";
+
 	// The catalog shows a refused question again. In the cart the order goes first.
 	const [expanded, setExpanded] = useState(stopped && !lines.length);
 	const [busy, setBusy] = useState(false);
@@ -164,7 +185,7 @@ export function ChatInquiry({
 		setError(undefined);
 		const body = JSON.stringify({
 			text: text.trim(),
-			...(quote && date ? { requested_date: date } : {}),
+			...(quote && askDate && date ? { requested_date: date } : {}),
 			lines: lines.map((l) => ({
 				variant_id: l.variant,
 				quantity: String(l.qty),
@@ -269,13 +290,19 @@ export function ChatInquiry({
 							}
 						/>
 					</label>
-					{quote && (
+					{quote && askDate && (
 						<label className={label}>
-							{ru
-								? "Желаемая дата (необязательно)"
-								: "Xohlagan sana (ixtiyoriy)"}
+							{dateQuestion} {ru ? "(необязательно)" : "(ixtiyoriy)"}
+							<span className="type-small text-muted">
+								{ru
+									? "День получения или доставки подтверждает магазин."
+									: "Olish yoki yetkazish kunini do‘kon tasdiqlaydi."}
+							</span>
 							<input
 								type="date"
+								aria-label={
+									dateQuestion + " " + (ru ? "(необязательно)" : "(ixtiyoriy)")
+								}
 								value={date}
 								min={new Date(Date.now() + 5 * 3600000)
 									.toISOString()

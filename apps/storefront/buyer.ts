@@ -237,6 +237,8 @@ export type FulfillmentOption = Option & {
 	pickup_point?: PickupPoint | null;
 };
 export type Shop = {
+	industry?: string;
+	ask_date?: boolean;
 	test?: boolean;
 	open: boolean;
 	/** Only a live store is open. An older API does not send it. */

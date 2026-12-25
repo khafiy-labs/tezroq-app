@@ -101,7 +101,13 @@ export const preparations: Choice<NonNullable<Answers["preparation"]>>[] = [
 		value: "made",
 		label: ["Buyurtma tushgach tayyorlayman", "Изготавливаю после заказа"],
 	},
-	{ value: "both", label: ["Ikkalasi ham", "И то, и другое"] },
+	{
+		value: "both",
+		label: [
+			"Tayyorini ham sotaman, buyurtmaga ham tayyorlayman",
+			"Продаю готовое и делаю на заказ",
+		],
+	},
 ];
 export const purchases: Choice<Purchase>[] = [
 	{
@@ -119,32 +125,35 @@ export const purchases: Choice<Purchase>[] = [
 	},
 	{
 		value: "both",
-		label: ["Ikkala usul", "Оба способа"],
+		label: [
+			"O‘zi buyurtma beradi yoki avval savol yozadi",
+			"Заказывает сам или сначала задаёт вопрос",
+		],
 		hint: [
-			"Xaridor o‘zi buyurtma beradi yoki savol yozadi",
-			"Покупатель заказывает сам или задаёт вопрос",
+			"Mijoz o‘zi buyurtma beradi yoki savol yozadi",
+			"Клиент заказывает сам или задаёт вопрос",
 		],
 	},
 ];
 export const summaries: Record<Purchase, Text> = {
 	self: [
-		"Xaridor savatni o‘zi rasmiylashtiradi. Siz buyurtmani tasdiqlaysiz.",
-		"Покупатель сам оформляет корзину. Вы подтверждаете заказ.",
+		"Mijoz savatni o‘zi rasmiylashtiradi. Siz buyurtmani tasdiqlaysiz.",
+		"Клиент сам оформляет корзину. Вы подтверждаете заказ.",
 	],
 	quote: [
-		"Xaridor avval sizga yozadi. Siz narx va muddatni kelishasiz. Kelishmasdan buyurtma berilmaydi.",
-		"Покупатель сначала пишет вам. Вы согласуете цену и срок. Без этого заказ не оформить.",
+		"Mijoz avval sizga yozadi. Siz narx va muddatni kelishasiz. Kelishmasdan buyurtma berilmaydi.",
+		"Клиент сначала пишет вам. Вы согласуете цену и срок. Без этого заказ не оформить.",
 	],
 	both: [
-		"Xaridor savatni o‘zi rasmiylashtiradi yoki savol yozadi. Siz buyurtmani tasdiqlaysiz va savolga javob berasiz.",
-		"Покупатель сам оформляет корзину или задаёт вопрос. Вы подтверждаете заказ и отвечаете.",
+		"Mijoz savatni o‘zi rasmiylashtiradi yoki savol yozadi. Siz buyurtmani tasdiqlaysiz va savolga javob berasiz.",
+		"Клиент сам оформляет корзину или задаёт вопрос. Вы подтверждаете заказ и отвечаете.",
 	],
 };
 export function questionOf(feature: Feature, industry?: Industry): Text {
 	if (feature === "date")
 		return [
-			"Xaridordan kerakli sanani so‘raysizmi?",
-			"Спрашивать у покупателя нужную дату?",
+			"Mijoz buyurtma sanasini o‘zi tanlaydimi?",
+			"Клиент сам выбирает дату заказа?",
 		];
 	return industry === "cosmetics"
 		? [
@@ -167,6 +176,49 @@ export const featureChoices: Record<Feature, Choice<boolean>[]> = {
 	],
 };
 
+/** The selected day is a requested pickup/delivery, not a production start. */
+export function choicesFor(
+	feature: Feature,
+	industry?: Industry,
+): Choice<boolean>[] {
+	if (feature === "date") {
+		const hints: Partial<Record<Industry, Text>> = {
+			confectionery: [
+				"Tort qaysi kunga kerak? Olish yoki yetkazish kuni, siz tasdiqlaysiz.",
+				"На какой день нужен торт? День получения или доставки подтверждаете вы.",
+			],
+			flowers: [
+				"Gullar qaysi kunga kerak? Olish yoki yetkazish kuni.",
+				"На какой день нужны цветы? День получения или доставки.",
+			],
+			furniture: [
+				"Mebelni qaysi kunga yetkazish kerak? Tayyorlash muddatini siz kelishasiz.",
+				"К какому дню нужна мебель? Срок изготовления согласуете вы.",
+			],
+		};
+		return featureChoices.date.map((c) =>
+			c.value
+				? {
+						...c,
+						hint: hints[industry ?? "other"] ?? [
+							"Mijoz olish yoki yetkazish kunini tanlaydi. Siz tasdiqlaysiz.",
+							"Клиент выбирает день получения или доставки. Вы подтверждаете.",
+						],
+					}
+				: c,
+		);
+	}
+	if (industry === "clothing")
+		return featureChoices.variants.map((c) =>
+			c.value
+				? {
+						...c,
+						label: ["Ha, rang va o‘lcham bo‘yicha", "Да, по цвету и размеру"],
+					}
+				: c,
+		);
+	return featureChoices.variants;
+}
 export function Choices<T extends string | boolean>({
 	legend,
 	name,

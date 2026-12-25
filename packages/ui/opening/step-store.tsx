@@ -16,7 +16,7 @@ import { errors, Failure } from "../stores";
 import {
 	Choices,
 	type Feature,
-	featureChoices,
+	choicesFor,
 	industries,
 	preparations,
 	purchases,
@@ -391,7 +391,7 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 			key={key}
 			legend={questionOf(key, industry)[i]}
 			name={`setup-${key}`}
-			choices={featureChoices[key]}
+			choices={choicesFor(key, industry)}
 			value={answers[key]}
 			usual={advice[key]}
 			columns

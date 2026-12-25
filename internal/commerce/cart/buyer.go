@@ -364,9 +364,34 @@ func shopInfo(r *http.Request, t pgx.Tx, h store.Handler, slug string) (result, 
 	if err != nil {
 		return nil, shop, err
 	}
-	return result{"name": shop.Name, "open": shop.Open, "state": shop.State, "require_name": shop.RequireName, "require_phone": shop.RequirePhone, "currency": shop.Currency,
+	out := result{"name": shop.Name, "open": shop.Open, "state": shop.State, "require_name": shop.RequireName, "require_phone": shop.RequirePhone, "currency": shop.Currency,
 		"sales_path": current.path(), "consultation": current.policy.Terms.Consultation, "inquiries": questions.Open(), "fulfillment_options": current.fulfillments(),
-		"color": shop.Color, "description": shop.Description, "layout": shop.Layout, "comment": shop.Comment}, shop, nil
+		"color": shop.Color, "description": shop.Description, "layout": shop.Layout, "comment": shop.Comment}
+	// Public copy needs only this allowlisted business category/date preference.
+	// Never expose the setup JSON or other private fields.
+	setup, err := dbsql.New(t).GetStoreSetup(ctx, dbsql.GetStoreSetupParams{OrganizationID: shop.OrganizationID, StoreID: shop.StoreID})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, shop, err
+	}
+	if err == nil {
+		var answers struct {
+			Industry    string `json:"industry"`
+			Preparation string `json:"preparation"`
+			Date        *bool  `json:"date"`
+		}
+		if json.Unmarshal(setup.Answers, &answers) == nil {
+			switch answers.Industry {
+			case "clothing", "confectionery", "cosmetics", "flowers", "furniture", "other":
+				out["industry"] = answers.Industry
+			}
+			if answers.Date != nil {
+				out["ask_date"] = *answers.Date
+			} else if answers.Preparation == "ready" && (answers.Industry == "clothing" || answers.Industry == "cosmetics") {
+				out["ask_date"] = false
+			}
+		}
+	}
+	return out, shop, nil
 }
 
 func shopOffer(ctx context.Context, t pgx.Tx, shop store.Shop) (offer, error) {

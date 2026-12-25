@@ -338,7 +338,11 @@ test("a change on another device is shown before a new try", async ({
 		.selectOption("To‘liq oldindan");
 	await save(page).click();
 	await expect(page.getByRole("alert")).toContainText("boshqa joyda o‘zgardi");
-	await expect(page.getByRole("radio", { name: /Ikkala usul/ })).toBeChecked();
+	await expect(
+		page.getByRole("radio", {
+			name: /O‘zi buyurtma beradi yoki avval savol yozadi/,
+		}),
+	).toBeChecked();
 	await expect(page.getByLabel("Karta yoki bankka o‘tkazma")).toHaveValue(
 		"full",
 	);
@@ -358,7 +362,7 @@ test("a product with an agreed price is for sale only in a quote store", async (
 	await serveProducts(page);
 	await page.goto(`${origin}/products/new`);
 	await fillProduct(page);
-	const publish = page.getByRole("button", { name: "E’lon qilish" });
+	const publish = page.getByRole("button", { name: "Sotuvga chiqarish" });
 	await expect(publish).toBeDisabled();
 	await expect(page.getByText("Narx kelishiladigan bo‘lsa")).toBeVisible();
 	await page.getByLabel("Sotuv narxi").fill("0");
@@ -374,7 +378,7 @@ test("a product with an agreed price is for sale only in a quote store", async (
 	await fillProduct(page);
 	await expect(page.getByText("Narxni xaridor bilan kelishasiz")).toBeVisible();
 	await publish.click();
-	await expect(page.getByText("Mahsulot e’lon qilindi")).toBeVisible();
+	await expect(page.getByText("Mahsulot sotuvga chiqarildi")).toBeVisible();
 	expect(products[0]).toMatchObject({ status: "published" });
 });
 

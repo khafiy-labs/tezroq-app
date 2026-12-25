@@ -40,7 +40,7 @@ type Page = { items: Row[]; next_cursor?: string };
 
 const statusNames: Record<ProductStatus, [string, string]> = {
 	draft: ["Qoralama", "Черновик"],
-	published: ["E’lon qilingan", "Опубликован"],
+	published: ["Sotuvda", "В продаже"],
 	archived: ["Arxivda", "В архиве"],
 };
 export function ProductBadge({

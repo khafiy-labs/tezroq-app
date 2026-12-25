@@ -924,6 +924,8 @@ function Catalog({
 			)}
 			{canOrder && slug && !shop?.test && (
 				<ChatInquiry
+					industry={shop?.industry}
+					askDate={shop?.ask_date}
 					slug={slug}
 					ru={ru}
 					lines={[]}

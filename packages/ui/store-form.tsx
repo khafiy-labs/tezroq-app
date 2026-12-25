@@ -438,8 +438,8 @@ function Fields({
 						label={ru ? "Краткое описание" : "Qisqa tavsif"}
 						hint={
 							ru
-								? "Покупатель видит его под названием магазина"
-								: "Xaridor uni do‘kon nomi ostida ko‘radi"
+								? "Клиент видит его под названием магазина"
+								: "Mijoz uni do‘kon nomi ostida ko‘radi"
 						}
 					>
 						{(props) => (
@@ -517,8 +517,8 @@ function Fields({
 					title={ru ? "Ссылка Telegram" : "Telegram havolasi"}
 					hint={
 						ru
-							? "По этой ссылке покупатель открывает магазин в Telegram."
-							: "Xaridor shu havola orqali do‘koningizni Telegramda ochadi."
+							? "По этой ссылке клиент открывает магазин в Telegram."
+							: "Mijoz shu havola orqali do‘koningizni Telegramda ochadi."
 					}
 				>
 					<div className="flex flex-wrap items-start gap-2">

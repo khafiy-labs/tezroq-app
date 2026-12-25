@@ -245,12 +245,12 @@ export function Address({
 							? t(
 									ru,
 									"Havola Telegram botingizga olib borishi kerak. Reklamada ishlatishdan oldin uni ochib sinang.",
-									"Ссылка должна открывать ваш Telegram-бот. Проверьте её перед публикацией.",
+									"Ссылка должна открывать ваш Telegram-бот. Проверьте её перед открытием.",
 								)
 							: t(
 									ru,
 									"Hozircha mijozlarga ulashmang. Botni ulang va do‘konni oching, keyin havolani sinang.",
-									"Пока не делитесь с покупателями. Подключите бота, откройте магазин и проверьте ссылку.",
+									"Пока не делитесь с клиентами. Подключите бота, откройте магазин и проверьте ссылку.",
 								)}
 						{ready && (
 							<a
@@ -269,8 +269,8 @@ export function Address({
 					<p className="m-0 type-small text-muted">
 						{t(
 							ru,
-							"Do‘koningiz uchun esda qoladigan manzil tanlang. U xaridorlarni Telegram’ga yo‘naltiradi.",
-							"Выберите запоминающийся адрес. Он направит покупателей в Telegram.",
+							"Do‘koningiz uchun esda qoladigan manzil tanlang. U mijozlarni Telegram’ga yo‘naltiradi.",
+							"Выберите запоминающийся адрес. Он направит клиентов в Telegram.",
 						)}
 					</p>
 					<FormField
@@ -359,7 +359,7 @@ export function AddressSettings({ store, ru }: { store: Store; ru: boolean }) {
 	return (
 		<section className="grid gap-4 rounded-md border border-divider bg-panel p-4">
 			<h2 className="m-0 type-heading">
-				{t(ru, "Domen va Telegram", "Адрес и Telegram")}
+				{t(ru, "Do‘kon manzili", "Адрес и Telegram")}
 			</h2>
 			<Address store={store} ru={ru} state={result.data} />
 			<Link to="/bot" className="font-semibold text-link">

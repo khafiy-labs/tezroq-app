@@ -41,9 +41,14 @@ const uz = {
 	names: ["Rang", "O‘lcham"],
 	attribute: "Xususiyat nomi",
 	attributeExample: "Masalan, Rang",
-	values: (name: string) => `${name}: qiymatlar`,
-	add: "Qiymat",
-	addValue: (name: string) => `${name}: qiymat qo‘shish`,
+	values: (name: string) => name,
+	add: "Qo‘shish",
+	addValue: (name: string) =>
+		name === "Rang"
+			? "Rang qo‘shish"
+			: name === "O‘lcham"
+				? "O‘lcham qo‘shish"
+				: `${name}: yangisini qo‘shish`,
 	removeValue: (value: string) => `Qiymatni olib tashlash: ${value}`,
 	removeAttribute: (name: string) => `Xususiyatni olib tashlash: ${name}`,
 	addAttribute: "Yana xususiyat qo‘shish",
@@ -71,9 +76,14 @@ const ru: typeof uz = {
 	names: ["Цвет", "Размер"],
 	attribute: "Название свойства",
 	attributeExample: "Например, цвет",
-	values: (name) => `${name}: значения`,
-	add: "Значение",
-	addValue: (name) => `${name}: добавить значение`,
+	values: (name) => name,
+	add: "Добавить",
+	addValue: (name) =>
+		name === "Цвет"
+			? "Добавить цвет"
+			: name === "Размер"
+				? "Добавить размер"
+				: `${name}: добавить ещё`,
 	removeValue: (value) => `Удалить значение: ${value}`,
 	removeAttribute: (name) => `Удалить свойство: ${name}`,
 	addAttribute: "Добавить ещё свойство",
@@ -284,6 +294,7 @@ export function ProductVariants({
 									<VariantBuilder
 										label={t.values(name)}
 										add={t.add}
+										openerLabel={t.addValue(name)}
 										addLabel={t.addValue(name)}
 										removeLabel={t.removeValue}
 										values={item.values}

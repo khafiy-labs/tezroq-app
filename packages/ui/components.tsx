@@ -598,6 +598,7 @@ export function VariantBuilder({
 	values,
 	onChange,
 	add,
+	openerLabel,
 	addLabel,
 	removeLabel,
 	locked,
@@ -609,6 +610,7 @@ export function VariantBuilder({
 	onChange: (values: string[]) => void;
 	/** Text of the button that opens the input. */
 	add: string;
+	openerLabel?: string;
 	addLabel: string;
 	removeLabel: (value: string) => string;
 	/** Values that can not be removed. New values can always be added. */
@@ -671,7 +673,7 @@ export function VariantBuilder({
 					onClick={() => setText("")}
 				>
 					<Plus aria-hidden="true" size={16} />
-					{add}
+					{openerLabel ?? add}
 				</button>
 			) : (
 				<div className="flex min-w-0 flex-wrap items-center gap-2">

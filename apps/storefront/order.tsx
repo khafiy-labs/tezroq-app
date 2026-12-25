@@ -718,7 +718,7 @@ export function OrderStatus({
 						</span>
 						{order.work.requested_date && (
 							<span className="text-muted">
-								{ru ? "Желаемая дата:" : "Siz so‘ragan sana:"}{" "}
+								{ru ? "Выбранный день:" : "Siz tanlagan kun:"}{" "}
 								{order.work.requested_date.split("-").reverse().join(".")}
 							</span>
 						)}

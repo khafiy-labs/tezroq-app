@@ -1565,7 +1565,9 @@ test("buyer request dates are wishes and survive lost-response retries on mobile
 	const requestDate = new Date(Date.now() + 5 * 86400000)
 		.toISOString()
 		.slice(0, 10);
-	await page.getByLabel("Xohlagan sana (ixtiyoriy)").fill(requestDate);
+	await page
+		.getByLabel("Buyurtma qaysi kunga kerak? (ixtiyoriy)")
+		.fill(requestDate);
 	await page.getByLabel("Savolingiz").fill("Shu sanaga tayyor bo‘ladimi?");
 	await expect(
 		page.getByText("Do‘kon kunni narx taklifida tasdiqlaydi."),

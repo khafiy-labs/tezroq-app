@@ -690,6 +690,8 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 			)}
 			{asks && !store?.test && (
 				<ChatInquiry
+					industry={store?.industry}
+					askDate={store?.ask_date}
 					slug={slug}
 					ru={ru}
 					lines={lines}

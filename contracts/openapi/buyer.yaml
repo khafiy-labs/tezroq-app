@@ -20,6 +20,8 @@ paths:
                 required: [name, open, require_name, require_phone, currency, sales_path, consultation, inquiries, fulfillment_options, color, description, layout, comment, logo_url]
                 properties:
                   name: {type: string, example: Atlas Chilonzor}
+                  industry: {type: string, enum: [clothing, confectionery, cosmetics, flowers, furniture, other]}
+                  ask_date: {type: boolean, description: Whether to show the optional requested receiving day}
                   open: {type: boolean, description: A closed store refuses new orders with STORE_CLOSED}
                   state: {type: string, enum: [draft, inquiries_only, live, paused], description: Sales state. Only a live store is open}
                   require_name: {type: boolean}

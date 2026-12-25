@@ -92,7 +92,7 @@ test("the answers and the address of step 1 come back", async ({ page }) => {
 		.fill("atlas-market-2");
 	// The page saves at once when it closes.
 	await page.reload();
-	await expect(page.getByRole("radio", { name: /Tayyor/ })).toBeChecked();
+	await expect(page.getByRole("radio", { name: /Tayyor mahsulot sotaman/ })).toBeChecked();
 	await expect(
 		page.getByRole("textbox", { name: "Do‘kon manzili" }),
 	).toHaveValue("atlas-market-2");
@@ -135,7 +135,7 @@ test("the product form comes back after Back, a refresh and on another device", 
 	expect(s.typed.product.version).toBe(version);
 	await phone.context().close();
 
-	await button(page, "E’lon qilish").evaluate(twice);
+	await button(page, "Sotuvga chiqarish").evaluate(twice);
 	await expect(heading(page)).toHaveText("Olish va to‘lov");
 	expect(s.products).toHaveLength(1);
 	expect(s.products[0].status).toBe("published");
@@ -153,7 +153,7 @@ for (const lost of ["products", "inventory/movements"])
 			method === "POST" && path === lost ? "lost" : undefined;
 		await page.goto(origin);
 		await fillProduct(page);
-		await button(page, "E’lon qilish").click();
+		await button(page, "Sotuvga chiqarish").click();
 		await expect(page.getByText(/Javob kelmadi. Internetni/)).toBeVisible();
 		expect(s.products).toHaveLength(1);
 		s.after = undefined;
@@ -162,7 +162,7 @@ for (const lost of ["products", "inventory/movements"])
 		await expect(page.getByLabel("Boshlang‘ich qoldiq")).toHaveValue("5");
 		// The owner corrects the price before the retry.
 		await page.getByLabel("Sotuv narxi").fill("150 000");
-		await button(page, "E’lon qilish").click();
+		await button(page, "Sotuvga chiqarish").click();
 		await expect(heading(page)).toHaveText("Olish va to‘lov");
 		expect(s.products).toHaveLength(1);
 		expect(s.products[0].variants[0].price_minor).toBe("15000000");
@@ -177,16 +177,16 @@ test("a changed first quantity never adds a second receipt", async ({
 	s.after = ({ path }) => (path === "inventory/movements" ? "lost" : undefined);
 	await page.goto(origin);
 	await fillProduct(page);
-	await button(page, "E’lon qilish").click();
+	await button(page, "Sotuvga chiqarish").click();
 	await expect(page.getByText(/Javob kelmadi. Internetni/)).toBeVisible();
 	s.after = undefined;
 	await page.reload();
 	await page.getByLabel("Boshlang‘ich qoldiq").fill("7");
-	await button(page, "E’lon qilish").click();
+	await button(page, "Sotuvga chiqarish").click();
 	await expect(
 		page.getByText(/Qoldiq avvalroq omborga yozilgan/),
 	).toBeVisible();
-	await button(page, "E’lon qilish").click();
+	await button(page, "Sotuvga chiqarish").click();
 	await expect(heading(page)).toHaveText("Olish va to‘lov");
 	expect(s.receipts.size).toBe(1);
 	expect([...s.receipts.values()][0]).toContain('"quantity":"5"');
@@ -211,7 +211,7 @@ test("the older window gets a message and loads the newer values", async ({
 	await expect(phone.getByText(/boshqa oynada yoki qurilmada/)).toBeVisible();
 	expect(await overflow(phone)).toBe(0);
 	await shot(phone, "draft-conflict-360");
-	await button(phone, "E’lon qilish").click();
+	await button(phone, "Sotuvga chiqarish").click();
 	await expect(phone.locator("[data-draft=conflict]")).toBeVisible();
 	expect(s.products).toHaveLength(0);
 	expect(s.typed.product.values.name).toBe("Atlas ko‘ylak");
@@ -219,9 +219,9 @@ test("the older window gets a message and loads the newer values", async ({
 	await expect(nameOf(phone)).toHaveValue("Atlas ko‘ylak");
 	await state(phone, "saved");
 	// Both windows have the key of one product now.
-	await button(phone, "E’lon qilish").click();
+	await button(phone, "Sotuvga chiqarish").click();
 	await expect(heading(phone)).toHaveText("Olish va to‘lov");
-	await button(page, "E’lon qilish").click();
+	await button(page, "Sotuvga chiqarish").click();
 	expect(s.products).toHaveLength(1);
 	expect(s.receipts.size).toBe(1);
 	await phone.context().close();
@@ -350,7 +350,7 @@ test("a deleted category and a deleted photo do not block the product", async ({
 	await expect(categoryOf(page)).toHaveValue("");
 	await expect(page.getByText(/Rasm saqlanmagan/)).toBeVisible();
 	await categoryOf(page).selectOption("cat-1");
-	await button(page, "E’lon qilish").click();
+	await button(page, "Sotuvga chiqarish").click();
 	await expect(heading(page)).toHaveText("Olish va to‘lov");
 	expect(s.products[0]).toMatchObject({ category_id: "cat-1", images: [] });
 });
@@ -639,7 +639,7 @@ test("opening shows a short first product form and one-tap category, not advance
 	await expect(page.getByLabel("Tavsif")).toHaveAttribute("rows", "2");
 	await page.getByLabel("Sotuv narxi").fill("85000");
 	await page.getByLabel("Boshlang‘ich qoldiq").fill("5");
-	await button(page, "E’lon qilish").click();
+	await button(page, "Sotuvga chiqarish").click();
 	await expect(heading(page)).toHaveText("Olish va to‘lov");
 	expect(s.products).toHaveLength(1);
 	expect(s.products[0].variants[0].sku).toBeTruthy();
@@ -670,7 +670,7 @@ test("a made-to-order first product has no initial stock field", async ({
 	await nameOf(page).fill("Tort");
 	await categoryOf(page).selectOption("cat-1");
 	await page.getByLabel("Sotuv narxi").fill("85000");
-	await button(page, "E’lon qilish").click();
+	await button(page, "Sotuvga chiqarish").click();
 	await expect(heading(page)).toHaveText("Olish va to‘lov");
 	expect(s.products).toHaveLength(1);
 	expect(s.receipts.size).toBe(0);
@@ -694,21 +694,17 @@ for (const width of [360, 1440]) {
 		await nameOf(page).fill("Paxta ko‘ylak");
 		await categoryOf(page).selectOption("cat-1");
 		await page.getByLabel("Umumiy narx").fill("85000");
-		await button(page, "Rang: qiymat qo‘shish").click();
-		await page
-			.getByRole("textbox", { name: "Rang: qiymat qo‘shish" })
-			.fill("Oq,Qora");
-		await button(page, "Rang: qiymat qo‘shish: Qiymat").click();
-		await button(page, "E’lon qilish").click();
+		await button(page, "Rang qo‘shish").click();
+		await page.getByRole("textbox", { name: "Rang qo‘shish" }).fill("Oq,Qora");
+		await button(page, "Rang qo‘shish: Qo‘shish").click();
+		await button(page, "Sotuvga chiqarish").click();
 		await expect(
-			page.getByText("O‘lcham: Kamida bitta qiymat qo‘shing"),
+			page.getByText("O‘lcham: Kamida bitta variant kiriting"),
 		).toBeVisible();
 		expect(s.products).toHaveLength(0);
-		await button(page, "O‘lcham: qiymat qo‘shish").click();
-		await page
-			.getByRole("textbox", { name: "O‘lcham: qiymat qo‘shish" })
-			.fill("M,L");
-		await button(page, "O‘lcham: qiymat qo‘shish: Qiymat").click();
+		await button(page, "O‘lcham qo‘shish").click();
+		await page.getByRole("textbox", { name: "O‘lcham qo‘shish" }).fill("M,L");
+		await button(page, "O‘lcham qo‘shish: Qo‘shish").click();
 		for (const [index, row] of ["Oq M", "Oq L", "Qora M", "Qora L"].entries()) {
 			await expect(page.getByRole("switch", { name: row })).toBeChecked();
 			const stock = page.getByLabel(row + " Qoldiq, dona");
@@ -720,7 +716,7 @@ for (const width of [360, 1440]) {
 		await expect(
 			page.getByText("Jami boshlang‘ich qoldiq: 10 dona"),
 		).toBeVisible();
-		await button(page, "E’lon qilish").click();
+		await button(page, "Sotuvga chiqarish").click();
 		await expect(heading(page)).toHaveText("Olish va to‘lov");
 		expect(s.products).toHaveLength(1);
 		expect(s.products[0].variants.map((v) => v.price_minor)).toEqual([

@@ -87,8 +87,8 @@ const panel: [LucideIcon, Text][] = [
 const questions: [Text, Text][] = [
 	[
 		[
-			"Xaridor biror narsa o‘rnatadimi?",
-			"Нужно ли покупателю что-то устанавливать?",
+			"Mijoz biror narsa o‘rnatadimi?",
+			"Нужно ли клиенту что-то устанавливать?",
 		],
 		[
 			"Yo‘q. Do‘kon Telegramning o‘zida ochiladi, havolani bosish kifoya.",
@@ -98,8 +98,8 @@ const questions: [Text, Text][] = [
 	[
 		["To‘lov qanday olinadi?", "Как принимается оплата?"],
 		[
-			"Ilovada to‘lov olinmaydi. Buyurtma kelgach, to‘lov usulini xaridor bilan o‘zingiz kelishasiz.",
-			"В приложении оплата не принимается. После заказа вы сами согласуете способ оплаты с покупателем.",
+			"Ilovada to‘lov olinmaydi. Buyurtma kelgach, to‘lov usulini mijoz bilan o‘zingiz kelishasiz.",
+			"В приложении оплата не принимается. После заказа вы сами согласуете способ оплаты с клиентом.",
 		],
 	],
 	[
@@ -490,14 +490,14 @@ export function Landing({
 							<div className="flex min-w-0 flex-1 flex-col gap-3">
 								<h3 className={cardTitle}>
 									{t(
-										"Xaridor buyurtmasini kuzatib boradi",
-										"Покупатель следит за своим заказом",
+										"Mijoz buyurtmasini kuzatib boradi",
+										"Клиент следит за своим заказом",
 									)}
 								</h3>
 								<p className="text-gray-300">
 									{t(
-										"Siz holatni o‘zgartirasiz, xaridor uni o‘sha ilovada ko‘radi.",
-										"Вы меняете статус, а покупатель видит его в том же приложении.",
+										"Siz holatni o‘zgartirasiz, mijoz uni o‘sha ilovada ko‘radi.",
+										"Вы меняете статус, а клиент видит его в том же приложении.",
 									)}
 								</p>
 							</div>
@@ -586,8 +586,8 @@ export function Landing({
 								</h3>
 								<p>
 									{t(
-										"Xaridor tilni o‘zi tanlaydi. Yozuvlar darhol almashadi.",
-										"Покупатель сам выбирает язык. Тексты меняются сразу.",
+										"Mijoz tilni o‘zi tanlaydi. Yozuvlar darhol almashadi.",
+										"Клиент сам выбирает язык. Тексты меняются сразу.",
 									)}
 								</p>
 							</div>

@@ -75,7 +75,14 @@ async function fillRest(page: Page) {
 }
 async function addValues(page: Page, at: number, name: string, values: string) {
 	await page.getByLabel("Xususiyat nomi").nth(at).fill(name);
-	await button(page, `${name}: qiymat qo‘shish`).click();
+	await button(
+		page,
+		name === "Rang"
+			? "Rang qo‘shish"
+			: name === "O‘lcham"
+				? "O‘lcham qo‘shish"
+				: `${name}: yangisini qo‘shish`,
+	).click();
 	await page.keyboard.type(values);
 	await page.keyboard.press("Enter");
 	await page.keyboard.press("Escape");
@@ -304,8 +311,8 @@ const screens: Record<
 			await serveAll(page);
 			await openNew(page);
 			await fill(page);
-			await button(page, "E’lon qilish").click();
-			await expect(page.getByText("Mahsulot e’lon qilindi")).toBeVisible();
+			await button(page, "Sotuvga chiqarish").click();
+			await expect(page.getByText("Mahsulot sotuvga chiqarildi")).toBeVisible();
 		},
 	},
 	"P1-Yuklanish": {

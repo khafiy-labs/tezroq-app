@@ -1049,7 +1049,7 @@ function Bubble({
 					</strong>
 					{message.requested_date && (
 						<span>
-							{say(ru, "So‘ralgan sana", "Желаемая дата")}:{" "}
+							{say(ru, "Mijozga kerak bo‘lgan kun", "Выбранный день")}:{" "}
 							{message.requested_date.split("-").reverse().join(".")}
 						</span>
 					)}

@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/catalog"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/policy"
@@ -56,6 +57,7 @@ func checkLaunch(t *testing.T, p *pgxpool.Pool, url string) {
 	setup.Register(router, stores, true)
 	onboarding.Register(router, stores, "example.org", "admin.example.org", true)
 	catalog.Register(router, stores)
+	cart.Register(router, stores)
 	inventory.Register(router, stores)
 	router.Post("/api/v1/organizations", organization.Create(p, platOrigin))
 	send := func(user, method, path, body, match string) *httptest.ResponseRecorder {
@@ -254,6 +256,11 @@ func checkLaunch(t *testing.T, p *pgxpool.Pool, url string) {
 	}
 
 	call("owner", "GET", seat+"/onboarding", "", 200, `"public_url":"https://launch-atlas.example.org"`)
+	public := call("owner", "GET", "shop/launch-atlas", "", 200, `"industry":"flowers"`)
+	if strings.Contains(public, `"answers"`) || strings.Contains(public, `"completed_at"`) {
+		t.Fatal("private setup leaked", public)
+	}
+
 	first := look()
 	if first.Launched == nil || first.Step != nil {
 		t.Fatalf("after the launch: %+v", first)

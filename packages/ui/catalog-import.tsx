@@ -95,8 +95,8 @@ const issues: Record<string, [string, string]> = {
 	PRICE: ["Narx noto‘g‘ri; so‘mda, kamida 0.", "Некорректная цена в сумах."],
 	STOCK: ["Qoldiq noto‘g‘ri.", "Некорректный остаток."],
 	RESERVED: [
-		"Qoldiq bron qilingan miqdordan kam.",
-		"Остаток ниже зарезервированного.",
+		"Qoldiq band qilingan miqdordan kam.",
+		"Остаток ниже забронированного.",
 	],
 	EMPTY_UPDATE: ["Narx yoki qoldiq kiriting.", "Укажите цену или остаток."],
 	EMPTY: ["Fayl bo‘sh.", "Файл пуст."],
@@ -351,8 +351,8 @@ export function CatalogImport({ store, ru }: { store: Store; ru: boolean }) {
 					<p className="m-0 text-muted type-small">
 						{mode === "create"
 							? t(
-									"Bir group bir mahsulotning variantlarini birlashtiradi. Mahsulot kodi (sku ustuni) takrorlanmasin. Import e’lon qilmaydi; mahsulot kodi va shtrix-kodni matn formatida saqlang.",
-									"Один group объединяет варианты товара. Код товара (столбец sku) не должен повторяться. Импорт не публикует товары; код товара и штрихкод храните как текст.",
+									"Bir group bir mahsulotning variantlarini birlashtiradi. Mahsulot kodi (sku ustuni) takrorlanmasin. Import sotuvga chiqarmaydi; mahsulot kodi va shtrix-kodni matn formatida saqlang.",
+									"Один group объединяет варианты товара. Код товара (столбец sku) не должен повторяться. Импорт не выставляет товары на продажу; код товара и штрихкод храните как текст.",
 								)
 							: t(
 									"Bo‘sh narx/qoldiq o‘zgarmaydi. Qoldiq fizik umumiy son; qo‘shimcha son emas.",

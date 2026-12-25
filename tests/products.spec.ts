@@ -61,7 +61,7 @@ for (const width of [1440, 768, 390, 360])
 		await expect(page.getByRole("main")).not.toContainText("Atlas");
 		await expect(rows.nth(0)).toContainText("Qoralama");
 		await expect(rows.nth(0)).toContainText("—");
-		await expect(rows.nth(1)).toContainText("E’lon qilingan");
+		await expect(rows.nth(1)).toContainText("Sotuvda");
 		await expect(rows.nth(1)).toContainText(/189\s000\sso‘m dan/);
 		expect(await overflow(page)).toBe(0);
 		// The header names the page after the store. The page starts with its buttons.
@@ -126,7 +126,7 @@ for (const width of [1440, 768, 390])
 	test(`a draft needs only the API fields at ${width}`, async ({ page }) => {
 		const { products, writes, errors } = await serve(page);
 		await open(page, width);
-		await expect(button(page, "E’lon qilish")).toBeDisabled();
+		await expect(button(page, "Sotuvga chiqarish")).toBeDisabled();
 		await button(page, "Qoralama saqlash").click();
 		await expect(page.getByLabel("Nomi")).toBeFocused();
 		await expect(page.getByText("Majburiy maydon")).toHaveCount(2);
@@ -145,11 +145,11 @@ for (const width of [1440, 768, 390])
 				).toBeGreaterThanOrEqual(44);
 			}
 			await expect(
-				page.getByText("E’lon uchun kerak: Sotuv narxi"),
+				page.getByText("Sotuvga chiqarish uchun kerak: Sotuv narxi"),
 			).toBeVisible();
 		} else
 			await expect(
-				page.getByRole("heading", { name: "E’lon uchun kerak" }),
+				page.getByRole("heading", { name: "Sotuvga chiqarish uchun kerak" }),
 			).toBeVisible();
 		await page.getByRole("button", { name: /olib tashlash/ }).click();
 		await button(page, "Qoralama saqlash").click();
@@ -187,8 +187,8 @@ test("a cake in kg is saved with price, extras and stock and then published", as
 	await page.getByLabel("Qo‘shimcha nomi").last().fill("Yong‘oq");
 	// The text holds more digits than a JavaScript number.
 	await page.getByLabel("Qo‘shimcha narxi").last().fill("90071992547409,93");
-	await button(page, "E’lon qilish").click();
-	await expect(page.getByText("Mahsulot e’lon qilindi")).toBeVisible();
+	await button(page, "Sotuvga chiqarish").click();
+	await expect(page.getByText("Mahsulot sotuvga chiqarildi")).toBeVisible();
 	const [create, variant, receipt, publish] = writes();
 	expect(writes()).toHaveLength(4);
 	expect(create.path).toBe("products");
@@ -225,9 +225,9 @@ test("a store without a Mini App link gets no link to the product", async ({
 	await fillRequired(page);
 	await page.getByLabel("Sotuv narxi").fill("189 000");
 	const settings = page.waitForResponse(/\/settings$/);
-	await button(page, "E’lon qilish").click();
+	await button(page, "Sotuvga chiqarish").click();
 	await (await settings).finished();
-	await expect(page.getByText("Mahsulot e’lon qilindi")).toBeVisible();
+	await expect(page.getByText("Mahsulot sotuvga chiqarildi")).toBeVisible();
 	await expect(
 		page.getByRole("link", { name: "Vitrinada ochish" }),
 	).toHaveCount(0);
@@ -278,13 +278,13 @@ test("a repeated save continues after every lost answer", async ({ page }) => {
 	await page.getByLabel("Boshlang‘ich qoldiq").fill("24");
 	// The form finds a lost price by itself and continues with the stock.
 	for (const steps of [1, 3]) {
-		await button(page, "E’lon qilish").click();
+		await button(page, "Sotuvga chiqarish").click();
 		await expect(page.getByRole("alert")).toContainText("Javob kelmadi");
 		expect(lost.size).toBe(steps);
 	}
 	// The last answer is lost too, but the next request shows the new status.
-	await button(page, "E’lon qilish").click();
-	await expect(page.getByText("Mahsulot e’lon qilindi")).toBeVisible();
+	await button(page, "Sotuvga chiqarish").click();
+	await expect(page.getByText("Mahsulot sotuvga chiqarildi")).toBeVisible();
 	expect(lost.size).toBe(4);
 	expect(products).toHaveLength(1);
 	expect(products[0]).toMatchObject({
@@ -442,9 +442,9 @@ test("the keyboard fills and publishes the whole form", async ({ page }) => {
 	// A scanner types Enter. It must not save the form.
 	await keys.press("Enter");
 	await next(button(page, "Qoralama saqlash"));
-	await next(button(page, "E’lon qilish"));
+	await next(button(page, "Sotuvga chiqarish"));
 	await keys.press("Enter");
-	await expect(page.getByText("Mahsulot e’lon qilindi")).toBeVisible();
+	await expect(page.getByText("Mahsulot sotuvga chiqarildi")).toBeVisible();
 	expect(products).toMatchObject([
 		{
 			name: "Medovik",
@@ -487,7 +487,14 @@ const variantSwitch = (page: Page) =>
 async function addValues(page: Page, at: number, name: string, values: string) {
 	const label = page.getByLabel("Xususiyat nomi").nth(at);
 	await label.fill(name);
-	await button(page, `${name}: qiymat qo‘shish`).click();
+	await button(
+		page,
+		name === "Rang"
+			? "Rang qo‘shish"
+			: name === "O‘lcham"
+				? "O‘lcham qo‘shish"
+				: `${name}: yangisini qo‘shish`,
+	).click();
 	await page.keyboard.type(values);
 	await page.keyboard.press("Enter");
 	await page.keyboard.press("Escape");
@@ -545,8 +552,8 @@ for (const width of [1440, 768, 390])
 				).toBeGreaterThanOrEqual(44);
 			}
 		await shot(page, `variantlar-2-xususiyat-${width}`);
-		await button(page, "E’lon qilish").click();
-		await expect(page.getByText("Mahsulot e’lon qilindi")).toBeVisible();
+		await button(page, "Sotuvga chiqarish").click();
+		await expect(page.getByText("Mahsulot sotuvga chiqarildi")).toBeVisible();
 
 		const sent = JSON.parse(writes()[0].raw).variants;
 		expect(sent).toHaveLength(10);
@@ -707,8 +714,8 @@ test("variants without values or names stop the save", async ({ page }) => {
 	await fillRequired(page);
 	await variantSwitch(page).check();
 	await button(page, "Qoralama saqlash").click();
-	await expect(button(page, "Rang: qiymat qo‘shish")).toBeFocused();
-	await expect(page.getByText("Kamida bitta qiymat qo‘shing")).toBeVisible();
+	await expect(button(page, "Rang qo‘shish")).toBeFocused();
+	await expect(page.getByText(/Kamida bitta variant kiriting/)).toBeVisible();
 	await addValues(page, 0, "Rang", "Oq");
 	await button(page, "Yana xususiyat qo‘shish").click();
 	await addValues(page, 1, "O‘lcham", "S");
@@ -753,7 +760,7 @@ test("a later save changes only the variants that differ", async ({ page }) => {
 	const [, white] = products[0].variants;
 	const before = writes().length;
 	await button(page, "Qiymatni olib tashlash: Qora").click();
-	await button(page, "Rang: qiymat qo‘shish").click();
+	await button(page, "Rang qo‘shish").click();
 	await page.keyboard.type("Ko‘k,");
 	await page.keyboard.press("Escape");
 	await save();
@@ -818,7 +825,7 @@ test("two images upload at a time and the save waits", async ({ page }) => {
 	await expect(item(page, "yon.webp")).toContainText("Navbatda");
 	expect(calls.filter(({ path }) => path === "media/uploads")).toHaveLength(2);
 	await expect(button(page, "Qoralama saqlash")).toBeDisabled();
-	await expect(button(page, "E’lon qilish")).toBeDisabled();
+	await expect(button(page, "Sotuvga chiqarish")).toBeDisabled();
 	await expect(
 		page.getByText("3 ta rasm yuklanishini kuting yoki olib tashlang"),
 	).toBeVisible();
@@ -833,7 +840,7 @@ test("two images upload at a time and the save waits", async ({ page }) => {
 		page.getByText("yon.webp yuklanishini kuting yoki olib tashlang"),
 	).toBeVisible();
 	waiting[2]();
-	await expect(button(page, "E’lon qilish")).toBeEnabled();
+	await expect(button(page, "Sotuvga chiqarish")).toBeEnabled();
 	await button(page, "Qoralama saqlash").click();
 	await expect(page.getByText("Qoralama saqlandi")).toBeVisible();
 	const links = () => products[0].images.map(({ media_id }) => media_id);

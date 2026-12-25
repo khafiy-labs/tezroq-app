@@ -412,6 +412,8 @@ function Cart({ basket, ru, go, slug, store, reloadStore }: Props) {
 			)}
 			{canOrder && !store?.test && (
 				<ChatInquiry
+					industry={store?.industry}
+					askDate={store?.ask_date}
 					slug={slug}
 					ru={ru}
 					lines={lines}
@@ -716,6 +718,8 @@ export function Flow(props: Props) {
 			<div className={column}>
 				<PageTitle>{ru ? "Вопрос магазину" : "Do‘konga savol"}</PageTitle>
 				<ChatInquiry
+					industry={props.store?.industry}
+					askDate={props.store?.ask_date}
 					slug={slug}
 					ru={ru}
 					lines={[]}

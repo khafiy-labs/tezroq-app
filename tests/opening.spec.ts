@@ -58,7 +58,7 @@ for (const width of [360, 1440])
 		await page.getByLabel("Sotuv narxi").fill("189000");
 		expect(await overflow(page)).toBe(0);
 		await shot(page, `opening-product-${width}`);
-		await button(page, "E’lon qilish").click();
+		await button(page, "Sotuvga chiqarish").click();
 
 		await at(page, "sales");
 		// Step 1 already asked how the buyer orders.
@@ -129,7 +129,7 @@ test("a saved draft product opens again", async ({ page }) => {
 	await expect(
 		page.getByText("Davom etish uchun mahsulotni sotuvga chiqaring"),
 	).toBeVisible();
-	await button(page, "E’lon qilish").click();
+	await button(page, "Sotuvga chiqarish").click();
 	await at(page, "sales");
 	expect(state.products).toHaveLength(1);
 });
@@ -474,7 +474,7 @@ test("recommended answers fill omissions and do not overwrite a manual choice", 
 		page.getByRole("radio", { name: /O‘zi rasmiylashtiradi/ }),
 	).toBeChecked();
 	await expect(
-		page.getByRole("radio", { name: /Variantlarni qo‘shish/ }),
+		page.getByRole("radio", { name: /Ha, rang va o‘lcham bo‘yicha/ }),
 	).toBeChecked();
 	await expect
 		.poll(() => s.typed.store.values)
