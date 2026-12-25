@@ -36,6 +36,7 @@ for (const width of [320, 360, 390, 1440])
 		expect(state.created[0].body).toEqual({
 			name: "Rayhon Cakes",
 			industry: "confectionery",
+			locale: "uz-Latn",
 		});
 		// The flow does not ask for the name and the industry again.
 		await expect(page.getByLabel("Do‘kon nomi")).toHaveCount(0);
@@ -193,6 +194,25 @@ test("an error and a double tap keep the answers and one store", async ({
 	expect(state.finished).toBe(1);
 });
 
+test("a retry in the other language asks for the same store", async ({
+	page,
+}) => {
+	const state = fresh();
+	state.replies = ["lost"];
+	await serve(page, state);
+	await page.goto(origin);
+	await page.getByLabel("Do‘kon nomi").fill("Atlas");
+	await pick(page, "Gullar");
+	await next(page).click();
+	await expect(page.getByRole("alert")).toBeVisible();
+	await page.getByRole("button", { name: "Русский" }).click();
+	await page.getByRole("button", { name: "Повторить" }).click();
+	await expect(page).toHaveURL(`${origin}/open/store`);
+	const [first, second] = state.created;
+	expect(second.key).toBe(first.key);
+	expect(second.body).toEqual({ ...(first.body as object), locale: "ru" });
+});
+
 test("answers of another device are shown before a new try", async ({
 	page,
 }) => {
@@ -291,5 +311,9 @@ for (const ru of [false, true])
 			expect(state.finished).toBe(1);
 			expect(state.created).toHaveLength(1);
 			expect(state.answers.industry).toBe(kind);
+			// The server names the starter categories in the language of the panel.
+			const locale = ru ? "ru" : "uz-Latn";
+			expect(state.created[0].body).toMatchObject({ locale });
+			expect(state.locales).toEqual([locale]);
 			expect(state.answers.purchase).toBe(path);
 		});
