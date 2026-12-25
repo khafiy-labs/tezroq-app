@@ -5,12 +5,20 @@ import { X } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { Button } from "./button";
 import { controlClass, StatusBadge, type Tone, toneOf } from "./components";
+import {
+	CourierPanel,
+	type CourierTask,
+	type CourierOption,
+	type CourierCash,
+} from "./courier-actions";
 import { AddressEditor, DeliveryPoint } from "./delivery-point";
 import type { DeliveryLocation } from "./geo";
+import { parseMoney } from "./format";
+import type { OrderWork, ProductionTask } from "./quote-model";
 import { dateTime, Thumb } from "./list";
 import { OrderChat } from "./order-chat";
 import { isPaid, OrderPayment } from "./order-payment";
-import { ApiError, request } from "./session";
+import { ApiError, request, requestAll } from "./session";
 import { Skeleton } from "./states";
 import { stockQuantity } from "./stock-dialog";
 import { display, localized } from "./workspace";
@@ -43,6 +51,7 @@ const methods: Record<string, [string, string]> = {
 	fake: ["Sinov to‘lovi", "Тестовая оплата"],
 };
 type Line = {
+	line_no?: number;
 	sku: string;
 	name: string;
 	quantity: string;
@@ -53,6 +62,12 @@ type Line = {
 	image_url?: string;
 };
 type OrderDetail = {
+	courier?: CourierTask | null;
+	external_delivery_state?: "uncertain" | "booked";
+	courier_options?: CourierOption[];
+	courier_cash?: CourierCash[];
+	work?: OrderWork;
+	production?: ProductionTask;
 	lines: Line[];
 	currency: string;
 	total_minor: string;
@@ -62,10 +77,58 @@ type OrderDetail = {
 	status: string;
 	version: number;
 	created_at?: string;
+	hold_expires_at?: string | null;
+	current_hold_expires_at?: string | null;
+	hold_time_zone?: string;
+	quick_ready?: boolean;
+	pickup?: {
+		ready_at: string;
+		due_at: string;
+		agreed_at?: string | null;
+		overdue_at?: string | null;
+		handed_at?: string | null;
+		cancelled_at?: string | null;
+	} | null;
 	required_advance_minor?: string;
-	payment?: { status: string; method?: string | null };
+	payment?: {
+		status: string;
+		method?: string | null;
+		payable_minor?: string;
+		return_approved_minor?: string;
+		refund_due_minor?: string;
+		payment_deadline?: string | null;
+		retry_until?: string | null;
+		retry_blocked?: boolean;
+		retry_verified?: boolean;
+		remaining_minor?: string;
+		received_minor?: string;
+		due_minor?: string;
+		stock_review?: boolean;
+		provider_pending?: boolean;
+		provider_refund_pending?: boolean;
+	};
+	returns?: {
+		id: string;
+		line_no: number;
+		name: string;
+		unit: string;
+		quantity: string;
+		amount_minor: string;
+		reason: string;
+		received_at?: string | null;
+		good_quantity?: string;
+		warehouse_id?: string;
+	}[];
+	can_receive_returns?: boolean;
+	can_refund_returns?: boolean;
+	can_confirm_no_money?: boolean;
 	history?: { status: string; at: string }[] | null;
-	receipts?: { method: string; amount_minor: string; at: string }[];
+	receipts?: {
+		id?: string;
+		method: string;
+		amount_minor: string;
+		at: string;
+	}[];
 	customer_name?: string | null;
 	contact?: string;
 	recipient_name?: string;
@@ -76,6 +139,319 @@ type OrderDetail = {
 	/** Null for a pickup. Missing without the permission to see customers. */
 	location?: DeliveryLocation | null;
 };
+function HoldDeadline({
+	order,
+	path,
+	ru,
+	editable,
+	done,
+}: {
+	order: OrderDetail;
+	path: string;
+	ru: boolean;
+	editable: boolean;
+	done: () => Promise<unknown>;
+}) {
+	const [open, setOpen] = useState(false);
+	const [hours, setHours] = useState("24");
+	const [noMoney, setNoMoney] = useState(false);
+	const [reason, setReason] = useState("");
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState(false);
+	const sent = useRef({ body: "", key: "" });
+	const retry =
+		order.payment?.method === "transfer" &&
+		order.payment.status === "rejected" &&
+		!["cancelled", "completed"].includes(order.status);
+	if (!retry && (!order.current_hold_expires_at || order.status !== "pending"))
+		return null;
+	const original = retry
+		? (order.payment?.retry_until ??
+			order.payment?.payment_deadline ??
+			new Date().toISOString())
+		: order.current_hold_expires_at!;
+	const verified = !!order.payment?.retry_verified;
+	const number = Number(hours);
+	const valid =
+		Number.isSafeInteger(number) &&
+		number > 0 &&
+		number <= 8760 &&
+		!!reason.trim() &&
+		(!retry || verified || (!!order.can_confirm_no_money && noMoney));
+	async function save() {
+		if (!valid) return;
+		const deadline = new Date(
+			(retry
+				? Math.max(Date.now(), new Date(original).getTime())
+				: new Date(original).getTime()) +
+				number * 3600000,
+		).toISOString();
+		const body = JSON.stringify({
+			deadline,
+			reason: reason.trim(),
+			expected_version: order.version,
+			...(retry && !verified && noMoney ? { no_money_confirmed: true } : {}),
+		});
+		if (sent.current.body !== body)
+			sent.current = { body, key: crypto.randomUUID() };
+		setBusy(true);
+		setError(false);
+		try {
+			await request(path + "/deadline", {
+				method: "PATCH",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": sent.current.key,
+				},
+				body,
+			});
+			await done();
+			setOpen(false);
+			setReason("");
+		} catch {
+			setError(true);
+		} finally {
+			setBusy(false);
+		}
+	}
+	return (
+		<Part
+			title={
+				retry
+					? ru
+						? "Повторная отправка чека"
+						: "Chekni qayta yuborish"
+					: ru
+						? "Срок резерва"
+						: "Bron muddati"
+			}
+		>
+			<p className="m-0">
+				{new Date(original).toLocaleString(ru ? "ru-RU" : "uz-UZ", {
+					timeZone: order.hold_time_zone || "Asia/Tashkent",
+					day: "2-digit",
+					month: "2-digit",
+					year: "numeric",
+					hour: "2-digit",
+					minute: "2-digit",
+				})}
+			</p>
+			{retry && !verified && !order.can_confirm_no_money && (
+				<p className="m-0 type-small text-muted">
+					{ru
+						? "Кассир должен проверить поступление денег."
+						: "Kassir pul tushganini tekshirishi kerak."}
+				</p>
+			)}
+			{editable &&
+				(!retry || verified || order.can_confirm_no_money) &&
+				(!open ? (
+					<Button
+						variant="secondary"
+						onClick={() => {
+							setHours(retry ? "1" : "24");
+							setOpen(true);
+						}}
+					>
+						{retry
+							? ru
+								? "Разрешить снова"
+								: "Yana imkon berish"
+							: ru
+								? "Продлить"
+								: "Uzaytirish"}
+					</Button>
+				) : (
+					<div className="grid gap-2">
+						<label className="grid gap-1">
+							{ru ? "Добавить часов" : "Qo‘shimcha soat"}
+							<input
+								className={controlClass}
+								type="number"
+								min={1}
+								max={8760}
+								value={hours}
+								onChange={(e) => setHours(e.target.value)}
+							/>
+						</label>
+						<label className="grid gap-1">
+							{ru ? "Причина" : "Sabab"}
+							<input
+								className={controlClass}
+								maxLength={500}
+								value={reason}
+								onChange={(e) => setReason(e.target.value)}
+							/>
+						</label>
+						{retry && !verified && (
+							<label className="flex items-start gap-2 type-small">
+								<input
+									type="checkbox"
+									checked={noMoney}
+									onChange={(e) => setNoMoney(e.target.checked)}
+								/>
+								<span>
+									{ru
+										? "Я проверил, деньги по чеку не поступили."
+										: "Chek bo‘yicha pul tushmaganini tekshirdim."}
+								</span>
+							</label>
+						)}
+						{error && (
+							<p role="alert" className="m-0 text-danger">
+								{ru
+									? "Не удалось продлить. Проверьте заказ."
+									: "Uzaytirilmadi. Buyurtmani tekshiring."}
+							</p>
+						)}
+						<div className="flex gap-2">
+							<Button disabled={!valid || busy} onClick={() => void save()}>
+								{ru ? "Сохранить" : "Saqlash"}
+							</Button>
+							<Button variant="secondary" onClick={() => setOpen(false)}>
+								{ru ? "Отмена" : "Bekor qilish"}
+							</Button>
+						</div>
+					</div>
+				))}
+		</Part>
+	);
+}
+function PickupPanel({
+	order,
+	path,
+	ru,
+	editable,
+	done,
+}: {
+	order: OrderDetail;
+	path: string;
+	ru: boolean;
+	editable: boolean;
+	done: () => Promise<unknown>;
+}) {
+	const [edit, setEdit] = useState(false),
+		[when, setWhen] = useState(""),
+		[why, setWhy] = useState(""),
+		[busy, setBusy] = useState(false),
+		[error, setError] = useState(false);
+	const sent = useRef({ body: "", key: "" });
+	const pickup = order.pickup;
+	if (!pickup) return null;
+	const displayTime = (value: string) =>
+		new Date(value).toLocaleString(ru ? "ru-RU" : "uz-UZ", {
+			timeZone: order.hold_time_zone || "Asia/Tashkent",
+			day: "2-digit",
+			month: "2-digit",
+			year: "numeric",
+			hour: "2-digit",
+			minute: "2-digit",
+		});
+	const valid =
+		Number.isFinite(Date.parse(when)) &&
+		Date.parse(when) > Date.now() &&
+		!!why.trim();
+	async function save() {
+		if (!valid) return;
+		const body = JSON.stringify({
+			expected_version: order.version,
+			appointment: new Date(when).toISOString(),
+			reason: why.trim(),
+		});
+		if (sent.current.body !== body)
+			sent.current = { body, key: crypto.randomUUID() };
+		setBusy(true);
+		setError(false);
+		try {
+			await request(path + "/pickup-time", {
+				method: "PATCH",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": sent.current.key,
+				},
+				body,
+			});
+			await done();
+			setEdit(false);
+			setWhy("");
+		} catch {
+			setError(true);
+		} finally {
+			setBusy(false);
+		}
+	}
+	return (
+		<Part title={ru ? "Самовывоз" : "Olib ketish"}>
+			{pickup.handed_at ? (
+				<StatusBadge tone="success">{ru ? "Выдан" : "Topshirildi"}</StatusBadge>
+			) : pickup.cancelled_at ? (
+				<StatusBadge tone="neutral">
+					{ru ? "Отменён" : "Bekor qilingan"}
+				</StatusBadge>
+			) : (
+				<>
+					<p className="m-0">
+						{ru ? "Забрать до: " : "Olib ketish muddati: "}
+						{displayTime(pickup.due_at)}
+					</p>
+					{pickup.agreed_at && (
+						<p className="m-0 type-small text-muted">
+							{ru ? "Согласовано: " : "Kelishilgan vaqt: "}
+							{displayTime(pickup.agreed_at)}
+						</p>
+					)}
+					{pickup.overdue_at && (
+						<output className="block m-0 text-warning">
+							{ru
+								? "Срок прошёл. Свяжитесь с покупателем. Резерв сохраняется."
+								: "Muddat o‘tdi. Xaridor bilan bog‘laning. Bron saqlanadi."}
+						</output>
+					)}
+					{editable &&
+						(!edit ? (
+							<Button variant="secondary" onClick={() => setEdit(true)}>
+								{ru ? "Согласовать время" : "Vaqtni kelishish"}
+							</Button>
+						) : (
+							<div className="grid gap-2">
+								<label className="grid gap-1">
+									{ru ? "Время на вашем устройстве" : "Qurilmangizdagi vaqt"}
+									<input
+										className={controlClass}
+										type="datetime-local"
+										value={when}
+										onChange={(e) => setWhen(e.target.value)}
+									/>
+								</label>
+								<label className="grid gap-1">
+									{ru ? "Причина" : "Kelishuv sababi"}
+									<input
+										className={controlClass}
+										maxLength={500}
+										value={why}
+										onChange={(e) => setWhy(e.target.value)}
+									/>
+								</label>
+								{error && (
+									<p role="alert" className="m-0 text-danger">
+										{ru ? "Не удалось сохранить" : "Saqlanmadi"}
+									</p>
+								)}
+								<div className="flex gap-2">
+									<Button disabled={!valid || busy} onClick={() => void save()}>
+										{ru ? "Сохранить" : "Saqlash"}
+									</Button>
+									<Button variant="secondary" onClick={() => setEdit(false)}>
+										{ru ? "Отмена" : "Bekor qilish"}
+									</Button>
+								</div>
+							</div>
+						))}
+				</>
+			)}
+		</Part>
+	);
+}
 /** Moves an order to its next status or cancels it. */
 function OrderActions({
 	order,
@@ -92,9 +468,16 @@ function OrderActions({
 	const [cancelling, setCancelling] = useState(false);
 	const [reason, setReason] = useState("");
 	const [error, setError] = useState<number>();
+	const [errorCode, setErrorCode] = useState("");
 	// A retry after a lost answer repeats the key, so the change applies once.
 	const sent = useRef({ body: "", key: "" });
-	const step = steps[order.status];
+	const newPickup = order.status === "ready" && !!order.pickup;
+	const handed = !!order.pickup?.handed_at;
+	const step = newPickup
+		? handed
+			? ["completed", "Yakunlash", "Завершить"]
+			: ["handed_over", "Topshirildi", "Выдан"]
+		: steps[order.status];
 	async function move(status: string, why: string) {
 		const body = JSON.stringify({
 			expected_version: order.version,
@@ -105,6 +488,7 @@ function OrderActions({
 			sent.current = { body, key: crypto.randomUUID() };
 		setBusy(true);
 		setError(undefined);
+		setErrorCode("");
 		try {
 			await request(path + "/transitions", {
 				method: "POST",
@@ -118,14 +502,25 @@ function OrderActions({
 			await done();
 		} catch (e) {
 			setError(e instanceof ApiError ? e.status : 500);
+			setErrorCode(e instanceof ApiError ? (e.code ?? "") : "");
 		} finally {
 			setBusy(false);
 		}
 	}
 	if (!step) return null;
+	const overpaid = BigInt(order.payment?.refund_due_minor ?? "0") > 0n;
 	const unpaid = order.status === "ready" && !isPaid(order);
+	const courierPending =
+		order.status === "ready" &&
+		!!order.courier &&
+		order.courier.status !== "delivered";
+	const cannotFinish = (unpaid && (!newPickup || handed)) || courierPending;
 	const advance = order.required_advance_minor ?? "0";
 	const needsAdvance = BigInt(advance) > BigInt(order.paid_minor);
+	const notPrepared =
+		step?.[0] === "ready" &&
+		!!order.production &&
+		order.production.status !== "ready";
 	const needsTransfer =
 		order.status === "pending" &&
 		["transfer", "click"].includes(order.payment?.method ?? "") &&
@@ -136,7 +531,12 @@ function OrderActions({
 			{order.status === "pending" && needsAdvance && (
 				<p className="m-0 type-small text-muted">
 					{ru ? "Нужна предоплата: " : "Kerakli avans: "}
-					{display(advance, "required_advance_minor", order.currency, ru)}
+					{display(
+						String(BigInt(advance) - BigInt(order.paid_minor)),
+						"required_advance_minor",
+						order.currency,
+						ru,
+					)}
 				</p>
 			)}
 			{needsTransfer && (
@@ -146,24 +546,63 @@ function OrderActions({
 			)}
 			{unpaid && (
 				<p className="m-0 type-small text-muted">
+					{overpaid
+						? ru
+							? "Урегулируйте переплату перед завершением."
+							: "Ortiqcha to‘lovni yakunlashdan oldin solishtiring va qaytaring."
+						: order.courier
+							? order.courier.status === "delivered"
+								? ru
+									? "Заказ доставлен. Подтвердите оплату, затем завершите."
+									: "Buyurtma yetkazildi. To‘lovni tasdiqlab, yakunlang."
+								: ru
+									? "Оплату при получении учитывайте отдельно от выдачи курьеру."
+									: "Naqd qoldiqni topshirishdan alohida, haqiqatan olganda qayd eting."
+							: newPickup
+								? handed
+									? ru
+										? "Заказ выдан. Подтвердите оплату перед завершением."
+										: "Buyurtma topshirildi. Yakunlash uchun pulni tasdiqlang."
+									: ru
+										? "Отметьте выдачу только после фактической передачи. Оплату можно подтвердить отдельно."
+										: "Mahsulot haqiqatan topshirilgandan keyin belgilang. Pul alohida tasdiqlanadi."
+								: order.delivery && order.payment?.method === "cash"
+									? ru
+										? "Примите наличные при вручении или назначьте своего курьера."
+										: "Naqdni olganda tasdiqlang yoki o‘z kuryeringizni biriktiring."
+									: ru
+										? "Заказ можно выдать после полной оплаты."
+										: "Buyurtma to‘liq to‘langandan keyin topshiriladi."}
+				</p>
+			)}
+			{notPrepared && (
+				<p className="m-0 type-small text-muted">
 					{ru
-						? "Заказ можно выдать после полной оплаты."
-						: "Buyurtma to‘liq to‘langandan keyin topshiriladi."}
+						? "Сначала завершите проверку в разделе подготовки."
+						: "Avval «Tayyorlash» bo‘limida tekshiruvni yakunlang."}
 				</p>
 			)}
 			{error !== undefined && (
 				<p role="alert" className="m-0 text-danger">
-					{error === 409
+					{errorCode === "AGREED_DATE_PASSED"
 						? ru
-							? "Не выполнено. Заказ уже изменён, бронь истекла или не внесена предоплата."
-							: "Bajarilmadi. Buyurtma o‘zgargan, bron muddati tugagan yoki avans kiritilmagan."
-						: error === 403
+							? "Согласованный срок истёк. Свяжитесь с клиентом, не начинайте работу по старой дате."
+							: "Kelishilgan muddat o‘tgan. Mijoz bilan bog‘laning, eski sana bo‘yicha ishni boshlamang."
+						: errorCode === "PRODUCTION_NOT_READY"
 							? ru
-								? "Нет доступа"
-								: "Ruxsat yo‘q"
-							: ru
-								? "Не удалось сохранить. Повторите."
-								: "Saqlanmadi. Qayta urining."}
+								? "Сначала завершите проверку подготовки."
+								: "Avval tayyorlash tekshiruvini yakunlang."
+							: error === 409
+								? ru
+									? "Не выполнено. Заказ уже изменён, бронь истекла или не внесена предоплата."
+									: "Bajarilmadi. Buyurtma o‘zgargan, bron muddati tugagan yoki avans kiritilmagan."
+								: error === 403
+									? ru
+										? "Нет доступа"
+										: "Ruxsat yo‘q"
+									: ru
+										? "Не удалось сохранить. Повторите."
+										: "Saqlanmadi. Qayta urining."}
 				</p>
 			)}
 			{cancelling ? (
@@ -200,19 +639,42 @@ function OrderActions({
 				</form>
 			) : (
 				<div className="flex flex-wrap gap-2">
-					<Button
-						disabled={busy || unpaid || needsTransfer}
-						onClick={() => void move(step[0], "Admin panel")}
-					>
-						{step[ru ? 2 : 1]}
-					</Button>
-					<Button
-						variant="secondary"
-						disabled={busy}
-						onClick={() => setCancelling(true)}
-					>
-						{ru ? "Отменить" : "Bekor qilish"}
-					</Button>
+					{!courierPending && (
+						<Button
+							disabled={busy || cannotFinish || needsTransfer || notPrepared}
+							onClick={() => void move(step[0], "Admin panel")}
+						>
+							{order.courier?.status === "delivered" && order.status === "ready"
+								? ru
+									? "Завершить"
+									: "Yakunlash"
+								: step[ru ? 2 : 1]}
+						</Button>
+					)}
+					{order.status === "confirmed" &&
+						order.quick_ready &&
+						(!order.production || order.production.status === "ready") && (
+							<Button
+								variant="secondary"
+								disabled={busy}
+								onClick={() => void move("ready", "Prepared product")}
+							>
+								{ru ? "Уже готов" : "Tayyor mahsulot"}
+							</Button>
+						)}
+					{!handed &&
+						(!order.courier ||
+							["assigned", "failed", "returning", "returned"].includes(
+								order.courier.status,
+							)) && (
+							<Button
+								variant="secondary"
+								disabled={busy}
+								onClick={() => setCancelling(true)}
+							>
+								{ru ? "Отменить" : "Bekor qilish"}
+							</Button>
+						)}
 				</div>
 			)}
 		</div>
@@ -224,6 +686,222 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
 			<h3 className="m-0 type-body-strong text-ink">{title}</h3>
 			{children}
 		</section>
+	);
+}
+const productionLabels: Record<string, [string, string]> = {
+	queued: ["Kutmoqda", "В очереди"],
+	active: ["Tayyorlanmoqda", "В работе"],
+	review: ["Tekshiruvda", "На проверке"],
+	ready: ["Tayyor", "Готово"],
+};
+function WorkPanel({
+	order,
+	path,
+	ru,
+	editable,
+	done,
+}: {
+	order: OrderDetail;
+	path: string;
+	ru: boolean;
+	editable: boolean;
+	done: () => Promise<unknown>;
+}) {
+	const task = order.production,
+		work = order.work;
+	const [busy, setBusy] = useState(false),
+		[error, setError] = useState(false),
+		[rework, setRework] = useState(false),
+		[reason, setReason] = useState("");
+	const label = (status: string) =>
+		productionLabels[status]?.[ru ? 1 : 0] ?? status;
+	const can =
+		!!task && editable && ["confirmed", "processing"].includes(order.status);
+	if (!task && !work) return null;
+	async function move(status: string, why: string) {
+		if (!task || busy || !can) return;
+		setBusy(true);
+		setError(false);
+		try {
+			await request(
+				path.split("/orders/")[0] +
+					"/production-tasks/" +
+					encodeURIComponent(task.id) +
+					"/transitions",
+				{
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						expected_version: task.version,
+						status,
+						reason: why,
+					}),
+				},
+			);
+			setRework(false);
+			setReason("");
+			await done();
+		} catch {
+			setError(true);
+			await done().catch(() => {});
+		} finally {
+			setBusy(false);
+		}
+	}
+	return (
+		<Part title={ru ? "Подготовка" : "Tayyorlash"}>
+			{work?.requested_date && (
+				<p className="m-0 type-small">
+					{ru ? "Желаемая дата клиента:" : "Mijoz so‘ragan sana:"}{" "}
+					<strong>{work.requested_date.split("-").reverse().join(".")}</strong>
+				</p>
+			)}
+			{work?.ready_at && (
+				<p className="m-0 type-small">
+					{ru ? "Согласованный срок:" : "Kelishilgan muddat:"}{" "}
+					<strong>
+						{new Intl.DateTimeFormat(ru ? "ru-RU" : "uz-UZ", {
+							dateStyle: "medium",
+							timeStyle: "short",
+							timeZone: "Asia/Tashkent",
+						}).format(new Date(work.ready_at))}
+					</strong>
+				</p>
+			)}
+			{work && (
+				<p className="m-0 type-small text-muted">
+					{work.scheduled
+						? ru
+							? "Место в календаре связано с заказом."
+							: "Kalendar vaqti buyurtmaga bog‘langan."
+						: ru
+							? "Срок согласован вручную, без автоматической брони."
+							: "Muddat qo‘lda kelishilgan, avtomatik kalendar broni yo‘q."}
+				</p>
+			)}
+			{!task && order.status === "pending" && (
+				<p className="m-0 text-muted type-small">
+					{ru
+						? "Задача появится после подтверждения заказа и получения необходимой предоплаты."
+						: "Kerakli to‘lov va buyurtma tasdiqlangach tayyorlash vazifasi ochiladi."}
+				</p>
+			)}
+			{task && (
+				<>
+					<div className="flex justify-between items-center gap-2">
+						<StatusBadge tone={task.status === "ready" ? "success" : "neutral"}>
+							{label(task.status)}
+						</StatusBadge>
+						<span className="type-caption text-muted">
+							{ru ? "Этап" : "Bosqich"}{" "}
+							{["queued", "active", "review", "ready"].indexOf(task.status) + 1}
+							/4
+						</span>
+					</div>
+					{can && task.status === "queued" && (
+						<Button
+							variant="secondary"
+							disabled={busy}
+							onClick={() => void move("active", "")}
+						>
+							{ru ? "Начать работу" : "Ishni boshlash"}
+						</Button>
+					)}
+					{can && task.status === "active" && (
+						<Button
+							variant="secondary"
+							disabled={busy}
+							onClick={() => void move("review", "")}
+						>
+							{ru ? "Передать на проверку" : "Tekshiruvga yuborish"}
+						</Button>
+					)}
+					{can && task.status === "review" && !rework && (
+						<div className="flex flex-wrap gap-2">
+							<Button disabled={busy} onClick={() => void move("ready", "")}>
+								{ru ? "Проверка пройдена" : "Tekshiruvdan o‘tdi"}
+							</Button>
+							<Button
+								variant="secondary"
+								disabled={busy}
+								onClick={() => setRework(true)}
+							>
+								{ru ? "На доработку" : "Qayta ishlash"}
+							</Button>
+						</div>
+					)}
+					{can && rework && (
+						<form
+							className="grid gap-2"
+							onSubmit={(e) => {
+								e.preventDefault();
+								if (reason.trim()) void move("active", reason.trim());
+							}}
+						>
+							<label className="type-small">
+								{ru ? "Причина доработки" : "Qayta ishlash sababi"}
+								<textarea
+									className={controlClass}
+									required
+									maxLength={500}
+									value={reason}
+									onChange={(e) => setReason(e.target.value)}
+								/>
+							</label>
+							<div className="flex flex-wrap gap-2">
+								<Button disabled={busy || !reason.trim()} type="submit">
+									{ru ? "Вернуть в работу" : "Qayta ishlashga yuborish"}
+								</Button>
+								<Button
+									type="button"
+									variant="secondary"
+									onClick={() => setRework(false)}
+								>
+									{ru ? "Отмена" : "Bekor qilish"}
+								</Button>
+							</div>
+						</form>
+					)}
+					{task.status === "ready" && order.status === "processing" && (
+						<p className="type-small m-0">
+							{ru
+								? "Работа проверена. Отметьте заказ готовым для клиента."
+								: "Ish tekshirildi. Buyurtmani mijoz uchun tayyor deb belgilang."}
+						</p>
+					)}
+					{error && (
+						<p role="alert" className="text-danger m-0 type-small">
+							{ru
+								? "Не удалось сохранить. Состояние обновлено, проверьте ещё раз."
+								: "Saqlanmadi. Holatni qayta tekshiring."}
+						</p>
+					)}
+					<details className="type-small">
+						<summary className="cursor-pointer">
+							{ru ? "История подготовки" : "Tayyorlash tarixi"}
+						</summary>
+						<ol className="list-none m-0 p-0 grid gap-1 mt-2">
+							{task.history.map((h) => (
+								<li key={h.version}>
+									<span>
+										{label(h.status)} · {dateTime(h.at)}
+									</span>
+									{h.reason && h.reason !== "order_confirmed" && (
+										<p className="m-0 text-muted break-words">{h.reason}</p>
+									)}
+									{h.legacy_snapshot && (
+										<span className="text-muted">
+											{" "}
+											· {ru ? "Предыдущее состояние" : "Avvalgi holat"}
+										</span>
+									)}
+								</li>
+							))}
+						</ol>
+					</details>
+				</>
+			)}
+		</Part>
 	);
 }
 function Lines({ order, ru }: { order: OrderDetail; ru: boolean }) {
@@ -266,6 +944,21 @@ function Lines({ order, ru }: { order: OrderDetail; ru: boolean }) {
 						</span>
 					</li>
 				))}
+				{order.work?.custom_lines?.map((line, i) => (
+					<li
+						// biome-ignore lint/suspicious/noArrayIndexKey: immutable ordered custom-line snapshot, duplicate names are allowed
+						key={"work-" + i}
+						className="flex items-center gap-2 justify-between p-3"
+					>
+						<span className="min-w-0 break-words font-semibold">
+							{line.name}
+						</span>
+						<span className="grid shrink-0 justify-items-end type-small">
+							<strong>{stockQuantity(line.quantity, line.unit, ru)}</strong>
+							<span className="text-muted">{money(line.total_minor)}</span>
+						</span>
+					</li>
+				))}
 			</ul>
 			{delivery > 0n && (
 				<div className="flex justify-between gap-4 text-muted tabular-nums">
@@ -277,6 +970,436 @@ function Lines({ order, ru }: { order: OrderDetail; ru: boolean }) {
 				{ru ? "Итого" : "Jami"} · {money(order.total_minor)}
 			</strong>
 		</Part>
+	);
+}
+function ReturnPanel({
+	order,
+	path,
+	ru,
+	editable,
+	done,
+}: {
+	order: OrderDetail;
+	path: string;
+	ru: boolean;
+	editable: boolean;
+	done: () => Promise<unknown>;
+}) {
+	const [line, setLine] = useState("");
+	const [qty, setQty] = useState("1");
+	const [reason, setReason] = useState("");
+	const [receive, setReceive] = useState("");
+	const [warehouse, setWarehouse] = useState("");
+	const [good, setGood] = useState("");
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState(false);
+	const [open, setOpen] = useState(false);
+	const sent = useRef({ body: "", key: "" });
+	const rows = order.returns ?? [];
+	const warehouses = useQuery({
+		queryKey: [path, "return-warehouses"],
+		enabled: !!receive && !!order.can_receive_returns,
+		queryFn: ({ signal }) =>
+			requestAll<{ id: string; name: string; branch_name: string }>(
+				path.split("/orders/")[0] + "/inventory/warehouses",
+				signal,
+			),
+		retry: false,
+	});
+	if (
+		!rows.length &&
+		(!editable ||
+			!(
+				order.status === "completed" ||
+				order.pickup?.handed_at ||
+				["returning", "delivered"].includes(order.courier?.status ?? "")
+			))
+	)
+		return null;
+	const money = (minor: string) =>
+		display(minor, "amount_minor", order.currency, ru);
+	async function save(endpoint: string, body: object) {
+		const raw = JSON.stringify(body);
+		if (sent.current.body !== endpoint + raw)
+			sent.current = { body: endpoint + raw, key: crypto.randomUUID() };
+		setBusy(true);
+		setError(false);
+		try {
+			await request(endpoint, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": sent.current.key,
+				},
+				body: raw,
+			});
+			sent.current = { body: "", key: "" };
+			setOpen(false);
+			setReceive("");
+			setReason("");
+			setQty("1");
+			await done();
+		} catch {
+			setError(true);
+		} finally {
+			setBusy(false);
+		}
+	}
+	return (
+		<Part title={ru ? "Возврат товаров" : "Mahsulot qaytarish"}>
+			{rows.map((r) => (
+				<div
+					key={r.id}
+					className="grid gap-2 rounded-md border border-divider p-3"
+				>
+					<div className="flex flex-wrap justify-between gap-2">
+						<strong>
+							{r.name} · {stockQuantity(r.quantity, r.unit, ru)}
+						</strong>
+						<span>{money(r.amount_minor)}</span>
+					</div>
+					<span className="type-small text-muted">{r.reason}</span>
+					{r.received_at ? (
+						<span className="type-small">
+							{ru ? "Принято на склад: " : "Omborga qabul qilindi: "}
+							{r.good_quantity}
+						</span>
+					) : (
+						<>
+							<span className="type-small text-muted">
+								{ru
+									? "Ожидает физического приёма"
+									: "Jismoniy qaytarilishi kutilmoqda"}
+							</span>
+							{order.can_receive_returns && (
+								<Button
+									variant="secondary"
+									disabled={busy}
+									onClick={() => {
+										setReceive(r.id);
+										setGood(r.quantity);
+										setWarehouse("");
+										setOpen(false);
+									}}
+								>
+									{ru ? "Принять товар" : "Qabul qilish"}
+								</Button>
+							)}
+						</>
+					)}
+					{receive === r.id && (
+						<form
+							className="grid gap-2"
+							onSubmit={(e) => {
+								e.preventDefault();
+								void save(path + "/returns/" + r.id + "/receive", {
+									warehouse_id: warehouse,
+									good_quantity: good,
+								});
+							}}
+						>
+							<label>
+								{ru ? "Склад" : "Ombor"}
+								<select
+									className={controlClass}
+									required
+									value={warehouse}
+									onChange={(e) => setWarehouse(e.target.value)}
+								>
+									<option value="">
+										{ru ? "Выберите склад" : "Omborni tanlang"}
+									</option>
+									{warehouses.data?.map((w) => (
+										<option key={w.id} value={w.id}>
+											{w.branch_name} · {w.name}
+										</option>
+									))}
+								</select>
+							</label>
+							<label>
+								{ru
+									? "Годное количество (0, если всё повреждено)"
+									: "Sotishga yaroqli miqdor (hammasi shikastlangan bo‘lsa 0)"}
+								<input
+									className={controlClass}
+									inputMode="decimal"
+									required
+									value={good}
+									onChange={(e) => setGood(e.target.value)}
+								/>
+							</label>
+							<Button type="submit" disabled={busy || !warehouse}>
+								{ru
+									? "Подтвердить фактический приём"
+									: "Haqiqiy qabulni tasdiqlash"}
+							</Button>
+							<Button variant="secondary" onClick={() => setReceive("")}>
+								{ru ? "Отмена" : "Bekor qilish"}
+							</Button>
+						</form>
+					)}
+				</div>
+			))}
+			{editable &&
+				(order.status === "completed" ||
+					order.pickup?.handed_at ||
+					["returning", "delivered"].includes(order.courier?.status ?? "")) &&
+				(!open ? (
+					<Button
+						variant="secondary"
+						disabled={busy}
+						onClick={() => {
+							setOpen(true);
+							setReceive("");
+							setLine(String(order.lines?.[0]?.line_no ?? ""));
+						}}
+					>
+						{ru ? "Оформить возврат" : "Qaytarishni rasmiylashtirish"}
+					</Button>
+				) : (
+					<form
+						className="grid gap-2"
+						onSubmit={(e) => {
+							e.preventDefault();
+							void save(path + "/returns", {
+								line_no: Number(line),
+								quantity: qty,
+								reason,
+							});
+						}}
+					>
+						<label>
+							{ru ? "Товар" : "Mahsulot"}
+							<select
+								className={controlClass}
+								required
+								value={line}
+								onChange={(e) => setLine(e.target.value)}
+							>
+								{order.lines
+									.filter((l) => l.line_no)
+									.map((l) => (
+										<option key={l.line_no} value={l.line_no}>
+											{l.name} · {l.quantity} {l.unit}
+										</option>
+									))}
+							</select>
+						</label>
+						<label>
+							{ru ? "Количество" : "Miqdor"}
+							<input
+								className={controlClass}
+								inputMode="decimal"
+								required
+								value={qty}
+								onChange={(e) => setQty(e.target.value)}
+							/>
+						</label>
+						<label>
+							{ru ? "Причина" : "Sabab"}
+							<input
+								className={controlClass}
+								required
+								maxLength={500}
+								value={reason}
+								onChange={(e) => setReason(e.target.value)}
+							/>
+						</label>
+						<p className="m-0 type-small text-muted">
+							{ru
+								? "Сумма рассчитывается по исходной цене со скидкой. Деньги и товар возвращаются отдельно."
+								: "Summa asl chegirmali narxdan hisoblanadi. Pul va mahsulot alohida qaytariladi."}
+						</p>
+						<Button type="submit" disabled={busy || !line || !reason.trim()}>
+							{ru ? "Утвердить возврат" : "Qaytarishni tasdiqlash"}
+						</Button>
+						<Button variant="secondary" onClick={() => setOpen(false)}>
+							{ru ? "Отмена" : "Bekor qilish"}
+						</Button>
+					</form>
+				))}
+			{error && (
+				<p role="alert" className="m-0 text-danger">
+					{ru
+						? "Не сохранено. Проверьте сумму, доступ или обновите заказ."
+						: "Saqlanmadi. Miqdor va ruxsatni tekshiring yoki buyurtmani yangilang."}
+				</p>
+			)}
+		</Part>
+	);
+}
+function RefundPanel({
+	order,
+	path,
+	ru,
+	done,
+}: {
+	order: OrderDetail;
+	path: string;
+	ru: boolean;
+	done: () => Promise<unknown>;
+}) {
+	const [open, setOpen] = useState(false);
+	const [payment, setPayment] = useState("");
+	const [amount, setAmount] = useState("");
+	const [reason, setReason] = useState("");
+	const [hold, setHold] = useState<{
+		endpoint: string;
+		key: string;
+		body: string;
+	} | null>(null);
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState(false);
+	const pending = useRef({ endpoint: "", key: "", body: "" });
+	const due = BigInt(order.payment?.refund_due_minor ?? "0");
+	const receipts =
+		order.receipts?.filter(
+			(r) => r.id && ["cash", "bank"].includes(r.method),
+		) ?? [];
+	if (!order.can_refund_returns || (!hold && (due <= 0n || !receipts.length)))
+		return null;
+	async function action(kind: "reserve" | "confirm" | "cancel") {
+		const minor = parseMoney(amount);
+		if (
+			kind === "reserve" &&
+			(!minor ||
+				BigInt(minor) <= 0n ||
+				BigInt(minor) > due ||
+				!payment ||
+				!reason.trim())
+		) {
+			setError(true);
+			return;
+		}
+		const endpoint =
+			path.split("/orders/")[0] + "/payments/" + payment + "/refunds";
+		const body = JSON.stringify({
+			currency: order.currency,
+			amount_minor: minor,
+			reason: reason.trim(),
+		});
+		if (
+			kind === "reserve" &&
+			(pending.current.endpoint !== endpoint || pending.current.body !== body)
+		)
+			pending.current = { endpoint, body, key: crypto.randomUUID() };
+		const data = kind === "reserve" ? pending.current : hold;
+		if (!data) return;
+		setBusy(true);
+		setError(false);
+		try {
+			await request(data.endpoint + (kind === "reserve" ? "" : "/" + kind), {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": data.key,
+				},
+				body: data.body,
+			});
+			if (kind === "reserve") {
+				setHold(data);
+			} else {
+				setHold(null);
+				setOpen(false);
+				pending.current = { endpoint: "", body: "", key: "" };
+				await done();
+			}
+		} catch {
+			setError(true);
+		} finally {
+			setBusy(false);
+		}
+	}
+	return (
+		<div className="grid gap-2">
+			{hold ? (
+				<>
+					<p className="m-0 type-small text-muted">
+						{ru
+							? "Сумма зарезервирована на 15 минут. Передайте деньги клиенту и подтвердите только фактический возврат."
+							: "Summa 15 daqiqaga band qilindi. Pulni mijozga qaytaring va faqat haqiqiy qaytarishni tasdiqlang."}
+					</p>
+					<Button disabled={busy} onClick={() => void action("confirm")}>
+						{ru ? "Деньги возвращены" : "Pul qaytarildi"}
+					</Button>
+					<Button
+						variant="secondary"
+						disabled={busy}
+						onClick={() => void action("cancel")}
+					>
+						{ru
+							? "Отменить резерв (деньги не переданы)"
+							: "Bandni bekor qilish (pul berilmagan)"}
+					</Button>
+				</>
+			) : open ? (
+				<form
+					className="grid gap-2"
+					onSubmit={(e) => {
+						e.preventDefault();
+						void action("reserve");
+					}}
+				>
+					<label>
+						{ru ? "Исходный платёж" : "Asl to‘lov"}
+						<select
+							className={controlClass}
+							required
+							value={payment}
+							onChange={(e) => setPayment(e.target.value)}
+						>
+							<option value="">
+								{ru ? "Выберите платёж" : "To‘lovni tanlang"}
+							</option>
+							{receipts.map((r) => (
+								<option key={r.id} value={r.id}>
+									{methods[r.method]?.[ru ? 1 : 0]} ·{" "}
+									{display(r.amount_minor, "amount_minor", order.currency, ru)}{" "}
+									· {dateTime(r.at)}
+								</option>
+							))}
+						</select>
+					</label>
+					<label>
+						{ru ? "Сумма (сум)" : "Summa (so‘m)"}
+						<input
+							className={controlClass}
+							inputMode="decimal"
+							required
+							value={amount}
+							onChange={(e) => setAmount(e.target.value)}
+						/>
+					</label>
+					<label>
+						{ru ? "Причина" : "Sabab"}
+						<input
+							className={controlClass}
+							maxLength={128}
+							required
+							value={reason}
+							onChange={(e) => setReason(e.target.value)}
+						/>
+					</label>
+					<Button type="submit" disabled={busy}>
+						{ru ? "Зарезервировать возврат" : "Qaytarish summasini band qilish"}
+					</Button>
+					<Button variant="secondary" onClick={() => setOpen(false)}>
+						{ru ? "Назад" : "Orqaga"}
+					</Button>
+				</form>
+			) : (
+				<Button variant="secondary" onClick={() => setOpen(true)}>
+					{ru ? "Вернуть деньги" : "Pul qaytarish"}
+				</Button>
+			)}
+			{error && (
+				<p role="alert" className="m-0 text-danger">
+					{ru
+						? "Не подтверждено. Проверьте сумму и повторите ту же операцию."
+						: "Tasdiqlanmadi. Summani tekshiring va aynan shu amalni qayta urining."}
+				</p>
+			)}
+		</div>
 	);
 }
 function Payments({ order, ru }: { order: OrderDetail; ru: boolean }) {
@@ -379,6 +1502,17 @@ function Customer({
 				))}
 			</dl>
 			<DeliveryPoint location={order.location} ru={ru} />
+			{order.delivery &&
+				order.status === "ready" &&
+				!order.courier &&
+				!order.external_delivery_state &&
+				editable && (
+					<p className="m-0 type-small text-muted">
+						{ru
+							? "Карта нужна для проверки маршрута. Курьер не вызван. Подтвердите заказ в выбранной службе самостоятельно и завершите заказ только после фактической доставки."
+							: "Xarita yo‘nalishni tekshirish uchun. Kuryer chaqirilmagan. Yetkazuvchi xizmatida chaqiruvni o‘zingiz tasdiqlang, buyurtmani esa mijoz olgandan keyin yakunlang."}
+					</p>
+				)}
 			{/* The API changes the address only before the confirmation. */}
 			{editable && order.delivery && order.status === "pending" && (
 				<AddressEditor
@@ -447,7 +1581,7 @@ export function OrderDrawer({
 					(moved.current || (status && order && order.status !== status))
 				) {
 					moved.current = false;
-					for (const key of ["orders", "dashboard", "reservations"])
+					for (const key of ["orders", "dashboard", "reservations", "delivery"])
 						void client.invalidateQueries({ queryKey: [key] });
 				}
 			}}
@@ -507,8 +1641,76 @@ export function OrderDrawer({
 						) : (
 							<>
 								<Lines order={order} ru={ru} />
+								<WorkPanel
+									order={order}
+									path={address}
+									ru={ru}
+									editable={!!editable}
+									done={done}
+								/>
+								<ReturnPanel
+									order={order}
+									path={address}
+									ru={ru}
+									editable={editable}
+									done={done}
+								/>
+								{order.delivery && !order.external_delivery_state && (
+									<CourierPanel
+										key={order.version}
+										path={address.replace("/orders/", "/deliveries/")}
+										version={order.version}
+										status={order.status}
+										task={order.courier}
+										options={order.courier_options}
+										cash={order.courier_cash}
+										cashMethod={order.payment?.method === "cash"}
+										cashRequired={
+											order.payment?.method === "cash" &&
+											BigInt(order.paid_minor) <
+												BigInt(
+													order.payment?.payable_minor ?? order.total_minor,
+												)
+										}
+										canFinance={payable}
+										editable={editable}
+										currency={order.currency}
+										ru={ru}
+										done={done}
+									/>
+								)}
+								<PickupPanel
+									order={order}
+									path={address}
+									ru={ru}
+									editable={!!editable}
+									done={done}
+								/>
+								<HoldDeadline
+									order={order}
+									path={address}
+									ru={ru}
+									editable={!!editable}
+									done={done}
+								/>
 								<Part title={ru ? "Оплата" : "To‘lov"}>
 									<Payments order={order} ru={ru} />
+									{order.can_refund_returns &&
+										BigInt(order.payment?.refund_due_minor ?? "0") > 0n &&
+										order.receipts?.some((r) => r.method === "click") &&
+										!order.payment?.provider_refund_pending && (
+											<p className="m-0 type-small text-warning">
+												{ru
+													? "Возврат по CLICK требует отдельной проверки. Не подтверждайте его как наличный или банковский возврат."
+													: "CLICK orqali qaytarish alohida tekshiruvni talab qiladi. Uni naqd yoki bank qaytarishi sifatida tasdiqlamang."}
+											</p>
+										)}
+									<RefundPanel
+										order={order}
+										path={address}
+										ru={ru}
+										done={done}
+									/>
 									<OrderPayment
 										order={order}
 										path={address}
@@ -536,13 +1738,21 @@ export function OrderDrawer({
 					</div>
 					{editable && order && steps[order.status] && (
 						<div className="border-t border-divider bg-panel px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] sm:px-6">
-							<OrderActions
-								key={order.version}
-								order={order}
-								path={address}
-								ru={ru}
-								done={done}
-							/>
+							{order.external_delivery_state ? (
+								<output className="block type-small text-warning">
+									{ru
+										? "Тестовый внешний вызов ещё не завершён. Не вызывайте другого курьера, пока не проверен исходный запрос."
+										: "Tashqi kuryer sinov so‘rovi yakunlanmagan. Asl so‘rov tekshirilmaguncha boshqa kuryer chaqirmang."}
+								</output>
+							) : (
+								<OrderActions
+									key={order.version}
+									order={order}
+									path={address}
+									ru={ru}
+									done={done}
+								/>
+							)}
 						</div>
 					)}
 				</Dialog.Popup>

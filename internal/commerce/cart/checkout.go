@@ -116,6 +116,9 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		if err != nil {
 			return err
 		}
+		if s.Rates.checked || r.buyer {
+			s.Rates = decodeDeliveryRates(settings.DeliveryRates)
+		}
 		currency, version := settings.Currency, settings.SettingsVersion
 		if currency != s.Scope.Currency || version != r.SettingsVersion {
 			return ErrConfig
@@ -134,6 +137,7 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		advance := estimate.Advance
 		var method string
 		var terms []byte
+		ttl := 15 * time.Minute
 		if r.buyer || r.PaymentOption != "" || r.FulfillmentOption != "" {
 			// The offer is read again here, so an old screen cannot order by it.
 			current, err := loadOffer(ctx, t, s.Scope, settings)
@@ -146,7 +150,13 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 			}
 			if choice != nil {
 				method = choice.method.Name
-				if terms, err = choice.method.Snapshot(payment.Agreement{Option: choice.ID, Policy: current.policy.Version, Timing: choice.timing}); err != nil {
+				deadlines := current.policy.Terms.EffectiveDeadlines()
+				ttl = deadlines.Hold(method)
+				encoded, err := json.Marshal(deadlines)
+				if err != nil {
+					return err
+				}
+				if terms, err = choice.method.Snapshot(payment.Agreement{Option: choice.ID, Policy: current.policy.Version, Timing: choice.timing, Deadlines: encoded}); err != nil {
 					return err
 				}
 				// The state machine confirms an order only after this payment.
@@ -154,6 +164,7 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 			}
 		}
 		var phone, zone string
+		var point []byte
 		buyerAddress := r.Address
 		if r.Delivery == nil && r.Location != nil {
 			return ErrDelivery
@@ -165,6 +176,11 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 			}
 			zone = r.Delivery.Zone
 			buyerAddress = ""
+		} else if settings.PickupAddress != "" {
+			// A later edit of the store must not move an order that exists.
+			if point, err = json.Marshal(pickupPoint{settings.PickupAddress, settings.PickupHours}); err != nil {
+				return err
+			}
 		}
 		if estimate.Merchandise.Currency != currency {
 			return ErrScope
@@ -183,7 +199,7 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		for i, line := range r.Draft.Lines {
 			lines[i] = inventory.ReservationLine{Key: fmt.Sprintf("checkout/%s/%d", id, i), Warehouse: r.Warehouse, Variant: line.Selection.VariantID, Quantity: line.Selection.Quantity}
 		}
-		reservation, err := stock.Reserve(ctx, lines, r.Slot)
+		reservation, err := stock.ReserveWithTTL(ctx, lines, r.Slot, ttl)
 		if err != nil {
 			return err
 		}
@@ -191,7 +207,7 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 			ID: id, Actor: actor, Key: key, Hash: hash[:], Contact: r.Contact, Currency: currency, Total: estimate.Total, Advance: advance,
 			Reservation: reservation, Media: r.Media, Source: r.Draft.Source, PolicyVersion: version, PricingRevision: estimate.Version, Branch: branch,
 			Phone: phone, Zone: zone, Delivery: estimate.Delivery, Recipient: r.Recipient, Comment: r.Comment, Reason: "checkout", Address: &r.Address, Location: r.Location,
-			PaymentMethod: method, PaymentSnapshot: terms,
+			PaymentMethod: method, PaymentSnapshot: terms, PickupPoint: point,
 		})
 		if err != nil {
 			return err

@@ -76,7 +76,8 @@ export function MethodPicker({
 	onChange,
 }: {
 	methods: PaymentOption[];
-	value: PaymentOption;
+	/** Undefined until the buyer selects one of several methods. */
+	value?: PaymentOption;
 	total: bigint;
 	/** The order may exist already, so its content must not change. */
 	locked: boolean;
@@ -84,7 +85,7 @@ export function MethodPicker({
 	onChange: (option: string) => void;
 }) {
 	const title = useId();
-	const due = BigInt(value.due_minor);
+	const due = BigInt(value?.due_minor ?? "0");
 	const name = (choice: PaymentOption) => {
 		const Icon = choice.type === "cash" ? Banknote : CreditCard;
 		return (
@@ -103,7 +104,7 @@ export function MethodPicker({
 			</h2>
 			{methods.length === 1 ? (
 				<div className="flex min-h-(--size-tap) items-center gap-3">
-					{name(value)}
+					{name(methods[0])}
 				</div>
 			) : (
 				<div role="radiogroup" aria-labelledby={title} className="grid">
@@ -116,7 +117,7 @@ export function MethodPicker({
 								type="radio"
 								name="payment"
 								value={choice.option_id}
-								checked={choice.option_id === value.option_id}
+								checked={choice.option_id === value?.option_id}
 								disabled={locked}
 								className="peer sr-only"
 								onChange={() => onChange(choice.option_id)}
@@ -130,35 +131,37 @@ export function MethodPicker({
 					))}
 				</div>
 			)}
-			{value.type === "transfer" && value.details && (
+			{value?.type === "transfer" && value.details && (
 				<Details details={value.details} ru={ru} />
 			)}
-			{value.instruction && (
+			{value?.instruction && (
 				<p className="m-0 whitespace-pre-wrap">{value.instruction}</p>
 			)}
-			<div className="grid gap-2 border-t border-divider pt-3">
-				<div className={row + " font-semibold"}>
-					{value.type === "transfer"
-						? ru
-							? "Перевести после заказа"
-							: "Buyurtmadan keyin o‘tkazasiz"
-						: due > 0n
+			{value && (
+				<div className="grid gap-2 border-t border-divider pt-3">
+					<div className={row + " font-semibold"}>
+						{value.type === "transfer"
 							? ru
-								? "Аванс"
-								: "Avans"
-							: ru
-								? "К оплате при получении"
-								: "Olganda to‘laysiz"}
-					<span className={amount}>{money(due > 0n ? due : total, ru)}</span>
-				</div>
-				{due > 0n && due < total && (
-					<div className={row + " text-muted"}>
-						{ru ? "Останется" : "Keyin qoladi"}
-						<span className={amount}>{money(total - due, ru)}</span>
+								? "Перевести после заказа"
+								: "Buyurtmadan keyin o‘tkazasiz"
+							: due > 0n
+								? ru
+									? "Аванс"
+									: "Avans"
+								: ru
+									? "К оплате при получении"
+									: "Olganda to‘laysiz"}
+						<span className={amount}>{money(due > 0n ? due : total, ru)}</span>
 					</div>
-				)}
-			</div>
-			{value.type === "transfer" && (
+					{due > 0n && due < total && (
+						<div className={row + " text-muted"}>
+							{ru ? "Останется" : "Keyin qoladi"}
+							<span className={amount}>{money(total - due, ru)}</span>
+						</div>
+					)}
+				</div>
+			)}
+			{value?.type === "transfer" && (
 				<p className={note}>
 					{ru
 						? "Полный номер откроется после заказа. Затем вы отправите фото чека."
@@ -319,10 +322,38 @@ export function TransferPayment({
 	const paid = BigInt(payment.paid_minor);
 	const rest = total - paid;
 	const chip = paymentChip(payment, status, ru);
+	const [now, setNow] = useState(Date.now);
+	const deadline = payment.retry_until ?? payment.payment_deadline;
+	useEffect(() => {
+		if (!deadline || payment.status === "pending_review") return;
+		const timer = window.setInterval(() => setNow(Date.now()), 1000);
+		return () => window.clearInterval(timer);
+	}, [deadline, payment.status]);
+	const expired =
+		!!payment.payment_expired ||
+		(!!payment.retry_until &&
+			payment.status !== "pending_review" &&
+			payment.status !== "paid" &&
+			new Date(payment.retry_until).getTime() <= now) ||
+		(!!payment.payment_deadline &&
+			status === "pending" &&
+			payment.status !== "pending_review" &&
+			paid === 0n &&
+			new Date(payment.payment_deadline).getTime() <= now);
+	const seconds = Math.max(
+		0,
+		Math.ceil(((deadline ? new Date(deadline).getTime() : now) - now) / 1000),
+	);
+	const countdown =
+		seconds >= 3600
+			? `${Math.floor(seconds / 3600)} ${ru ? "ч" : "soat"} ${Math.floor((seconds % 3600) / 60)} ${ru ? "мин" : "daq"}`
+			: Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
 	const open =
 		due > 0n &&
 		!!payment.details?.account &&
-		payment.status !== "pending_review";
+		payment.status !== "pending_review" &&
+		!expired &&
+		!payment.retry_blocked;
 	useEffect(
 		() => () => {
 			if (picked) URL.revokeObjectURL(picked.url);
@@ -360,7 +391,7 @@ export function TransferPayment({
 	}
 	async function submit() {
 		// A second tap can come before the button is disabled.
-		if (!picked || sending.current) return;
+		if (!picked || sending.current || expired || payment.retry_blocked) return;
 		sending.current = true;
 		setBusy(true);
 		setWrong("");
@@ -442,7 +473,35 @@ export function TransferPayment({
 	if (!open)
 		return (
 			<section className={panel + " gap-3"}>
-				<h2 className={heading}>{chip.text}</h2>
+				<h2 className={heading}>
+					{expired
+						? ru
+							? "Срок оплаты истёк"
+							: "To‘lov muddati tugadi"
+						: chip.text}
+				</h2>
+				{expired && (
+					<p className="m-0 rounded-[14px] bg-warning-soft px-3.5 py-3 text-warning">
+						{ru
+							? "Не переводите деньги повторно. Если уже оплатили, свяжитесь с магазином."
+							: "Pulni qayta o‘tkazmang. Agar to‘lagan bo‘lsangiz, do‘konga murojaat qiling."}
+					</p>
+				)}
+				{payment.status === "rejected" && payment.retry_blocked && !expired && (
+					<div className="grid gap-1 rounded-[14px] bg-warning-soft px-3.5 py-3 text-warning">
+						{payment.attempt?.reason && (
+							<span>
+								{ru ? "Причина: " : "Sabab: "}
+								{payment.attempt.reason}
+							</span>
+						)}
+						<span>
+							{ru
+								? "Магазин должен проверить поступление денег и разрешить повторную отправку. Не переводите повторно."
+								: "Do‘kon tushumni tekshirib, qayta yuborishga ruxsat berishi kerak. Pulni qayta o‘tkazmang."}
+						</span>
+					</div>
+				)}
 				{payment.status === "pending_review" ? (
 					<div className="flex gap-3 rounded-[14px] bg-warning-soft px-3.5 py-3 text-[15px]/5.5 text-warning">
 						<Hourglass aria-hidden="true" size={20} className="shrink-0" />
@@ -461,6 +520,21 @@ export function TransferPayment({
 								{money(BigInt(payment.attempt.amount_minor), ru)}
 							</span>
 						</div>
+						{payment.attempt.review_due_at && (
+							<div className={row}>
+								{ru ? "Проверка до" : "Tekshiruv muddati"}
+								<span className={amount}>
+									{shortTime(new Date(payment.attempt.review_due_at))}
+								</span>
+							</div>
+						)}
+						{payment.attempt.review_overdue_at && (
+							<p className="m-0 text-warning">
+								{ru
+									? "Проверка задерживается. Повторно платить не нужно."
+									: "Tekshiruv kechikmoqda. Qayta to‘lash shart emas."}
+							</p>
+						)}
 						{payment.attempt.submitted_at && (
 							<div className={row}>
 								{ru ? "Чек отправлен" : "Chek yuborildi"}
@@ -480,6 +554,17 @@ export function TransferPayment({
 						</div>
 					)
 				)}
+				{status === "pending" &&
+					paid > 0n &&
+					due === 0n &&
+					payment.status !== "pending_review" &&
+					!expired && (
+						<p className="m-0 text-muted">
+							{ru
+								? "Предоплата получена. Магазин подтвердит заказ. Сейчас платить больше не нужно."
+								: "Oldindan to‘lov olindi. Do‘kon buyurtmani tasdiqlashini kuting. Hozir boshqa to‘lov kerak emas."}
+						</p>
+					)}
 				{failed}
 				{receiptButton}
 				{viewer}
@@ -491,6 +576,20 @@ export function TransferPayment({
 				<h2 className={heading}>
 					{ru ? "Переведите и отправьте чек" : "Pulni o‘tkazib, chek yuboring"}
 				</h2>
+				{deadline && (paid === 0n || !!payment.retry_until) && (
+					<div className="flex justify-between gap-2 type-small text-muted">
+						<span>
+							{ru
+								? payment.retry_until
+									? "Осталось для повторной отправки"
+									: "Осталось до окончания оплаты"
+								: payment.retry_until
+									? "Chekni qayta yuborish uchun"
+									: "To‘lov uchun qolgan vaqt"}
+						</span>
+						<strong className="tabular-nums">{countdown}</strong>
+					</div>
+				)}
 				{payment.status === "rejected" && (
 					<div
 						role="alert"

@@ -247,8 +247,7 @@ func reserveWithTTL(ctx context.Context, tx pgx.Tx, actor, org, shop string, lin
 			err = t.QueryRow(ctx, `SELECT sum(r.slot_units)<=s.capacity
  FROM tezroq.calendar_slots s JOIN tezroq.reservations r
  ON (r.organization_id,r.store_id,r.slot_id)=(s.organization_id,s.store_id,s.id)
- WHERE s.organization_id=$1 AND s.store_id=$2 AND s.id=$3 AND r.status<>'released'
- AND (r.status<>'active' OR r.expires_at>clock_timestamp())
+ WHERE s.organization_id=$1 AND s.store_id=$2 AND s.id=$3 AND `+slotOccupies+`
  GROUP BY s.capacity`, org, shop, slot.ID).Scan(&fits)
 			if err != nil {
 				return err
@@ -370,6 +369,10 @@ func Shortages(ctx context.Context, tx pgx.Tx, org, shop, warehouse string, vari
 func (o *OrderStock) Branch() string { return o.branch }
 
 func (o *OrderStock) Reserve(ctx context.Context, lines []ReservationLine, slot *SlotRequest) (string, error) {
+	return o.ReserveWithTTL(ctx, lines, slot, 15*time.Minute)
+}
+
+func (o *OrderStock) ReserveWithTTL(ctx context.Context, lines []ReservationLine, slot *SlotRequest, ttl time.Duration) (string, error) {
 	if o.tx == nil {
 		return "", ErrDenied
 	}
@@ -381,7 +384,7 @@ func (o *OrderStock) Reserve(ctx context.Context, lines []ReservationLine, slot 
 		slot = &SlotRequest{ID: key.String(), Units: slot.Units}
 	}
 	var id string
-	err := reserveWithTTL(ctx, o.tx, o.actor, o.org, o.shop, lines, 15*time.Minute, access.OrderCreate, &id, slot, o)
+	err := reserveWithTTL(ctx, o.tx, o.actor, o.org, o.shop, lines, ttl, access.OrderCreate, &id, slot, o)
 	return id, err
 }
 

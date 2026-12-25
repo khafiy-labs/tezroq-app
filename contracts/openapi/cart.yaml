@@ -97,7 +97,50 @@ paths:
       - {name: id, in: path, required: true, schema: {type: string}}
     get:
       responses:
-        '200': {description: 'Order with frozen lines, current address, required_advance_minor and paid_minor (receipts without refunds). payment has method, status (unpaid, pending_review, partial, paid, rejected, refunded), due_minor, paid_minor and refunded_minor, without the account. location is the delivery point (status confirmed, approximate or unconfirmed, then lat, lng, source, accuracy and confirmed_at), null for pickup, and needs customer.read or the own delivery assignment. Contact, recipient_name, recipient_phone, comment, customer_id and customer_name need customer.read. history has the status changes with their time. receipts has the received payments with method, amount_minor and at. A line also has options, product_id, total_minor and image_url'}
+        '200': {description: 'Order with frozen lines, current address, required_advance_minor and paid_minor (receipts without refunds). payment has method, status (unpaid, pending_review, partial, paid, rejected, refunded), due_minor, paid_minor, refunded_minor, payable_minor, return_approved_minor and refund_due_minor, without the account. location is the delivery point (status confirmed, approximate or unconfirmed, then lat, lng, source, accuracy and confirmed_at), null for pickup, and needs customer.read or the own delivery assignment. Contact, recipient_name, recipient_phone, comment, customer_id and customer_name need customer.read. work contains the requested date, negotiated date, calendar flag and immutable custom lines. production contains the task, status, version and audited history when present. history has the status changes with their time. receipts has the received payments with method, amount_minor and at. A line also has line_no, options, product_id, total_minor and image_url. returns lists approved line returns and physical receipt evidence. courier contains the internal delivery state, assignee and cash_authorized. courier_options lists active couriers for a ready delivery when order.update is permitted. An active sandbox external_delivery_state (uncertain or booked) replaces courier_options for that operator; it is not a physical delivery status or an external reference. courier_cash lists payment_id, amount_minor, courier name and settled flag only with finance.record'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/orders/{id}/returns:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Approve an immutable return of a physically handed-over or returning shipment line (order.update)
+      description: Allocates the original discounted line value cumulatively. Does not refund cash, restock, or reopen the order.
+      parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [line_no, quantity, reason]
+              properties:
+                line_no: {type: integer, minimum: 1}
+                quantity: {type: string}
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200': {description: Return ID and allocated amount_minor; same response on exact replay}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/orders/{id}/returns/{return_id}/receive:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {name: return_id, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Accept physical return, restock only resellable units (order.read and inventory.adjust)
+      parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [warehouse_id, good_quantity]
+              properties:
+                warehouse_id: {type: string, format: uuid}
+                good_quantity: {type: string, description: Zero if all goods are damaged; cannot exceed approved quantity}
+      responses:
+        '200': {description: Order ID; exact replay never adds stock again}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/orders/{id}/address:
     parameters:
@@ -112,6 +155,49 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Address'}}}}
       responses:
         '200': {description: 'Address updated'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/orders/{id}/deadline:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    patch:
+      summary: Extend cash hold or explicitly grant another rejected transfer retry with order.update and audited reason
+      parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expected_version, deadline, reason]
+              properties:
+                expected_version: {type: integer, minimum: 1}
+                deadline: {type: string, format: date-time}
+                reason: {type: string, minLength: 1, maxLength: 500}
+                no_money_confirmed: {type: boolean, description: Transfer only; finance.record required when confirming no incoming funds}
+      responses:
+        '200': {description: 'Audited current deadline extended; original hold snapshot unchanged'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/orders/{id}/pickup-time:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    patch:
+      summary: Record a new agreed pickup time for a ready, unhanded order
+      parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expected_version, appointment, reason]
+              properties:
+                expected_version: {type: integer, minimum: 1}
+                appointment: {type: string, format: date-time}
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200': {description: 'Agreed pickup time and deadline recorded in one audited revision'}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/orders/{id}/transitions:
     parameters:
@@ -189,6 +275,6 @@ components:
       properties:
         reason: {type: string}
         expected_version: {type: integer}
-        status: {enum: [confirmed, processing, ready, completed, cancelled]}
+        status: {enum: [confirmed, processing, ready, handed_over, completed, cancelled]}
         assignee: {type: string, format: uuid}
         note: {type: string}

@@ -53,6 +53,8 @@ export type Answer = {
 	bot?: Bot | null;
 	/** The API can connect a bot. An older API does not send it. */
 	enabled?: boolean;
+	/** Tokenless creation must be explicitly enabled on the server. */
+	managed_enabled?: boolean;
 	/** Only after a disconnection. False when Telegram did not confirm the cleanup. */
 	cleaned?: boolean;
 };
@@ -269,7 +271,15 @@ export function StoreBotPage({ store, ru }: { store: Store; ru: boolean }) {
 			/>
 		);
 	if (!query.data) return null;
-	if (owner) return <ConnectBot store={store} cleaned={cleaned} ru={ru} />;
+	if (owner)
+		return (
+			<ConnectBot
+				store={store}
+				cleaned={cleaned}
+				ru={ru}
+				managed={query.data.managed_enabled === true}
+			/>
+		);
 	return (
 		<Card title="Telegram bot">
 			<EmptyState

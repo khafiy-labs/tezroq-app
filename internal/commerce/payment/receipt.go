@@ -32,9 +32,9 @@ func (t Target) Receipt(ctx context.Context, tx pgx.Tx, hash []byte) (Attempt, b
 	}
 	var method string
 	var saved []byte
-	if err := tx.QueryRow(ctx, `SELECT method,status,amount_minor,currency,receipt_hash,submitted_at,coalesce(reason,'') FROM tezroq.payment_attempts
+	if err := tx.QueryRow(ctx, `SELECT method,status,amount_minor,currency,receipt_hash,submitted_at,coalesce(reason,''),review_due_at,review_overdue_at FROM tezroq.payment_attempts
  WHERE organization_id=$1 AND store_id=$2 AND order_id=$3 AND actor_id=$4 AND id::text=$5`, t.Organization, t.Store, id, t.Actor, t.Attempt).
-		Scan(&method, &a.Status, &a.Minor, &a.Currency, &saved, &a.Submitted, &a.Reason); err != nil {
+		Scan(&method, &a.Status, &a.Minor, &a.Currency, &saved, &a.Submitted, &a.Reason, &a.ReviewDue, &a.ReviewOverdue); err != nil {
 		return a, false, err
 	}
 	switch {
@@ -51,6 +51,8 @@ func (t Target) Receipt(ctx context.Context, tx pgx.Tx, hash []byte) (Attempt, b
 	switch {
 	case err != nil:
 		return a, false, err
+	case f.transferExpired() || f.retryBlocked():
+		return a, false, ErrAttempt
 	case f.closed():
 		return a, false, ErrClosed
 	case f.due() == 0:
@@ -68,8 +70,12 @@ func (t Target) Submit(ctx context.Context, tx pgx.Tx, media string, hash []byte
 	if err != nil || done {
 		return a, false, err
 	}
-	err = tx.QueryRow(ctx, `UPDATE tezroq.payment_attempts SET status='pending_review',receipt_id=$4,receipt_hash=$5,submitted_at=clock_timestamp()
- WHERE organization_id=$1 AND store_id=$2 AND id::text=$3 AND status='open' RETURNING status,submitted_at`, t.Organization, t.Store, t.Attempt, media, hash).Scan(&a.Status, &a.Submitted)
+	err = tx.QueryRow(ctx, `WITH instant AS MATERIALIZED (SELECT clock_timestamp() AS at)
+ UPDATE tezroq.payment_attempts a SET status='pending_review',receipt_id=$4,receipt_hash=$5,submitted_at=instant.at,
+ review_due_at=CASE WHEN o.payment_snapshot ? 'deadlines' THEN instant.at+make_interval(mins=>coalesce((o.payment_snapshot->'deadlines'->>'receipt_review_minutes')::int,1440)) END
+ FROM tezroq.orders o,instant
+ WHERE (a.organization_id,a.store_id,a.order_id)=(o.organization_id,o.store_id,o.id)
+ AND a.organization_id=$1 AND a.store_id=$2 AND a.id::text=$3 AND a.status='open' RETURNING a.status,a.submitted_at,a.review_due_at`, t.Organization, t.Store, t.Attempt, media, hash).Scan(&a.Status, &a.Submitted, &a.ReviewDue)
 	return a, err == nil, err
 }
 

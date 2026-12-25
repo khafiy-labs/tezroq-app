@@ -164,6 +164,37 @@ paths:
                   location:
                     description: Null for pickup
                     oneOf: [{$ref: '#/components/schemas/DeliveryLocation'}, {type: 'null'}]
+                  pickup_point:
+                    type: [object, 'null']
+                    description: >
+                      Pickup point that the buyer confirmed. A later edit of the store does not change it. Null for a delivery,
+                      for an older order and for a store that had no point
+                    required: [address, hours]
+                    properties:
+                      address: {type: string, example: 'Toshkent, Chilonzor 9, 12-uy'}
+                      hours: {type: string, example: 'Har kuni 9:00–20:00'}
+                  hold_expires_at:
+                    type: [string, 'null']
+                    format: date-time
+                    description: >
+                      Deadline of the stock hold at the confirmation. A later change of the store or of the hold does not change it.
+                      Null for an older order
+                  current_hold_expires_at:
+                    type: [string, 'null']
+                    format: date-time
+                    description: Current active cash hold; may be extended by the seller. Null when not active
+                  delivery_status: {type: string, enum: [assigned, on_road, delivered, failed, returning, returned, cancelled], description: "Optional internal delivery status, without courier identity or cash custody"}
+                  pickup:
+                    type: [object, 'null']
+                    description: Pickup fulfillment separate from order and payment state. A handover does not itself complete payment
+                    properties:
+                      ready_at: {type: string, format: date-time}
+                      due_at: {type: string, format: date-time}
+                      agreed_at: {type: [string, 'null'], format: date-time}
+                      overdue_at: {type: [string, 'null'], format: date-time}
+                      handed_at: {type: [string, 'null'], format: date-time}
+                      cancelled_at: {type: [string, 'null'], format: date-time}
+                  hold_time_zone: {type: string, description: Store IANA time zone for displaying the deadline}
                   comment: {type: [string, 'null']}
                   history:
                     type: array
@@ -292,7 +323,25 @@ components:
                   request_id: {type: string}
                   fields:
                     type: array
-                    items: {type: object, properties: {path: {type: string, example: 'lines[0].quantity'}, variant_id: {type: string}, available: {type: string, example: '1'}}}
+                    items:
+                      type: object
+                      properties:
+                        path: {type: string, example: 'lines[0].quantity'}
+                        variant_id: {type: string}
+                        available: {type: string, example: '1'}
+                        remaining:
+                          type: array
+                          description: >
+                            Only for INSUFFICIENT_STOCK. Up to 20 other variants of the same product that the buyer can order now.
+                            It holds no stock
+                          items:
+                            type: object
+                            required: [variant_id, options, price_minor, available]
+                            properties:
+                              variant_id: {type: string, format: uuid}
+                              options: {type: array, items: {type: string}, example: [Oq, L]}
+                              price_minor: {type: string, example: '24900000'}
+                              available: {type: string, example: '3'}
   schemas:
     Status: {type: string, enum: [pending, confirmed, processing, ready, completed, cancelled]}
     PaymentMethod: {type: string, enum: [cash, transfer, click]}
@@ -353,6 +402,8 @@ components:
         currency: {type: string, example: UZS}
         reason: {type: string, description: Why the store refused the receipt. Empty otherwise}
         submitted_at: {type: [string, 'null'], format: date-time, description: When the buyer sent the receipt}
+        review_due_at: {type: [string, 'null'], format: date-time, description: Immutable review deadline on first valid proof}
+        review_overdue_at: {type: [string, 'null'], format: date-time, description: Durable review escalation timestamp}
     PaymentSummary:
       type: object
       description: The first five fields of OrderPayment
@@ -363,6 +414,19 @@ components:
         due_minor: {type: string}
         paid_minor: {type: string}
         refunded_minor: {type: string}
+        payable_minor: {type: string, description: Original total less approved returns; zero on cancellation}
+        return_approved_minor: {type: string}
+        refund_due_minor: {type: string, description: Actual net receipts above payable amount}
+        payment_deadline: {type: [string, 'null'], format: date-time}
+        payment_expired: {type: boolean, description: Unpaid ordinary transfer deadline elapsed; do not send another payment}
+        retry_blocked: {type: boolean, description: "Prior rejection is unresolved, retry exhausted or time elapsed"}
+        retry_until: {type: [string, 'null'], format: date-time}
+        retry_verified: {type: boolean, description: No incoming funds verified for the rejection}
+        remaining_minor: {type: string, description: Total remaining debt independently of immediate required amount}
+        received_minor: {type: string, description: Gross verified incoming funds}
+        stock_review: {type: boolean, description: Stock reconciliation required after late receipt}
+        provider_pending: {type: boolean, description: Provider payment unresolved; do not request a second payment}
+        provider_refund_pending: {type: boolean, description: Provider refund reserved but not verified and recorded}
     OrderPayment:
       type: object
       description: Independent of the order status. The terms are those of the checkout, also after the store changes its settings
@@ -376,6 +440,19 @@ components:
         due_minor: {type: string}
         paid_minor: {type: string, description: Receipts without refunds}
         refunded_minor: {type: string}
+        payable_minor: {type: string, description: Original total less approved returns; zero on cancellation}
+        return_approved_minor: {type: string}
+        refund_due_minor: {type: string, description: Actual net receipts above payable amount}
+        payment_deadline: {type: [string, 'null'], format: date-time}
+        payment_expired: {type: boolean, description: Unpaid ordinary transfer deadline elapsed; do not send another payment}
+        retry_blocked: {type: boolean, description: "Prior rejection is unresolved, retry exhausted or time elapsed"}
+        retry_until: {type: [string, 'null'], format: date-time}
+        retry_verified: {type: boolean, description: No incoming funds verified for the rejection}
+        remaining_minor: {type: string, description: Total remaining debt independently of immediate required amount}
+        received_minor: {type: string, description: Gross verified incoming funds}
+        stock_review: {type: boolean, description: Stock reconciliation required after late receipt}
+        provider_pending: {type: boolean, description: Provider payment unresolved; do not request a second payment}
+        provider_refund_pending: {type: boolean, description: Provider refund reserved but not verified and recorded}
         instruction: {type: string}
         details: {$ref: '#/components/schemas/PaymentDetails'}
         attempt:
@@ -497,9 +574,10 @@ components:
             name: {type: string}
             phone: {type: string}
         comment: {type: string, description: Optional wish of the buyer. At most 1000 bytes}
+        inquiry_id: {type: string, format: uuid, description: Optional own chat question linked to the same basket. Never creates an order by itself.}
         fulfillment_option_id: {type: string, format: uuid, description: From fulfillment_options. Required at checkout. It must agree with the presence of delivery}
         payment_option_id: {type: string, format: uuid, description: From payment_options of the preview. Required at checkout}
-        pricing_revision: {type: string, description: From the preview. Required at checkout. A changed price gets PRICE_CHANGED. Changed sales terms get SALES_TERMS_CHANGED}
+        pricing_revision: {type: string, description: From the preview. Required at checkout. A changed price gets PRICE_CHANGED. Changed sales terms or a changed pickup point get SALES_TERMS_CHANGED}
         save:
           type: boolean
           default: false

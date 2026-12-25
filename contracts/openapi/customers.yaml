@@ -137,10 +137,45 @@ paths:
           description: Success
           content:
             application/json:
-              schema: {type: object, properties: {phone: {type: string}, address: {type: string}, name: {type: string, description: Recipient when it is not the purchaser. Otherwise empty}, location: {$ref: '#/components/schemas/DeliveryLocation'}}}
+              schema: {type: object, properties: {phone: {type: string}, address: {type: string}, name: {type: string, description: Recipient when it is not the purchaser. Otherwise empty}, location: {$ref: '#/components/schemas/DeliveryLocation'}, courier: {$ref: '#/components/schemas/CourierTask'}, version: {type: integer}, cash_due_minor: {type: string, description: "Only for the currently authorized courier while assigned, on road or delivered"}, currency: {type: string}}}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/deliveries/{id}/actions:
+    parameters:
+      - {$ref: '#/components/parameters/Store'}
+      - {$ref: '#/components/parameters/ID'}
+    post:
+      summary: Internal courier lifecycle, physical goods handover and cash custody
+      description: Assignment never consumes stock. Dispatch consumes it once. Current assigned courier may confirm delivery or failure, begin return, and collect cash only with explicit prior authorization. Finance may settle existing custody, never create another receipt. Every action has an order revision and idempotency key.
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [action, expected_version, reason]
+              properties:
+                action: {type: string, enum: [assign, dispatch, deliver, fail, returning, collect_cash, settle_cash]}
+                expected_version: {type: integer, minimum: 1}
+                reason: {type: string, maxLength: 500}
+                assignee: {type: string, format: uuid, description: Only for assignment}
+                cash_authorized: {type: boolean, description: Explicit finance approval when assigning COD}
+                amount_minor: {type: integer, minimum: 1, description: Actual buyer cash collected}
+                payment_id: {type: string, format: uuid, description: Existing receipt taken into cashier custody}
+      responses:
+        '200': {description: Action recorded or identical replay}
         default: {$ref: '#/components/responses/Error'}
 components:
   schemas:
+    CourierTask:
+      type: object
+      required: [status, assignee, cash_authorized]
+      properties:
+        status: {type: string, enum: [assigned, on_road, delivered, failed, returning, returned, cancelled]}
+        assignee: {type: string, format: uuid}
+        cash_authorized: {type: boolean}
     DeliveryLocation:
       type: object
       description: Point of the current address. Without a confirmed point only status is present

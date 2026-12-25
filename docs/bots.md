@@ -191,6 +191,8 @@ An order opens its conversation with **Mijozga yozish**. A chat never changes th
   It writes only to a buyer who opened the bot, and it does not give the cancel reason.
   A repeated request for the same change sends nothing, also when the chats were off during the change.
   These notices do not move a conversation up in the list. Their idempotency key starts with `order-status:`, which the API refuses from clients.
+- Committed new orders, confirmed receipts (not a checkout attempt or sandbox fake), rejected transfer evidence, the current unexpired buyer offer and physical pickup/courier handover produce transactional notice facts (migration 099). The buyer must have opened that exact store's bot; the worker rechecks the recipient and current offer before queuing. A fact, recipient and Telegram channel only create one message. Unreachable or stale facts are marked skipped; a full queue waits and tries again. Messages older than 24 hours are skipped. No marketing messages use this flow. A transport failure cannot undo the order or financial record; “Telegram qabul qildi” is not a read receipt. An uncertain send is never automatically repeated.
+
 
 ### Photos
 
@@ -209,14 +211,14 @@ The audit log keeps who sent, repeated or deleted, but never the text.
 
 To turn the chats on, do these steps:
 
-1. Apply migrations 063 and 069 and set `BUYER_CHAT=on` in the environment of the API.
+1. Apply migrations 063, 069 and 099 and set `BUYER_CHAT=on` in the environment of the API.
 2. Press **Qayta tekshirish** for each store bot in the platform panel. The webhook then also gets buttons and blocks.
 3. For the shared bot, set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_ID` and `TELEGRAM_WEBHOOK_SECRET`.
    Its webhook must allow `message`, `callback_query` and `my_chat_member`.
 
 To roll back, remove `BUYER_CHAT` and restart the API. Then the previous API can also run on the new schema.
 The bot then also stops the order notices. The queue and automatic history expiry then stop. Only unlinked expired photos are cleaned while the API has `MEDIA_*`. The previous API does not know the messages.
-Down of 069 refuses to run while messages or photos exist. Do not delete them for a rollback.
+Down of 099 refuses to erase notice facts, including skipped events; roll forward. Down of 069 refuses to run while messages or photos exist. Do not delete them for a rollback.
 Down of 063 deletes the links and the chats. The buyers must then open the bot again.
 
 ## Saved checkout data
@@ -289,3 +291,114 @@ To roll back the store bots, do these steps in this order:
 
 Do not skip step 4. The previous API accepts a session of a store bot in every store.
 Down of 059 deletes these sessions, the connected bots and their texts.
+
+## KHA-166 · Telegram orqali token ko‘chirmasdan bot yaratish
+
+Bu mustaqil, **default o‘chiq** kengaytma. Mavjud tokenli ulanish
+hamda P3 yopiq savdo yo‘li o‘zgarmaydi. Hozir faqat Bot API mock va
+disposable PostgreSQL sinovi; haqiqiy Telegram konfiguratsiyasi, bot
+yaratish, profil yuborish yoki deploy bajarilmadi.
+
+### Rasmiy shartnoma (2026-12-25 tekshirildi)
+
+- [Managed Bots](https://core.telegram.org/bots/features#managed-bots):
+  boshqaruvchi bot imkoniyati BotFather orqali yoqilishi kerak. Bot API
+  [KeyboardButtonRequestManagedBot](https://core.telegram.org/bots/api#keyboardbuttonrequestmanagedbot)
+  tugmasiga request_id va tavsiya qilingan nom/username uzatiladi.
+- [ManagedBotCreated](https://core.telegram.org/bots/api#managedbotcreated)
+  private servis xabarida hozir faqat yangi bot obyekti dokumentatsiyada
+  bor; **request_id qaytishi kafolatlanmagan**. [ManagedBotUpdated](https://core.telegram.org/bots/api#managedbotupdated)
+  yaratish bilan birga token/egalik o‘zgarishi ham bo‘lishi mumkin.
+  Bu generic update hech qachon ulash huquqi bermaydi.
+- [Log In With Telegram](https://core.telegram.org/bots/telegram-login)
+  OIDC misolida `sub` va `id` alohida. Mavjud seller identity'sidagi
+  OIDC sub'ni Bot API numeric sender ID deb qabul qilmaymiz.
+- [getManagedBotToken](https://core.telegram.org/bots/api#getmanagedbottoken)
+  faqat manager bot orqali, serverdan, egasi aniq botni tasdiqlagandan
+  keyin ishlatiladi. Token brauzerga yoki chatga chiqmaydi.
+
+### Xavfsiz oqim
+
+1. Faqat do‘kon egasi (store.bot_manage) va ayni store sessiyasi.
+   Mavjud bot bo‘lsa yangi avtomatik ulash rad qilinadi. Bot menejeri
+   `getMe` da boshqarish qobiliyatini tasdiqlashi kerak.
+2. Egasi nom va standart `bot` bilan tugovchi username tanlaydi.
+   15 daqiqalik bitta faol so‘rov, mustaqil random havola va maxfiy
+   `/manage ...` kodi beriladi. DBda faqat SHA-256 hash.
+   Havolani boshqa odamga yuborishning o‘zi akkauntga huquq bermaydi.
+3. Egasi manager botning private chatiga paneldagi alohida buyruqni
+   yuboradi. Kod ayni so‘rovga birinchi tasdiqlangan Telegram sender
+   ID ni bog‘laydi; boshqa sender qayta ishlatolmaydi. Telegram tugmasi
+   ayni random request_id va tavsiya qilingan username bilan qaytadi.
+   Bir manager/senderda parallel faol bog‘lanish rad etiladi.
+4. Telegram private `managed_bot_created` xabari manager webhook
+   maxfiy kaliti bilan qabul qilinadi. Forwarded, group, bot sender,
+   noto‘g‘ri sender/username/vaqt/request ID (agar berilsa) rad etiladi.
+   Joriy API ID qaytarmasa, ayni sender, aniq username va so‘rov
+   vaqtiga bog‘lash bilan kandidat saqlanadi; boshqa username tanlansa
+   yangi so‘rov yoki manual token yo‘li. Token hali olinmaydi.
+   Generic `managed_bot` nomuvofiq yaratguvchini bildirsa kutayotgan
+   kandidat bekor, mavjud botga ta’siri yo‘q.
+5. Panel polling orqali ayni bot username'ini ko‘rsatadi. Egasi ayni
+   kandidat ID va so‘rov IDni alohida **Shu botni ulash** tugmasida
+   tasdiqlaydi. Faqat shunda server tokenni oladi, `getMe` orqali
+   tokenning ayni bot ID/username ekanini tekshiradi, avvaldan ishga
+   qo‘yilgan/foreign webhook yoki profilni tasdiqsiz almashtirmaydi.
+   Mavjud botga parallel manual ulanish bo‘lsa recheck va unique PK
+   natijasida avtomatik ulash rad. Kodlangan token mavjud
+   `store_bots.token_cipher` ga tushadi. Profile va menyu mavjud
+   sinxronizatsiya/navbat orqali boradi; partial holat pending bo‘lib
+   ko‘rinadi, birinchi savdo sinovi o‘rnini bosmaydi.
+6. Bekor qilish faqat so‘rovga ta’sir qiladi. Telegramda allaqachon
+   yaratilgan bot o‘chirilmaydi, do‘kon/mahsulotlar saqlanadi. Token
+   olinmagan holatni egasi manual ulashi yoki BotFather orqali
+   boshqarishi mumkin. Bir xil confirm takrori tokenni qayta olmaydi.
+   OIDC/revoke/rotation generic update bilan avtomatik boshqarilmaydi.
+
+SQL migration 102: `managed_bot_requests` (platform/bot moduli;
+har storega eng ko‘pi bitta so‘rov yozuvi), tenant RLS; webhook faqat
+tor SECURITY DEFINER operatsiyalarini chaqiradi. Down faol yoki tarixiy
+so‘rov faktlari bo‘lsa rad qilinadi, forward-fix talab qiladi.
+Authenticated webhook proof matnini buyer chatga yubormaydi.
+
+### Yoqishdan oldingi real preflight
+
+Haqiqiy sinovdan oldin owner boshqaruvchi bot opsiyasini BotFather’da
+yoqadi, Telegram login/manager botning rekvizitlari tekshiriladi.
+`MANAGED_BOTS=on` faqat alohida rozilik asosida, HTTPS origin,
+`BOT_TOKEN_KEY`, `TELEGRAM_BOT_TOKEN` va u bilan aynan mos shared
+`TELEGRAM_BOT_ID` hamda webhook secret bilan. Default unset.
+Manager Bot API `getMe.can_manage_bots` true bo‘lmasa backend
+yangi so‘rov bermaydi. Shared webhook `message` servis xabarini
+qabul qilishi kerak; generic `managed_bot` update ishlov berilsa
+nomuvofiq pending kandidatni rad qiladi. Hozir hech qanday real
+webhook yoki credential o‘zgartirilmagan. Actual Telegram client
+request/servis hodisasi, cancellation va partial sync bilan
+test qilinishi shart; API hujjatidagi request_id qaytmasligi sabab
+muqobil tekshiruv real botda tekshirilmaguncha feature off qolsin.
+
+### Rehearsal dalillari
+
+- Real PostgreSQL/race (faqat uchta disposable konfiguratsiya)
+  `bot_owner|managed_bot`: 22.398 s PASS; final owner audit trigger
+  bilan `managed_bot` uch konfiguratsiyada qayta PASS 15.768 s.
+  D22/B10/A29: flag off, vakolatsiz xodim/other store, haqiqiy maket
+  secret xatosi, link forwarding, eski kod, noto‘g‘ri sender yoki username,
+  generic owner mismatch, cancel va takroriy confirm, foreign webhook,
+  menu partial failure, token encryption va connected botni
+  cancellation o‘chirmasligi tekshirildi. Actor auditi state/expiry
+  bilan cheklangan, token/hash/payload yo‘q.
+- Migratsiya rollback/empty+previous PG sinovlari PASS 22.747 s
+  (102 audit qo‘shilishidan oldin; exact final migratsiya actual DB
+  va ops online-guard bilan qayta tekshirildi). Oldingi bot sinovlari
+  va manual ulanish regressiyasi saqlanadi.
+- Store-bot Chromium 33/33 PASS (1.6 min); UI qisqa ko‘rsatma,
+  nusxalash ketma-ketligi va do‘kon defaultlari ogohlantirishi
+  aniqlashtirilgach yakuniy affected 4/4 PASS 31.5 s (360 UZ,
+  390 RU, 1440 UZ va cancel/manual); overflow 0, synthetic screenshot
+  ko‘rildi. Repo lint/format/TypeScript/build PASS.
+- Go generate/vet/race, owner table registry va OpenAPI route contract,
+  production configuration opt-in va 20 ops test PASS.
+- Natija yopiq mock rehearsal uchun. Haqiqiy manager capability,
+  Telegram client servis xabari va owner ruxsati amalda
+  tekshirilmaguncha flag o‘chiq. Jonli Telegram botlari o‘zgartirilmadi.

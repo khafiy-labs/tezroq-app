@@ -221,13 +221,14 @@ func (q *Queries) ListCustomers(ctx context.Context, arg ListCustomersParams) ([
 }
 
 const ListDeliveries = `-- name: ListDeliveries :many
-SELECT o.id::text AS id,o.status,made.created_at,coalesce(h.address,'')::text AS address,coalesce(o.recipient_name,'')::text AS name,
+SELECT o.id::text AS id,coalesce(f.status,o.status)::text AS status,made.created_at,CASE WHEN f.status IS NULL OR f.status IN ('assigned','on_road') THEN coalesce(h.address,'') ELSE '' END::text AS address,CASE WHEN f.status IS NULL OR f.status IN ('assigned','on_road') THEN coalesce(o.recipient_name,'') ELSE '' END::text AS name,
  coalesce(nullif(u.name,''),u.email,'')::text AS courier,(h.assignee IS NOT DISTINCT FROM $1::uuid)::bool AS mine
 FROM tezroq.orders o
 JOIN LATERAL (SELECT x.assignee,x.address FROM tezroq.order_history x WHERE x.organization_id=o.organization_id AND x.store_id=o.store_id AND x.order_id=o.id ORDER BY x.version DESC LIMIT 1) h ON true
 JOIN tezroq.order_history made ON (made.organization_id,made.store_id,made.order_id,made.version)=(o.organization_id,o.store_id,o.id,1)
 LEFT JOIN tezroq.users u ON u.id=h.assignee
-WHERE o.organization_id= $2 AND o.store_id= $3 AND o.recipient_phone IS NOT NULL AND o.status NOT IN ('completed','cancelled') AND o.id> $4::uuid
+LEFT JOIN tezroq.courier_fulfillments f ON (f.organization_id,f.store_id,f.order_id)=(o.organization_id,o.store_id,o.id)
+WHERE o.organization_id= $2 AND o.store_id= $3 AND o.recipient_phone IS NOT NULL AND (o.status NOT IN ('completed','cancelled') OR o.status='cancelled' AND f.status IN ('failed','returning')) AND (f.status IS NULL OR f.status NOT IN ('returned','cancelled')) AND o.id> $4::uuid
 AND ($5::bool OR h.assignee= $1::uuid) AND ($6::uuid[] IS NULL OR o.branch_id=ANY($6::uuid[]))
 ORDER BY o.id LIMIT $7
 `

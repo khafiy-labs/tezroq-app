@@ -12,6 +12,8 @@ import { Card } from "./product-form";
 import { ApiError, request, type Store } from "./session";
 import { changed, SaveBar, useStorefront } from "./settings";
 import {
+	defaultDeadlines,
+	type Deadlines,
 	type Method,
 	policyKey,
 	policyPath,
@@ -214,20 +216,36 @@ function Fields({
 	// Only the edits stay here, so a newer version from the server shows its other values.
 	const [edits, setEdits] = useState<Partial<Form>>({});
 	const [cellEdits, setCellEdits] = useState<Cells>({});
+	const [deadlineEdits, setDeadlineEdits] = useState<
+		Partial<Record<keyof Deadlines, string>>
+	>({});
 	const [checked, setChecked] = useState(false);
 	const [asking, setAsking] = useState(false);
 	const formRef = useRef<HTMLFormElement>(null);
 	const form = { ...saved, ...edits };
 	const cells = { ...savedCells, ...cellEdits };
 	const methods = choices.payments.map(({ method }) => method);
+	const savedDeadlines = terms.deadlines ?? defaultDeadlines;
+	const deadlineValues = Object.fromEntries(
+		Object.entries(savedDeadlines).map(([key, value]) => [
+			key,
+			Number(deadlineEdits[key as keyof Deadlines] ?? value),
+		]),
+	) as Deadlines;
+	const deadlinesChanged = Object.keys(deadlineEdits).some(
+		(key) =>
+			deadlineValues[key as keyof Deadlines] !==
+			savedDeadlines[key as keyof Deadlines],
+	);
 	const next = termsOf(form, cells, methods);
+	if (deadlinesChanged || terms.deadlines) next.deadlines = deadlineValues;
 	const point = changed(
 		{ pickup_address: saved.address, pickup_hours: saved.hours },
 		{ pickup_address: form.address.trim(), pickup_hours: form.hours.trim() },
 	);
 	const newTerms =
-		JSON.stringify(next) !==
-		JSON.stringify(termsOf(saved, savedCells, methods));
+		JSON.stringify(termsOf(form, cells, methods)) !==
+			JSON.stringify(termsOf(saved, savedCells, methods)) || deadlinesChanged;
 	const dirty = newTerms || Object.keys(point).length > 0;
 	const quote = form.purchase === "quote";
 
@@ -258,6 +276,10 @@ function Fields({
 			)
 				refuse(`${key}:percent`, "INVALID_ADVANCE");
 		}
+	}
+	for (const [key, value] of Object.entries(deadlineValues)) {
+		if (!Number.isSafeInteger(value) || value < 1 || value > 525600)
+			wrong[key] = ru ? "От 1 до 525600 минут" : "1 dan 525600 daqiqagacha";
 	}
 	const valid = Object.keys(wrong).length === 0;
 	const error = (key: string) => (checked ? wrong[key] : undefined);
@@ -300,6 +322,7 @@ function Fields({
 		onSuccess: () => {
 			setEdits({});
 			setCellEdits({});
+			setDeadlineEdits({});
 			setChecked(false);
 		},
 		onError: (failure) => {
@@ -323,17 +346,23 @@ function Fields({
 	}
 	const now = active?.terms.path || "direct";
 	const moves = next.path !== now;
+	const openOffers =
+		now === "quote" && next.path !== "quote" ? (policy.open_offers ?? []) : [];
 	const failure =
 		save.error instanceof ApiError &&
 		(save.error.code === "STALE_CONFIG"
 			? ru
 				? "Условия изменили в другом месте. Проверьте их и сохраните ещё раз"
 				: "Shartlar boshqa joyda o‘zgardi. Tekshirib, qayta saqlang"
-			: save.error.code === "INVALID_CONFIG"
+			: save.error.code === "ACTIVE_OFFERS"
 				? ru
-					? "Проверьте адрес и часы работы"
-					: "Manzil va ish vaqtini tekshiring"
-				: undefined);
+					? "Сначала закройте действующие предложения или дождитесь окончания срока."
+					: "Avval amaldagi takliflarni yoping yoki muddati tugashini kuting."
+				: save.error.code === "INVALID_CONFIG"
+					? ru
+						? "Проверьте адрес и часы работы"
+						: "Manzil va ish vaqtini tekshiring"
+					: undefined);
 	const pages = {
 		payments: canOpen("payments", store.permissions),
 		products: canOpen("products", store.permissions),
@@ -358,10 +387,35 @@ function Fields({
 					});
 					return;
 				}
+				if (openOffers.length > 0) return;
 				if (moves) setAsking(true);
 				else save.mutate(false);
 			}}
 		>
+			{openOffers.length > 0 && (
+				<section
+					role="alert"
+					className="grid gap-2 rounded-md border border-border bg-warning-soft p-4"
+				>
+					<strong>
+						{ru ? "Действующие предложения" : "Amaldagi narx takliflari"} (
+						{openOffers.length})
+					</strong>
+					<span>
+						{ru
+							? "Закройте их или дождитесь окончания срока, затем измените способ заказа."
+							: "Savdo usulini almashtirishdan oldin takliflarni yoping yoki muddati tugashini kuting."}
+					</span>
+					<ul className="m-0 grid gap-1 ps-5">
+						{openOffers.map((o) => (
+							<li key={o.id}>
+								#{o.id.slice(0, 8)} ·{" "}
+								{new Date(o.valid_until).toLocaleString(ru ? "ru-RU" : "uz-UZ")}
+							</li>
+						))}
+					</ul>
+				</section>
+			)}
 			{draft && (
 				<section
 					aria-label={ru ? "Условия не действуют" : "Shartlar ishlamayapti"}
@@ -398,7 +452,7 @@ function Fields({
 					{!draft.issues.length && !dirty && (
 						<Button
 							className="min-h-(--size-tap) justify-self-start"
-							disabled={save.isPending}
+							disabled={save.isPending || openOffers.length > 0}
 							onClick={() => (moves ? setAsking(true) : save.mutate(true))}
 						>
 							{ru ? "Включить условия" : "Shartlarni yoqish"}
@@ -633,15 +687,71 @@ function Fields({
 						</Link>
 					</p>
 				)}
+				<Card title={ru ? "Сроки" : "Muddatlar"}>
+					<p className="m-0 type-small text-muted">
+						{ru
+							? "Новые сроки применяются только к новым заказам и предложениям. Единица: минуты."
+							: "Yangi muddatlar faqat yangi buyurtma va takliflarga amal qiladi. Birlik: daqiqa."}
+					</p>
+					<div className="grid gap-3 sm:grid-cols-2">
+						{(
+							[
+								["cash_hold_minutes", "Naqd bron", "Резерв при наличных"],
+								["transfer_minutes", "Bank o‘tkazmasi", "Банковский перевод"],
+								["receipt_review_minutes", "Chek tekshiruvi", "Проверка чека"],
+								["quote_minutes", "Narx taklifi", "Предложение цены"],
+								[
+									"individual_payment_minutes",
+									"Individual ish to‘lovi",
+									"Оплата индивидуального заказа",
+								],
+								["pickup_minutes", "Olib ketish", "Самовывоз"],
+							] as const
+						).map(([key, uz, russian]) => (
+							<label key={key} className="grid gap-1">
+								<span>{ru ? russian : uz}</span>
+								<input
+									aria-label={ru ? russian : uz}
+									className={controlClass}
+									type="number"
+									min={1}
+									max={525600}
+									step={1}
+									value={deadlineEdits[key] ?? savedDeadlines[key]}
+									onChange={(e) => {
+										setDeadlineEdits({
+											...deadlineEdits,
+											[key]: e.target.value,
+										});
+										save.reset();
+									}}
+								/>
+								{error(key) && (
+									<span role="alert" className="type-small text-danger">
+										{error(key)}
+									</span>
+								)}
+							</label>
+						))}
+					</div>
+				</Card>
 				<SaveBar
 					ru={ru}
 					dirty={dirty}
+					wait={
+						openOffers.length
+							? ru
+								? "Сначала закройте действующие предложения"
+								: "Avval amaldagi takliflarni yoping"
+							: undefined
+					}
 					valid
 					saved={save.isSuccess && !draft}
 					error={failure || save.error}
 					onReset={() => {
 						setEdits({});
 						setCellEdits({});
+						setDeadlineEdits({});
 						setChecked(false);
 						save.reset();
 					}}

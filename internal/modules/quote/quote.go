@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart/orders"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/policy"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
@@ -28,11 +29,9 @@ var (
 	ErrStale   = errors.New("quote version is not current")
 	ErrExpired = errors.New("quote expired")
 	// ErrOffers means that the store sends and takes no offers now.
-	ErrOffers = errors.New("the store takes no offers")
+	ErrOffers       = errors.New("the store takes no offers")
+	ErrBuyerConsent = errors.New("the buyer must accept the version")
 )
-
-// HoldDays is how long an accepted quote's order waits for its advance.
-const HoldDays = 7
 
 // Service acts for one operator in one store.
 type Service struct{ Organization, Store, Actor string }
@@ -46,17 +45,19 @@ type Offer struct {
 
 // Quote is the current state of a quote.
 type Quote struct {
-	ID         string     `json:"id"`
-	Status     string     `json:"status"`
-	Version    int        `json:"version"`
-	Contact    string     `json:"contact"`
-	Request    string     `json:"request"`
-	OrderID    *string    `json:"order_id"`
-	Total      *int64     `json:"total_minor"`
-	Currency   *string    `json:"currency"`
-	Advance    *int64     `json:"required_advance_minor"`
-	ValidUntil *time.Time `json:"valid_until"`
-	Production *string    `json:"production_task_id"`
+	ID            string     `json:"id"`
+	Status        string     `json:"status"`
+	Version       int        `json:"version"`
+	Contact       string     `json:"contact"`
+	Request       string     `json:"request"`
+	OrderID       *string    `json:"order_id"`
+	Total         *int64     `json:"total_minor"`
+	Currency      *string    `json:"currency"`
+	Advance       *int64     `json:"required_advance_minor"`
+	ValidUntil    *time.Time `json:"valid_until"`
+	Production    *string    `json:"production_task_id"`
+	InquiryID     *string    `json:"inquiry_id,omitempty"`
+	buyerTelegram *string
 }
 
 // Advance is the required advance in minor units, rounded half up.
@@ -93,9 +94,9 @@ func (s Service) lock(ctx context.Context, tx pgx.Tx, id string, action access.A
 	if err = store.Scope(ctx, tx, s.Actor, s.Organization, s.Store); err != nil {
 		return
 	}
-	err = tx.QueryRow(ctx, `SELECT id::text,status,version,contact,request,order_id::text,warehouse_id::text FROM tezroq.quotes
+	err = tx.QueryRow(ctx, `SELECT id::text,status,version,contact,request,order_id::text,warehouse_id::text,inquiry_id::text,buyer_telegram FROM tezroq.quotes
  WHERE organization_id=$1 AND store_id=$2 AND id=$3 FOR UPDATE`, s.Organization, s.Store, id).
-		Scan(&q.ID, &q.Status, &q.Version, &q.Contact, &q.Request, &q.OrderID, &warehouse)
+		Scan(&q.ID, &q.Status, &q.Version, &q.Contact, &q.Request, &q.OrderID, &warehouse, &q.InquiryID, &q.buyerTelegram)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -120,6 +121,11 @@ func (s Service) Request(ctx context.Context, tx pgx.Tx, warehouse, contact, req
 	if !sales.Inquiries() {
 		return "", store.ErrClosed
 	}
+	// A direct live store handles consultations as chat only, not quote objects.
+	// An inquiry-only store can collect a request without offering any price.
+	if sales.State == store.Live && !sales.Quote() {
+		return "", ErrOffers
+	}
 	var id string
 	err = tx.QueryRow(ctx, `INSERT INTO tezroq.quotes(organization_id,store_id,warehouse_id,contact,request,actor_id)
  VALUES($1,$2,$3,$4,$5,$6) RETURNING id::text`, s.Organization, s.Store, warehouse, contact, request, s.Actor).Scan(&id)
@@ -135,6 +141,9 @@ func (s Service) Quote(ctx context.Context, tx pgx.Tx, id string, expected int, 
 	q, _, err := s.lock(ctx, tx, id, access.OrderCreate)
 	if err != nil {
 		return 0, err
+	}
+	if q.buyerTelegram != nil {
+		return 0, ErrBuyerConsent
 	}
 	if q.Version != expected || (q.Status != "requested" && q.Status != "quoted") {
 		return 0, ErrStale
@@ -195,6 +204,9 @@ func (s Service) Accept(ctx context.Context, tx pgx.Tx, id string, version int) 
 	if err := s.offers(ctx, tx); err != nil {
 		return "", err
 	}
+	if q.buyerTelegram != nil {
+		return "", ErrBuyerConsent
+	}
 	var o Offer
 	var currency string
 	var live bool
@@ -210,22 +222,30 @@ func (s Service) Accept(ctx context.Context, tx pgx.Tx, id string, version int) 
 	key := fmt.Sprintf("quote/%s/%d", id, version)
 	hash := sha256.Sum256([]byte(key))
 	var branch string
-	var policy int64
+	var settingsVersion int64
 	err = tx.QueryRow(ctx, `SELECT branch_id::text,
  coalesce((SELECT max(version) FROM tezroq.settings_versions WHERE organization_id=$1 AND store_id=$2),0)
- FROM tezroq.warehouses WHERE organization_id=$1 AND store_id=$2 AND id=$3`, s.Organization, s.Store, warehouse).Scan(&branch, &policy)
+ FROM tezroq.warehouses WHERE organization_id=$1 AND store_id=$2 AND id=$3`, s.Organization, s.Store, warehouse).Scan(&branch, &settingsVersion)
 	if err != nil {
 		return "", err
 	}
 	// The order waits for its advance on an empty hold: made-to-order work
 	// reserves no stock lines.
-	hold, err := inventory.HoldOrder(ctx, tx, s.Actor, s.Organization, s.Store, hash[:], HoldDays*24*time.Hour)
+	terms, err := policy.Active(ctx, tx, s.Organization, s.Store)
+	if err != nil {
+		return "", err
+	}
+	duration := time.Duration(terms.Terms.EffectiveDeadlines().IndividualPayment) * time.Minute
+	if o.AdvancePercent == 0 {
+		duration = time.Duration(terms.Terms.EffectiveDeadlines().CashHold) * time.Minute
+	}
+	hold, err := inventory.HoldOrder(ctx, tx, s.Actor, s.Organization, s.Store, hash[:], duration)
 	if err != nil {
 		return "", err
 	}
 	order, err := orders.Place(ctx, tx, s.Organization, s.Store, orders.Order{
 		Actor: s.Actor, Key: key, Hash: hash[:], Contact: q.Contact, Currency: currency, Total: o.Total, Advance: Advance(o.Total, o.AdvancePercent),
-		Reservation: hold, Source: "quote", PolicyVersion: policy, PricingRevision: key, Branch: branch, Reason: "quote",
+		Reservation: hold, Source: "quote", PolicyVersion: settingsVersion, PricingRevision: key, Branch: branch, Reason: "quote",
 	})
 	if err != nil {
 		return "", err
@@ -252,13 +272,17 @@ func (s Service) Get(ctx context.Context, tx pgx.Tx, id string) (Quote, error) {
 	}
 	var o Offer
 	var currency string
-	err = tx.QueryRow(ctx, `SELECT total,currency,advance_percent,valid_until FROM tezroq.quote_versions
+	var agreedDue *int64
+	err = tx.QueryRow(ctx, `SELECT total,currency,advance_percent,valid_until,(agreement->>'due_minor')::bigint FROM tezroq.quote_versions
  WHERE organization_id=$1 AND store_id=$2 AND quote_id=$3 AND version=$4`, s.Organization, s.Store, id, q.Version).
-		Scan(&o.Total, &currency, &o.AdvancePercent, &o.ValidUntil)
+		Scan(&o.Total, &currency, &o.AdvancePercent, &o.ValidUntil, &agreedDue)
 	if err != nil {
 		return q, err
 	}
 	advance := Advance(o.Total, o.AdvancePercent)
+	if agreedDue != nil {
+		advance = *agreedDue
+	}
 	q.Total, q.Currency, q.Advance, q.ValidUntil = &o.Total, &currency, &advance, &o.ValidUntil
 	err = tx.QueryRow(ctx, `SELECT id::text FROM tezroq.production_tasks WHERE organization_id=$1 AND store_id=$2 AND order_id=$3`, s.Organization, s.Store, q.OrderID).Scan(&q.Production)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -275,16 +299,22 @@ func (s Service) Get(ctx context.Context, tx pgx.Tx, id string) (Quote, error) {
 // Scheduled orders without a quote also enter production on confirmation.
 func Convert(ctx context.Context, tx pgx.Tx, org, shop, order string) error {
 	_, err := tx.Exec(ctx, `WITH q AS (
- UPDATE tezroq.quotes SET status='converted' WHERE organization_id=$1 AND store_id=$2 AND order_id=$3 AND status='accepted'
- RETURNING organization_id,store_id,order_id)
+ UPDATE tezroq.quotes q SET status='converted' FROM tezroq.orders o
+ WHERE (o.organization_id,o.store_id,o.id)=(q.organization_id,q.store_id,q.order_id)
+ AND q.organization_id=$1 AND q.store_id=$2 AND q.order_id=$3 AND q.status='accepted' AND o.status='confirmed'
+ RETURNING q.organization_id,q.store_id,q.order_id), tasks AS (
  INSERT INTO tezroq.production_tasks(organization_id,store_id,order_id) SELECT * FROM q
  UNION ALL
  SELECT o.organization_id,o.store_id,o.id FROM tezroq.orders o
  JOIN tezroq.reservations r ON (r.organization_id,r.store_id,r.id)=(o.organization_id,o.store_id,o.reservation_id)
  WHERE o.organization_id=$1 AND o.store_id=$2 AND o.id=$3 AND o.status='confirmed'
  AND r.slot_id IS NOT NULL AND r.status='confirmed'
- AND NOT EXISTS (SELECT FROM tezroq.quotes WHERE order_id=o.id)
- ON CONFLICT DO NOTHING`, org, shop, order)
+ AND NOT EXISTS (SELECT FROM tezroq.quotes q WHERE (q.organization_id,q.store_id,q.order_id)=(o.organization_id,o.store_id,o.id))
+ ON CONFLICT DO NOTHING RETURNING organization_id,store_id,id,order_id,version,status,updated_at)
+ INSERT INTO tezroq.production_task_history(organization_id,store_id,task_id,version,status,actor_id,reason,created_at)
+ SELECT t.organization_id,t.store_id,t.id,t.version,t.status,
+ (SELECT h.actor_id FROM tezroq.order_history h WHERE (h.organization_id,h.store_id,h.order_id)=(t.organization_id,t.store_id,t.order_id) AND h.status='confirmed' ORDER BY h.version DESC LIMIT 1),
+ 'order_confirmed',t.updated_at FROM tasks t`, org, shop, order)
 	return err
 }
 
@@ -298,14 +328,21 @@ func (s Service) Production(ctx context.Context, tx pgx.Tx, task string, expecte
 	if err := store.Scope(ctx, tx, s.Actor, s.Organization, s.Store); err != nil {
 		return err
 	}
-	var from, branch string
+	var order, orderStatus, from, branch string
 	var version int
-	err := tx.QueryRow(ctx, `SELECT t.status,t.version,o.branch_id::text FROM tezroq.production_tasks t
- JOIN tezroq.orders o ON (o.organization_id,o.store_id,o.id)=(t.organization_id,t.store_id,t.order_id)
- WHERE t.organization_id=$1 AND t.store_id=$2 AND t.id=$3 FOR UPDATE OF t`, s.Organization, s.Store, task).Scan(&from, &version, &branch)
+	err := tx.QueryRow(ctx, `SELECT order_id::text FROM tezroq.production_tasks WHERE organization_id=$1 AND store_id=$2 AND id=$3`, s.Organization, s.Store, task).Scan(&order)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
+	if err != nil {
+		return err
+	}
+	// Order first, then task: cancellation, refund and task motion use one lock order.
+	err = tx.QueryRow(ctx, `SELECT status,branch_id::text FROM tezroq.orders WHERE organization_id=$1 AND store_id=$2 AND id=$3 FOR UPDATE`, s.Organization, s.Store, order).Scan(&orderStatus, &branch)
+	if err != nil {
+		return err
+	}
+	err = tx.QueryRow(ctx, `SELECT status,version FROM tezroq.production_tasks WHERE organization_id=$1 AND store_id=$2 AND id=$3 FOR UPDATE`, s.Organization, s.Store, task).Scan(&from, &version)
 	if err != nil {
 		return err
 	}
@@ -315,6 +352,23 @@ func (s Service) Production(ctx context.Context, tx pgx.Tx, task string, expecte
 	}
 	if !m.Can(access.OrderUpdate, access.Target{BranchID: branch}) {
 		return ErrDenied
+	}
+	if orderStatus != "confirmed" && orderStatus != "processing" {
+		return ErrStale
+	}
+	reason = strings.TrimSpace(reason)
+	if len(reason) > 500 {
+		return ErrInvalid
+	}
+	if expected+1 == version && from == to {
+		var replay bool
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM tezroq.production_task_history WHERE organization_id=$1 AND store_id=$2 AND task_id=$3 AND version=$4 AND actor_id=$5 AND status=$6 AND coalesce(reason,'')=$7)`, s.Organization, s.Store, task, version, s.Actor, to, reason).Scan(&replay)
+		if err != nil {
+			return err
+		}
+		if replay {
+			return nil
+		}
 	}
 	allowed := false
 	for _, next := range strings.Split(steps[from], "|") {
@@ -326,7 +380,32 @@ func (s Service) Production(ctx context.Context, tx pgx.Tx, task string, expecte
 	if version != expected {
 		return ErrStale
 	}
-	_, err = tx.Exec(ctx, `UPDATE tezroq.production_tasks SET status=$4,version=version+1,reason=nullif($5,''),updated_at=clock_timestamp()
- WHERE organization_id=$1 AND store_id=$2 AND id=$3`, s.Organization, s.Store, task, to, reason)
+	_, err = tx.Exec(ctx, `WITH changed AS (
+ UPDATE tezroq.production_tasks SET status=$4,version=version+1,reason=nullif($5,''),updated_at=clock_timestamp()
+ WHERE organization_id=$1 AND store_id=$2 AND id=$3 RETURNING organization_id,store_id,id,version,status,reason,updated_at)
+ INSERT INTO tezroq.production_task_history(organization_id,store_id,task_id,version,status,actor_id,reason,created_at)
+ SELECT organization_id,store_id,id,version,status,$6,reason,updated_at FROM changed`, s.Organization, s.Store, task, to, reason, s.Actor)
 	return err
+}
+
+// SellerAccept never creates a new order on behalf of a buyer. An already
+// accepted version can still be read idempotently by an authorized seller.
+func (s Service) SellerAccept(ctx context.Context, tx pgx.Tx, id string, version int) (string, error) {
+	q, _, err := s.lock(ctx, tx, id, access.OrderCreate)
+	if err != nil {
+		return "", err
+	}
+	if q.Version != version {
+		return "", ErrStale
+	}
+	if q.OrderID != nil {
+		return *q.OrderID, nil
+	}
+	if q.Status != "quoted" {
+		return "", ErrStale
+	}
+	if err = s.offers(ctx, tx); err != nil {
+		return "", err
+	}
+	return "", ErrBuyerConsent
 }

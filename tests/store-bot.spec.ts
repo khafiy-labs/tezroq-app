@@ -40,6 +40,16 @@ const saved = {
 };
 type Bot = typeof saved & { foreign_webhook?: boolean };
 type Answer = { bot: Bot | null };
+type ManagedMock = {
+	id: string;
+	state: string;
+	suggested_username: string;
+	expires_at: string;
+	candidate_id?: string;
+	candidate_username?: string;
+	link?: string;
+	command?: string;
+};
 type Refusal = { status: number; error: object };
 const admin = ["store.read", "store.settings_update", "media.write"];
 const owner = [...admin, "store.bot_manage"];
@@ -52,6 +62,7 @@ async function open(
 		bot = saved,
 		permissions = admin,
 		enabled,
+		managedEnabled,
 		status,
 		settle = () => ({}),
 		live,
@@ -61,6 +72,7 @@ async function open(
 		permissions?: string[];
 		/** The API can connect a bot. */
 		enabled?: boolean;
+		managedEnabled?: boolean;
 		/** Refuses to read the bot. */
 		status?: number;
 		/** What Telegram did with a write: a change of the bot, or a refusal. */
@@ -77,6 +89,7 @@ async function open(
 		answers: [] as { status?: number; json: unknown }[],
 		calls: [] as { call: string; body: unknown }[],
 		trial: { testers: [] as object[], orders: [] as object[] },
+		managed: null as ManagedMock | null,
 	};
 	const bodies: Record<string, unknown>[] = [];
 	const settings: unknown[] = [];
@@ -123,6 +136,29 @@ async function open(
 				? route.fulfill({ status: live.status, json: { error: live.error } })
 				: route.fulfill({ json: live });
 		const action = pathname.split("/api/v1/stores/a/bot")[1];
+		if (request.method() === "GET" && action === "/managed")
+			return route.fulfill({
+				json: { enabled: managedEnabled === true, request: state.managed },
+			});
+		if (action === "/managed" || action === "/managed/confirm") {
+			state.calls.push({
+				call: `${request.method()} ${action}`,
+				body: request.postDataJSON(),
+			});
+			const answer = state.answers.shift();
+			if (!answer) return route.abort();
+			if (!answer.status || answer.status < 300) {
+				if (action === "/managed/confirm")
+					state.bot = (answer.json as Answer).bot;
+				else {
+					const next = (answer.json as { request: ManagedMock | null }).request;
+					state.managed = next
+						? { ...next, link: undefined, command: undefined }
+						: null;
+				}
+			}
+			return route.fulfill(answer);
+		}
 		if (request.method() === "GET" && action === "/test")
 			return route.fulfill({ json: state.trial });
 		if (action !== undefined && !["GET", "PATCH"].includes(request.method())) {
@@ -144,7 +180,9 @@ async function open(
 					status: state.status,
 					json: { error: { code: "NOT_FOUND" } },
 				});
-			return route.fulfill({ json: { bot: state.bot, enabled } });
+			return route.fulfill({
+				json: { bot: state.bot, enabled, managed_enabled: managedEnabled },
+			});
 		}
 		const body = request.postDataJSON();
 		bodies.push(body);
@@ -161,7 +199,9 @@ async function open(
 			version: (state.bot?.version ?? 0) + 1,
 			...result,
 		};
-		return route.fulfill({ json: { bot: state.bot, enabled } });
+		return route.fulfill({
+			json: { bot: state.bot, enabled, managed_enabled: managedEnabled },
+		});
 	});
 	await page.goto(`${origin}${path}`);
 	return { state, bodies, settings, errors };
@@ -787,3 +827,153 @@ for (const [size, ru] of [
 			"DELETE /test",
 		]);
 	});
+
+for (const [size, ru] of [
+	[360, false],
+	[390, true],
+	[1440, false],
+] as const)
+	test(`managed bot creation remains owner-confirmed ${size} ${ru ? "RU" : "UZ"}`, async ({
+		page,
+	}, info) => {
+		await page.setViewportSize({ width: size, height: 900 });
+		if (ru)
+			await page.addInitScript(() => localStorage.setItem("tezroq:lang", "ru"));
+		const { state, errors } = await open(page, {
+			bot: null,
+			permissions: owner,
+			enabled: true,
+			managedEnabled: true,
+		});
+		const t = (uz: string, russian: string) => (ru ? russian : uz);
+		await expect(page.getByLabel(t("Bot nomi", "Имя бота"))).toHaveValue(
+			"Atlas",
+		);
+		await page.getByLabel("Username").fill("atlas");
+		await expect(
+			button(
+				page,
+				t("Telegram’da yaratishni boshlash", "Начать создание в Telegram"),
+			),
+		).toBeDisabled();
+		await page.getByLabel("Username").fill("atlas_bot");
+		const awaiting: ManagedMock = {
+			id: "request-1",
+			state: "awaiting",
+			suggested_username: "atlas_bot",
+			expires_at: "2026-12-27T09:00:00Z",
+		};
+		state.answers.push({
+			status: 201,
+			json: {
+				enabled: true,
+				request: {
+					...awaiting,
+					link: "https://t.me/manager_bot?start=manage_TEST",
+					command: "/manage SYNTHETIC",
+				},
+			},
+		});
+		await button(
+			page,
+			t("Telegram’da yaratishni boshlash", "Начать создание в Telegram"),
+		).click();
+		await expect(
+			page.getByRole("link", {
+				name: t("Telegram botini ochish", "Открыть Telegram-бота"),
+			}),
+		).toHaveAttribute("href", "https://t.me/manager_bot?start=manage_TEST");
+		await expect(
+			page.getByText("/manage SYNTHETIC", { exact: true }),
+		).toBeVisible();
+		expect(await width(page)).toBe(size);
+		await page.screenshot({
+			path: info.outputPath("managed-proof.png"),
+			fullPage: true,
+		});
+		await expect(
+			button(page, t("Shu botni ulash", "Подключить этого бота")),
+		).toHaveCount(0);
+		state.managed = { ...awaiting, state: "ready" };
+		await expect(
+			page.getByText(
+				t(
+					"Telegram’da yaratish tugmasini bosing.",
+					"Нажмите кнопку создания в Telegram.",
+				),
+				{ exact: false },
+			),
+		).toBeVisible({ timeout: 10000 });
+		state.managed = {
+			...awaiting,
+			state: "candidate",
+			candidate_id: "7123456789",
+			candidate_username: "atlas_bot",
+		};
+		await expect(
+			button(page, t("Shu botni ulash", "Подключить этого бота")),
+		).toBeVisible({ timeout: 10000 });
+		expect(state.calls).toHaveLength(1);
+		state.answers.push({
+			status: 200,
+			json: {
+				bot: { ...saved, pending: ["menu"], sync_error: "BOT_UNAVAILABLE" },
+				enabled: true,
+			},
+		});
+		await button(page, t("Shu botni ulash", "Подключить этого бота")).click();
+		await expect(
+			page.getByText("@atlas_bot", { exact: false }).first(),
+		).toBeVisible();
+		expect(state.calls.map((c) => c.call)).toEqual([
+			"POST /managed",
+			"POST /managed/confirm",
+		]);
+		expect(state.calls[1].body).toEqual({
+			id: "request-1",
+			bot_id: "7123456789",
+		});
+		expect(errors).toEqual([]);
+	});
+
+test("managed creation can be cancelled and manual token connection remains", async ({
+	page,
+}) => {
+	const { state } = await open(page, {
+		bot: null,
+		permissions: owner,
+		enabled: true,
+		managedEnabled: true,
+	});
+	await page.getByLabel("Username").fill("atlas_bot");
+	state.answers.push({
+		status: 201,
+		json: {
+			enabled: true,
+			request: {
+				id: "request-1",
+				state: "awaiting",
+				suggested_username: "atlas_bot",
+				expires_at: "2026-12-27T09:00:00Z",
+				command: "/manage SYNTHETIC",
+				link: "https://t.me/manager_bot?start=manage_TEST",
+			},
+		},
+	});
+	await button(page, "Telegram’da yaratishni boshlash").click();
+	await expect(
+		page.getByText("/manage SYNTHETIC", { exact: true }),
+	).toBeVisible();
+	state.answers.push({ status: 200, json: { enabled: true, request: null } });
+	await button(page, "So‘rovni bekor qilish").click();
+	await expect(page.getByLabel("Username")).toBeVisible();
+	await button(page, "Mavjud botni ulash").click();
+	await expect(page.getByLabel("Bot tokeni")).toHaveAttribute(
+		"type",
+		"password",
+	);
+	expect(state.calls.map((c) => c.call)).toEqual([
+		"POST /managed",
+		"DELETE /managed",
+	]);
+});

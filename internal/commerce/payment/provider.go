@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -28,7 +29,7 @@ var (
 	// ErrUnavailable means that the provider has no configured remote API.
 	ErrUnavailable = errors.New("payment provider is not configured")
 	// ErrUnknown means that the provider gave no usable answer. Nothing was
-	// recorded, and the same request can run again.
+	// assumed. A dispatched refund may only be reconciled, never resent.
 	ErrUnknown = errors.New("payment provider state is unknown")
 	// ErrRefused is the definite refusal of a refund by the provider.
 	ErrRefused = errors.New("payment provider refused the refund")
@@ -92,7 +93,9 @@ type Outcome struct {
 // TransactionPrepared, TransactionPaid and TransactionCancelled.
 type Report struct {
 	State, Attempt, Currency string
-	Minor                    int64
+	// The gateway must verify these against the provider response and account.
+	Transaction, Merchant, Service string
+	Minor                          int64
 }
 
 // States of tezroq.provider_transactions.
@@ -107,19 +110,23 @@ const (
 type Connection struct {
 	Recorder
 	Merchant, Service string
+	// Optional branch account restriction; the original order branch is always frozen.
+	Branch string
+	// Drain keeps callbacks and refunds but denies new prepares. Sandbox only.
+	Drain bool
 	Adapter
 }
 
 // target is an attempt under the lock of its order.
 type target struct {
-	id, order, status, currency string
-	minor                       int64
+	id, order, status, currency, branch string
+	minor                               int64
 }
 
 type providerTransaction struct {
-	id             int64
-	attempt, state string
-	expired        bool
+	id                                        int64
+	attempt, state, merchant, service, branch string
+	expired                                   bool
 }
 
 // lock takes the order lock first, like receipts, refunds and transitions.
@@ -128,9 +135,9 @@ func (c Connection) lock(ctx context.Context, tx pgx.Tx, attempt string) (target
 	if err := store.Scope(ctx, tx, c.Actor, c.Organization, c.Store); err != nil {
 		return t, err
 	}
-	err := tx.QueryRow(ctx, `SELECT o.id::text,a.id::text FROM tezroq.payment_attempts a
+	err := tx.QueryRow(ctx, `SELECT o.id::text,a.id::text,coalesce(o.branch_id::text,'') FROM tezroq.payment_attempts a
  JOIN tezroq.orders o ON (o.organization_id,o.store_id,o.id)=(a.organization_id,a.store_id,a.order_id)
- WHERE a.organization_id=$1 AND a.store_id=$2 AND a.id::text=$3 AND a.method=$4 FOR UPDATE OF o`, c.Organization, c.Store, attempt, c.Method()).Scan(&t.order, &t.id)
+ WHERE a.organization_id=$1 AND a.store_id=$2 AND a.id::text=$3 AND a.method=$4 FOR UPDATE OF o`, c.Organization, c.Store, attempt, c.Method()).Scan(&t.order, &t.id, &t.branch)
 	if err != nil {
 		return t, err
 	}
@@ -142,8 +149,8 @@ func (c Connection) lock(ctx context.Context, tx pgx.Tx, attempt string) (target
 
 func (c Connection) find(ctx context.Context, tx pgx.Tx, transaction string) (providerTransaction, bool, error) {
 	var p providerTransaction
-	err := tx.QueryRow(ctx, `SELECT id,attempt_id::text,state,created_at+$5::interval<=clock_timestamp() FROM tezroq.provider_transactions
- WHERE organization_id=$1 AND store_id=$2 AND provider=$3 AND transaction_ref=$4`, c.Organization, c.Store, c.Method(), transaction, preparedFor).Scan(&p.id, &p.attempt, &p.state, &p.expired)
+	err := tx.QueryRow(ctx, `SELECT id,attempt_id::text,state,created_at+$5::interval<=clock_timestamp(),coalesce(merchant_ref,''),coalesce(service_ref,''),coalesce(branch_ref::text,'') FROM tezroq.provider_transactions
+ WHERE organization_id=$1 AND store_id=$2 AND provider=$3 AND transaction_ref=$4`, c.Organization, c.Store, c.Method(), transaction, preparedFor).Scan(&p.id, &p.attempt, &p.state, &p.expired, &p.merchant, &p.service, &p.branch)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, false, nil
 	}
@@ -173,13 +180,32 @@ func (c Connection) payable(ctx context.Context, tx pgx.Tx, t target) (Refusal, 
 // configured reports whether the settings of the store still name this
 // connection. It guards new payments only.
 func (c Connection) configured(ctx context.Context, tx pgx.Tx) (bool, error) {
+	if c.Drain {
+		return false, nil
+	}
 	all, err := settings(ctx, tx, c.Organization, c.Store)
 	for _, s := range all {
 		if s.Method == c.Method() {
-			return s.Test != nil && *s.Test == provider{c.Merchant, c.Service}, err
+			// Explicit branch accounts are trusted sandbox-only server configuration.
+			// The store still must have a test account on file. Default store
+			// accounts retain the existing exact settings check.
+			return s.Test != nil && (c.Branch != "" || *s.Test == provider{c.Merchant, c.Service}), err
 		}
 	}
 	return false, err
+}
+
+func (c Connection) branchOK(branch string) bool {
+	return branch != "" && (c.Branch == "" || c.Branch == branch)
+}
+func (c Connection) accountOK(p providerTransaction, branch string) bool {
+	return c.branchOK(branch) && p.branch == branch &&
+		p.merchant != "" && p.service != "" && p.merchant == c.Merchant && p.service == c.Service
+}
+func (c Connection) reportOK(report Report, ref string, t target) bool {
+	return report.Transaction == ref && report.Merchant == c.Merchant &&
+		report.Service == c.Service && report.Attempt == t.id &&
+		report.Minor == t.minor && report.Currency == t.currency
 }
 
 func (c Connection) cancel(ctx context.Context, tx pgx.Tx, id int64) error {
@@ -233,12 +259,18 @@ func (c Connection) apply(ctx context.Context, tx pgx.Tx, n Notice) (Outcome, er
 	if err != nil {
 		return Outcome{}, err
 	}
+	if !c.branchOK(t.branch) {
+		return refuse(RefusedRequest)
+	}
 	if n.Minor != t.minor || n.Currency != t.currency {
 		return refuse(RefusedAmount)
 	}
 	p, known, err := c.find(ctx, tx, n.Transaction)
 	if err != nil {
 		return Outcome{}, err
+	}
+	if known && !c.accountOK(p, t.branch) {
+		return refuse(RefusedRequest)
 	}
 	if n.Complete && (!known || p.id != n.Prepared || p.attempt != t.id) {
 		return refuse(RefusedTransaction)
@@ -277,8 +309,8 @@ func (c Connection) apply(ctx context.Context, tx pgx.Tx, n Notice) (Outcome, er
 		return Outcome{Refusal: RefusedRequest}, err
 	}
 	var id int64
-	err = tx.QueryRow(ctx, `INSERT INTO tezroq.provider_transactions(organization_id,store_id,provider,transaction_ref,attempt_id)
- VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING id`, c.Organization, c.Store, c.Method(), n.Transaction, t.id).Scan(&id)
+	err = tx.QueryRow(ctx, `INSERT INTO tezroq.provider_transactions(organization_id,store_id,provider,transaction_ref,attempt_id,merchant_ref,service_ref,branch_ref)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING RETURNING id`, c.Organization, c.Store, c.Method(), n.Transaction, t.id, c.Merchant, c.Service, t.branch).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The same transaction ran in parallel for another order.
 		return refuse(RefusedRequest)
@@ -300,13 +332,35 @@ func (c Connection) status(ctx context.Context, transaction string) (Report, err
 // arrive and applies the answer. It returns the state in the store. Without an
 // answer nothing changes.
 func (c Connection) Reconcile(ctx context.Context, db *pgxpool.Pool, ref string) (string, error) {
+	// Never query the gateway for a transaction outside this account/store.
+	var expected string
+	err := transaction.WithinRetryableTx(ctx, db, func(tx pgx.Tx) error {
+		if err := store.Scope(ctx, tx, c.Actor, c.Organization, c.Store); err != nil {
+			return err
+		}
+		p, known, err := c.find(ctx, tx, ref)
+		if err != nil {
+			return err
+		}
+		if !known {
+			return pgx.ErrNoRows
+		}
+		if !c.accountOK(p, p.branch) {
+			return ErrMismatch
+		}
+		expected = p.attempt
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
 	report, err := c.status(ctx, ref)
 	if err != nil {
 		return "", err
 	}
 	var state string
 	err = transaction.WithinRetryableTx(ctx, db, func(tx pgx.Tx) error {
-		t, err := c.lock(ctx, tx, report.Attempt)
+		t, err := c.lock(ctx, tx, expected)
 		if err != nil {
 			return err
 		}
@@ -317,7 +371,7 @@ func (c Connection) Reconcile(ctx context.Context, db *pgxpool.Pool, ref string)
 		if !known {
 			return pgx.ErrNoRows
 		}
-		if p.attempt != t.id || report.Minor != t.minor || report.Currency != t.currency {
+		if p.attempt != t.id || !c.accountOK(p, t.branch) || !c.reportOK(report, ref, t) {
 			return ErrMismatch
 		}
 		state = p.state
@@ -350,17 +404,17 @@ func (c Connection) Reconcile(ctx context.Context, db *pgxpool.Pool, ref string)
 	return state, nil
 }
 
-// Return sends a whole receipt back through the provider and records the
-// refund in the journal. rec is the member who refunds. The hold is committed
-// before the request, and a request without an answer keeps it, so a retry with
-// the same source first asks what happened.
+// Return sends a whole receipt back once. The durable claim commits before
+// network I/O. After dispatch (even if we crash before sending), only a matching
+// cancelled report can confirm it; a paid/unknown report never triggers resend.
 func (c Connection) Return(ctx context.Context, db *pgxpool.Pool, rec Recorder, receipt, source, reason string) (string, error) {
 	if rec.Organization != c.Organization || rec.Store != c.Store {
 		return "", ErrDenied
 	}
 	d := Disbursement{Kind: "refund", Payment: receipt, Source: source, Reason: reason}
 	var ref, id string
-	var done bool
+	var t target
+	var done, dispatched bool
 	run := func(ctx context.Context, mode postingMode) error {
 		return transaction.WithinRetryableTx(ctx, db, func(tx pgx.Tx) (err error) {
 			id, err = rec.post(ctx, tx, d, mode)
@@ -371,14 +425,27 @@ func (c Connection) Return(ctx context.Context, db *pgxpool.Pool, rec Recorder, 
 		if err := store.Scope(ctx, tx, rec.Actor, rec.Organization, rec.Store); err != nil {
 			return err
 		}
-		err := tx.QueryRow(ctx, `SELECT source,amount_minor,EXISTS(SELECT FROM tezroq.disbursements d WHERE d.organization_id=$1 AND d.store_id=$2 AND d.kind='refund' AND d.source=$5)
- FROM tezroq.payments WHERE organization_id=$1 AND store_id=$2 AND id::text=$3 AND method=$4`, rec.Organization, rec.Store, receipt, c.Method(), source).Scan(&ref, &d.Minor, &done)
+		var p providerTransaction
+		err := tx.QueryRow(ctx, `SELECT p.transaction_ref,p.attempt_id::text,r.amount_minor,r.currency,
+ coalesce(p.merchant_ref,''),coalesce(p.service_ref,''),coalesce(p.branch_ref::text,''),o.branch_id::text,
+ EXISTS(SELECT FROM tezroq.disbursements d WHERE d.organization_id=$1 AND d.store_id=$2 AND d.kind='refund' AND d.source=$5)
+ FROM tezroq.payments r JOIN tezroq.provider_transactions p ON (p.organization_id,p.store_id,p.payment_id)=(r.organization_id,r.store_id,r.id)
+ JOIN tezroq.orders o ON (r.organization_id,r.store_id,r.order_id)=(o.organization_id,o.store_id,o.id)
+ WHERE r.organization_id=$1 AND r.store_id=$2 AND r.id::text=$3 AND r.method=$4 AND p.provider=$4 AND p.state='paid'`,
+			rec.Organization, rec.Store, receipt, c.Method(), source).Scan(&ref, &t.id, &t.minor, &t.currency, &p.merchant, &p.service, &p.branch, &t.branch, &done)
 		if err != nil {
 			return err
 		}
-		// post checks the permission. It also finds a finished refund.
-		id, err = rec.ReserveRefund(ctx, tx, d)
-		return err
+		if !c.accountOK(p, t.branch) {
+			return ErrMismatch
+		}
+		d.Minor = t.minor
+		id, err = rec.post(ctx, tx, d, providerHold)
+		if err != nil || done {
+			return err
+		}
+		return tx.QueryRow(ctx, `SELECT provider_dispatched_at IS NOT NULL FROM tezroq.refund_holds
+ WHERE organization_id=$1 AND store_id=$2 AND source=$3 AND provider_hold`, rec.Organization, rec.Store, source).Scan(&dispatched)
 	})
 	if err != nil || done {
 		return id, err
@@ -387,54 +454,119 @@ func (c Connection) Return(ctx context.Context, db *pgxpool.Pool, rec Recorder, 
 	if err != nil {
 		return "", err
 	}
+	if !c.reportOK(report, ref, t) {
+		return "", ErrMismatch
+	}
 	switch report.State {
 	case TransactionCancelled:
-		// An earlier request did return the money.
+		if !dispatched {
+			// A cancellation predating our dispatch is not evidence of our refund.
+			return "", ErrMismatch
+		}
 	case TransactionPaid:
+		if dispatched {
+			return "", ErrUnknown
+		}
+		// Atomic exclusive claim under the order lock. Retryable transaction
+		// contains only database operations, never the external call.
+		var claimed bool
+		err = transaction.WithinRetryableTx(ctx, db, func(tx pgx.Tx) error {
+			if _, err := rec.post(ctx, tx, d, providerHold); err != nil {
+				return err
+			}
+			tag, err := tx.Exec(ctx, `UPDATE tezroq.refund_holds SET provider_dispatched_at=clock_timestamp()
+ WHERE organization_id=$1 AND store_id=$2 AND source=$3 AND provider_hold
+ AND provider_dispatched_at IS NULL AND cancelled_at IS NULL`, rec.Organization, rec.Store, source)
+			claimed = err == nil && tag.RowsAffected() == 1
+			return err
+		})
+		if err != nil {
+			return "", err
+		}
+		if !claimed {
+			return "", ErrUnknown
+		}
 		remote, stop := context.WithTimeout(ctx, remoteTimeout)
 		err = c.Refund(remote, ref)
 		stop()
 		if errors.Is(err, ErrRefused) {
-			return "", errors.Join(err, run(context.WithoutCancel(ctx), cancelRefund))
+			return "", errors.Join(err, run(context.WithoutCancel(ctx), providerCancel))
 		}
 		if err != nil {
 			return "", errors.Join(ErrUnknown, err)
 		}
+		// Even a successful transport reply must be supported by an exact
+		// authenticated report before journalling money.
+		report, err = c.status(context.WithoutCancel(ctx), ref)
+		if err != nil {
+			return "", err
+		}
+		if !c.reportOK(report, ref, t) {
+			return "", ErrMismatch
+		}
+		if report.State != TransactionCancelled {
+			return "", ErrUnknown
+		}
 	default:
 		return "", ErrUnknown
 	}
-	// The money moved, so a lost client must not lose the record.
-	if err = run(context.WithoutCancel(ctx), confirmRefund); err != nil {
+	if err = run(context.WithoutCancel(ctx), providerConfirm); err != nil {
 		return "", err
 	}
 	return id, nil
 }
 
-// registerProvider mounts the callback of one connection.
-func registerProvider(router chi.Router, h store.Handler, c Connection, limited func(http.HandlerFunc) http.HandlerFunc) {
-	router.Post("/api/v1/webhooks/payments/"+c.Method()+"/{merchant_ref}", limited(func(w http.ResponseWriter, r *http.Request) {
-		if chi.URLParam(r, "merchant_ref") != c.Merchant {
-			problem(r, 404, "").WriteError(w)
-			return
-		}
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16384))
-		if err != nil {
-			problem(r, 422, "").WriteError(w)
-			return
-		}
-		n, why := c.Verify(body)
-		out := Outcome{Refusal: why}
-		if why == "" {
-			if out, err = c.Handle(r.Context(), h.DB, n); err != nil {
-				// No protocol answer: a refusal here could make the provider
-				// return money although the state is only unknown. The text of
-				// the error can have details of the payment, so it is not logged.
-				log.Print("payment callback failed: " + c.Method())
-				w.Header().Set("Retry-After", strconv.Itoa(5))
-				problem(r, 503, "").WriteError(w)
+// registerProviders mounts a route per protocol, not one route per account.
+// The declared service is a routing hint only. Verify authenticates the exact
+// selected account before any order or payment mutation.
+func registerProviders(router chi.Router, h store.Handler, connections []Connection, limited func(http.HandlerFunc) http.HandlerFunc) {
+	groups := map[string][]Connection{}
+	for _, c := range connections {
+		groups[c.Method()] = append(groups[c.Method()], c)
+	}
+	for method, group := range groups {
+		router.Post("/api/v1/webhooks/payments/"+method+"/{merchant_ref}", limited(func(w http.ResponseWriter, r *http.Request) {
+			var merchant []Connection
+			for _, c := range group {
+				if c.Merchant == chi.URLParam(r, "merchant_ref") {
+					merchant = append(merchant, c)
+				}
+			}
+			if len(merchant) == 0 {
+				problem(r, 404, "").WriteError(w)
 				return
 			}
-		}
-		api.JSON(w, 200, c.Answer(n, out))
-	}))
+			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16384))
+			if err != nil {
+				problem(r, 422, "").WriteError(w)
+				return
+			}
+			form, err := url.ParseQuery(string(body))
+			var chosen []Connection
+			if err == nil && len(form["service_id"]) == 1 {
+				for _, c := range merchant {
+					if c.Service == form.Get("service_id") {
+						chosen = append(chosen, c)
+					}
+				}
+			}
+			if len(chosen) != 1 {
+				api.JSON(w, 200, merchant[0].Answer(Notice{}, Outcome{Refusal: RefusedRequest}))
+				return
+			}
+			c := chosen[0]
+			n, why := c.Verify(body)
+			out := Outcome{Refusal: why}
+			if why == "" {
+				if out, err = c.Handle(r.Context(), h.DB, n); err != nil {
+					// No protocol refusal for an unknown internal outcome.
+					log.Print("payment callback failed: " + c.Method())
+					w.Header().Set("Retry-After", strconv.Itoa(5))
+					problem(r, 503, "").WriteError(w)
+					return
+				}
+			}
+			api.JSON(w, 200, c.Answer(n, out))
+		}))
+	}
 }

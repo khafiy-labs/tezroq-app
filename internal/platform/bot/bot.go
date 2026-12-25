@@ -43,7 +43,9 @@ type Service struct {
 	AppPath string
 	// Shared is the ID of the shared bot. No store can take it.
 	Shared int64
-	Media  store.Objects
+	// ManagedToken is configured explicitly for tokenless creation.
+	ManagedToken string
+	Media        store.Objects
 	// Chat tells buyers that they can write to the store through its bot.
 	Chat bool
 	// Transport replaces the network in tests.
@@ -223,7 +225,7 @@ func (s *Service) Webhook(b *Bot, secret string) bool {
 // it after the transaction.
 func (s *Service) View(ctx context.Context, b *Bot) map[string]any {
 	if b == nil {
-		return map[string]any{"bot": nil, "enabled": s.Enabled()}
+		return map[string]any{"bot": nil, "enabled": s.Enabled(), "managed_enabled": s.ManagedEnabled()}
 	}
 	b.AppURL = s.AppURL(b.number)
 	if b.Pending == nil {
@@ -298,6 +300,8 @@ type Choice struct {
 	// Confirm accepts that a bot in use loses its webhook, its menu button and
 	// the chosen parts.
 	Confirm bool `json:"confirm"`
+	// OnlyEmpty forbids replacing an existing bot, even in a race with manual connect.
+	OnlyEmpty bool `json:"-"`
 	// Revision names the state of the bot that the preview showed. A change
 	// after the preview needs a new confirmation.
 	Revision string `json:"revision"`
@@ -330,6 +334,9 @@ func (s *Service) Connect(ctx context.Context, tx pgx.Tx, org, shop string, f Fo
 	old, err := lock(ctx, tx, org, shop)
 	if err != nil {
 		return nil, err
+	}
+	if old != nil && choice.OnlyEmpty {
+		return nil, errInUse
 	}
 	if old != nil && old.number == f.info.ID {
 		if s.foreign(f.live.webhook, old.ID) && !choice.Confirm {

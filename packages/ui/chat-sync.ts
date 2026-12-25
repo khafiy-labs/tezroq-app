@@ -29,6 +29,13 @@ export type Message = {
 	created_at: string;
 	/** A notice about an order that no person wrote. */
 	automatic?: boolean;
+	requested_date?: string;
+	inquiry_cart?: {
+		variant_id: string;
+		quantity: string;
+		name: string;
+		options: string[];
+	}[];
 };
 type Page = {
 	items: Message[];

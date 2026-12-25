@@ -230,7 +230,7 @@ export async function serve(
 						},
 					},
 				};
-			else if (path === "sales-policy")
+			else if (path === "sales-policy/v2")
 				json = {
 					version: 1,
 					active: { terms: { path: options.path ?? "direct" } },

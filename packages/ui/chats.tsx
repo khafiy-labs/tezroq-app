@@ -49,6 +49,8 @@ import {
 	Skeleton,
 } from "./states";
 import { useBackButton } from "./telegram";
+import { SellerQuote } from "./seller-quote";
+import { useSalesState } from "./sales-state";
 
 type Conversation = {
 	id: string;
@@ -480,6 +482,11 @@ function Thread({
 	});
 	const thread = useThread(path);
 	const { items, sync } = thread;
+	const quoteAccess =
+		writable &&
+		permissions.includes("order.create") &&
+		!!items?.some((m) => m.inquiry_cart && !m.order_id);
+	const sales = useSalesState(store, quoteAccess);
 	const { refetch } = head;
 	const seen = useRef(changes);
 	useEffect(() => {
@@ -789,6 +796,17 @@ function Thread({
 														: undefined
 												}
 											/>
+											{quoteAccess &&
+												sales.data?.accepts.offers &&
+												message.inquiry_cart &&
+												!message.order_id && (
+													<SellerQuote
+														store={store}
+														message={message}
+														ru={ru}
+														conversation={id}
+													/>
+												)}
 										</Fragment>
 									))}
 								</div>
@@ -956,6 +974,26 @@ function Bubble({
 			)}
 			{message.photo && (
 				<Photo photo={message.photo} path={path} ru={ru} show={show} />
+			)}
+			{message.inquiry_cart && (
+				<div className="grid gap-1 rounded-md bg-panel-sunken p-2 type-small">
+					<strong>{say(ru, "Mahsulot so‘rovi", "Запрос по товарам")}</strong>
+					{message.requested_date && (
+						<span>
+							{say(ru, "So‘ralgan sana", "Желаемая дата")}:{" "}
+							{message.requested_date.split("-").reverse().join(".")}
+						</span>
+					)}
+					{message.inquiry_cart.map((l) => (
+						<span key={l.variant_id}>
+							{l.name}
+							{l.options?.length
+								? ` (${l.options.filter((_, i) => i % 2 === 1).join(", ")})`
+								: ""}{" "}
+							× {l.quantity}
+						</span>
+					))}
+				</div>
 			)}
 			{message.text && (
 				<p className="m-0 whitespace-pre-wrap text-ink">{message.text}</p>

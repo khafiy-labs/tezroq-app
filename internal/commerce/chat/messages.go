@@ -367,18 +367,20 @@ type messageView struct {
 	Sent    *time.Time `json:"sent_at"`
 	Created time.Time  `json:"created_at"`
 	// Automatic is true for a notice about an order that no person wrote.
-	Automatic bool `json:"automatic"`
+	Automatic     bool            `json:"automatic"`
+	InquiryCart   json.RawMessage `json:"inquiry_cart,omitempty"`
+	RequestedDate *string         `json:"requested_date,omitempty"`
 }
 
 const messageQuery = `SELECT m.id::text,m.seq,m.direction,m.body,m.order_id::text,m.reply_to_id::text,m.actor_id::text,m.status,m.error_code,
- CASE WHEN m.status='retry' THEN m.next_attempt_at END,m.sent_at,m.created_at,p.id::text,p.status,p.error_code,p.width,p.height,starts_with(coalesce(m.client_key,''),'` + noticeKey + `')
+ CASE WHEN m.status='retry' THEN m.next_attempt_at END,m.sent_at,m.created_at,p.id::text,p.status,p.error_code,p.width,p.height,starts_with(coalesce(m.client_key,''),'` + noticeKey + `'),m.inquiry_cart,m.inquiry_requested_date::text
  FROM tezroq.chat_messages m LEFT JOIN tezroq.chat_photos p ON (p.organization_id,p.store_id,p.message_id)=(m.organization_id,m.store_id,m.id)
  WHERE m.organization_id=$1 AND m.store_id=$2 `
 
 func scanMessage(row pgx.Row) (m messageView, err error) {
 	var id, status, code *string
 	var p photoView
-	err = row.Scan(&m.ID, &m.Seq, &m.Direction, &m.Text, &m.Order, &m.ReplyTo, &m.Actor, &m.Status, &m.Error, &m.Retry, &m.Sent, &m.Created, &id, &status, &code, &p.Width, &p.Height, &m.Automatic)
+	err = row.Scan(&m.ID, &m.Seq, &m.Direction, &m.Text, &m.Order, &m.ReplyTo, &m.Actor, &m.Status, &m.Error, &m.Retry, &m.Sent, &m.Created, &id, &status, &code, &p.Width, &p.Height, &m.Automatic, &m.InquiryCart, &m.RequestedDate)
 	if err == nil && id != nil {
 		p.ID, p.Status, p.Error = *id, *status, *code
 		m.Photo = &p

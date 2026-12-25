@@ -6,8 +6,7 @@ info:
     Quote states: requested → quoted → accepted → converted, or rejected or
     expired. A new version supersedes the previous one; only the current
     version can be accepted. Accepting creates one pending order (source
-    quote) whose required advance is the version's percent of the total,
-    rounded up. The order waits 7 days for its advance. Confirming the order
+    quote) whose required advance is the agreed fixed amount or percentage of the agreed base, rounded once to whole UZS. Buyer-bound offers default to 72 hours, and accepted orders use an independent individual-payment deadline. Confirming the order
     after the advance converts the quote and opens one production task:
     queued → active → review → ready, and review → active with a reason.
 servers:
@@ -15,10 +14,48 @@ servers:
 components:
   securitySchemes:
     seller: {type: apiKey, in: cookie, name: __Host-session}
+    buyer: {type: apiKey, in: cookie, name: __Host-session, description: Signed Mini App session with matching Telegram account header}
   parameters:
     store: {name: store_id, in: path, required: true, schema: {type: string, format: uuid}}
     id: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
   schemas:
+    OfferLineInput:
+      type: object
+      required: [quantity, unit_minor, discount_minor]
+      properties:
+        variant_id: {type: string, format: uuid, description: Absent for individual work}
+        name: {type: string, description: Individual work name; catalog name resolved by server}
+        quantity: {type: integer, minimum: 1, maximum: 99}
+        unit_minor: {type: string}
+        discount_minor: {type: string}
+    OfferDraft:
+      type: object
+      required: [expected_version, lines, fulfillment, address, delivery_minor, ready_at, payment_method, timing, advance_percent]
+      properties:
+        expected_version: {type: integer, minimum: 0}
+        lines: {type: array, minItems: 1, maxItems: 50, items: {$ref: '#/components/schemas/OfferLineInput'}}
+        fulfillment: {type: string, enum: [pickup, delivery]}
+        address: {type: string}
+        phone: {type: string}
+        delivery_minor: {type: string}
+        ready_at: {type: string, format: date-time}
+        slot_id: {type: string, format: uuid, description: Configured calendar slot when applicable}
+        slot_units: {type: integer, minimum: 1, description: Capacity booked only upon buyer consent}
+        payment_method: {type: string, enum: [cash, transfer, click]}
+        timing: {type: string, enum: [receipt, advance, full]}
+        advance_percent: {type: integer, minimum: 0, maximum: 100}
+        advance_basis: {type: string, enum: [total, merchandise], description: Omit outside advance timing; defaults to total}
+        advance_fixed_minor: {type: string, description: Exact whole UZS in minor units; mutually exclusive with nonzero percent}
+    BuyerOffer:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        inquiry_id: {type: string, format: uuid}
+        version: {type: integer}
+        status: {type: string}
+        valid_until: {type: string, format: date-time}
+        agreement: {type: object, description: "Immutable server-resolved lines, exact total and due, agreed delivery and payment method, optional buyer requested date distinct from negotiated ready date, policy and method versions"}
+        order_id: {type: [string, 'null'], format: uuid}
     Error:
       type: object
       properties:
@@ -47,6 +84,55 @@ components:
     Stale: {description: "Not the current version, or the quote expired", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
 security: [{seller: []}]
 paths:
+  /stores/{store_id}/quote-inquiries/{id}/offer:
+    parameters: [{$ref: '#/components/parameters/store'}, {name: id, in: path, required: true, schema: {type: string, format: uuid}, description: Own chat inquiry message}]
+    get:
+      summary: Read the current buyer-bound offer for this inquiry
+      responses:
+        '200': {description: Current offer or null, content: {application/json: {schema: {type: object, properties: {offer: {anyOf: [{$ref: '#/components/schemas/BuyerOffer'}, {type: 'null'}]}, methods: {type: array, items: {type: string}}, slots: {type: array, items: {type: object, properties: {id: {type: string, format: uuid}, starts_at: {type: string, format: date-time}, available: {type: integer}}}}, calendar_configured: {type: boolean}, calendar_for_individual: {type: boolean}, tracks_stock: {type: boolean}, made_to_order: {type: boolean}, share_url: {type: string}}}}}}
+        default: {$ref: '#/components/responses/Stale'}
+    post:
+      summary: Version negotiated terms for the buyer of the inquiry, without reserving or charging
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/OfferDraft'}}}
+      responses:
+        '200': {description: Offer in the buyer's account, content: {application/json: {schema: {type: object, properties: {offer: {$ref: '#/components/schemas/BuyerOffer'}, share_url: {type: string}}}}}}
+        default: {$ref: '#/components/responses/Stale'}
+  /shop/{slug}/me/quotes:
+    get:
+      summary: List current offers for the signed Mini App buyer only
+      security: [{buyer: []}]
+      parameters: [{name: slug, in: path, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: Own offers, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/BuyerOffer'}}}}}}}
+        default: {$ref: '#/components/responses/Stale'}
+  /shop/{slug}/me/quotes/{id}:
+    get:
+      summary: Read a buyer's own offer and version
+      security: [{buyer: []}]
+      parameters: [{name: slug, in: path, required: true, schema: {type: string}}, {name: id, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses:
+        '200': {description: Own current offer, content: {application/json: {schema: {type: object, properties: {offer: {$ref: '#/components/schemas/BuyerOffer'}}}}}}
+        default: {$ref: '#/components/responses/Stale'}
+  /shop/{slug}/me/quotes/{id}/accept:
+    post:
+      summary: Accept the current offer version as the signed buyer; repeat returns the same order
+      security: [{buyer: []}]
+      parameters: [{name: slug, in: path, required: true, schema: {type: string}}, {name: id, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [version], properties: {version: {type: integer, minimum: 1}}}}}}
+      responses:
+        '200': {description: One pending order or the same already accepted order, content: {application/json: {schema: {type: object, properties: {order_id: {type: string, format: uuid}}}}}}
+        default: {$ref: '#/components/responses/Stale'}
+  /shop/{slug}/me/quotes/{id}/reject:
+    post:
+      summary: Refuse an unaccepted current offer as its buyer. Never cancels an order.
+      security: [{buyer: []}]
+      parameters: [{name: slug, in: path, required: true, schema: {type: string}}, {name: id, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [version], properties: {version: {type: integer, minimum: 1}}}}}}
+      responses:
+        '200': {description: Quote rejected}
+        default: {$ref: '#/components/responses/Stale'}
   /stores/{store_id}/quotes:
     parameters: [{$ref: '#/components/parameters/store'}]
     post:
@@ -100,7 +186,7 @@ paths:
     parameters: [{$ref: '#/components/parameters/store'}, {$ref: '#/components/parameters/id'}]
     post:
       summary: Accept the current version on the buyer's behalf and create its order (order.create)
-      description: Accepting the accepted version again returns the same order. An earlier version or an expired one returns 409. A store that is not live or does not sell by a quote returns 409 OFFERS_CLOSED.
+      description: Seller may retrieve an already accepted order, but cannot create a new order by accepting for the buyer (409 BUYER_CONSENT_REQUIRED). Buyer uses the signed Mini App endpoint.
       requestBody:
         required: true
         content:

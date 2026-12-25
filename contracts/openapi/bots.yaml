@@ -198,6 +198,69 @@ paths:
         '503':
           description: BOTS_DISABLED, BOTS_BUSY or BOT_UNAVAILABLE
           content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+  /stores/{store_id}/bot/managed:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: getManagedBotRequest
+      summary: Current tokenless creation request (owner only)
+      responses:
+        '200':
+          description: Feature availability and owner request, no token or proof
+          content: {application/json: {schema: {$ref: '#/components/schemas/ManagedAnswer'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    post:
+      operationId: startManagedBotRequest
+      summary: Create a one-time link and separate proof for Telegram (owner only)
+      parameters:
+        - {name: Origin, in: header, required: true, schema: {type: string, format: uri}}
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, additionalProperties: false, required: [name, username], properties: {name: {type: string, maxLength: 64}, username: {type: string, maxLength: 32}}}}}
+      responses:
+        '201':
+          description: Link and separate confirmation command returned only here, no token
+          content: {application/json: {schema: {$ref: '#/components/schemas/ManagedAnswer'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {description: MANAGED_PENDING or BOT_IN_USE}
+        '422': {description: INVALID_BOT}
+        '503': {description: MANAGED_UNAVAILABLE}
+    delete:
+      operationId: cancelManagedBotRequest
+      summary: Cancel only the pending request, never delete or change the bot
+      parameters:
+        - {name: Origin, in: header, required: true, schema: {type: string, format: uri}}
+      responses:
+        '200':
+          description: Pending request cancelled
+          content: {application/json: {schema: {$ref: '#/components/schemas/ManagedAnswer'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /stores/{store_id}/bot/managed/confirm:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: confirmManagedBotRequest
+      summary: The owner explicitly confirms the matched private candidate; existing bot never replaced
+      parameters:
+        - {name: Origin, in: header, required: true, schema: {type: string, format: uri}}
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, additionalProperties: false, required: [id, bot_id], properties: {id: {type: string, format: uuid}, bot_id: {type: string}}}}}
+      responses:
+        '200':
+          description: Store bot, pending profile or menu sync shown as usual
+          content: {application/json: {schema: {type: object, required: [bot, enabled], properties: {bot: {$ref: '#/components/schemas/Bot'}, enabled: {type: boolean}}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {description: MANAGED_EXPIRED or BOT_IN_USE}
+        '503': {description: MANAGED_UNAVAILABLE or BOT_UNAVAILABLE}
   /stores/{store_id}/bot/test:
     parameters:
       - {name: store_id, in: path, required: true, description: The active store of the session, schema: {type: string, format: uuid}}
@@ -311,6 +374,25 @@ components:
   securitySchemes:
     seller: {type: apiKey, in: cookie, name: __Host-session}
   schemas:
+    ManagedAnswer:
+      type: object
+      required: [enabled, request]
+      properties:
+        enabled: {type: boolean}
+        request:
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              required: [id, state, suggested_username, expires_at]
+              properties:
+                id: {type: string, format: uuid}
+                state: {type: string, enum: [awaiting, ready, candidate, connected, cancelled, expired]}
+                suggested_username: {type: string}
+                candidate_id: {type: string}
+                candidate_username: {type: string}
+                expires_at: {type: string, format: date-time}
+                link: {type: string, format: uri, description: Initial response only}
+                command: {type: string, description: Separate one-time proof in initial response only}
     Error:
       type: object
       required: [error]
@@ -392,6 +474,7 @@ components:
             properties:
               bot: {oneOf: [{$ref: '#/components/schemas/Bot'}, {type: 'null'}]}
               enabled: {type: boolean, description: False when the API has no BOT_TOKEN_KEY. The connect action is then hidden}
+              managed_enabled: {type: boolean, description: Tokenless creation configured; capability is checked before creating a request}
     Unauthorized:
       description: UNAUTHORIZED (active seller session required)
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}

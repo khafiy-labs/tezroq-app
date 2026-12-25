@@ -95,3 +95,17 @@ func TestDetailsStayOutOfLogs(t *testing.T) {
 		t.Fatal("masking changed the original")
 	}
 }
+
+func TestIndividualPaymentCurrentDue(t *testing.T) {
+	for _, c := range []struct {
+		timing         string
+		received, want int64
+	}{
+		{"advance", 0, 9600000}, {"advance", 9000000, 600000}, {"advance", 9600000, 0}, {"advance", 10000000, 0}, {"full", 9000000, 23000000}, {"receipt", 0, 0},
+	} {
+		f := facts{Order: "pending", Source: "quote", Timing: c.timing, Total: 32000000, Advance: 9600000, Received: c.received}
+		if f.due() != c.want || f.summary().Remaining != 32000000-c.received {
+			t.Fatalf("%+v got %+v", c, f.summary())
+		}
+	}
+}

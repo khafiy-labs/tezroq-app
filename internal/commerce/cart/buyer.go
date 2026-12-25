@@ -18,12 +18,14 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/chat"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/location"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/policy"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
+	"github.com/khafiy-labs/tezroq-app/internal/modules/quote"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
@@ -135,7 +137,8 @@ type buyerOrder struct {
 		Phone string `json:"phone"`
 	} `json:"recipient"`
 	// Comment is omitted when empty, so the hash of an order without it is stable.
-	Comment string `json:"comment,omitempty"`
+	Comment   string `json:"comment,omitempty"`
+	InquiryID string `json:"inquiry_id,omitempty"`
 	// A preview can omit both options. An order needs them.
 	PaymentOption     string `json:"payment_option_id,omitempty"`
 	FulfillmentOption string `json:"fulfillment_option_id,omitempty"`
@@ -466,7 +469,7 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, session login.Buye
 		}
 		payments := current.payments(way.Type, quote)
 		return result{"test": tester, "payment_options": payments, "fulfillment_options": current.fulfillments(), "fulfillment_option_id": way.ID,
-			"pricing_revision": current.revision(quote, payments), "currency": s.Scope.Currency, "merchandise_minor": strconv.FormatInt(quote.Merchandise.Total, 10),
+			"pricing_revision": current.revision(way.Type, quote, payments), "currency": s.Scope.Currency, "merchandise_minor": strconv.FormatInt(quote.Merchandise.Total, 10),
 			"delivery_minor": strconv.FormatInt(quote.Delivery, 10), "total_minor": strconv.FormatInt(quote.Total, 10)}, nil
 	}
 	if priced, _, _ := strings.Cut(b.Revision, "."); quote.Version != priced {
@@ -491,6 +494,13 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, session login.Buye
 			return nil, short
 		}
 	}
+	if err == nil && b.InquiryID != "" && !b.trial {
+		linked := make([]chat.InquiryLine, len(b.Lines))
+		for i, l := range b.Lines {
+			linked[i] = chat.InquiryLine{Variant: l.Variant, Quantity: l.Quantity}
+		}
+		err = chat.LinkInquiry(ctx, t, org, shopID, session.Telegram, b.InquiryID, id, linked)
+	}
 	if err == nil {
 		// The order and the saved data succeed together or not at all.
 		err = s.keep(ctx, t, session, buyer.CustomerID, b)
@@ -498,15 +508,40 @@ func (s Service) buyerCheckout(ctx context.Context, t pgx.Tx, session login.Buye
 	return created{"order_id": id}, err
 }
 
-// shortage returns INSUFFICIENT_STOCK with the available quantity of each line.
+// remaining is another variant of the product that the buyer can order now.
+type remaining struct {
+	Variant   string   `json:"variant_id"`
+	Options   []string `json:"options"`
+	Price     string   `json:"price_minor"`
+	Available string   `json:"available"`
+}
+
+// shortage returns INSUFFICIENT_STOCK with the available quantity of each line
+// and the remaining variants of its product.
 func (s Service) shortage(ctx context.Context, t pgx.Tx, warehouse string, variants, quantities []string) error {
 	short, err := inventory.Shortages(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, warehouse, variants, quantities)
 	if err != nil || len(short) == 0 {
 		return err
 	}
+	ids := make([]string, len(short))
+	for i, x := range short {
+		ids[i] = variants[x.Line]
+	}
+	rows, err := dbsql.New(t).ListRemainingVariants(ctx, dbsql.ListRemainingVariantsParams{OrganizationID: s.Scope.OrganizationID, StoreID: s.Scope.StoreID,
+		WarehouseID: warehouse, Basket: variants, Short: ids})
+	if err != nil {
+		return err
+	}
 	fields := make([]any, len(short))
 	for i, x := range short {
-		fields[i] = result{"path": "lines[" + strconv.Itoa(x.Line) + "].quantity", "variant_id": variants[x.Line], "available": x.Available}
+		others := []remaining{}
+		for _, row := range rows {
+			// The database writes a UUID in lower case, the request may not.
+			if strings.EqualFold(row.ShortID, ids[i]) {
+				others = append(others, remaining{row.VariantID, row.Options, row.PriceMinor, row.Available})
+			}
+		}
+		fields[i] = result{"path": "lines[" + strconv.Itoa(x.Line) + "].quantity", "variant_id": ids[i], "available": x.Available, "remaining": others}
 	}
 	return buyerError{409, "INSUFFICIENT_STOCK", fields}
 }
@@ -570,11 +605,32 @@ func (s Service) buyerOrder(ctx context.Context, t pgx.Tx, telegram, id string) 
 		return nil, err
 	}
 	paid, err := payment.BuyerOrder(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
+	if err != nil {
+		return nil, err
+	}
+	pickup, err := pickupView(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
+	if err != nil {
+		return nil, err
+	}
+	var deliveryStatus string
+	if order.Delivery {
+		task, err := getCourierTask(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
+		if err != nil {
+			return nil, err
+		}
+		if task != nil {
+			deliveryStatus = task.Status
+		}
+	}
+	work, err := quote.TermsForOrder(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
 	return struct {
 		dbsql.GetBuyerOrderRow
-		Location any `json:"location"`
-		Payment  any `json:"payment"`
-	}{order, location.Show(point, order.Delivery), paid}, err
+		Location       any                 `json:"location"`
+		Payment        any                 `json:"payment"`
+		Pickup         *dbsql.GetPickupRow `json:"pickup"`
+		Work           *quote.WorkTerms    `json:"work,omitempty"`
+		DeliveryStatus string              `json:"delivery_status,omitempty"`
+	}{order, location.Show(point, order.Delivery), paid, pickup, work, deliveryStatus}, err
 }
 
 // buyerAttempt starts the payment of an own order.
@@ -587,7 +643,7 @@ func (s Service) buyerAttempt(ctx context.Context, t pgx.Tx, telegram, id, key s
 		return nil, err
 	}
 	attempt, fresh, err := payment.StartAttempt(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, buyer.UserID, id, key)
-	out := result{"attempt_id": attempt.ID, "status": attempt.Status, "amount_minor": minorText(attempt.Minor), "currency": attempt.Currency}
+	out := receiptResult(attempt)
 	if fresh {
 		return created(out), err
 	}

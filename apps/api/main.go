@@ -143,6 +143,9 @@ func main() {
 		})
 	}
 	bots := &bot.Service{DB: pool, Key: cfg.BotKey, Origin: origin, AppPath: api.storefront, Shared: sharedBot(cfg.Token), Media: stores.Media, Chat: api.chat}
+	if api.managed {
+		bots.ManagedToken = cfg.Token
+	}
 	svc.BotBuyer = func(ctx context.Context, id, raw string, now time.Time) (login.Account, []byte, error) {
 		return bots.Buyer(ctx, bot.ParseID(id), raw, now)
 	}
@@ -219,7 +222,8 @@ type apiConfig struct {
 	// payments are the sandbox connections of payment providers.
 	payments []payment.Connection
 	// chat turns on the buyer chats of the bots.
-	chat bool
+	chat    bool
+	managed bool
 	// keep is how many days the chat messages are kept.
 	keep int
 }
@@ -287,6 +291,16 @@ func loadAPI(ctx context.Context, c startup.Config) (apiConfig, error) {
 	default:
 		return a, errors.New("invalid BUYER_CHAT")
 	}
+	switch os.Getenv("MANAGED_BOTS") {
+	case "":
+	case "on":
+		if a.bot == "" || botID != sharedBot(c.Token) || len(c.BotKey) != bot.KeySize || !strings.HasPrefix(a.origin, "https://") {
+			return a, errors.New("incomplete MANAGED_BOTS configuration")
+		}
+		a.managed = true
+	default:
+		return a, errors.New("invalid MANAGED_BOTS")
+	}
 	if raw := os.Getenv("CHAT_RETENTION_DAYS"); raw != "" {
 		if a.keep, e = strconv.Atoi(raw); e != nil || a.keep < 30 || a.keep > 3650 {
 			return a, errors.New("invalid CHAT_RETENTION_DAYS")
@@ -300,11 +314,11 @@ func loadAPI(ctx context.Context, c startup.Config) (apiConfig, error) {
 		log.Print("sandbox webhook disabled")
 	}
 	if raw := os.Getenv("CLICK_SANDBOX"); raw != "" {
-		click, err := payment.ParseClickSandbox(raw)
+		click, err := payment.ParseClickSandboxes(raw)
 		if c.Env == "production" || c.Env == "" || err != nil {
 			return a, errors.New("invalid or prohibited CLICK_SANDBOX")
 		}
-		a.payments = append(a.payments, click)
+		a.payments = append(a.payments, click...)
 	}
 	endpoint, name, key, secret := os.Getenv("MEDIA_ENDPOINT"), os.Getenv("MEDIA_BUCKET"), os.Getenv("MEDIA_ACCESS_KEY"), os.Getenv("MEDIA_SECRET_KEY")
 	if endpoint == "" && name == "" && key == "" && secret == "" {

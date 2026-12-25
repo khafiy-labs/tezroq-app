@@ -10,12 +10,26 @@ type Balance = {
 	total_minor: string;
 	paid_minor: string;
 	required_advance_minor?: string;
-	payment?: { status: string; method?: string | null };
+	payment?: {
+		status: string;
+		method?: string | null;
+		payable_minor?: string;
+		refund_due_minor?: string;
+		remaining_minor?: string;
+		received_minor?: string;
+		refunded_minor?: string;
+		due_minor?: string;
+		stock_review?: boolean;
+		provider_pending?: boolean;
+		provider_refund_pending?: boolean;
+		return_approved_minor?: string;
+	};
 };
 const closed = ["draft", "completed", "cancelled"];
 
 export const isPaid = (order: Balance) =>
-	BigInt(order.paid_minor) >= BigInt(order.total_minor);
+	BigInt(order.paid_minor) ===
+	BigInt(order.payment?.payable_minor ?? order.total_minor);
 
 /** Shows the paid amount of an order and records a cash or bank receipt. */
 export function OrderPayment({
@@ -32,6 +46,9 @@ export function OrderPayment({
 	done: () => Promise<unknown>;
 }) {
 	const [open, setOpen] = useState(false);
+	const [actual, setActual] = useState(false);
+	const [actualReason, setActualReason] = useState("");
+	const [received, setReceived] = useState(false);
 	const [amount, setAmount] = useState("");
 	const [method, setMethod] = useState("cash");
 	const [reference, setReference] = useState("");
@@ -43,7 +60,7 @@ export function OrderPayment({
 	if (order.currency !== "UZS") return null;
 
 	const paid = BigInt(order.paid_minor);
-	const left = BigInt(order.total_minor) - paid;
+	const left = BigInt(order.payment?.payable_minor ?? order.total_minor) - paid;
 	const advance = BigInt(order.required_advance_minor ?? "0") - paid;
 	const due = order.status === "pending" && advance > 0n ? advance : left;
 	const money = (minor: bigint) =>
@@ -54,11 +71,19 @@ export function OrderPayment({
 
 	async function save() {
 		const minor = parseMoney(amount);
-		if (!minor || BigInt(minor) <= 0n || BigInt(minor) > left) {
+		if (!minor || BigInt(minor) <= 0n || (!actual && BigInt(minor) > left)) {
 			setError(
 				ru
 					? `Введите сумму до ${money(left)}.`
 					: `${money(left)} dan oshmagan summani kiriting.`,
+			);
+			return;
+		}
+		if (actual && (!actualReason.trim() || !received)) {
+			setError(
+				ru
+					? "Подтвердите фактическое поступление и укажите причину."
+					: "Haqiqiy tushumni tasdiqlang va sabab yozing.",
 			);
 			return;
 		}
@@ -70,7 +95,12 @@ export function OrderPayment({
 			);
 			return;
 		}
-		const input = JSON.stringify([minor, method, reference.trim()]);
+		const input = JSON.stringify([
+			minor,
+			method,
+			reference.trim(),
+			actual ? actualReason.trim() : "",
+		]);
 		if (sent.current.input !== input)
 			sent.current = { input, key: crypto.randomUUID() };
 		const { key } = sent.current;
@@ -87,11 +117,15 @@ export function OrderPayment({
 					// The API needs a unique reference, and cash has no receipt number.
 					reference: method === "bank" ? reference.trim() : key,
 					confirmed: true,
+					...(actual ? { actual_reason: actualReason.trim() } : {}),
 				}),
 			});
 			// The next receipt can have the same amount.
 			sent.current = { input: "", key: "" };
 			setOpen(false);
+			setActual(false);
+			setReceived(false);
+			setActualReason("");
 			await done();
 		} catch (e) {
 			const status = e instanceof ApiError ? e.status : 500;
@@ -121,13 +155,73 @@ export function OrderPayment({
 					<dt className="text-muted">{ru ? "Оплачено" : "To‘langan"}</dt>
 					<dd className="m-0 font-semibold tabular-nums">{money(paid)}</dd>
 				</div>
-				{left > 0n && (
+				{order.payment?.received_minor !== undefined &&
+					BigInt(order.payment.received_minor) !== paid && (
+						<>
+							<div className="flex justify-between gap-4">
+								<dt className="text-muted">
+									{ru ? "Всего поступило" : "Jami kirim"}
+								</dt>
+								<dd className="m-0 font-semibold tabular-nums">
+									{money(BigInt(order.payment.received_minor))}
+								</dd>
+							</div>
+							<div className="flex justify-between gap-4">
+								<dt className="text-muted">
+									{ru ? "Возвращено" : "Qaytarildi"}
+								</dt>
+								<dd className="m-0 tabular-nums">
+									{money(BigInt(order.payment.refunded_minor ?? "0"))}
+								</dd>
+							</div>
+						</>
+					)}
+				{due > 0n && due < left && !closed.includes(order.status) && (
+					<div className="flex justify-between gap-4">
+						<dt className="text-muted">
+							{ru ? "Сейчас к оплате" : "Hozir to‘lanadi"}
+						</dt>
+						<dd className="m-0 font-semibold tabular-nums">{money(due)}</dd>
+					</div>
+				)}
+				{left > 0n && !closed.includes(order.status) && (
 					<div className="flex justify-between gap-4">
 						<dt className="text-muted">{ru ? "Осталось" : "Qoldi"}</dt>
 						<dd className="m-0 font-semibold tabular-nums">{money(left)}</dd>
 					</div>
 				)}
+				{BigInt(order.payment?.refund_due_minor ?? "0") > 0n && (
+					<div className="flex justify-between gap-4">
+						<dt className="text-muted">
+							{ru ? "К возврату" : "Qaytarilishi kerak"}
+						</dt>
+						<dd className="m-0 font-semibold tabular-nums">
+							{money(BigInt(order.payment?.refund_due_minor ?? "0"))}
+						</dd>
+					</div>
+				)}
 			</dl>
+			{order.payment?.provider_pending && (
+				<output className="m-0 text-warning type-small">
+					{ru
+						? "Статус оплаты CLICK пока не подтверждён. Не просите клиента платить повторно."
+						: "CLICK to‘lovi hali tasdiqlanmadi. Mijozdan qayta to‘lov so‘ramang."}
+				</output>
+			)}
+			{order.payment?.provider_refund_pending && (
+				<output className="m-0 text-warning type-small">
+					{ru
+						? "Возврат через CLICK проверяется. Не отправляйте деньги повторно."
+						: "CLICK orqali pul qaytarilishi tekshirilmoqda. Pulni qayta yubormang."}
+				</output>
+			)}
+			{order.payment?.stock_review && (
+				<p className="m-0 text-warning type-small">
+					{ru
+						? "Требуется согласовать поступление и наличие товара. Закрытый заказ не откроется."
+						: "Tushum va zaxirani solishtirish kerak. Yopilgan buyurtma qayta ochilmaydi."}
+				</p>
+			)}
 			{order.payment?.status === "pending_review" && (
 				<p className="m-0 type-small text-muted">
 					{ru
@@ -136,9 +230,10 @@ export function OrderPayment({
 				</p>
 			)}
 			{editable &&
+				!order.payment?.provider_pending &&
 				order.payment?.status !== "pending_review" &&
-				left > 0n &&
-				!closed.includes(order.status) &&
+				(!closed.includes(order.status) || actual || !open) &&
+				order.status !== "draft" &&
 				(open ? (
 					<form
 						noValidate
@@ -157,7 +252,10 @@ export function OrderPayment({
 									placeholder="0"
 									value={amount}
 									disabled={busy}
-									onChange={(e) => setAmount(e.target.value)}
+									onChange={(e) => {
+										setAmount(e.target.value);
+										if (actual) setReceived(false);
+									}}
 									onBlur={(e) => setAmount(groupMoney(e.target.value))}
 								/>
 							)}
@@ -168,7 +266,10 @@ export function OrderPayment({
 									{...props}
 									value={method}
 									disabled={busy}
-									onChange={(e) => setMethod(e.target.value)}
+									onChange={(e) => {
+										setMethod(e.target.value);
+										if (actual) setReceived(false);
+									}}
 								>
 									<option value="cash">{ru ? "Наличные" : "Naqd"}</option>
 									<option value="bank">{ru ? "Банк" : "Bank"}</option>
@@ -188,10 +289,46 @@ export function OrderPayment({
 										maxLength={60}
 										value={reference}
 										disabled={busy}
-										onChange={(e) => setReference(e.target.value)}
+										onChange={(e) => {
+											setReference(e.target.value);
+											if (actual) setReceived(false);
+										}}
 									/>
 								)}
 							</FormField>
+						)}
+						{actual && (
+							<>
+								<FormField
+									label={ru ? "Причина сверки" : "Solishtirish sababi"}
+								>
+									{(props) => (
+										<input
+											{...props}
+											className={controlClass}
+											maxLength={500}
+											required
+											value={actualReason}
+											onChange={(e) => setActualReason(e.target.value)}
+										/>
+									)}
+								</FormField>
+								<label className="flex items-start gap-2 type-small">
+									<input
+										type="checkbox"
+										checked={received}
+										onChange={(e) => setReceived(e.target.checked)}
+									/>
+									{ru
+										? "Подтверждаю фактическое поступление."
+										: "Pul haqiqatan tushganini tasdiqlayman."}
+								</label>
+								<p className="m-0 type-small text-muted">
+									{ru
+										? "Записывает поступление, не переводит деньги и не открывает закрытый заказ."
+										: "Faqat kirimni qayd etadi; pul yechmaydi, yopilgan buyurtmani ochmaydi."}
+								</p>
+							</>
 						)}
 						{error && (
 							<p role="alert" className="m-0 text-danger">
@@ -212,17 +349,39 @@ export function OrderPayment({
 						</div>
 					</form>
 				) : (
-					<Button
-						variant="secondary"
-						onClick={() => {
-							setAmount(moneyText(String(due)));
-							setReference("");
-							setError(undefined);
-							setOpen(true);
-						}}
-					>
-						{ru ? "Принять оплату" : "To‘lov qabul qilish"}
-					</Button>
+					<div className="flex flex-wrap gap-2">
+						{!closed.includes(order.status) && left > 0n && (
+							<Button
+								variant="secondary"
+								onClick={() => {
+									setActual(false);
+									setAmount(moneyText(String(due)));
+									setReference("");
+									setError(undefined);
+									setOpen(true);
+								}}
+							>
+								{ru ? "Принять оплату" : "To‘lov qabul qilish"}
+							</Button>
+						)}
+						<Button
+							variant="secondary"
+							onClick={() => {
+								setActual(true);
+								setReceived(false);
+								setActualReason("");
+								setAmount("");
+								setMethod("bank");
+								setReference("");
+								setError(undefined);
+								setOpen(true);
+							}}
+						>
+							{ru
+								? "Записать фактическое поступление"
+								: "Haqiqiy kirimni qayd etish"}
+						</Button>
+					</div>
 				))}
 		</section>
 	);

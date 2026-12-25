@@ -357,7 +357,8 @@ func checkSalesState(t *testing.T, dsn string) {
 		move(cashOrder, status, i+1)
 	}
 	call(owner, "POST", seat+"/orders/"+cashOrder+"/payments", "cash-paid", `{"amount_minor":"45000000","currency":"UZS","method":"cash","reference":"kassa","confirmed":true}`, 201)
-	move(cashOrder, "completed", 4)
+	move(cashOrder, "handed_over", 4)
+	move(cashOrder, "completed", 5)
 	var paid string
 	must(admin.QueryRow(ctx, `SELECT id::text FROM tezroq.payments WHERE store_id=$1 AND order_id=$2`, shop, transferOrder).Scan(&paid))
 	refund := `{"amount_minor":"45000000","currency":"UZS","reason":"test"}`
@@ -419,7 +420,363 @@ func checkSalesState(t *testing.T, dsn string) {
 	}
 	set("live")
 	mirror(false)
-	call(owner, "POST", seat+"/quotes/"+request+"/accept", "", `{"version":1}`, 200, "order_id")
+	call(owner, "POST", seat+"/quotes/"+request+"/accept", "", `{"version":1}`, 409, "BUYER_CONSENT_REQUIRED")
+	call(owner, "POST", seat+"/quotes/"+request+"/reject", "", `{"expected_version":1}`, 200)
+	// A06/A07/D08/B07: buyer-bound quote, with a tracked catalog line and exact negotiated terms.
+	exec(`INSERT INTO tezroq.settings_versions(organization_id,store_id,version,schema_version,layers,actor_id)
+ SELECT organization_id,store_id,version+1,1,jsonb_set(layers,'{store}',coalesce(layers->'store','{}')||jsonb_build_object('stock',true,'warehouse_id',$2::text,'unit','pcs')),actor_id FROM tezroq.settings_versions WHERE store_id=$1 ORDER BY version DESC LIMIT 1`, shop, warehouse)
+	qpath := "shop/holat/me/chat/inquiries"
+	ask := fmt.Sprintf(`{"text":"Kelishamiz","lines":[{"variant_id":%q,"quantity":"2"}]}`, variant)
+	inquiryID := call(buyer, "POST", qpath, "bound-1", ask, 200)["id"].(string)
+	boundPath := seat + "/quote-inquiries/" + inquiryID + "/offer"
+	methods("transfer", transfer+1, true)
+	draftOffer := func(v int) string {
+		return fmt.Sprintf(`{"expected_version":%d,"lines":[{"variant_id":%q,"quantity":2,"unit_minor":"40000000","discount_minor":"0"}],"fulfillment":"pickup","address":"Navoiy 1","delivery_minor":"0","ready_at":%q,"payment_method":"transfer","timing":"full","advance_percent":100}`, v, variant, time.Now().Add(96*time.Hour).UTC().Format(time.RFC3339))
+	}
+	var orderBefore, holdsBefore, cashBefore int
+	must(admin.QueryRow(ctx, `SELECT (SELECT count(*) FROM tezroq.orders WHERE store_id=$1),(SELECT count(*) FROM tezroq.reservations WHERE store_id=$1),(SELECT count(*) FROM tezroq.payments WHERE store_id=$1)`, shop).Scan(&orderBefore, &holdsBefore, &cashBefore))
+	first := call(owner, "POST", boundPath, "", draftOffer(0), 200, "quoted", "80000000")["offer"].(map[string]any)
+	quoteID := first["id"].(string)
+	var duration bool
+	must(admin.QueryRow(ctx, `SELECT abs(extract(epoch FROM(valid_until-created_at))-259200)<1 FROM tezroq.quote_versions WHERE quote_id=$1 AND version=1`, quoteID).Scan(&duration))
+	if !duration {
+		t.Fatal("D08 default offer validity is not 72h")
+	}
+	call(owner, "GET", boundPath, "", "", 200, quoteID, "Navoiy 1")
+	call(buyer, "GET", "shop/holat/me/quotes", "", "", 200, quoteID, "Tort")
+	otherBuyer := enter("7502")
+	qp := "shop/holat/me/quotes/" + quoteID
+	call(otherBuyer, "GET", qp, "", "", 404, "QUOTE_NOT_FOUND")
+	call(otherBuyer, "POST", qp+"/accept", "", `{"version":1}`, 404, "QUOTE_NOT_FOUND")
+	call(owner, "POST", seat+"/quotes/"+quoteID+"/accept", "", `{"version":1}`, 409, "BUYER_CONSENT_REQUIRED")
+	call(owner, "POST", boundPath, "", draftOffer(1), 200, `"version":2`)
+	call(buyer, "POST", qp+"/accept", "", `{"version":1}`, 409, "QUOTE_VERSION_STALE")
+	// No reservations or receipts before buyer consent.
+	var nOrders, nHolds, nCash int
+	must(admin.QueryRow(ctx, `SELECT (SELECT count(*) FROM tezroq.orders WHERE store_id=$1),(SELECT count(*) FROM tezroq.reservations WHERE store_id=$1),(SELECT count(*) FROM tezroq.payments WHERE store_id=$1)`, shop).Scan(&nOrders, &nHolds, &nCash))
+	if nOrders != orderBefore || nHolds != holdsBefore || nCash != cashBefore {
+		t.Fatal("offer created commitment without buyer consent")
+	}
+	accepts := make(chan *httptest.ResponseRecorder, 2)
+	for range 2 {
+		go func() { accepts <- send(buyer, "POST", qp+"/accept", "", "application/json", `{"version":2}`) }()
+	}
+	qA, qB := check(<-accepts, 200), check(<-accepts, 200)
+	if qA["order_id"] != qB["order_id"] {
+		t.Fatal("A06 duplicate buyer acceptance")
+	}
+	qOrder := qA["order_id"].(string)
+	var match bool
+	must(admin.QueryRow(ctx, `SELECT (SELECT count(*)=1 FROM tezroq.orders WHERE id=$1 AND status='pending' AND total=80000000 AND source='quote') AND (SELECT count(*)=1 FROM tezroq.reservation_items ri JOIN tezroq.orders o ON ri.reservation_id=o.reservation_id WHERE o.id=$1) AND (SELECT count(*)=1 FROM tezroq.order_items WHERE order_id=$1 AND quantity=2 AND unit_price=40000000) AND (SELECT order_id=$1 FROM tezroq.chat_messages WHERE id=$2)`, qOrder, inquiryID).Scan(&match))
+	if !match {
+		t.Fatal("B07 quote did not freeze agreed items/order/link and one stock hold")
+	}
+	var expires time.Time
+	must(admin.QueryRow(ctx, `SELECT r.expires_at FROM tezroq.reservations r JOIN tezroq.orders o ON o.reservation_id=r.id WHERE o.id=$1`, qOrder).Scan(&expires))
+	exec(`UPDATE tezroq.quote_versions SET valid_until=now()-interval '1 minute' WHERE quote_id=$1 AND version=2`, quoteID)
+	call(buyer, "POST", qp+"/accept", "", `{"version":2}`, 200, qOrder)
+	var after time.Time
+	must(admin.QueryRow(ctx, `SELECT r.expires_at FROM tezroq.reservations r JOIN tezroq.orders o ON o.reservation_id=r.id WHERE o.id=$1`, qOrder).Scan(&after))
+	if !after.Equal(expires) {
+		t.Fatal("D08 quote timer changed accepted order hold")
+	}
+	// Expired unaccepted quote and changed catalog price cannot be accepted.
+	secondID := call(buyer, "POST", qpath, "bound-2", ask, 200)["id"].(string)
+	secondPath := seat + "/quote-inquiries/" + secondID + "/offer"
+	secondQuote := call(owner, "POST", secondPath, "", draftOffer(0), 200)["offer"].(map[string]any)["id"].(string)
+	p2 := "shop/holat/me/quotes/" + secondQuote
+	exec(`UPDATE tezroq.quote_versions SET valid_until=now()-interval '1 minute' WHERE quote_id=$1`, secondQuote)
+	call(buyer, "POST", p2+"/accept", "", `{"version":1}`, 409, "QUOTE_EXPIRED")
+	call(owner, "POST", secondPath, "", draftOffer(1), 200, `"version":2`)
+	exec(`UPDATE tezroq.variants SET price_minor=46000000 WHERE id=$1`, variant)
+	call(buyer, "POST", p2+"/accept", "", `{"version":2}`, 409, "QUOTE_VERSION_STALE")
+	exec(`UPDATE tezroq.variants SET price_minor=45000000 WHERE id=$1`, variant)
+	call(buyer, "POST", p2+"/reject", "", `{"version":2}`, 200, "rejected")
+	call(buyer, "POST", p2+"/reject", "", `{"version":2}`, 200, "rejected")
+	must(admin.QueryRow(ctx, `SELECT (SELECT count(*) FROM tezroq.orders WHERE store_id=$1),(SELECT count(*) FROM tezroq.reservations WHERE store_id=$1),(SELECT count(*) FROM tezroq.payments WHERE store_id=$1)`, shop).Scan(&nOrders, &nHolds, &nCash))
+	if nOrders != orderBefore+1 || nHolds != holdsBefore+1 || nCash != cashBefore {
+		t.Fatal("expired or stale offer created order/payment")
+	}
+	// The bound quote retains the transfer agreement, and B07 duplicate proof/review produces one receipt.
+	qAttempt := call(buyer, "POST", history+qOrder+"/payment-attempts", "bound-quote-pay", "{}", 201, "80000000")["attempt_id"].(string)
+	rpath := history + qOrder + "/payment-attempts/" + qAttempt + "/receipt"
+	check(send(buyer, "POST", rpath, "", "image/png", receiptImage(77)), 201, "pending_review")
+	w2 := send(buyer, "POST", rpath, "", "image/png", receiptImage(77))
+	if w2.Code != 200 && w2.Code != 201 && w2.Code != 409 {
+		t.Fatalf("repeated proof: %d %s", w2.Code, w2.Body.String())
+	}
+	call(owner, "POST", seat+"/payment-receipts/"+qAttempt+"/review", "", `{"decision":"accepted","reference":"BOUND-BANK"}`, 200, "accepted")
+	call(owner, "POST", seat+"/payment-receipts/"+qAttempt+"/review", "", `{"decision":"accepted","reference":"BOUND-BANK"}`, 200, "accepted")
+	var paidCount int
+	must(admin.QueryRow(ctx, `SELECT count(*) FROM tezroq.payments WHERE order_id=$1`, qOrder).Scan(&paidCount))
+	if paidCount != 1 {
+		t.Fatal("B07 repeated proof created duplicate receipt")
+	}
+	// B06: tracked goods plus a calendar appointment are reserved in one
+	// transaction. Two distinct buyers cannot both take the last appointment.
+	var mixedSlot string
+	var mixedTime time.Time
+	must(admin.QueryRow(ctx, `INSERT INTO tezroq.calendar_slots(organization_id,store_id,starts_at,capacity) VALUES($1,$2,date_trunc('minute',now()+interval '5 days'),1) RETURNING id::text,starts_at`, org, shop).Scan(&mixedSlot, &mixedTime))
+	mixedOffer := func(c caller, key string) string {
+		iq := call(c, "POST", qpath, key, ask, 200)["id"].(string)
+		body := fmt.Sprintf(`{"expected_version":0,"lines":[{"variant_id":%q,"quantity":1,"unit_minor":"40000000","discount_minor":"0"}],"fulfillment":"pickup","address":"Navoiy 1","delivery_minor":"0","ready_at":%q,"slot_id":%q,"slot_units":1,"payment_method":"cash","timing":"receipt","advance_percent":0}`, variant, mixedTime.UTC().Format(time.RFC3339Nano), mixedSlot)
+		return call(owner, "POST", seat+"/quote-inquiries/"+iq+"/offer", "", body, 200)["offer"].(map[string]any)["id"].(string)
+	}
+	ma, mb := mixedOffer(buyer, "mixed-a"), mixedOffer(otherBuyer, "mixed-b")
+	type mixedResult struct {
+		buyer    caller
+		id       string
+		response *httptest.ResponseRecorder
+	}
+	mixedResults := make(chan mixedResult, 2)
+	for _, x := range []struct {
+		c  caller
+		id string
+	}{{buyer, ma}, {otherBuyer, mb}} {
+		go func() {
+			mixedResults <- mixedResult{x.c, x.id, send(x.c, "POST", "shop/holat/me/quotes/"+x.id+"/accept", "", "application/json", `{"version":1}`)}
+		}()
+	}
+	var mixedOrder string
+	for range 2 {
+		got := <-mixedResults
+		if got.response.Code == 200 && mixedOrder == "" {
+			mixedOrder = check(got.response, 200)["order_id"].(string)
+			call(got.buyer, "POST", "shop/holat/me/quotes/"+got.id+"/accept", "", `{"version":1}`, 200, mixedOrder)
+		} else {
+			check(got.response, 409, "CAPACITY_UNAVAILABLE")
+			call(got.buyer, "POST", "shop/holat/me/quotes/"+got.id+"/reject", "", `{"version":1}`, 200)
+		}
+	}
+	var mixedOK bool
+	must(admin.QueryRow(ctx, `SELECT (SELECT count(*)=1 FROM tezroq.reservations WHERE slot_id=$2 AND status='active')
+ AND (SELECT count(*)=1 FROM tezroq.reservation_items i JOIN tezroq.orders o ON o.reservation_id=i.reservation_id WHERE o.id=$1)
+ AND NOT EXISTS(SELECT FROM tezroq.production_tasks WHERE order_id=$1)`, mixedOrder, mixedSlot).Scan(&mixedOK))
+	if !mixedOK {
+		t.Fatal("mixed slot/stock not atomic")
+	}
+	call(owner, "POST", seat+"/orders/"+mixedOrder+"/transitions", "cancel-mixed", `{"status":"cancelled","reason":"test","expected_version":1}`, 200)
+	methods("transfer", transfer+2, false)
+
+	// A07 date/capacity: two distinct buyers can see the last appointment in
+	// their offers. Only the first consent can reserve it; neither offer itself does.
+	exec(`INSERT INTO tezroq.settings_versions(organization_id,store_id,version,schema_version,layers,actor_id)
+ SELECT organization_id,store_id,version+1,1,jsonb_set(layers,'{store}',coalesce(layers->'store','{}')||jsonb_build_object('stock',false,'made_to_order',true,'preparation_duration',60,'reservation',false)),actor_id FROM tezroq.settings_versions WHERE store_id=$1 ORDER BY version DESC LIMIT 1`, shop)
+	var slotID string
+	var slotTime time.Time
+	must(admin.QueryRow(ctx, `INSERT INTO tezroq.calendar_slots(organization_id,store_id,starts_at,capacity) VALUES($1,$2,date_trunc('minute',now()+interval '4 days'),1) RETURNING id::text,starts_at`, org, shop).Scan(&slotID, &slotTime))
+	slotDraft := fmt.Sprintf(`{"expected_version":0,"lines":[{"name":"Individual buyurtma","quantity":1,"unit_minor":"15000000","discount_minor":"0"}],"fulfillment":"pickup","address":"Navoiy 1","delivery_minor":"0","ready_at":%q,"slot_id":%q,"slot_units":1,"payment_method":"cash","timing":"receipt","advance_percent":0}`, slotTime.UTC().Format(time.RFC3339Nano), slotID)
+	slotOffer := func(c caller, key string) string {
+		q := call(c, "POST", qpath, key, `{"text":"Uchrashuv vaqti","lines":[]}`, 200)["id"].(string)
+		path := seat + "/quote-inquiries/" + q + "/offer"
+		call(owner, "GET", path, "", "", 200, slotID, "calendar_configured")
+		// A configured made-to-order calendar cannot be bypassed by a manual date.
+		none := strings.Replace(slotDraft, fmt.Sprintf(`,"slot_id":%q,"slot_units":1`, slotID), "", 1)
+		call(owner, "POST", path, "", none, 422, "INVALID_QUOTE")
+		return call(owner, "POST", path, "", slotDraft, 200, slotID)["offer"].(map[string]any)["id"].(string)
+	}
+	qa := slotOffer(buyer, "slot-a")
+	qb := slotOffer(otherBuyer, "slot-b")
+	var sc int
+	must(admin.QueryRow(ctx, `SELECT count(*) FROM tezroq.reservations WHERE slot_id=$1`, slotID).Scan(&sc))
+	if sc != 0 {
+		t.Fatal("offer booked a calendar slot")
+	}
+	outcomes := make(chan struct {
+		caller caller
+		quote  string
+		w      *httptest.ResponseRecorder
+	}, 2)
+	for _, x := range []struct {
+		caller caller
+		quote  string
+	}{{buyer, qa}, {otherBuyer, qb}} {
+		go func() {
+			outcomes <- struct {
+				caller caller
+				quote  string
+				w      *httptest.ResponseRecorder
+			}{x.caller, x.quote, send(x.caller, "POST", "shop/holat/me/quotes/"+x.quote+"/accept", "", "application/json", `{"version":1}`)}
+		}()
+	}
+	var winnerOrder string
+	for range 2 {
+		o := <-outcomes
+		switch o.w.Code {
+		case 200:
+			ord := check(o.w, 200)["order_id"].(string)
+			winnerOrder = ord
+			call(o.caller, "POST", "shop/holat/me/quotes/"+o.quote+"/accept", "", `{"version":1}`, 200, ord)
+		case 409:
+			check(o.w, 409, "CAPACITY_UNAVAILABLE")
+			call(o.caller, "POST", "shop/holat/me/quotes/"+o.quote+"/reject", "", `{"version":1}`, 200)
+		default:
+			t.Fatalf("slot accept %d %s", o.w.Code, o.w.Body.String())
+		}
+	}
+	var oneSlot bool
+	must(admin.QueryRow(ctx, `SELECT count(*)=1 AND sum(slot_units)=1 FROM tezroq.reservations WHERE slot_id=$1 AND status='active'`, slotID).Scan(&oneSlot))
+	if !oneSlot {
+		t.Fatal("two buyers oversold the last calendar slot")
+	}
+	call(owner, "POST", seat+"/orders/"+winnerOrder+"/transitions", "cancel-calendar", `{"status":"cancelled","reason":"Mijoz bekor qildi","expected_version":1}`, 200)
+	must(admin.QueryRow(ctx, `SELECT count(*)=1 AND bool_and(status='released') FROM tezroq.reservations WHERE slot_id=$1`, slotID).Scan(&oneSlot))
+	if !oneSlot {
+		t.Fatal("cancelled capacity-only quote did not release slot")
+	}
+
+	// KHA-156 D09/D24/D16: individual transfer, not the ordinary 15-minute
+	// timer, and protected capacity when only part of the advance arrived.
+	methods("transfer", transfer+3, true)
+	wu, err := url.Parse(dsn)
+	must(err)
+	wu.User = url.User(Worker)
+	wp, err := Open(ctx, wu.String(), Worker, "2", 5*time.Second)
+	must(err)
+	defer wp.Close()
+	draftIndividual := func(key, timing, advance string) string {
+		requested := slotTime.Add(24 * time.Hour).Format("2006-01-02")
+		iq := call(buyer, "POST", qpath, key, fmt.Sprintf(`{"text":"Individual avans","lines":[],"requested_date":%q}`, requested), 200)["id"].(string)
+		call(buyer, "POST", qpath, key, fmt.Sprintf(`{"text":"Individual avans","lines":[],"requested_date":%q}`, requested), 200, iq)
+		call(buyer, "POST", qpath, key, fmt.Sprintf(`{"text":"Individual avans","lines":[],"requested_date":%q}`, slotTime.Add(48*time.Hour).Format("2006-01-02")), 409, "IDEMPOTENCY_KEY_REUSED")
+		call(owner, "GET", seat+"/quote-inquiries/"+iq+"/offer", "", "", 200)
+		draft := fmt.Sprintf(`{"expected_version":0,"lines":[{"name":"Tort","quantity":1,"unit_minor":"30000000","discount_minor":"0"}],"fulfillment":"delivery","address":"Navoiy 2","phone":"+998901112233","delivery_minor":"2000000","ready_at":%q,"slot_id":%q,"slot_units":1,"payment_method":"transfer","timing":%q,%s}`, slotTime.UTC().Format(time.RFC3339Nano), slotID, timing, advance)
+		return call(owner, "POST", seat+"/quote-inquiries/"+iq+"/offer", "", draft, 200)["offer"].(map[string]any)["id"].(string)
+	}
+	acceptIndividual := func(id string) string {
+		order := call(buyer, "POST", "shop/holat/me/quotes/"+id+"/accept", "", `{"version":1}`, 200)["order_id"].(string)
+		var valid bool
+		must(admin.QueryRow(ctx, `SELECT abs(extract(epoch FROM(r.expires_at-h.created_at))-86400)<1 FROM tezroq.orders o JOIN tezroq.reservations r ON r.id=o.reservation_id JOIN tezroq.order_history h ON h.order_id=o.id AND h.version=1 WHERE o.id=$1`, order).Scan(&valid))
+		if !valid {
+			t.Fatal("D09/D24 individual does not have a 24h payment deadline")
+		}
+		return order
+	}
+	expireHold := func(id string) {
+		exec(`UPDATE tezroq.reservations SET expires_at=now()-interval '1 second' WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, id)
+		must(inventory.Sweep(ctx, wp))
+	}
+	for _, timing := range []string{"advance", "full"} {
+		extra := `"advance_percent":30,"advance_basis":"total"`
+		if timing == "full" {
+			extra = `"advance_percent":100`
+		}
+		order := acceptIndividual(draftIndividual("unpaid-"+timing, timing, extra))
+		// Simulate 16 minutes elapsed; the 24-hour deadline is still ahead.
+		exec(`UPDATE tezroq.reservations SET expires_at=now()+interval '23 hours 44 minutes' WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, order)
+		must(inventory.Sweep(ctx, wp))
+		call(buyer, "GET", history+order, "", "", 200, `"status":"pending"`)
+		call(buyer, "POST", history+order+"/payment-attempts", "attempt-"+timing, `{}`, 201)
+		expireHold(order)
+		var released bool
+		must(admin.QueryRow(ctx, `SELECT o.status='cancelled' AND r.status='released' FROM tezroq.orders o JOIN tezroq.reservations r ON r.id=o.reservation_id WHERE o.id=$1`, order).Scan(&released))
+		if !released {
+			t.Fatal("unpaid individual hold was not released after its own deadline")
+		}
+	}
+	// D23: both the original 24-hour hold and an expired one use the same
+	// one-time retry grant, without introducing an ordinary transfer timer.
+	for i, elapsed := range []bool{false, true} {
+		key := fmt.Sprintf("individual-retry-%d", i)
+		extra := `"advance_percent":30,"advance_basis":"merchandise"`
+		if elapsed {
+			extra = `"advance_percent":0,"advance_basis":"total","advance_fixed_minor":"9000000"`
+		}
+		q := draftIndividual(key, "advance", extra)
+		order := acceptIndividual(q)
+		call(buyer, "GET", history+order, "", "", 200, `"due_minor":"9000000"`)
+		a := call(buyer, "POST", history+order+"/payment-attempts", key, `{}`, 201)["attempt_id"].(string)
+		check(send(buyer, "POST", history+order+"/payment-attempts/"+a+"/receipt", "", "image/png", receiptImage(uint8(175+i))), 201)
+		if elapsed {
+			expireHold(order)
+		}
+		var before time.Time
+		must(admin.QueryRow(ctx, `SELECT expires_at FROM tezroq.reservations WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, order).Scan(&before))
+		call(owner, "POST", seat+"/payment-receipts/"+a+"/review", "", `{"decision":"rejected","reason":"Bankda tushum yo‘q","no_money_confirmed":true}`, 200, `"retry_until":`)
+		var correct bool
+		must(admin.QueryRow(ctx, `SELECT r.status='active' AND g.automatic AND g.previous_deadline=$2 AND r.expires_at=g.deadline
+ AND (CASE WHEN $3::bool THEN abs(extract(epoch FROM(g.deadline-g.granted_at))-3600)<1 ELSE g.deadline=$2 END)
+ FROM tezroq.transfer_retry_grants g JOIN tezroq.orders o ON o.id=g.order_id JOIN tezroq.reservations r ON r.id=o.reservation_id WHERE o.id=$1`, order, before, elapsed).Scan(&correct))
+		if !correct {
+			t.Fatal("D23 retry shortened the original individual hold or failed to extend expired one")
+		}
+		call(buyer, "POST", history+order+"/payment-attempts", key+"-retry", `{}`, 201, `"amount_minor":"9000000"`)
+		expireHold(order)
+	}
+	// D16 uses the full 320 000 base, with 96 000 required in two receipts.
+	under := acceptIndividual(draftIndividual("partial-individual", "advance", `"advance_percent":30,"advance_basis":"total"`))
+	call(buyer, "GET", history+under, "", "", 200, `"due_minor":"9600000"`, `"remaining_minor":"32000000"`)
+	call(buyer, "GET", history+under, "", "", 200, `"requested_date":`, `"ready_at":`, `"scheduled":true`, `"custom_lines":`)
+	call(owner, "GET", seat+"/orders/"+under, "", "", 200, `"requested_date":`, `"ready_at":`, `"scheduled":true`, `"custom_lines":`)
+	call(owner, "POST", seat+"/orders/"+under+"/transitions", "early-individual", `{"expected_version":1,"status":"confirmed","reason":"early"}`, 409)
+	actualProof := func(key, amount string, pixel uint8) {
+		at := call(buyer, "POST", history+under+"/payment-attempts", key, `{}`, 201)["attempt_id"].(string)
+		check(send(buyer, "POST", history+under+"/payment-attempts/"+at+"/receipt", "", "image/png", receiptImage(pixel)), 201)
+		call(owner, "POST", seat+"/payment-receipts/"+at+"/review", "", fmt.Sprintf(`{"decision":"accepted","reference":%q,"received_minor":%q}`, key, amount), 200)
+	}
+	actualProof("D16-IND-90", "9000000", 190)
+	expireHold(under)
+	call(buyer, "GET", history+under, "", "", 200, `"due_minor":"600000"`, `"paid_minor":"9000000"`, `"remaining_minor":"23000000"`)
+	var preserved bool
+	must(admin.QueryRow(ctx, `SELECT o.status='pending' AND r.status='active' AND NOT EXISTS(SELECT FROM tezroq.production_tasks WHERE order_id=o.id) FROM tezroq.orders o JOIN tezroq.reservations r ON r.id=o.reservation_id WHERE o.id=$1`, under).Scan(&preserved))
+	if !preserved {
+		t.Fatal("D16 partial credit lost capacity or opened production too early")
+	}
+	// An expired-but-protected order must still occupy its capacity in the
+	// seller calendar and in a second attempted offer, not only on confirmation.
+	var protectedInquiry string
+	must(admin.QueryRow(ctx, `SELECT inquiry_id::text FROM tezroq.quotes WHERE order_id=$1`, under).Scan(&protectedInquiry))
+	call(owner, "GET", seat+"/quote-inquiries/"+protectedInquiry+"/offer", "", "", 200, `"available":0`)
+	competing := call(otherBuyer, "POST", qpath, "protected-slot-inquiry", `{"text":"Boshqa buyurtma","lines":[]}`, 200)["id"].(string)
+	competingDraft := fmt.Sprintf(`{"expected_version":0,"lines":[{"name":"Tort","quantity":1,"unit_minor":"30000000","discount_minor":"0"}],"fulfillment":"delivery","address":"Navoiy 2","phone":"+998901112233","delivery_minor":"2000000","ready_at":%q,"slot_id":%q,"slot_units":1,"payment_method":"transfer","timing":"advance","advance_percent":30}`, slotTime.UTC().Format(time.RFC3339Nano), slotID)
+	call(owner, "POST", seat+"/quote-inquiries/"+competing+"/offer", "", competingDraft, 409, "CAPACITY_UNAVAILABLE")
+	actualProof("D16-IND-6", "600000", 191)
+	call(buyer, "GET", history+under, "", "", 200, `"due_minor":"0"`, `"paid_minor":"9600000"`, `"remaining_minor":"22400000"`)
+	var v int
+	must(admin.QueryRow(ctx, `SELECT max(version) FROM tezroq.order_history WHERE order_id=$1`, under).Scan(&v))
+	// A nominally rebookable hold still cannot confirm into a past slot.
+	exec(`UPDATE tezroq.calendar_slots SET starts_at=now()-interval '1 hour' WHERE id=$1`, slotID)
+	call(owner, "POST", seat+"/orders/"+under+"/transitions", "past-slot", fmt.Sprintf(`{"expected_version":%d,"status":"confirmed","reason":"test past slot"}`, v), 409)
+	must(admin.QueryRow(ctx, `SELECT o.status='pending' AND NOT EXISTS(SELECT FROM tezroq.production_tasks WHERE order_id=o.id) FROM tezroq.orders o WHERE o.id=$1`, under).Scan(&preserved))
+	if !preserved {
+		t.Fatal("past slot opened production")
+	}
+	exec(`UPDATE tezroq.calendar_slots SET starts_at=$2 WHERE id=$1`, slotID, slotTime.Add(time.Hour))
+	call(owner, "POST", seat+"/orders/"+under+"/transitions", "changed-slot", fmt.Sprintf(`{"expected_version":%d,"status":"confirmed","reason":"changed agreed slot"}`, v), 409, "AGREED_DATE_PASSED")
+	exec(`UPDATE tezroq.calendar_slots SET starts_at=$2 WHERE id=$1`, slotID, slotTime)
+	move(under, "confirmed", v)
+	must(admin.QueryRow(ctx, `SELECT o.status='confirmed' AND r.status='confirmed' AND (SELECT count(*)=1 FROM tezroq.production_tasks WHERE order_id=o.id) FROM tezroq.orders o JOIN tezroq.reservations r ON r.id=o.reservation_id WHERE o.id=$1`, under).Scan(&preserved))
+	if !preserved {
+		t.Fatal("D16 full advance did not open precisely one production task")
+	}
+	var task string
+	must(admin.QueryRow(ctx, `SELECT id::text FROM tezroq.production_tasks WHERE order_id=$1`, under).Scan(&task))
+	call(owner, "GET", seat+"/orders/"+under, "", "", 200, `"production":`, `"status":"queued"`, `"order_confirmed"`)
+	move(under, "processing", v+1)
+	call(owner, "POST", seat+"/orders/"+under+"/transitions", "premature-ready", fmt.Sprintf(`{"expected_version":%d,"status":"ready","reason":"test early"}`, v+2), 409, "PRODUCTION_NOT_READY")
+	taskPath := seat + "/production-tasks/" + task + "/transitions"
+	makeMove := func(version int, status, reason string, code int) {
+		call(owner, "POST", taskPath, "", fmt.Sprintf(`{"expected_version":%d,"status":%q,"reason":%q}`, version, status, reason), code)
+	}
+	makeMove(1, "active", "", 200)
+	makeMove(1, "active", "", 200) // same action after a lost response
+	makeMove(2, "review", "", 200)
+	makeMove(3, "active", "", 422)
+	makeMove(3, "active", "O‘lcham qayta tekshirildi", 200)
+	makeMove(4, "review", "", 200)
+	makeMove(5, "ready", "", 200)
+	var historyOK bool
+	must(admin.QueryRow(ctx, `SELECT count(*)=6 AND count(*) FILTER(WHERE reason='O‘lcham qayta tekshirildi')=1 FROM tezroq.production_task_history WHERE task_id=$1`, task).Scan(&historyOK))
+	if !historyOK {
+		t.Fatal("production history was duplicated or lost")
+	}
+	call(owner, "GET", seat+"/orders/"+under, "", "", 200, `"production":`, "O‘lcham qayta tekshirildi")
+	buyerView := call(buyer, "GET", history+under, "", "", 200)
+	if _, visible := buyerView["production"]; visible {
+		t.Fatal("internal production reason exposed to buyer")
+	}
+	move(under, "ready", v+2)
+	methods("transfer", transfer+4, false)
 
 	// Back on direct orders the older API sees an open store again. When it
 	// closes the store, the store is paused here too.
@@ -477,7 +834,7 @@ func checkSalesState(t *testing.T, dsn string) {
 	hide(owner, `["orders"]`, 422, "hidden")
 	hide(owner, `["messages","messages"]`, 422, "hidden")
 	hide(owner, `null`, 422, "hidden")
-	hide(owner, `["messages","inventory"]`, 200, `{"key":"messages","hidden":true,"new_work":false,"open":2}`, `{"key":"inventory","hidden":true,"new_work":null,"open":0}`, `"state":"live"`)
+	hide(owner, `["messages","inventory"]`, 200, `{"key":"messages","hidden":true,"new_work":false,"open":3}`, `{"key":"inventory","hidden":true,"new_work":null,"open":0}`, `"state":"live"`)
 	call(owner, "GET", "stores", "", "", 200, `"hidden_sections":["messages","inventory"]`)
 	call(caller{cookie: "state-stranger"}, "GET", "stores", "", "", 200)
 	call(owner, "PUT", seat+"/sales-policy/draft", "", `{"expected_version":2,"terms":{"path":"direct","pickup":true,"consultation":true,"payments":[{"method":"cash","timing":"receipt","fulfillments":["pickup"]}]}}`, 200)
@@ -502,6 +859,72 @@ func checkSalesState(t *testing.T, dsn string) {
 	}))
 	if visible != 0 {
 		t.Fatalf("another tenant sees %d rows", visible)
+	}
+
+	// A05/C16: duplicate Mini App send is one inbound message, with immutable
+	// server-resolved cart, and no business commitment. The same cart can order.
+	inquiries := "shop/holat/me/chat/inquiries"
+	question := fmt.Sprintf(`{"text":"Qachon tayyor?","lines":[{"variant_id":%q,"quantity":"1"}]}`, variant)
+	before = business()
+	qBefore := questions()
+	moneyStock := func() string {
+		var v string
+		must(admin.QueryRow(ctx, `SELECT concat_ws('/',(SELECT coalesce(sum(amount_minor),0) FROM tezroq.journal_entries WHERE store_id=$1),(SELECT sum(reserved) FROM tezroq.stock_balances WHERE store_id=$1))`, shop).Scan(&v))
+		return v
+	}
+	oldMoneyStock := moneyStock()
+	ch := make(chan *httptest.ResponseRecorder, 2)
+	for range 2 {
+		go func() { ch <- send(buyer, "POST", inquiries, "question-1", "application/json", question) }()
+	}
+	a, b := check(<-ch, 200), check(<-ch, 200)
+	if a["id"] != b["id"] || a["conversation_id"] != b["conversation_id"] || questions() != qBefore+1 || business() != before || moneyStock() != oldMoneyStock {
+		t.Fatal("A05 concurrent inquiry changed business or duplicated chat")
+	}
+	questionID := a["id"].(string)
+	conv := a["conversation_id"].(string)
+	call(buyer, "POST", inquiries, "question-1", strings.Replace(question, "Qachon tayyor?", "Boshqa", 1), 409, "IDEMPOTENCY_KEY_REUSED")
+	call(owner, "POST", inquiries, "fake-seller", question, 401)
+	call(owner, "GET", seat+"/chats/"+conv+"/messages", "", "", 200, questionID, "Qachon tayyor?", "inquiry_cart", "Tort")
+	call(caller{cookie: "state-stranger"}, "GET", seat+"/chats/"+conv+"/messages", "", "", 404)
+	linkedBody := strings.TrimSuffix(order("cash", price("cash")), "}") + `,"inquiry_id":"` + questionID + `"}`
+	made := call(buyer, "POST", "shop/holat/checkout", "inquiry-cart", linkedBody, 201)["order_id"].(string)
+	call(buyer, "POST", "shop/holat/checkout", "inquiry-cart", linkedBody, 200, made)
+	var linked bool
+	must(admin.QueryRow(ctx, `SELECT (SELECT order_id=$2 FROM tezroq.chat_messages WHERE id=$1) AND (SELECT count(*)=1 FROM tezroq.orders WHERE id=$2) AND (SELECT count(*)=1 FROM tezroq.reservations WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$2))`, questionID, made).Scan(&linked))
+	if !linked {
+		t.Fatal("C16 no one-to-one cart order link")
+	}
+	call(owner, "GET", seat+"/chats/"+conv+"/messages", "", "", 200, questionID, made)
+	// A30: resolving/reopening the conversation never reopens a completed order.
+	call(owner, "PATCH", seat+"/chats/"+conv, "", `{"status":"resolved"}`, 200)
+	call(buyer, "POST", inquiries, "new-after-close", question, 200)
+	call(owner, "GET", seat+"/orders/"+cashOrder, "", "", 200, `"status":"completed"`)
+	// D14: the direct + consultation mode only offers questions and purchases.
+	call(owner, "POST", seat+"/quotes", "", inquiry, 409, "OFFERS_CLOSED")
+	call(owner, "POST", seat+"/quotes/"+request+"/versions", "", offer(1), 409)
+	// New active quote protects its mode. The actual order from an older quote is unchanged.
+	sell(3, `{"path":"quote","consultation":true}`, "quote")
+	liveQuote := call(owner, "POST", seat+"/quotes", "", inquiry, 201)["id"].(string)
+	call(owner, "POST", seat+"/quotes/"+liveQuote+"/versions", "", offer(0), 201)
+	call(owner, "GET", seat+"/sales-policy", "", "", 200, `"open_offers"`, liveQuote)
+	call(owner, "PUT", seat+"/sales-policy/draft", "", `{"expected_version":4,"terms":{"path":"direct","pickup":true,"consultation":true,"payments":[{"method":"cash","timing":"receipt","fulfillments":["pickup"]}]}}`, 200)
+	call(owner, "POST", seat+"/sales-policy/activate", "", `{"expected_version":5}`, 409, "ACTIVE_OFFERS")
+	exec(`UPDATE tezroq.quote_versions SET valid_until=now()-interval '1 minute' WHERE quote_id=$1`, liveQuote)
+	call(owner, "POST", seat+"/sales-policy/activate", "", `{"expected_version":5}`, 200)
+	call(owner, "POST", seat+"/quotes/"+liveQuote+"/versions", "", offer(1), 409, "OFFERS_CLOSED")
+	call(owner, "POST", seat+"/quotes/"+liveQuote+"/accept", "", `{"version":1}`, 409, "OFFERS_CLOSED")
+	// B05: inquiries-only permits questions, not paying or making a priced offer.
+	// SetPath changes the state revision twice above.
+	version++
+	set("inquiries_only")
+	before = business()
+	oldMoneyStock = moneyStock()
+	call(buyer, "POST", inquiries, "only-question", question, 200)
+	call(buyer, "POST", "shop/holat/checkout", "not-a-sale", linkedBody, 409, "STORE_CLOSED")
+	call(owner, "POST", seat+"/quotes/"+liveQuote+"/versions", "", offer(1), 409, "OFFERS_CLOSED")
+	if business() != before || moneyStock() != oldMoneyStock {
+		t.Fatal("B05 inquiry created business commitment")
 	}
 }
 

@@ -2,7 +2,10 @@ package inventory
 
 import (
 	"context"
+	"crypto/sha256"
+	"errors"
 	"fmt"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 	"time"
@@ -55,7 +58,8 @@ func expire(ctx context.Context, tx pgx.Tx, org, shop, id string) error {
 	if err := tenant.Scope(ctx, tx, org, shop); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "SELECT tezroq.lock_reservation_order($1,$2,$3)", org, shop, id); err != nil {
+	allowed, err := dbsql.New(tx).ExpireOrderHold(ctx, dbsql.ExpireOrderHoldParams{OrganizationID: org, StoreID: shop, Hold: id})
+	if err != nil || !allowed {
 		return err
 	}
 	// The conditional transition serializes competing workers and rolls back with the ledger.
@@ -159,9 +163,10 @@ func settle(ctx context.Context, tx pgx.Tx, org, shop, id, actor, kind, prefix s
 // The caller rolls back both the release and the new hold on any failure.
 func RefreshOrder(ctx context.Context, tx pgx.Tx, org, shop, id, actor string) (string, error) {
 	var live bool
+	var status string
 	var slot SlotRequest
-	err := tx.QueryRow(ctx, `SELECT status='active' AND expires_at>clock_timestamp(),coalesce(slot_id::text,''),coalesce(slot_units,0)
- FROM tezroq.reservations WHERE organization_id=$1 AND store_id=$2 AND id=$3 FOR UPDATE`, org, shop, id).Scan(&live, &slot.ID, &slot.Units)
+	err := tx.QueryRow(ctx, `SELECT status='active' AND expires_at>clock_timestamp(),status,coalesce(slot_id::text,''),coalesce(slot_units,0)
+ FROM tezroq.reservations WHERE organization_id=$1 AND store_id=$2 AND id=$3 FOR UPDATE`, org, shop, id).Scan(&live, &status, &slot.ID, &slot.Units)
 	if err != nil || live {
 		return id, err
 	}
@@ -177,7 +182,31 @@ func RefreshOrder(ctx context.Context, tx pgx.Tx, org, shop, id, actor string) (
 		return "", err
 	}
 	if len(lines) == 0 {
-		return "", ErrStock
+		// A protected individual-work hold may have no stock rows. Preserve it,
+		// rechecking its actual slot, rather than failing after the advance arrives.
+		if status == "released" {
+			// A legacy/late payment can arrive after a capacity-only hold was
+			// released. Rebook exactly the original future slot, never another one.
+			hash := sha256.Sum256([]byte("refresh/empty/" + id))
+			if slot.ID != "" {
+				return HoldScheduledQuote(ctx, tx, actor, org, shop, hash[:], time.Minute, slot)
+			}
+			return HoldOrder(ctx, tx, actor, org, shop, hash[:], time.Minute)
+		}
+		if status != "active" {
+			return "", ErrStock
+		}
+		if e := checkHeldSlot(ctx, tx, org, shop, slot.ID); e != nil {
+			return "", e
+		}
+		n, e := ExtendHold(ctx, tx, org, shop, id, time.Now().Add(time.Minute))
+		if e != nil {
+			return "", e
+		}
+		if n != 1 {
+			return "", ErrStock
+		}
+		return id, nil
 	}
 	if err = TransitionOrder(ctx, tx, org, shop, id, actor, "cancelled"); err != nil {
 		return "", err
@@ -186,4 +215,51 @@ func RefreshOrder(ctx context.Context, tx pgx.Tx, org, shop, id, actor string) (
 		return ReserveScheduledOrder(ctx, tx, actor, org, shop, lines, slot)
 	}
 	return ReserveOrder(ctx, tx, actor, org, shop, lines)
+}
+
+// CurrentHoldForUpdate reads the active hold under the order lock already held by
+// the caller. It is the inventory boundary for audited seller extensions.
+func CurrentHoldForUpdate(ctx context.Context, tx pgx.Tx, org, shop, id string) (time.Time, error) {
+	return dbsql.New(tx).LockCurrentHold(ctx, dbsql.LockCurrentHoldParams{OrganizationID: org, StoreID: shop, ID: id})
+}
+
+// ExtendHold changes only an active hold, without changing stock units.
+func ExtendHold(ctx context.Context, tx pgx.Tx, org, shop, id string, deadline time.Time) (int64, error) {
+	return dbsql.New(tx).ExtendCurrentHold(ctx, dbsql.ExtendCurrentHoldParams{OrganizationID: org, StoreID: shop, ID: id, Deadline: deadline})
+}
+
+// CheckOrderCapacity rechecks the actual held slot on every confirmation,
+// even while the nominal hold is still active. The order lock is held by
+// callers. The calendar revision write serializes competing confirmations.
+func CheckOrderCapacity(ctx context.Context, tx pgx.Tx, org, shop, id string) error {
+	var slot string
+	e := tx.QueryRow(ctx, `SELECT coalesce(slot_id::text,'') FROM tezroq.reservations WHERE organization_id=$1 AND store_id=$2 AND id=$3 AND status='active' FOR UPDATE`, org, shop, id).Scan(&slot)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return ErrStock
+	}
+	if e != nil {
+		return e
+	}
+	return checkHeldSlot(ctx, tx, org, shop, slot)
+}
+func checkHeldSlot(ctx context.Context, tx pgx.Tx, org, shop, slot string) error {
+	if slot == "" {
+		return nil
+	}
+	tag, e := tx.Exec(ctx, `UPDATE tezroq.calendar_slots SET revision=revision+1 WHERE organization_id=$1 AND store_id=$2 AND id=$3 AND starts_at>clock_timestamp()`, org, shop, slot)
+	if e != nil {
+		return e
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrCapacity
+	}
+	var fits bool
+	e = tx.QueryRow(ctx, `SELECT coalesce((SELECT sum(r.slot_units) FROM tezroq.reservations r WHERE r.organization_id=$1 AND r.store_id=$2 AND r.slot_id=$3 AND `+slotOccupies+`),0)<=capacity FROM tezroq.calendar_slots WHERE organization_id=$1 AND store_id=$2 AND id=$3`, org, shop, slot).Scan(&fits)
+	if e != nil {
+		return e
+	}
+	if !fits {
+		return ErrCapacity
+	}
+	return nil
 }

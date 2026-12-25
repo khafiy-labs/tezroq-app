@@ -21,6 +21,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/location"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
+	"github.com/khafiy-labs/tezroq-app/internal/modules/quote"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
@@ -55,6 +56,10 @@ func failure(r *http.Request, status int, err error) error {
 		return problem(r, 409, "PAYMENT_METHOD_UNAVAILABLE")
 	case errors.Is(err, errFulfillmentOption):
 		return problem(r, 409, "FULFILLMENT_UNAVAILABLE")
+	case errors.Is(err, quote.ErrReadyDate):
+		return problem(r, 409, "AGREED_DATE_PASSED")
+	case errors.Is(err, quote.ErrProductionNotReady):
+		return problem(r, 409, "PRODUCTION_NOT_READY")
 	case errors.Is(err, errOfferChanged):
 		return problem(r, 409, "SALES_TERMS_CHANGED")
 	case errors.Is(err, ErrConfig), errors.Is(err, ErrConflict), errors.Is(err, inventory.ErrConflict), errors.Is(err, inventory.ErrCapacity), errors.Is(err, inventory.ErrStock), errors.Is(err, pricing.ErrPriceChanged):
@@ -73,7 +78,7 @@ type StatusHook func(ctx context.Context, tx pgx.Tx, org, shop, user, order, sta
 func Register(router chi.Router, h store.Handler, changed ...StatusHook) {
 	registerBuyer(router, h)
 	slots := api.NewLimiter(64)
-	for _, route := range append(customerRoutes, "POST carts", "GET carts/{id}", "PUT carts/{id}/items/{line_id}", "POST checkout/preview", "POST checkout", "POST orders", "GET orders", "GET orders/{id}", "POST orders/{id}/transitions", "PATCH orders/{id}/address") {
+	for _, route := range append(customerRoutes, "POST carts", "GET carts/{id}", "PUT carts/{id}/items/{line_id}", "POST checkout/preview", "POST checkout", "POST orders", "GET orders", "GET orders/{id}", "POST orders/{id}/transitions", "PATCH orders/{id}/address", "PATCH orders/{id}/deadline", "PATCH orders/{id}/pickup-time", "POST orders/{id}/returns", "POST orders/{id}/returns/{return_id}/receive", "POST deliveries/{id}/actions") {
 		method, path, _ := strings.Cut(route, " ")
 		router.MethodFunc(method, "/api/v1/stores/{store_id}/"+path, slots.Wrap("cart", "", func(w http.ResponseWriter, r *http.Request) {
 			h.SellerStatus(w, r, method != "GET", 200, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
@@ -95,6 +100,14 @@ func Register(router chi.Router, h store.Handler, changed ...StatusHook) {
 					return d.Decode(v) == nil && d.Decode(new(any)) == io.EOF
 				}
 				id, key := chi.URLParam(r, "id"), r.Header.Get("Idempotency-Key")
+				if route == "POST deliveries/{id}/actions" {
+					var b CourierAction
+					if !decode(&b) {
+						return nil, failure(r, 422, nil)
+					}
+					status, err := svc.CourierAction(ctx, tx, user, key, id, b)
+					return result{"order_id": id}, failure(r, status, err)
+				}
 				if strings.HasPrefix(path, "customers") || strings.HasPrefix(path, "deliveries") {
 					out, err := svc.customerHTTP(r, tx, m, path, id, decode)
 					return out, failure(r, 0, err)
@@ -106,6 +119,36 @@ func Register(router chi.Router, h store.Handler, changed ...StatusHook) {
 						signLines(item, func(media string) string { return h.Preview(ctx, s.OrganizationID, s.StoreID, media) })
 					}
 					return out, failure(r, 0, err)
+				case "POST orders/{id}/returns":
+					var b ReturnApproval
+					if !decode(&b) {
+						return nil, failure(r, 422, nil)
+					}
+					out, status, err := svc.ApproveReturn(ctx, tx, user, key, id, b)
+					return out, failure(r, status, err)
+				case "POST orders/{id}/returns/{return_id}/receive":
+					var b ReturnReceipt
+					if !decode(&b) {
+						return nil, failure(r, 422, nil)
+					}
+					status, err := svc.ReceiveReturn(ctx, tx, user, key, id, chi.URLParam(r, "return_id"), b)
+					return result{"order_id": id}, failure(r, status, err)
+				case "PATCH orders/{id}/pickup-time":
+					var b PickupTimeEdit
+					if !decode(&b) {
+						return nil, failure(r, 422, nil)
+					}
+					b.OrderID = id
+					status, err := svc.EditPickupTime(ctx, tx, user, key, b)
+					return result{"order_id": id}, failure(r, status, err)
+				case "PATCH orders/{id}/deadline":
+					var b DeadlineEdit
+					if !decode(&b) {
+						return nil, failure(r, 422, nil)
+					}
+					b.OrderID = id
+					status, err := svc.ExtendDeadline(ctx, tx, user, key, b)
+					return result{"order_id": id}, failure(r, status, err)
 				case "PATCH orders/{id}/address":
 					var b struct {
 						Expected        int64 `json:"expected_version"`
@@ -193,7 +236,7 @@ func (s Service) basket(r *http.Request, t pgx.Tx, user, route string, b basket)
 	}
 	settings, err := q.GetCheckoutStore(ctx, dbsql.GetCheckoutStoreParams{OrganizationID: org, ID: shop})
 	if err == nil {
-		err = json.Unmarshal(settings.DeliveryRates, &s.Rates)
+		s.Rates = decodeDeliveryRates(settings.DeliveryRates)
 	}
 	if err != nil {
 		return nil, err
@@ -295,7 +338,7 @@ func (s Service) basket(r *http.Request, t pgx.Tx, user, route string, b basket)
 			return nil, err
 		}
 		payments := current.payments(req.way(), quote)
-		return result{"settings_version": version, "pricing_revision": current.revision(quote, payments), "currency": s.Scope.Currency,
+		return result{"settings_version": version, "pricing_revision": current.revision(req.way(), quote, payments), "currency": s.Scope.Currency,
 			"delivery_minor": strconv.FormatInt(quote.Delivery, 10), "total_minor": strconv.FormatInt(quote.Total, 10),
 			"payment_options": payments, "fulfillment_options": current.fulfillments()}, nil
 	}
@@ -332,7 +375,7 @@ func (s Service) loadFacts(ctx context.Context, t pgx.Tx, id string) (OrderFacts
 	if err != nil {
 		return OrderFacts{}, err
 	}
-	f := OrderFacts{RequiredAdvance: order.RequiredAdvance, Fulfillment: "picked_up"}
+	f := OrderFacts{RequiredAdvance: order.RequiredAdvance, Fulfillment: "picked_up", Quick: order.QuickReady}
 	if order.Delivery {
 		f.Fulfillment = "delivered"
 	}
@@ -359,6 +402,35 @@ func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id strin
 		return nil, pgx.ErrNoRows
 	}
 	item := result{"order_id": o.ID, "status": o.Status, "currency": o.Currency, "total_minor": o.Total, "version": o.Version, "delivery_minor": o.DeliveryMinor, "required_advance_minor": o.RequiredAdvance}
+	if m.Can(access.OrderRead, access.Target{BranchID: o.BranchID}) {
+		item["courier"], err = getCourierTask(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if o.RecipientPhone != "" && o.Status == "ready" && m.Can(access.OrderUpdate, access.Target{BranchID: o.BranchID}) {
+		state, err := q.ActiveExternalState(ctx, dbsql.ActiveExternalStateParams{OrganizationID: s.Scope.OrganizationID, StoreID: s.Scope.StoreID, OrderID: id})
+		if err != nil {
+			return nil, err
+		}
+		if state != "" {
+			// No external reference or recipient data leaves this sandbox state.
+			item["external_delivery_state"] = state
+		} else {
+			items, err := q.ListCourierOptions(ctx, dbsql.ListCourierOptionsParams{OrganizationID: s.Scope.OrganizationID, StoreID: s.Scope.StoreID})
+			if err != nil {
+				return nil, err
+			}
+			item["courier_options"] = items
+		}
+	}
+	if m.Can(access.FinanceRecord, access.Target{BranchID: o.BranchID}) {
+		items, err := q.ListCourierCash(ctx, dbsql.ListCourierCashParams{OrganizationID: s.Scope.OrganizationID, StoreID: s.Scope.StoreID, OrderID: id})
+		if err != nil {
+			return nil, err
+		}
+		item["courier_cash"] = items
+	}
 	// The coordinates are contact data: only for the staff that sees customers
 	// and for the assigned courier.
 	if m.Allows(access.CustomerRead) || m.Can(access.DeliveryRead, access.Target{BranchID: o.BranchID, AssigneeID: o.Assignee}) && o.Assignee == m.UserID {
@@ -375,6 +447,8 @@ func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id strin
 		return nil, err
 	}
 	item["paid_minor"] = strconv.FormatInt(paid, 10)
+	item["can_confirm_no_money"] = m.Can(access.FinanceRecord, access.Target{BranchID: o.BranchID})
+	item["can_refund_returns"] = m.Can(access.OrderRefund, access.Target{BranchID: o.BranchID})
 	item["address"] = o.Address
 	return item, s.orderDetails(ctx, t, m, id, item)
 }

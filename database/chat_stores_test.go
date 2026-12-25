@@ -7,14 +7,18 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/chat"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations/webhook"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
@@ -24,10 +28,56 @@ import (
 // The account has the same user in both, as migration 070 leaves it, and a
 // profile with another name in each. The second run bypasses row level
 // security, so only the conditions of the queries keep the stores apart.
-func checkChatStores(t *testing.T, p *pgxpool.Pool, url string) {
-	admin, err := pgxpool.New(t.Context(), url)
+func checkChatStores(t *testing.T, dsn string) {
+	// A notification worker claims a GLOBAL queue, not the calling fixture's
+	// organization. Other regression scenarios leave legitimate due events in
+	// their shared database. Keep this two-store isolation/locking test in its
+	// own disposable database, rather than deleting, reprioritizing or
+	// weakening those independent fixtures.
+	ctx := t.Context()
+	host, err := pgx.Connect(ctx, dsn)
 	if err != nil {
-		t.Fatal("cannot inspect disposable database")
+		t.Fatal("cannot inspect disposable database: ", err)
+	}
+	defer host.Close(ctx)
+	var due int
+	if err = host.QueryRow(ctx, `SELECT count(*) FROM tezroq.buyer_notice_events WHERE handled_at IS NULL AND next_attempt_at<=clock_timestamp()`).Scan(&due); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("global regression queue has %d prior due events; isolate the two-store worker fixture", due)
+	name := fmt.Sprintf("chat_stores_%d", time.Now().UnixNano())
+	if _, err = host.Exec(ctx, "CREATE DATABASE "+name+" OWNER tezroq_migrate"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, e := host.Exec(context.WithoutCancel(ctx), "DROP DATABASE "+name+" WITH (FORCE)"); e != nil {
+			t.Error(e)
+		}
+	}()
+	u, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Path, u.User = "/"+name, url.User(Migrator)
+	migrate, err := Open(ctx, u.String(), Migrator, "1", 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = Migrate(ctx, migrate)
+	migrate.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.User = url.User(API)
+	p, err := Open(ctx, u.String(), API, "2", 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	u.User = url.User("postgres")
+	admin, err := pgxpool.New(ctx, u.String())
+	if err != nil {
+		t.Fatal(err)
 	}
 	defer admin.Close()
 	t.Run("api role", func(t *testing.T) { checkTwoStores(t, p, admin, 1) })
@@ -79,12 +129,14 @@ func checkTwoStores(t *testing.T, p, admin *pgxpool.Pool, run int) {
 		exec("DELETE FROM tezroq.buyer_chats WHERE organization_id=$1", org)
 	}()
 
-	bots := &bot.Service{DB: p, Key: bot.NewKey(), Origin: platOrigin, Shared: 9500, Transport: &chatTelegram{secrets: map[string]string{}}}
+	transport := &chatTelegram{secrets: map[string]string{}}
+	bots := &bot.Service{DB: p, Key: bot.NewKey(), Origin: platOrigin, Shared: 9500, Transport: transport}
 	chats := &chat.Service{On: true, Bots: bots, Token: "9500:ccccccccccccccccccccccccccccccccccc"}
 	stores := store.Handler{DB: p, Origin: platOrigin}
 	router := chi.NewRouter()
 	chat.Register(router, stores, chats)
 	cart.Register(router, stores, chats.OrderStatus)
+	payment.Register(router, stores, payment.Sandbox{})
 	router.Post("/api/v1/webhooks/telegram/{bot_ref}", webhook.Telegram(p, "9500", "shared-secret", bots, chats))
 	send := func(shop int, method, path, key, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequestWithContext(context.WithoutCancel(ctx), method, "/api/v1/stores/"+shops[shop]+"/"+path, strings.NewReader(body))
@@ -215,5 +267,144 @@ func checkTwoStores(t *testing.T, p, admin *pgxpool.Pool, run int) {
 	call(1, "POST", "orders/"+orders[1]+"/transitions", "cancel", cancel, 200)
 	if n := total(); n != 0 {
 		t.Fatalf("a repeat sent %d notices after the deletion", n)
+	}
+	// New facts after a verified private bot connection. Two identical
+	// Telegram accounts in different stores must remain separate.
+	newOrders := [2]string{id(5, 3), id(5, 4)}
+	for i, shop := range shops {
+		o := newOrders[i]
+		h := sha256.Sum256([]byte(o))
+		exec("INSERT INTO tezroq.reservations(organization_id,store_id,id,actor_id,batch_hash,expires_at,status) VALUES($1,$2,$3,$4,$5,now()+interval '1 hour','confirmed')", org, shop, o, user, h[:])
+		exec(`INSERT INTO tezroq.orders(organization_id,store_id,id,actor_id,request_key,request_hash,reservation_id,contact,currency,total,branch_id)
+ VALUES($1,$2,$3,$4,$6,$5,$3,'fixture','UZS',100000,$7)`, org, shop, o, user, h[:], "notice-"+o, branch)
+		exec("INSERT INTO tezroq.order_history(organization_id,store_id,order_id,version,actor_id,status,reason) VALUES($1,$2,$3,1,$4,'pending','fixture')", org, shop, o, user)
+	}
+	// A genuine recorded cash receipt (not a checkout attempt).
+	body := `{"amount_minor":"100000","currency":"UZS","method":"cash","reference":"NOTICE-CASH","confirmed":true}`
+	call(0, "POST", "orders/"+newOrders[0]+"/payments", "notice-cash", body, 201)
+	call(0, "POST", "orders/"+newOrders[0]+"/payments", "notice-cash", body, 201)
+	if n := count("SELECT count(*) FROM tezroq.buyer_notice_events WHERE organization_id=$1", org); n != 3 {
+		t.Fatalf("got %d facts; want 2 order events and one payment", n)
+	}
+	// Disconnect the second store before materializing; no wrong-store send.
+	exec("DELETE FROM tezroq.buyer_chats WHERE organization_id=$1 AND store_id=$2", org, shops[1])
+	// Hold the first due event in another transaction. The worker must
+	// claim a different event rather than repeatedly inspecting the locked
+	// head and falsely reporting that there is no work.
+	locked, err := admin.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer locked.Rollback(ctx)
+	var heldEvent string
+	if err := locked.QueryRow(ctx, `SELECT id::text FROM tezroq.buyer_notice_events WHERE organization_id=$1 AND handled_at IS NULL ORDER BY next_attempt_at,created_at,id LIMIT 1 FOR UPDATE`, org).Scan(&heldEvent); err != nil {
+		t.Fatal(err)
+	}
+	if more, err := chats.QueueNextNotice(ctx); err != nil || !more {
+		t.Fatalf("queue behind locked head: %v %v", more, err)
+	}
+	if n := count("SELECT count(*) FROM tezroq.buyer_notice_events WHERE organization_id=$1 AND handled_at IS NOT NULL AND id<>$2", org, heldEvent); n != 1 {
+		t.Fatalf("queue behind locked head processed %d other events", n)
+	}
+	if err := locked.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Go(func() {
+			for range 5 {
+				if _, err := chats.QueueNextNotice(ctx); err != nil {
+					t.Errorf("queue fact: %v", err)
+					break
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if n := count("SELECT count(*) FROM tezroq.buyer_notice_events WHERE organization_id=$1 AND outcome='queued'", org); n != 2 {
+		t.Fatalf("queued %d facts", n)
+	}
+	if n := count("SELECT count(*) FROM tezroq.buyer_notice_events WHERE organization_id=$1 AND outcome='skipped' AND store_id=$2", org, shops[1]); n != 1 {
+		t.Fatal("disconnected store event was not skipped")
+	}
+	if n := count("SELECT count(*) FROM tezroq.chat_messages WHERE organization_id=$1 AND direction='out' AND store_id=$2", org, shops[1]); n != 0 {
+		t.Fatal("another store got an automatic message")
+	}
+	// Lost response is uncertain, never a read receipt or automatic replay.
+	transport.set(func(string) (*http.Response, error) { return nil, context.DeadlineExceeded })
+	for range 2 {
+		if more, err := chats.SendNext(ctx); err != nil || !more {
+			t.Fatalf("send %v %v", more, err)
+		}
+	}
+	transport.set(nil)
+	if n := count("SELECT count(*) FROM tezroq.chat_messages WHERE organization_id=$1 AND direction='out' AND status='uncertain' AND store_id=$2", org, shops[0]); n != 2 {
+		t.Fatalf("want two uncertain messages, got %d", n)
+	}
+	if more, err := chats.SendNext(ctx); err != nil || more {
+		t.Fatalf("uncertain replayed %v %v", more, err)
+	}
+	if n := count("SELECT count(*) FROM tezroq.orders WHERE organization_id=$1 AND id IN ($2,$3) AND status='pending'", org, newOrders[0], newOrders[1]); n != 2 {
+		t.Fatal("delivery failure changed orders")
+	}
+	// An old offer is not a new valid action. Generate two versions in the
+	// disposable fixture; only the latest real agreement may be queued.
+	warehouse, quoteID, inquiryID := id(6, 1), id(7, 1), id(8, 1)
+	exec(`INSERT INTO tezroq.warehouses(organization_id,store_id,branch_id,id,name) VALUES($1,$2,$3,$4,'Fixture')`, org, shops[0], branch, warehouse)
+	exec(`INSERT INTO tezroq.chat_messages(organization_id,store_id,id,conversation_id,seq,direction,bot_id,telegram_id,body,status,inquiry_key,inquiry_hash,inquiry_cart)
+ SELECT $1,$2,$3,id,last_seq+1,'in',9500,$4,'fixture inquiry','received','notice-inquiry',decode(repeat('ab',32),'hex'),'[]' FROM tezroq.chat_conversations WHERE organization_id=$1 AND store_id=$2 AND telegram_id=$4`, org, shops[0], inquiryID, buyer)
+	exec(`UPDATE tezroq.chat_conversations SET last_seq=last_seq+1 WHERE organization_id=$1 AND store_id=$2 AND telegram_id=$3`, org, shops[0], buyer)
+	exec(`INSERT INTO tezroq.quotes(organization_id,store_id,id,warehouse_id,contact,request,actor_id,inquiry_id,buyer_telegram) VALUES($1,$2,$3,$4,'fixture','fixture',$5,$6,$7)`, org, shops[0], quoteID, warehouse, owner, inquiryID, buyer)
+	for v := 1; v <= 2; v++ {
+		exec(`INSERT INTO tezroq.quote_versions(organization_id,store_id,quote_id,version,total,currency,advance_percent,valid_until,actor_id,agreement) VALUES($1,$2,$3,$4,100000,'UZS',0,now()+interval '1 hour',$5,'{}')`, org, shops[0], quoteID, v, owner)
+		exec(`UPDATE tezroq.quotes SET status='quoted',version=$4 WHERE organization_id=$1 AND store_id=$2 AND id=$3`, org, shops[0], quoteID, v)
+	}
+	// Physical handover is a separate fact, not merely a ready status.
+	exec(`UPDATE tezroq.orders SET status='ready' WHERE organization_id=$1 AND store_id=$2 AND id=$3`, org, shops[0], newOrders[0])
+	exec(`INSERT INTO tezroq.pickup_fulfillments(organization_id,store_id,order_id,duration_minutes,due_at) VALUES($1,$2,$3,60,now()+interval '1 hour')`, org, shops[0], newOrders[0])
+	exec(`UPDATE tezroq.pickup_fulfillments SET handed_at=now(),handed_by=$4 WHERE organization_id=$1 AND store_id=$2 AND order_id=$3`, org, shops[0], newOrders[0], owner)
+	for range 3 {
+		if more, err := chats.QueueNextNotice(ctx); err != nil || !more {
+			t.Fatalf("materialize offer/handover: %v %v", more, err)
+		}
+	}
+	if n := count("SELECT count(*) FROM tezroq.buyer_notice_events WHERE organization_id=$1 AND kind='offer' AND quote_version=1 AND outcome='skipped'", org); n != 1 {
+		t.Fatal("stale offer queued")
+	}
+	if n := count("SELECT count(*) FROM tezroq.buyer_notice_events WHERE organization_id=$1 AND (kind='offer' AND quote_version=2 OR kind='handover') AND outcome='queued'", org); n != 2 {
+		t.Fatal("real offer or physical handover missing")
+	}
+	for range 2 {
+		if more, err := chats.SendNext(ctx); err != nil || !more {
+			t.Fatalf("send valid events %v %v", more, err)
+		}
+	}
+	sent := transport.calls()
+	if len(sent) != 2 || !strings.Contains(sent[0].text, "Taklifingiz yangilandi") || !strings.Contains(sent[1].text, "topshirildi") {
+		t.Fatalf("wrong notices: %+v", sent)
+	}
+	// Preserve durable evidence after a second scan, even if the chat is deleted.
+	if more, err := chats.QueueNextNotice(ctx); err != nil || more {
+		t.Fatalf("event duplicated %v %v", more, err)
+	}
+	// A failed optional write is isolated from the actual order transition.
+	cancelled := id(5, 5)
+	hash := sha256.Sum256([]byte(cancelled))
+	exec(`INSERT INTO tezroq.reservations(organization_id,store_id,id,actor_id,batch_hash,expires_at,status) VALUES($1,$2,$3,$4,$5,now(),'confirmed')`, org, shops[0], cancelled, user, hash[:])
+	exec(`INSERT INTO tezroq.orders(organization_id,store_id,id,actor_id,request_key,request_hash,reservation_id,contact,currency,total,branch_id) VALUES($1,$2,$3,$4,'notice-db-error',$5,$3,'fixture','UZS',0,$6)`, org, shops[0], cancelled, user, hash[:], branch)
+	exec(`INSERT INTO tezroq.order_history(organization_id,store_id,order_id,version,actor_id,status,reason) VALUES($1,$2,$3,1,$4,'pending','fixture')`, org, shops[0], cancelled, user)
+	exec(`CREATE FUNCTION tezroq.fixture_notice_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.client_key LIKE 'order-status:%:cancelled' THEN RAISE EXCEPTION 'fixture only'; END IF; RETURN NEW; END $$`)
+	exec(`CREATE TRIGGER fixture_notice_failure BEFORE INSERT ON tezroq.chat_messages FOR EACH ROW EXECUTE FUNCTION tezroq.fixture_notice_failure()`)
+	call(0, "POST", "orders/"+cancelled+"/transitions", "notice-db-error", cancel, 200)
+	exec(`DROP TRIGGER fixture_notice_failure ON tezroq.chat_messages`)
+	exec(`DROP FUNCTION tezroq.fixture_notice_failure()`)
+	if n := count("SELECT count(*) FROM tezroq.orders WHERE organization_id=$1 AND id=$2 AND status='cancelled'", org, cancelled); n != 1 {
+		t.Fatal("notification failure rolled back order")
+	}
+	if more, err := chats.QueueNextNotice(ctx); err != nil || !more {
+		t.Fatalf("obsolete created event: %v %v", more, err)
+	}
+	if n := count("SELECT count(*) FROM tezroq.buyer_notice_events WHERE organization_id=$1 AND order_id=$2 AND outcome='skipped'", org, cancelled); n != 1 {
+		t.Fatal("obsolete created event was not skipped")
 	}
 }

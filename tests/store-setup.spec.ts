@@ -362,3 +362,114 @@ test("answers of another device are shown before a new try", async ({
 		preparation: "ready",
 	});
 });
+
+// A25/B13: realistic reduced viewport (the part of a mobile screen left by
+// a keyboard), not a claim about a real OS keyboard. The same setup flow
+// is exercised in both locales, with three active business configurations.
+for (const ru of [false, true]) {
+	for (const [width, kind, industry, preparation, purchase] of [
+		[
+			360,
+			"clothing",
+			["Kiyim", "Одежда"],
+			["Tayyor mahsulot sotaman", "Продаю готовые товары"],
+			["O‘zi rasmiylashtiradi", "Оформляет сам"],
+		],
+		[
+			390,
+			"confectionery",
+			["Qandolat", "Кондитерские изделия"],
+			["Buyurtma tushgach tayyorlayman", "Изготавливаю после заказа"],
+			["Ikkala usul", "Оба способа"],
+		],
+		[
+			1440,
+			"furniture",
+			["Mebel", "Мебель"],
+			["Buyurtma tushgach tayyorlayman", "Изготавливаю после заказа"],
+			["Avval kelishish", "Сначала договориться"],
+		],
+	] as const) {
+		test(`P7 setup ${kind} ${width} ${ru ? "RU" : "UZ"}`, async ({
+			page,
+		}, info) => {
+			const state = fresh();
+			const i = ru ? 1 : 0;
+			const height = width < 768 ? 390 : 900;
+			await page.setViewportSize({ width, height });
+			await page.addInitScript(
+				(r) => localStorage.setItem("tezroq:lang", r ? "ru" : "uz-Latn"),
+				ru,
+			);
+			await serve(page, state);
+			await page.goto(origin);
+			const next = page.getByRole("button", {
+				name: ru ? "Продолжить" : "Davom etish",
+			});
+			const title = page.getByLabel(ru ? "Название магазина" : "Do‘kon nomi");
+			const fits = async () =>
+				expect(
+					await page.evaluate(() => document.documentElement.scrollWidth),
+				).toBe(width);
+			await next.click();
+			await expect(title).toBeFocused();
+			await expect(title).toBeInViewport();
+			await expect(
+				page.getByText(
+					ru ? "Введите название магазина" : "Do‘kon nomini kiriting",
+				),
+			).toBeVisible();
+			await page.screenshot({ path: info.outputPath("validation.png") });
+			await title.fill("P7 Test");
+			await next.click();
+			await expect(
+				page.getByText(ru ? "Выберите один ответ" : "Bitta javobni tanlang"),
+			).toBeVisible();
+			await page.getByRole("radio", { name: industry[i] }).check();
+			await fits();
+			await next.click();
+			await expect(
+				page.getByText(ru ? "Шаг 2 из 3" : "2 / 3-qadam"),
+			).toBeVisible();
+			await page.getByRole("radio", { name: preparation[i] }).check();
+			await expect(
+				page.getByRole("radio", { name: preparation[i] }),
+			).toBeChecked();
+			await fits();
+			await next.click();
+			await expect(
+				page.getByText(ru ? "Шаг 3 из 3" : "3 / 3-qadam"),
+			).toBeVisible();
+			await page.getByRole("radio", { name: new RegExp(purchase[i]) }).check();
+			await expect(
+				page.getByRole("radio", { name: new RegExp(purchase[i]) }),
+			).toBeChecked();
+			await fits();
+			await page.screenshot({ path: info.outputPath("sale-path.png") });
+			await page.getByRole("button", { name: ru ? "Назад" : "Orqaga" }).click();
+			await expect(
+				page.getByRole("radio", { name: preparation[i] }),
+			).toBeChecked();
+			await next.click();
+			// The path can be chosen again without losing earlier questions.
+			await page.getByRole("radio", { name: new RegExp(purchase[i]) }).check();
+			const finish = page.getByRole("button", {
+				name: ru ? "Перейти в панель" : "Panelga o‘tish",
+			});
+			await finish.evaluate((b: HTMLButtonElement) => {
+				b.click();
+				b.click();
+			});
+			await expect.poll(() => state.done).toBe(true);
+			expect(state.created).toHaveLength(1);
+			expect(state.answers.industry).toBe(kind);
+			expect(state.answers.purchase).toBe(
+				kind === "clothing"
+					? "self"
+					: kind === "confectionery"
+						? "both"
+						: "quote",
+			);
+		});
+	}
+}

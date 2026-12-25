@@ -7,6 +7,7 @@ package dbsql
 
 import (
 	"context"
+	"encoding/json"
 )
 
 const GetSalesPath = `-- name: GetSalesPath :one
@@ -56,4 +57,64 @@ func (q *Queries) LacksPrice(ctx context.Context, arg LacksPriceParams) (bool, e
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const ListShowcase = `-- name: ListShowcase :many
+SELECT p.id::text AS id,s.currency,coalesce(min(v.price_minor) FILTER (WHERE v.price_minor>0),0)::bigint AS low,coalesce(max(v.price_minor),0)::bigint AS high,
+ ARRAY(SELECT m.media_id::text FROM tezroq.product_media m
+ WHERE (m.organization_id,m.store_id,m.product_id)=(p.organization_id,p.store_id,p.id) ORDER BY m.id)::text[] AS media,
+ coalesce(jsonb_agg(jsonb_build_object('id',v.id,'combination',v.combination,'price_minor',nullif(v.price_minor,0)::text) ORDER BY v.id)
+ FILTER (WHERE v.id IS NOT NULL),'[]')::jsonb AS variants,p.description,p.characteristics
+FROM tezroq.products p JOIN tezroq.stores s ON (s.organization_id,s.id)=(p.organization_id,p.store_id)
+LEFT JOIN tezroq.variants v ON (v.organization_id,v.store_id,v.product_id)=(p.organization_id,p.store_id,p.id) AND v.active
+WHERE p.organization_id= $1 AND p.store_id= $2 AND p.id=ANY($3::uuid[])
+GROUP BY p.organization_id,p.store_id,p.id,s.currency,p.description,p.characteristics
+`
+
+type ListShowcaseParams struct {
+	OrganizationID string   `json:"organization_id"`
+	StoreID        string   `json:"store_id"`
+	IDs            []string `json:"ids"`
+}
+
+type ListShowcaseRow struct {
+	ID              string          `json:"id"`
+	Currency        string          `json:"currency"`
+	Low             int64           `json:"low"`
+	High            int64           `json:"high"`
+	Media           []string        `json:"media"`
+	Variants        json.RawMessage `json:"variants"`
+	Description     string          `json:"description"`
+	Characteristics json.RawMessage `json:"characteristics"`
+}
+
+// The price zero is a price that the seller and the buyer agree later, so
+// buyers never see it as a sum.
+func (q *Queries) ListShowcase(ctx context.Context, arg ListShowcaseParams) ([]ListShowcaseRow, error) {
+	rows, err := q.db.Query(ctx, ListShowcase, arg.OrganizationID, arg.StoreID, arg.IDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListShowcaseRow{}
+	for rows.Next() {
+		var i ListShowcaseRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Currency,
+			&i.Low,
+			&i.High,
+			&i.Media,
+			&i.Variants,
+			&i.Description,
+			&i.Characteristics,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

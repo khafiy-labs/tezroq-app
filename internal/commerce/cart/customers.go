@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5/middleware"
@@ -11,6 +12,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/location"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 )
 
@@ -51,7 +53,39 @@ func (s Service) customerHTTP(r *http.Request, t pgx.Tx, m access.Member, path, 
 		}
 		if id != "" {
 			contact, err := s.AssignedContact(ctx, t, m.UserID, id)
-			return result{"phone": contact.Phone, "address": contact.Address, "name": contact.Name, "location": location.Show(contact.Location, true)}, err
+			if err != nil {
+				return nil, err
+			}
+			out := result{"phone": contact.Phone, "address": contact.Address, "name": contact.Name, "location": location.Show(contact.Location, true)}
+			v, err := getCourierTask(ctx, t, org, shop, id)
+			if err != nil {
+				return nil, err
+			}
+			if v != nil {
+				if v.Assignee != m.UserID || v.Status == "cancelled" || v.Status == "returned" {
+					return nil, pgx.ErrNoRows
+				}
+				o, err := db.GetOrder(ctx, dbsql.GetOrderParams{OrganizationID: org, StoreID: shop, ID: id})
+				if err != nil {
+					return nil, err
+				}
+				out["courier"], out["version"] = v, o.Version
+				if v.Status != "assigned" && v.Status != "on_road" {
+					delete(out, "phone")
+					delete(out, "address")
+					delete(out, "name")
+					delete(out, "location")
+				}
+				if v.CashAuthorized && (v.Status == "assigned" || v.Status == "on_road" || v.Status == "delivered") {
+					summary, err := payment.OrderSummary(ctx, t, org, shop, id)
+					if err != nil {
+						return nil, err
+					}
+					out["cash_due_minor"] = strconv.FormatInt(summary.Remaining, 10)
+					out["currency"] = o.Currency
+				}
+			}
+			return out, nil
 		}
 		all := q.Get("all") == "true"
 		if all && (m.Permissions[access.DeliveryRead] == access.ScopeAssigned || !m.Allows(access.CustomerRead)) {

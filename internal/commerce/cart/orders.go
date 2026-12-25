@@ -14,6 +14,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
+	"github.com/khafiy-labs/tezroq-app/internal/modules/quote"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 )
 
@@ -128,6 +129,33 @@ func (s Service) orderDetails(ctx context.Context, t pgx.Tx, m access.Member, id
 		return err
 	}
 	item["created_at"], item["delivery"], item["history"], item["receipts"], item["lines"] = more.CreatedAt, more.Delivery, more.History, more.Receipts, lines
+	item["hold_expires_at"], item["current_hold_expires_at"], item["hold_time_zone"] = more.HoldExpiresAt, more.CurrentHoldExpiresAt, more.HoldTimeZone
+	item["quick_ready"] = more.QuickReady
+	pickup, err := pickupView(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
+	if err != nil {
+		return err
+	}
+	item["pickup"] = pickup
+	work, err := quote.TermsForOrder(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
+	if err != nil {
+		return err
+	}
+	if work != nil {
+		item["work"] = work
+	}
+	production, err := quote.ProductionForOrder(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
+	if err != nil {
+		return err
+	}
+	if production != nil {
+		item["production"] = production
+	}
+	returns, err := dbsql.New(t).ListOrderReturns(ctx, dbsql.ListOrderReturnsParams{OrganizationID: s.Scope.OrganizationID, StoreID: s.Scope.StoreID, OrderID: id})
+	if err != nil {
+		return err
+	}
+	item["returns"] = returns
+	item["can_receive_returns"] = m.Allows(access.InventoryAdjust)
 	if m.Allows(access.CustomerRead) {
 		item["customer_id"], item["customer_name"] = more.CustomerID, more.CustomerName
 	}

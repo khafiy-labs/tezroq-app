@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Button } from "./button";
 import { controlClass } from "./components";
-import { formatMoney } from "./format";
+import { formatMoney, moneyText, parseMoney } from "./format";
 import { ApiError, request } from "./session";
 
 type Row = {
@@ -12,6 +12,8 @@ type Row = {
 	amount_minor: string;
 	currency: string;
 	submitted_at: string;
+	review_due_at?: string | null;
+	review_overdue_at?: string | null;
 	total_minor: string;
 	advance_minor: string;
 	due_minor: string;
@@ -22,6 +24,8 @@ type Result = {
 	attempt_id: string;
 	status: "accepted" | "rejected";
 	stock_review: boolean;
+	retry_until?: string | null;
+	no_money_confirmed?: boolean;
 };
 const msg = (ru: boolean, uz: string, rus: string) => (ru ? rus : uz);
 
@@ -29,6 +33,8 @@ export function ReceiptQueue({ store, ru }: { store: string; ru: boolean }) {
 	const client = useQueryClient();
 	const path = "stores/" + encodeURIComponent(store) + "/payment-receipts";
 	const [notice, setNotice] = useState("");
+	const selected =
+		new URLSearchParams(location.search).get("receipt_order") ?? "";
 	const list = useQuery({
 		queryKey: ["receipt-queue", store],
 		queryFn: ({ signal }) =>
@@ -53,8 +59,12 @@ export function ReceiptQueue({ store, ru }: { store: string; ru: boolean }) {
 						)
 					: msg(
 							ru,
-							"Chek rad etildi. Xaridor yangisini yuborishi mumkin.",
-							"Чек отклонён. Покупатель может отправить новый.",
+							result.retry_until
+								? "Chek rad etildi. Qayta yuborish muddati berildi."
+								: "Chek rad etildi. Yangi yuborish faqat tushum tekshirilgach ochiladi.",
+							result.retry_until
+								? "Чек отклонён. Разрешена повторная отправка."
+								: "Чек отклонён. Повторная отправка после проверки поступления.",
 						),
 		);
 		await Promise.all([
@@ -102,15 +112,22 @@ export function ReceiptQueue({ store, ru }: { store: string; ru: boolean }) {
 				</p>
 			) : (
 				<div className="grid gap-2">
-					{list.data.items.map((row) => (
-						<ReceiptRow
-							key={row.attempt_id}
-							row={row}
-							path={path}
-							ru={ru}
-							done={done}
-						/>
-					))}
+					{[...list.data.items]
+						.sort(
+							(a, b) =>
+								Number(b.order_id === selected) -
+								Number(a.order_id === selected),
+						)
+						.map((row) => (
+							<ReceiptRow
+								key={row.attempt_id}
+								row={row}
+								selected={row.order_id === selected}
+								path={path}
+								ru={ru}
+								done={done}
+							/>
+						))}
 				</div>
 			)}
 			{list.data && list.data.pending > 50 && (
@@ -128,11 +145,13 @@ export function ReceiptQueue({ store, ru }: { store: string; ru: boolean }) {
 
 function ReceiptRow({
 	row,
+	selected,
 	path,
 	ru,
 	done,
 }: {
 	row: Row;
+	selected: boolean;
 	path: string;
 	ru: boolean;
 	done: (result: Result) => Promise<void>;
@@ -143,7 +162,9 @@ function ReceiptRow({
 	const [confirmed, setConfirmed] = useState(false);
 	const [decision, setDecision] = useState<"accepted" | "rejected">("accepted");
 	const [reference, setReference] = useState("");
+	const [actual, setActual] = useState(moneyText(row.amount_minor));
 	const [reason, setReason] = useState("");
+	const [noMoney, setNoMoney] = useState(false);
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
 	const lock = useRef(false);
@@ -155,6 +176,9 @@ function ReceiptRow({
 	const conflict =
 		row.amount_minor !== row.due_minor ||
 		["cancelled", "completed"].includes(row.order_status);
+	const actualMinor = parseMoney(actual);
+	const actualValid = !!actualMinor && BigInt(actualMinor) > 0n;
+	const actualDiff = actualValid && actualMinor !== row.amount_minor;
 	async function preview() {
 		setOpen(true);
 		setPreviewError(false);
@@ -170,7 +194,7 @@ function ReceiptRow({
 		if (
 			lock.current ||
 			(decision === "accepted" &&
-				(!confirmed || !image || !reference.trim() || conflict)) ||
+				(!confirmed || !image || !reference.trim() || !actualValid)) ||
 			(decision === "rejected" && !reason.trim())
 		)
 			return;
@@ -185,6 +209,12 @@ function ReceiptRow({
 					decision,
 					reference: decision === "accepted" ? reference.trim() : "",
 					reason: decision === "rejected" ? reason.trim() : "",
+					...(decision === "accepted" && actualValid
+						? { received_minor: actualMinor }
+						: {}),
+					...(decision === "rejected" && noMoney
+						? { no_money_confirmed: true }
+						: {}),
 				}),
 			});
 			await done(result);
@@ -208,7 +238,12 @@ function ReceiptRow({
 		}
 	}
 	return (
-		<article className="grid gap-3 rounded-md border border-divider p-3">
+		<article
+			className={
+				"grid gap-3 rounded-md border p-3 " +
+				(selected ? "border-link bg-accent-soft" : "border-divider")
+			}
+		>
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div className="min-w-0">
 					<strong className="block">
@@ -219,6 +254,21 @@ function ReceiptRow({
 						{new Date(row.submitted_at).toLocaleString(ru ? "ru-RU" : "uz-UZ")}
 					</span>
 				</div>
+				{row.review_due_at && (
+					<span
+						className={
+							row.review_overdue_at
+								? "type-small text-danger font-semibold"
+								: "type-small text-muted"
+						}
+					>
+						{row.review_overdue_at
+							? msg(ru, "Tekshiruv kechikdi", "Проверка просрочена")
+							: msg(ru, "Tekshirish muddati", "Срок проверки")}{" "}
+						·{" "}
+						{new Date(row.review_due_at).toLocaleString(ru ? "ru-RU" : "uz-UZ")}
+					</span>
+				)}
 				<strong className="tabular-nums">{money(row.amount_minor)}</strong>
 				<Button
 					variant="secondary"
@@ -285,8 +335,8 @@ function ReceiptRow({
 						<p role="alert" className="m-0 text-danger">
 							{msg(
 								ru,
-								"Summa yoki buyurtma holati o‘zgargan. Bu chekni tasdiqlab bo‘lmaydi.",
-								"Платёж или статус изменился. Подтверждение невозможно.",
+								"Summa yoki buyurtma holati o‘zgargan. Faqat bankda haqiqatan tushgan pulni qayd eting; yopilgan buyurtma qayta ochilmaydi.",
+								"Сумма или статус изменились. Запишите только фактическое поступление; закрытый заказ не откроется.",
 							)}
 						</p>
 					)}
@@ -319,18 +369,48 @@ function ReceiptRow({
 								<input
 									className={controlClass}
 									value={reference}
-									onChange={(e) => setReference(e.target.value)}
+									onChange={(e) => {
+										setReference(e.target.value);
+										setConfirmed(false);
+									}}
 									maxLength={128}
 									disabled={busy}
 									required
 								/>
 							</label>
+							<label className="grid gap-1 type-small">
+								{msg(
+									ru,
+									"Bankka haqiqatan tushgan summa (so‘m)",
+									"Фактически поступившая сумма (сум)",
+								)}
+								<input
+									className={controlClass}
+									inputMode="decimal"
+									value={actual}
+									disabled={busy}
+									onChange={(e) => {
+										setActual(e.target.value);
+										setConfirmed(false);
+									}}
+									required
+								/>
+							</label>
+							{(actualDiff || conflict) && (
+								<p className="m-0 type-small text-muted">
+									{msg(
+										ru,
+										"Haqiqiy summa hisoblanadi. Kam yoki ortiqcha pul alohida ko‘rsatiladi.",
+										"Будет учтена фактическая сумма. Недоплата или переплата отразится отдельно.",
+									)}
+								</p>
+							)}
 							<label className="flex items-start gap-2 type-small">
 								<input
 									type="checkbox"
 									checked={confirmed}
 									onChange={(e) => setConfirmed(e.target.checked)}
-									disabled={busy || !image || previewError || conflict}
+									disabled={busy || !image || previewError || !actualValid}
 								/>
 								{msg(
 									ru,
@@ -352,6 +432,23 @@ function ReceiptRow({
 							/>
 						</label>
 					)}
+					{decision === "rejected" && (
+						<label className="flex items-start gap-2 type-small">
+							<input
+								type="checkbox"
+								checked={noMoney}
+								onChange={(e) => setNoMoney(e.target.checked)}
+								disabled={busy}
+							/>
+							<span>
+								{msg(
+									ru,
+									"Bank hisobida ushbu chek bo‘yicha pul tushmaganini tekshirdim. Shunda birinchi qayta yuborish uchun vaqt beriladi.",
+									"Я проверил, что деньги по этому чеку не поступили. Тогда будет разрешена первая повторная отправка.",
+								)}
+							</span>
+						</label>
+					)}
 					{error && (
 						<p role="alert" className="m-0 text-danger">
 							{error}
@@ -366,7 +463,7 @@ function ReceiptRow({
 									!reference.trim() ||
 									!image ||
 									previewError ||
-									conflict
+									!actualValid
 								: !reason.trim())
 						}
 						onClick={() => void review()}

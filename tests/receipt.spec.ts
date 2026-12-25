@@ -1,6 +1,13 @@
 import { expect, type Page, test } from "@playwright/test";
-import { pickup } from "./options-mock";
-import { card, methods, origin, payShop, toConfirm } from "./payment-mock";
+import { delivery, pickup } from "./options-mock";
+import {
+	card,
+	methods,
+	origin,
+	payShop,
+	product,
+	toConfirm,
+} from "./payment-mock";
 import { back } from "./telegram-mock";
 
 // database/receipts_test.go runs the server side of the same flow.
@@ -235,4 +242,214 @@ test("a store without a method takes no order", async ({ page }) => {
 	await expect(page.getByText("Karta yoki hisobga o‘tkazma")).toBeVisible();
 	await expect(page.getByRole("radio")).toHaveCount(0);
 	await expect(button(page, "Buyurtma berish")).toBeEnabled();
+});
+
+test("a single transfer is selected with its sum and details", async ({
+	page,
+}) => {
+	const state = await payShop(page, { offered: [methods.transfer] });
+	await toConfirm(page);
+	await expect(page.getByRole("radio")).toHaveCount(0);
+	await expect(page.getByText("•••• 3333")).toBeVisible();
+	await expect(page.getByText("ALI VALIYEV")).toBeVisible();
+	await expect(page.getByText("Buyurtmadan keyin o‘tkazasiz")).toContainText(
+		/132\s500/,
+	);
+	await button(page, "Buyurtma berish").click();
+	await expect(page).toHaveURL(`${origin}/status`);
+	expect(state.checkouts[0].body).toMatchObject({
+		payment_option_id: methods.transfer.option_id,
+	});
+});
+
+test("the buyer selects one of several methods", async ({ page }) => {
+	const state = await payShop(page);
+	await toConfirm(page);
+	await expect(page.getByRole("radio")).toHaveCount(2);
+	await expect(page.getByRole("radio", { checked: true })).toHaveCount(0);
+	await expect(button(page, "To‘lov usulini tanlang")).toBeDisabled();
+	await page.getByText("Naqd pul").click();
+	await button(page, "Buyurtma berish").click();
+	await expect(page).toHaveURL(`${origin}/status`);
+	expect(state.checkouts[0].body).toMatchObject({
+		payment_option_id: methods.cash.option_id,
+	});
+});
+
+test("pickup alone asks for no address, point or courier", async ({ page }) => {
+	const state = await payShop(page, { offered: [methods.cash] });
+	await toConfirm(page);
+	await expect(page.getByText("Chilonzor 9, 12-uy")).toBeVisible();
+	await button(page, "O‘zgartirish").click();
+	await expect(button(page, "Olib ketish")).toBeVisible();
+	await expect(button(page, "Yetkazish")).toHaveCount(0);
+	await expect(page.getByLabel("Yetkazish manzili")).toHaveCount(0);
+	await expect(page.getByText(/xarita|kuryer/i)).toHaveCount(0);
+	await page.getByText(/Davom etish/).click();
+	await button(page, "Buyurtma berish").click();
+	await expect(page).toHaveURL(`${origin}/status`);
+	const { body } = state.checkouts[0];
+	expect(body).toMatchObject({ fulfillment_option_id: pickup.option_id });
+	expect(body).not.toHaveProperty("delivery");
+});
+
+test("new terms need the consent of the buyer", async ({ page }) => {
+	await page.setViewportSize({ width: 360, height: 800 });
+	const state = await payShop(page, { offered: [methods.cash] });
+	await toConfirm(page);
+	state.refusals = ["SALES_TERMS_CHANGED"];
+	await button(page, "Buyurtma berish").click();
+	await expect(page.getByRole("alert")).toContainText("Shartlar o‘zgardi");
+	state.total = "27000000";
+	state.point = { address: "Yunusobod 7", hours: "10:00–19:00" };
+	state.offered = [{ ...methods.transfer, due_minor: "27000000" }];
+	await button(page, "Qayta tekshirish").click();
+	const alert = page.getByRole("alert");
+	await expect(alert).toContainText(/Jami265\s000.*→ 270\s000/);
+	await expect(alert).toContainText(
+		"To‘lov usuliNaqd pul → Karta yoki hisobga o‘tkazma",
+	);
+	await expect(alert).toContainText(/Oldindan to‘lov0.*→ 270\s000/);
+	await expect(alert).toContainText(/Chilonzor 9, 12-uy.*→ Yunusobod 7/s);
+	await expect(button(page, "Buyurtma berish")).toBeDisabled();
+	expect(await width(page)).toBe(360);
+	expect(state.checkouts).toHaveLength(1);
+	await button(page, "Yangi shartlarga roziman").click();
+	await expect(alert).toHaveCount(0);
+	await button(page, "Buyurtma berish").click();
+	await expect(page).toHaveURL(`${origin}/status`);
+	expect(state.checkouts).toHaveLength(2);
+});
+
+test("the buyer can return to the form instead of accepting new terms", async ({
+	page,
+}) => {
+	const state = await payShop(page, { offered: [methods.cash] });
+	await toConfirm(page);
+	state.refusals = ["PRICE_CHANGED"];
+	await button(page, "Buyurtma berish").click();
+	state.total = "27000000";
+	await button(page, "Qayta tekshirish").click();
+	await expect(button(page, "Yangi shartlarga roziman")).toBeVisible();
+	// Back to the first total, so there is nothing new to accept.
+	state.total = "26500000";
+	await button(page, "O‘zgartirish").click();
+	await page.getByText(/Davom etish/).click();
+	await expect(button(page, "Buyurtma berish")).toBeEnabled();
+	await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("a store that stopped every way takes no order", async ({ page }) => {
+	const state = await payShop(page, { offered: [methods.cash] });
+	state.ways = [pickup, delivery({ Chilonzor: "1500000" })];
+	await toConfirm(page);
+	state.refusals = ["FULFILLMENT_UNAVAILABLE"];
+	state.ways = [];
+	await button(page, "Buyurtma berish").click();
+	await button(page, "Boshqa usulni tanlash").click();
+	await expect(page.getByRole("alert")).toContainText("topshirmaydi");
+	await expect(button(page, /Davom etish/)).toBeDisabled();
+	await expect(button(page, "Yetkazish")).toHaveCount(0);
+	expect(state.checkouts).toHaveLength(1);
+});
+
+test("a product with an agreed price is not sold for zero", async ({
+	page,
+}) => {
+	const state = await payShop(page);
+	state.price = null;
+	await page.goto(`${origin}/?tgWebAppStartParam=atlas_${product}`);
+	await page.getByText("XL").click();
+	await expect(button(page, "Narx so‘rov bo‘yicha")).toBeDisabled();
+	await expect(page.getByText(/^0\s/)).toHaveCount(0);
+});
+
+test("an order keeps the pickup point of its confirmation", async ({
+	page,
+}) => {
+	const state = await payShop(page, { offered: [methods.cash] });
+	state.kept = { address: "Eski manzil 1", hours: "9:00–18:00" };
+	await toConfirm(page);
+	await button(page, "Buyurtma berish").click();
+	await expect(page.getByText("Eski manzil 1")).toBeVisible();
+	await expect(page.getByText("Chilonzor 9, 12-uy")).toHaveCount(0);
+});
+
+test("ordinary transfer displays the deadline and blocks an expired proof", async ({
+	page,
+}) => {
+	const state = await payShop(page);
+	await page.clock.setFixedTime(new Date("2026-12-24T10:00:00Z"));
+	state.paymentDeadline = "2026-12-24T10:15:00Z";
+	await openPayment(page);
+	await expect(page.getByText("To‘lov uchun qolgan vaqt")).toBeVisible();
+	await expect(page.getByText("15:00", { exact: true })).toBeVisible();
+	state.paymentExpired = true;
+	await page.reload();
+	await expect(
+		page.getByRole("heading", { name: "To‘lov muddati tugadi" }),
+	).toBeVisible();
+	await expect(page.getByText(/Pulni qayta o‘tkazmang/)).toBeVisible();
+	await expect(page.locator("input[type=file]")).toHaveCount(0);
+	expect(state.starts).toHaveLength(0);
+});
+test("proof review deadline never asks for a second payment", async ({
+	page,
+}) => {
+	const state = await payShop(page);
+	await openPayment(page);
+	await choose(page);
+	await send(page).click();
+	await expect(
+		page.getByRole("heading", { name: "To‘lov tekshirilmoqda" }),
+	).toBeVisible();
+	state.attempt = {
+		...state.attempt,
+		review_due_at: "2026-12-25T10:15:00Z",
+		review_overdue_at: "2026-12-25T10:16:00Z",
+	};
+	await page.reload();
+	await expect(page.getByText(/Tekshiruv muddati/)).toBeVisible();
+	await expect(page.getByText(/Tekshiruv kechikmoqda/)).toBeVisible();
+	await expect(send(page)).toHaveCount(0);
+	expect(state.receipts).toHaveLength(1);
+});
+
+test("a rejected receipt waits for verified retry permission", async ({
+	page,
+}) => {
+	await page.clock.setFixedTime(new Date("2026-12-24T10:00:00Z"));
+	const state = await payShop(page);
+	await openPayment(page);
+	await choose(page);
+	await send(page).click();
+	await expect(
+		page.getByRole("heading", { name: "To‘lov tekshirilmoqda" }),
+	).toBeVisible();
+	state.status = "rejected";
+	state.retryBlocked = true;
+	state.attempt = {
+		...state.attempt,
+		status: "rejected",
+		reason: "Bankni tekshirish kerak",
+	};
+	await page.reload();
+	await expect(page.getByText(/Bankni tekshirish kerak/)).toBeVisible();
+	await expect(page.getByText(/Do‘kon tushumni tekshirib/)).toBeVisible();
+	await expect(send(page)).toHaveCount(0);
+	state.retryBlocked = false;
+	state.retryUntil = "2026-12-24T11:00:00Z";
+	await page.reload();
+	await expect(page.getByText("Chekni qayta yuborish uchun")).toBeVisible();
+	// Hour-plus deadlines intentionally use a readable hours/minutes label.
+	await expect(page.getByText("1 soat 0 daq", { exact: true })).toBeVisible();
+	await page.clock.setFixedTime(new Date("2026-12-24T10:00:01Z"));
+	await page.reload();
+	await expect(page.getByText("59:59", { exact: true })).toBeVisible();
+	await choose(page);
+	await send(page).click();
+	await expect(
+		page.getByRole("heading", { name: "To‘lov tekshirilmoqda" }),
+	).toBeVisible();
+	expect(state.receipts).toHaveLength(2);
 });

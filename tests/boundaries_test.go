@@ -54,18 +54,18 @@ var tableOwners = map[string]string{
 	"platform/organization": "organizations stores branches warehouses memberships store_creations store_setups settings_versions",
 	// The store package manages what the organization package provisions.
 	"platform/store":     "stores memberships member_scopes invitations settings_versions quota_usage media sales_exports sales_states",
-	"platform/bot":       "store_bots bot_test_links bot_testers bot_test_orders",
+	"platform/bot":       "store_bots bot_test_links bot_testers bot_test_orders managed_bot_requests",
 	"platform/events":    "outbox inbox deliveries_log",
 	"commerce/catalog":   "categories products variants attributes option_values product_media",
 	"commerce/inventory": "stock_balances stock_movements reservations reservation_items calendar_slots",
 	"commerce/customer":  "customers customer_channels customer_orders addresses recipients consents buyers contact_requests",
-	"commerce/cart":      "carts orders order_items order_history",
-	"commerce/chat":      "buyer_chats chat_links chat_conversations chat_messages chat_photos",
-	"commerce/payment":   "payments refund_holds disbursements payment_methods payment_attempts receipt_reviews provider_transactions",
+	"commerce/cart":      "carts orders order_items order_history pickup_fulfillments order_returns courier_fulfillments courier_cash external_courier_requests",
+	"commerce/chat":      "buyer_chats buyer_notice_events chat_links chat_conversations chat_messages chat_photos",
+	"commerce/payment":   "payments refund_holds disbursements payment_methods payment_attempts receipt_reviews provider_transactions transfer_retry_grants",
 	"commerce/policy":    "sales_policies store_panels",
 	// The organization package adds the row together with the store.
 	"commerce/setup":       "store_setups",
-	"modules/quote":        "quotes quote_versions production_tasks",
+	"modules/quote":        "quotes quote_versions production_tasks production_task_history",
 	"integrations/webhook": "telegram_updates",
 }
 

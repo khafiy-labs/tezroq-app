@@ -4,6 +4,8 @@ package orders
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/database/dbsql"
@@ -29,6 +31,8 @@ type Order struct {
 	// JSON of its terms and is set together with it.
 	PaymentMethod   string
 	PaymentSnapshot []byte
+	// PickupPoint is the JSON of where and when the buyer takes the order, or nil.
+	PickupPoint []byte
 	// Reason and Address belong to the first history entry.
 	Reason  string
 	Address *string
@@ -44,7 +48,7 @@ func Place(ctx context.Context, tx pgx.Tx, org, shop string, o Order) (string, e
 		OrganizationID: org, StoreID: shop, ID: o.ID, ActorID: o.Actor, RequestKey: o.Key, RequestHash: o.Hash, Contact: o.Contact, Currency: o.Currency,
 		Total: o.Total, ReservationID: o.Reservation, MediaIDs: o.Media, Source: &o.Source, PolicyVersion: &o.PolicyVersion, PricingRevision: &o.PricingRevision,
 		BranchID: o.Branch, RecipientPhone: o.Phone, DeliveryZone: o.Zone, DeliveryMinor: o.Delivery, RequiredAdvance: o.Advance,
-		RecipientName: o.Recipient, BuyerComment: o.Comment, PaymentMethod: o.PaymentMethod, PaymentSnapshot: o.PaymentSnapshot,
+		RecipientName: o.Recipient, BuyerComment: o.Comment, PaymentMethod: o.PaymentMethod, PaymentSnapshot: o.PaymentSnapshot, PickupPoint: o.PickupPoint,
 	})
 	if err != nil {
 		return "", err
@@ -71,4 +75,38 @@ func RequireStockReview(ctx context.Context, tx pgx.Tx, org, shop, order string)
 // The caller owns the order lock, so a concurrent status change cannot race it.
 func ReceiptReviewed(ctx context.Context, tx pgx.Tx, org, shop, order, actor, decision string) error {
 	return dbsql.New(tx).AddReceiptReview(ctx, dbsql.AddReceiptReviewParams{ActorID: actor, Reason: "receipt_" + decision, OrganizationID: org, StoreID: shop, OrderID: order})
+}
+
+// ResolveRefundReview clears the open stock decision task only for a fully
+// refunded cancelled order. It does not reopen the order or change stock.
+func ResolveRefundReview(ctx context.Context, tx pgx.Tx, org, shop, order string) error {
+	return dbsql.New(tx).ClearRefundedStockReview(ctx, dbsql.ClearRefundedStockReviewParams{OrganizationID: org, StoreID: shop, ID: order})
+}
+
+// QuoteItem is an explicitly agreed catalog line. The quote service has locked
+// and checked the live variant before reserving it; order history keeps price
+// and quantity even after further catalog edits.
+type QuoteItem struct {
+	Variant  string `json:"variant"`
+	Unit     string `json:"unit"`
+	Quantity string `json:"quantity"`
+	Price    int64  `json:"price"`
+	Gross    int64  `json:"gross"`
+	Discount int64  `json:"discount"`
+	N        int    `json:"n"`
+}
+
+func AddQuoteItems(ctx context.Context, tx pgx.Tx, org, shop, order string, items []QuoteItem) error {
+	if len(items) == 0 {
+		return nil
+	}
+	raw, err := json.Marshal(items)
+	if err != nil {
+		return err
+	}
+	n, err := dbsql.New(tx).AddOrderItems(ctx, dbsql.AddOrderItemsParams{OrganizationID: org, StoreID: shop, OrderID: order, Lines: raw})
+	if err == nil && n != int64(len(items)) {
+		return errors.New("quote catalog line changed")
+	}
+	return err
 }

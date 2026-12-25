@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -164,6 +165,7 @@ func checkReceipts(t *testing.T, dsn string) {
 	service.Register(router)
 	bucket := &receiptBucket{data: map[string][]byte{}}
 	stores := store.Handler{DB: pool, Origin: origin, Media: bucket}
+	stores.Register(router)
 	cart.Register(router, stores)
 	payment.Register(router, stores, payment.Sandbox{})
 	quote.Register(router, stores)
@@ -354,7 +356,7 @@ func checkReceipts(t *testing.T, dsn string) {
 	if w := send(seller, "GET", reviewPath+"/"+attempt+"/image", "", "application/json", origin, ""); w.Header().Get("Cache-Control") != "private, no-store" {
 		t.Fatal("seller's receipt is cacheable")
 	}
-	reject := `{"decision":"rejected","reason":"Summa mos emas"}`
+	reject := `{"decision":"rejected","reason":"Summa mos emas","no_money_confirmed":true}`
 	call(seller, "POST", reviewPath+"/"+attempt+"/review", "", "{}", 422)
 	call(seller, "POST", reviewPath+"/"+attempt+"/review", "", reject, 200, `"status":"rejected"`)
 	call(seller, "POST", reviewPath+"/"+attempt+"/review", "", reject, 200, `"status":"rejected"`)
@@ -425,7 +427,10 @@ func checkReceipts(t *testing.T, dsn string) {
 	exec(`UPDATE tezroq.orders SET recipient_phone='+998901112233' WHERE id=$1`, order)
 	exec(`UPDATE tezroq.order_history SET address='Mavzu 7',location='{"lat":41.285679,"lng":69.203456,"source":"manual","confirmed_at":"2026-01-01T00:00:00Z"}' WHERE order_id=$1`, order)
 	storeA, storeRootB := "stores/"+shop+"/", "stores/"+shopB+"/"
-	quoted := call(seller, "POST", storeA+"quotes", "", `{"warehouse_id":"`+warehouse+`","contact":"+998901112299","request":"Uch qavatli tort"}`, 201)["id"].(string)
+	// Earlier quote remains readable after switching to direct consultation.
+	call(seller, "POST", storeA+"quotes", "", `{"warehouse_id":"`+warehouse+`","contact":"+998901112299","request":"Uch qavatli tort"}`, 409, "OFFERS_CLOSED")
+	var quoted string
+	must(admin.QueryRow(ctx, `INSERT INTO tezroq.quotes(organization_id,store_id,warehouse_id,contact,request,actor_id) VALUES($1,$2,$3,'+998901112299','Uch qavatli tort',$4) RETURNING id::text`, org, shop, warehouse, owner).Scan(&quoted))
 	var talk string
 	must(admin.QueryRow(ctx, `INSERT INTO tezroq.chat_conversations(organization_id,store_id,telegram_id,telegram_name) VALUES ($1,$2,'7201','Ali Suhbat') RETURNING id::text`, org, shop).Scan(&talk))
 	orderB := placeIn("chek-b", first, "one", "transfer")
@@ -551,4 +556,350 @@ func checkReceipts(t *testing.T, dsn string) {
 		t.Fatalf("quote for the warehouse: %s", body)
 	}
 	call(seller, "GET", storeA+"quotes/"+quoted, "", "", 200, "+998901112299")
+	// B21 D06 and D07: new ordinary transfer requirements use the immutable
+	// default 15m and first proof uses immutable 24h. Only synthetic time is
+	// advanced; actual API upload/review, worker sweep and row locks are used.
+	fresh := enter("7203")
+	expired := place(fresh, "d06-transfer", "transfer")
+	expAttempt := start(fresh, expired, "d06-attempt", 201)
+	var duration bool
+	must(admin.QueryRow(ctx, `SELECT abs(extract(epoch FROM o.hold_expires_at-h.created_at)-900)<30 FROM tezroq.orders o JOIN tezroq.order_history h ON h.order_id=o.id AND h.version=1 WHERE o.id=$1`, expired).Scan(&duration))
+	if !duration {
+		t.Fatal("D06 original transfer deadline is not 15 minutes")
+	}
+	exec(`UPDATE tezroq.reservations SET expires_at=now()-interval '1 second' WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, expired)
+	call(fresh, "GET", history+"/"+expired, "", "", 200, `"payment_expired":true`)
+	check(upload(fresh, receipt(expired, expAttempt), receiptImage(111)), 409, "ATTEMPT_CLOSED")
+	call(fresh, "POST", history+"/"+expired+"/payment-attempts", "d06-second", "{}", 409)
+	wu := *u
+	wu.User = url.User(Worker)
+	wp, err := Open(ctx, wu.String(), Worker, "2", 5*time.Second)
+	must(err)
+	defer wp.Close()
+	if _, err = wp.Exec(ctx, `SELECT receipt_hash,amount_minor FROM tezroq.payment_attempts LIMIT 1`); err == nil {
+		t.Fatal("receipt sweep worker can read private proof or amount")
+	} else {
+		var denied *pgconn.PgError
+		if !errors.As(err, &denied) || denied.Code != "42501" {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		must(inventory.Sweep(ctx, wp))
+	}
+	var once bool
+	must(admin.QueryRow(ctx, `SELECT o.status='cancelled' AND r.status='released'
+ AND (SELECT status='cancelled' FROM tezroq.payment_attempts WHERE id=$2)
+ AND (SELECT count(*) FROM tezroq.payments WHERE order_id=o.id)=0
+ AND (SELECT count(*) FROM tezroq.order_history WHERE order_id=o.id AND reason='system_transfer_hold_expired')=1
+ AND (SELECT count(*) FROM tezroq.stock_movements m JOIN tezroq.reservation_items ri ON m.request_key='expiry/'||ri.movement_id::text AND (m.organization_id,m.store_id)=(ri.organization_id,ri.store_id) WHERE ri.reservation_id=r.id AND m.kind='release')=1
+ FROM tezroq.orders o JOIN tezroq.reservations r ON r.id=o.reservation_id WHERE o.id=$1`, expired, expAttempt).Scan(&once))
+	if !once {
+		t.Fatal("D06 expiry did not cancel/release exactly once")
+	}
+
+	protected := place(fresh, "d07-transfer", "transfer")
+	proofAttempt := start(fresh, protected, "d07-attempt", 201)
+	proofPath := receipt(protected, proofAttempt)
+	exec(`UPDATE tezroq.reservations SET expires_at=now()+interval '1 minute' WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, protected)
+	check(upload(fresh, proofPath, receiptImage(112)), 201, `"review_due_at":`, `"status":"pending_review"`)
+	var submitted, due time.Time
+	must(admin.QueryRow(ctx, `SELECT submitted_at,review_due_at FROM tezroq.payment_attempts WHERE id=$1`, proofAttempt).Scan(&submitted, &due))
+	if due.Sub(submitted) != 24*time.Hour {
+		t.Fatal("D07 review deadline not 24h")
+	}
+	exec(`UPDATE tezroq.reservations SET expires_at=now()-interval '1 second' WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, protected)
+	check(upload(fresh, proofPath, receiptImage(112)), 200, `"review_due_at":`)
+	var again time.Time
+	must(admin.QueryRow(ctx, `SELECT review_due_at FROM tezroq.payment_attempts WHERE id=$1`, proofAttempt).Scan(&again))
+	if !again.Equal(due) {
+		t.Fatal("D07 replay moved review deadline")
+	}
+	must(inventory.Sweep(ctx, wp))
+	must(admin.QueryRow(ctx, `SELECT o.status='pending' AND r.status='active' FROM tezroq.orders o JOIN tezroq.reservations r ON r.id=o.reservation_id WHERE o.id=$1`, protected).Scan(&once))
+	if !once {
+		t.Fatal("D07 evidence failed to protect reservation")
+	}
+	exec(`UPDATE tezroq.payment_attempts SET submitted_at=now()-interval '25 hours',review_due_at=now()-interval '1 hour' WHERE id=$1`, proofAttempt)
+	must(payment.SweepReceiptReviews(ctx, wp))
+	var escalation time.Time
+	must(admin.QueryRow(ctx, `SELECT review_overdue_at FROM tezroq.payment_attempts WHERE id=$1`, proofAttempt).Scan(&escalation))
+	must(payment.SweepReceiptReviews(ctx, wp))
+	must(inventory.Sweep(ctx, wp))
+	must(admin.QueryRow(ctx, `SELECT review_overdue_at FROM tezroq.payment_attempts WHERE id=$1`, proofAttempt).Scan(&again))
+	if !again.Equal(escalation) {
+		t.Fatal("D07 escalation replay changed evidence")
+	}
+	call(seller, "GET", reviewPath, "", "", 200, proofAttempt, `"review_overdue_at":`)
+	call(fresh, "GET", history+"/"+protected, "", "", 200, `"status":"pending_review"`, `"review_overdue_at":`, `"paid_minor":"0"`)
+	for _, operator := range []caller{seller, seller2} {
+		go func() {
+			replies <- send(operator, "POST", reviewPath+"/"+proofAttempt+"/review", "", "application/json", origin, `{"decision":"accepted","reference":"D07-BANK"}`)
+		}()
+	}
+	var acceptedID string
+	for range 2 {
+		out := check(<-replies, 200, `"status":"accepted"`)
+		id := out["payment_id"].(string)
+		if acceptedID != "" && acceptedID != id {
+			t.Fatal("A10 duplicate payment")
+		}
+		acceptedID = id
+	}
+	must(admin.QueryRow(ctx, `SELECT (SELECT count(*) FROM tezroq.payments WHERE order_id=$1)=1 AND (SELECT count(*) FROM tezroq.receipt_reviews WHERE attempt_id=$2)=1 AND (SELECT status='active' FROM tezroq.reservations WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1))`, protected, proofAttempt).Scan(&once))
+	if !once {
+		t.Fatal("A09/A10/D07 evidence and stock do not match")
+	}
+
+	// D23: at most one automatic one-hour grant; an expired original timer
+	// must not release the newly extended hold. A second rejection is gated.
+	retryBuyer := enter("7204")
+	retryOrder := place(retryBuyer, "d23-expired", "transfer")
+	var originalTransferDeadline time.Time
+	must(admin.QueryRow(ctx, `SELECT hold_expires_at FROM tezroq.orders WHERE id=$1`, retryOrder).Scan(&originalTransferDeadline))
+	r1 := start(retryBuyer, retryOrder, "d23-first", 201)
+	check(upload(retryBuyer, receipt(retryOrder, r1), receiptImage(121)), 201)
+	exec(`UPDATE tezroq.reservations SET expires_at=now()-interval '1 minute' WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, retryOrder)
+	noMoney := `{"decision":"rejected","reason":"Bankda tushum yo‘q","no_money_confirmed":true}`
+	call(seller, "POST", reviewPath+"/"+r1+"/review", "", noMoney, 200, `"retry_until":`)
+	var grantedAt, retryUntil time.Time
+	must(admin.QueryRow(ctx, `SELECT rv.reviewed_at,g.deadline FROM tezroq.receipt_reviews rv JOIN tezroq.transfer_retry_grants g ON (g.organization_id,g.store_id,g.attempt_id)=(rv.organization_id,rv.store_id,rv.attempt_id) WHERE rv.attempt_id=$1 AND g.automatic`, r1).Scan(&grantedAt, &retryUntil))
+	if retryUntil.Sub(grantedAt) != time.Hour {
+		t.Fatal("D23 first automatic retry is not exactly one hour from rejection")
+	}
+	call(seller, "POST", reviewPath+"/"+r1+"/review", "", noMoney, 200, `"retry_until":`)
+	must(admin.QueryRow(ctx, `SELECT expires_at FROM tezroq.reservations WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, retryOrder).Scan(&again))
+	if !again.Equal(retryUntil) {
+		t.Fatal("D23 repeating rejection moved deadline")
+	}
+	for range 2 {
+		must(inventory.Sweep(ctx, wp))
+	}
+	must(admin.QueryRow(ctx, `SELECT status='active' FROM tezroq.reservations WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, retryOrder).Scan(&once))
+	if !once {
+		t.Fatal("D23 stale original timer released protected stock")
+	}
+	r2 := start(retryBuyer, retryOrder, "d23-second", 201)
+	check(upload(retryBuyer, receipt(retryOrder, r2), receiptImage(122)), 201)
+	call(seller, "POST", reviewPath+"/"+r2+"/review", "", noMoney, 200)
+	call(retryBuyer, "GET", history+"/"+retryOrder, "", "", 200, `"retry_blocked":true`)
+	call(retryBuyer, "POST", history+"/"+retryOrder+"/payment-attempts", "d23-third-blocked", "{}", 409)
+	var autoCount int
+	must(admin.QueryRow(ctx, `SELECT count(*) FROM tezroq.transfer_retry_grants WHERE order_id=$1 AND automatic`, retryOrder).Scan(&autoCount))
+	if autoCount != 1 {
+		t.Fatal("D23 automatic retry more than once")
+	}
+	sellerRetry := "stores/" + shop + "/orders/" + retryOrder
+	var version int
+	must(admin.QueryRow(ctx, `SELECT max(version) FROM tezroq.order_history WHERE order_id=$1`, retryOrder).Scan(&version))
+	extension := retryUntil.Add(2 * time.Hour)
+	patch := fmt.Sprintf(`{"expected_version":%d,"deadline":%q,"reason":"Seller asks for a new proof"}`, version, extension.Format(time.RFC3339Nano))
+	// This fixture has the rejected review confirmed; an explicit seller
+	// decision creates a separate grant and immutable order history revision.
+	call(seller, "PATCH", sellerRetry+"/deadline", "d23-manual", patch, 200)
+	call(seller, "PATCH", sellerRetry+"/deadline", "d23-manual", patch, 200)
+	must(admin.QueryRow(ctx, `SELECT count(*)=1 AND bool_and(deadline=$2) FROM tezroq.transfer_retry_grants WHERE order_id=$1 AND NOT automatic`, retryOrder, extension).Scan(&once))
+	if !once {
+		t.Fatal("D11 seller retry grant is not immutable/replay-safe")
+	}
+	start(retryBuyer, retryOrder, "d23-third", 201)
+	must(admin.QueryRow(ctx, `SELECT hold_expires_at=$2 FROM tezroq.orders WHERE id=$1`, retryOrder, originalTransferDeadline).Scan(&once))
+	if !once {
+		t.Fatal("D11 seller extension overwrote original snapshot")
+	}
+	exec(`UPDATE tezroq.reservations SET expires_at=now()-interval '1 second' WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, retryOrder)
+	for range 2 {
+		must(inventory.Sweep(ctx, wp))
+	}
+	must(admin.QueryRow(ctx, `SELECT o.status='cancelled' AND r.status='released' AND (SELECT count(*) FROM tezroq.order_history WHERE order_id=o.id AND reason='system_transfer_hold_expired')=1 FROM tezroq.orders o JOIN tezroq.reservations r ON r.id=o.reservation_id WHERE o.id=$1`, retryOrder).Scan(&once))
+	if !once {
+		t.Fatal("D23 verified missing funds and elapsed manual retry did not expire once")
+	}
+	// A longer original deadline comes from a different frozen store policy.
+	exec(`INSERT INTO tezroq.settings_versions(organization_id,store_id,version,schema_version,layers,actor_id) VALUES($1,$2,1,1,'{"storefront":{"color":"#126755","logo":"","open":true,"require_name":true,"require_phone":true,"product_link":"","pickup_address":"Markaz 2","pickup_hours":"09:00"}}',$3)`, orgB, shopB, ownerB)
+	exec(`INSERT INTO tezroq.sales_policies(organization_id,store_id,version,terms,actor_id,activated_at) VALUES($1,$2,1,'{"path":"direct","consultation":false,"pickup":true,"delivery":false,"payments":[{"method":"transfer","timing":"full","fulfillments":["pickup"]}],"deadlines":{"cash_hold_minutes":1440,"transfer_minutes":120,"receipt_review_minutes":1440,"quote_minutes":4320,"individual_payment_minutes":1440,"pickup_minutes":2880}}',$3,now())`, orgB, shopB, ownerB)
+	exec(`INSERT INTO tezroq.sales_states(organization_id,store_id,version,state,actor_id) VALUES($1,$2,1,'live',$3)`, orgB, shopB, ownerB)
+	longOrder := placeIn("chek-b", retryBuyer, "d23-long", "transfer")
+	longHistory := historyB + "/" + longOrder
+	longAttempt := call(retryBuyer, "POST", longHistory+"/payment-attempts", "d23-long-attempt", "{}", 201)["attempt_id"].(string)
+	check(upload(retryBuyer, longHistory+"/payment-attempts/"+longAttempt+"/receipt", receiptImage(123)), 201)
+	var longOriginal time.Time
+	must(admin.QueryRow(ctx, `SELECT hold_expires_at FROM tezroq.orders WHERE id=$1`, longOrder).Scan(&longOriginal))
+	call(sellerB, "POST", storeRootB+"payment-receipts/"+longAttempt+"/review", "", noMoney, 200, `"retry_until":`)
+	must(admin.QueryRow(ctx, `SELECT g.deadline= o.hold_expires_at AND g.deadline>rv.reviewed_at+interval '1 hour' FROM tezroq.transfer_retry_grants g JOIN tezroq.orders o ON o.id=g.order_id JOIN tezroq.receipt_reviews rv ON rv.attempt_id=g.attempt_id WHERE g.order_id=$1`, longOrder).Scan(&once))
+	if !once {
+		t.Fatal("D23 original longer deadline was reduced")
+	}
+	// Rejection without a verified missing payment never asks the customer
+	// to pay again. An order with this unresolved proof cannot auto-release.
+	unresolved := placeIn("chek-b", retryBuyer, "d23-unresolved", "transfer")
+	uh := historyB + "/" + unresolved
+	ua := call(retryBuyer, "POST", uh+"/payment-attempts", "d23-unresolved-attempt", "{}", 201)["attempt_id"].(string)
+	check(upload(retryBuyer, uh+"/payment-attempts/"+ua+"/receipt", receiptImage(124)), 201)
+	call(sellerB, "POST", storeRootB+"payment-receipts/"+ua+"/review", "", `{"decision":"rejected","reason":"Bankni tekshirish kerak"}`, 200)
+	call(retryBuyer, "GET", uh, "", "", 200, `"retry_blocked":true`)
+	call(retryBuyer, "POST", uh+"/payment-attempts", "unverified-retry", "{}", 409)
+	exec(`UPDATE tezroq.reservations SET expires_at=now()-interval '1 second' WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, unresolved)
+	must(inventory.Sweep(ctx, wp))
+	must(admin.QueryRow(ctx, `SELECT status='active' FROM tezroq.reservations WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, unresolved).Scan(&once))
+	if !once {
+		t.Fatal("unverified rejection released stock")
+	}
+
+	must(admin.QueryRow(ctx, `SELECT max(version) FROM tezroq.order_history WHERE order_id=$1`, unresolved).Scan(&version))
+	manualUntil := time.Now().UTC().Add(2 * time.Hour)
+	unverifiedPath := storeRootB + "orders/" + unresolved + "/deadline"
+	invalidManual := fmt.Sprintf(`{"expected_version":%d,"deadline":%q,"reason":"Check again"}`, version, manualUntil.Format(time.RFC3339Nano))
+	call(sellerB, "PATCH", unverifiedPath, "manual-no-confirm", invalidManual, 403)
+	verifiedManual := fmt.Sprintf(`{"expected_version":%d,"deadline":%q,"reason":"Bank checked","no_money_confirmed":true}`, version, manualUntil.Format(time.RFC3339Nano))
+	call(sellerB, "PATCH", unverifiedPath, "manual-confirm", verifiedManual, 200)
+	call(sellerB, "PATCH", unverifiedPath, "manual-confirm", verifiedManual, 200)
+	nextUnresolved := call(retryBuyer, "POST", uh+"/payment-attempts", "verified-manual-retry", "{}", 201)["attempt_id"].(string)
+	check(upload(retryBuyer, uh+"/payment-attempts/"+nextUnresolved+"/receipt", receiptImage(125)), 201)
+	call(sellerB, "POST", storeRootB+"payment-receipts/"+nextUnresolved+"/review", "", noMoney, 200)
+	call(retryBuyer, "GET", uh, "", "", 200, `"retry_blocked":true`)
+	must(admin.QueryRow(ctx, `SELECT count(*)=1 AND NOT bool_or(automatic) FROM tezroq.transfer_retry_grants WHERE order_id=$1`, unresolved).Scan(&once))
+	if !once {
+		t.Fatal("manual first grant allowed an additional automatic retry")
+	}
+
+	// KHA-153 P4 reconciliation: all amounts use the same verified money
+	// ledger. A different real credit is not a fabricated expected amount.
+	must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
+		return inventory.Apply(ctx, tx, owner, org, shop, "p4-fixture-stock", inventory.Movement{Kind: "receipt", Warehouse: warehouse, Variant: variants["chek"], Quantity: "20"})
+	}))
+	exec(`UPDATE tezroq.variants SET price_minor=32000000 WHERE id=$1`, variants["chek"])
+	exec(`INSERT INTO tezroq.settings_versions(organization_id,store_id,version,schema_version,layers,actor_id) VALUES($1,$2,1,1,'{"storefront":{"color":"#126755","logo":"","open":true,"require_name":true,"require_phone":true,"product_link":"","pickup_address":"Markaz","pickup_hours":"09:00"}}',$3)`, org, shop, owner)
+	exec(`INSERT INTO tezroq.sales_policies(organization_id,store_id,version,terms,actor_id,activated_at) VALUES($1,$2,1,'{"path":"direct","consultation":false,"pickup":true,"delivery":false,"payments":[{"method":"transfer","timing":"advance","percent":30,"fulfillments":["pickup"]}],"deadlines":{"cash_hold_minutes":1440,"transfer_minutes":15,"receipt_review_minutes":1440,"quote_minutes":4320,"individual_payment_minutes":1440,"pickup_minutes":2880}}',$3,now())`, org, shop, owner)
+	exec(`INSERT INTO tezroq.sales_states(organization_id,store_id,version,state,actor_id) VALUES($1,$2,1,'live',$3)`, org, shop, owner)
+	p4 := enter("7205")
+	actualProof := func(order, key, received string, pixel uint8) string {
+		t.Helper()
+		a := start(p4, order, key+"-attempt", 201)
+		check(upload(p4, receipt(order, a), receiptImage(pixel)), 201)
+		body := fmt.Sprintf(`{"decision":"accepted","reference":%q,"received_minor":%q}`, key, received)
+		res := call(seller, "POST", reviewPath+"/"+a+"/review", "", body, 200, `"received_minor":`+fmt.Sprintf("%q", received))
+		again := call(seller, "POST", reviewPath+"/"+a+"/review", "", body, 200)
+		if res["payment_id"] != again["payment_id"] {
+			t.Fatal("actual bank credit replay duplicated")
+		}
+		return res["payment_id"].(string)
+	}
+	under := place(p4, "d16-under", "transfer")
+	call(p4, "GET", history+"/"+under, "", "", 200, `"advance_minor":"9600000"`, `"due_minor":"9600000"`)
+	actualProof(under, "D16-90", "9000000", 131)
+	call(p4, "GET", history+"/"+under, "", "", 200, `"due_minor":"600000"`, `"paid_minor":"9000000"`, `"remaining_minor":"23000000"`)
+	exec(`UPDATE tezroq.reservations SET expires_at=now()-interval '1 second' WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, under)
+	must(inventory.Sweep(ctx, wp))
+	must(admin.QueryRow(ctx, `SELECT o.status='pending' AND r.status='active' FROM tezroq.orders o JOIN tezroq.reservations r ON r.id=o.reservation_id WHERE o.id=$1`, under).Scan(&once))
+	if !once {
+		t.Fatal("D16 partial credit lost stock")
+	}
+	actualProof(under, "D16-6", "600000", 132)
+	call(p4, "GET", history+"/"+under, "", "", 200, `"paid_minor":"9600000"`, `"remaining_minor":"22400000"`)
+	must(admin.QueryRow(ctx, `SELECT max(version) FROM tezroq.order_history WHERE order_id=$1`, under).Scan(&version))
+	call(seller, "POST", storeA+"orders/"+under+"/transitions", "d16-confirm", fmt.Sprintf(`{"expected_version":%d,"status":"confirmed","reason":"Advance received"}`, version), 200)
+	// C17/A11: accepted partial balance and a declined next proof preserve
+	// previously confirmed advance and balance; next retry is only remaining.
+	actualProof(under, "C17-100", "10000000", 133)
+	residual := start(p4, under, "c17-next", 201)
+	check(upload(p4, receipt(under, residual), receiptImage(134)), 201, `"amount_minor":"12400000"`)
+	call(seller, "POST", reviewPath+"/"+residual+"/review", "", noMoney, 200, `"retry_until":`)
+	call(p4, "GET", history+"/"+under, "", "", 200, `"paid_minor":"19600000"`, `"remaining_minor":"12400000"`, `"due_minor":"12400000"`)
+	call(p4, "POST", history+"/"+under+"/payment-attempts", "c17-retry", "{}", 201, `"amount_minor":"12400000"`)
+
+	more := place(p4, "d17-more", "transfer")
+	actualProof(more, "D17-100", "10000000", 135)
+	call(p4, "GET", history+"/"+more, "", "", 200, `"paid_minor":"10000000"`, `"remaining_minor":"22000000"`, `"due_minor":"22000000"`)
+	excess := place(p4, "d17-excess", "transfer")
+	excessPayment := actualProof(excess, "D17-325", "32500000", 136)
+	call(p4, "GET", history+"/"+excess, "", "", 200, `"paid_minor":"32500000"`, `"remaining_minor":"0"`, `"refund_due_minor":"500000"`, `"due_minor":"0"`)
+	must(admin.QueryRow(ctx, `SELECT actual_reason IS NOT NULL AND expected_now_minor=9600000 AND order_status_at_receipt='pending' FROM tezroq.payments WHERE id=$1`, excessPayment).Scan(&once))
+	if !once {
+		t.Fatal("D17 actual receipt audit missing")
+	}
+	refundPath := storeA + "payments/" + excessPayment + "/refunds"
+	excessRefund := `{"amount_minor":"500000","currency":"UZS","reason":"Overpayment"}`
+	call(seller, "POST", refundPath, "d17-refund", excessRefund, 201)
+	call(seller, "POST", refundPath+"/confirm", "d17-refund", excessRefund, 201)
+	call(seller, "POST", refundPath+"/confirm", "d17-refund", excessRefund, 201)
+	call(seller, "POST", refundPath, "d17-extra", `{"amount_minor":"1","currency":"UZS","reason":"Too much"}`, 409)
+	call(p4, "GET", history+"/"+excess, "", "", 200, `"paid_minor":"32000000"`, `"refund_due_minor":"0"`)
+
+	// D19: the last unit is reassigned after timeout. Late verified cash/bank
+	// credit must be recorded against the old closed order without taking stock.
+	var lastVariant string
+	must(WithinTx(ctx, pool, func(tx pgx.Tx) error {
+		w, err := catalog.Open(ctx, tx, owner, org, shop)
+		if err != nil {
+			return err
+		}
+		category, err := w.Category(ctx, "P4 Late fixture", nil)
+		if err != nil {
+			return err
+		}
+		product, err := w.Create(ctx, catalog.Product{Category: category, Name: "Oxirgi dona", Unit: "pcs", Variants: []catalog.Variant{{SKU: "P4-LAST"}}})
+		if err != nil {
+			return err
+		}
+		if err = w.Transition(ctx, product, "published"); err != nil {
+			return err
+		}
+		if err = tx.QueryRow(ctx, `SELECT id::text FROM tezroq.variants WHERE product_id=$1`, product).Scan(&lastVariant); err != nil {
+			return err
+		}
+		return inventory.Apply(ctx, tx, owner, org, shop, "p4-last-receipt", inventory.Movement{Kind: "receipt", Warehouse: warehouse, Variant: lastVariant, Quantity: "1"})
+	}))
+	exec(`UPDATE tezroq.variants SET price_minor=32000000 WHERE id=$1`, lastVariant)
+	variants["chek"] = lastVariant
+	late := place(p4, "d19-late", "transfer")
+	exec(`UPDATE tezroq.reservations SET expires_at=now()-interval '1 second' WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$1)`, late)
+	must(inventory.Sweep(ctx, wp))
+	otherBuyer := enter("7206")
+	reassigned := place(otherBuyer, "d19-reassigned", "transfer")
+	latePath := storeA + "orders/" + late + "/payments"
+	lateBody := `{"amount_minor":"9600000","currency":"UZS","method":"bank","reference":"D19-LATE","confirmed":true,"actual_reason":"Verified late bank credit"}`
+	call(seller, "POST", latePath, "d19-unverified", `{"amount_minor":"9600000","currency":"UZS","method":"bank","reference":"D19-LATE","confirmed":true}`, 409)
+	firstLate := call(seller, "POST", latePath, "d19-actual", lateBody, 201)
+	sameLate := call(seller, "POST", latePath, "d19-actual", lateBody, 201)
+	if firstLate["id"] != sameLate["id"] {
+		t.Fatal("D19 duplicate late receipt")
+	}
+	call(seller, "POST", latePath, "d19-different-key", lateBody, 409)
+	call(p4, "GET", history+"/"+late, "", "", 200, `"status":"cancelled"`, `"paid_minor":"9600000"`, `"refund_due_minor":"9600000"`, `"stock_review":true`)
+	must(admin.QueryRow(ctx, `SELECT (SELECT status='cancelled' FROM tezroq.orders WHERE id=$1) AND (SELECT status='active' FROM tezroq.reservations WHERE id=(SELECT reservation_id FROM tezroq.orders WHERE id=$2))
+ AND (SELECT on_hand=1 AND reserved=1 FROM tezroq.stock_balances WHERE store_id=$3 AND variant_id=$4)
+ AND (SELECT count(*) FROM tezroq.payments WHERE order_id=$1)=1`, late, reassigned, shop, lastVariant).Scan(&once))
+	if !once {
+		t.Fatal("D19 late receipt reopened order or took another reservation")
+	}
+
+	// Resolving a late cancelled order's refund removes the open stock-review
+	// task, but never reopens it or changes the newly assigned reservation.
+	dashReview := func(want bool) {
+		t.Helper()
+		d := call(seller, "GET", storeA+"dashboard", "", "", 200)
+		found := false
+		for _, row := range d["items"].([]any) {
+			item := row.(map[string]any)
+			if item["Kind"] == "review" && item["OrderID"] == late {
+				found = true
+			}
+		}
+		if found != want {
+			t.Fatalf("late receipt dashboard reconciliation task = %v want %v", found, want)
+		}
+	}
+	dashReview(true)
+	lateRefund := storeA + "payments/" + firstLate["id"].(string) + "/refunds"
+	lr := `{"amount_minor":"9600000","currency":"UZS","reason":"Return late deposit"}`
+	call(seller, "POST", lateRefund, "d19-refund", lr, 201)
+	call(seller, "POST", lateRefund+"/confirm", "d19-refund", lr, 201)
+	call(p4, "GET", history+"/"+late, "", "", 200, `"status":"cancelled"`, `"refund_due_minor":"0"`, `"paid_minor":"0"`)
+	must(admin.QueryRow(ctx, `SELECT stock_review_at IS NULL AND status='cancelled' FROM tezroq.orders WHERE id=$1`, late).Scan(&once))
+	if !once {
+		t.Fatal("resolved late refund still has open stock review")
+	}
+	dashReview(false)
+
 }

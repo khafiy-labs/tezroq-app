@@ -46,6 +46,7 @@ async function open(
 		/** Issues that the server finds in saved terms. */
 		issues?: (terms: Terms) => object[];
 		path?: string;
+		openOffers?: { id: string; valid_until: string }[];
 	} = {},
 ) {
 	const issues = start.issues ?? (() => []);
@@ -64,6 +65,7 @@ async function open(
 	const view = () => ({
 		version: state.version,
 		active: state.active,
+		open_offers: start.openOffers,
 		draft: state.draft && {
 			...state.draft,
 			issues: issues(state.draft.terms),
@@ -126,8 +128,8 @@ async function open(
 				},
 			});
 		}
-		if (path === "sales-policy") return route.fulfill({ json: view() });
-		if (path === "sales-policy/draft") {
+		if (path === "sales-policy/v2") return route.fulfill({ json: view() });
+		if (path === "sales-policy/v2/draft") {
 			if (state.stale) {
 				state.version++;
 				state.active = policy(state.version, state.stale);
@@ -138,7 +140,7 @@ async function open(
 			state.draft = policy(++state.version, body.terms);
 			return route.fulfill({ json: view() });
 		}
-		if (path === "sales-policy/activate") {
+		if (path === "sales-policy/v2/activate") {
 			if (body.expected_version !== state.version || !state.draft)
 				return fail(409, { code: "STALE_CONFIG" });
 			state.active = state.draft;
@@ -207,7 +209,7 @@ for (const width of [360, 1440])
 				}),
 			],
 			[
-				"PUT sales-policy/draft",
+				"PUT sales-policy/v2/draft",
 				{
 					expected_version: 2,
 					terms: {
@@ -225,7 +227,7 @@ for (const width of [360, 1440])
 					},
 				},
 			],
-			["POST sales-policy/activate", { expected_version: 3 }],
+			["POST sales-policy/v2/activate", { expected_version: 3 }],
 		]);
 	});
 
@@ -259,8 +261,8 @@ test("equal rules of both ways are one rule, and a fixed advance stays", async (
 	});
 	// The point did not change, so the settings stay as they are.
 	expect(state.calls.map(([call]) => call)).toEqual([
-		"PUT sales-policy/draft",
-		"POST sales-policy/activate",
+		"PUT sales-policy/v2/draft",
+		"POST sales-policy/v2/activate",
 	]);
 });
 
@@ -305,7 +307,9 @@ test("terms that cannot work stay a draft and tell why", async ({ page }) => {
 		notice.getByRole("link", { name: "Mahsulotlarni ochish" }),
 	).toHaveAttribute("href", "/products");
 	expect(state.active?.terms.path).toBe("quote");
-	expect(state.calls.map(([call]) => call)).toEqual(["PUT sales-policy/draft"]);
+	expect(state.calls.map(([call]) => call)).toEqual([
+		"PUT sales-policy/v2/draft",
+	]);
 
 	// The seller adds the price on another page and comes back.
 	priced = true;
@@ -386,4 +390,54 @@ test("a new product starts with the variants that the owner asked for", async ({
 	await page.getByRole("link", { name: "Mahsulotlar" }).first().click();
 	await expect(page).toHaveURL(`${origin}/products`);
 	await expect(page.getByRole("alertdialog")).toHaveCount(0);
+});
+
+test("six deadlines are saved as one policy version", async ({ page }) => {
+	await page.setViewportSize({ width: 360, height: 840 });
+	const state = await open(page, { active: pickupCash, point });
+	const cash = page.getByRole("spinbutton", { name: "Naqd bron", exact: true });
+	await expect(cash).toHaveValue("1440");
+	await expect(
+		page.getByRole("spinbutton", { name: "Bank o‘tkazmasi", exact: true }),
+	).toHaveValue("15");
+	await cash.fill("0");
+	await save(page).click();
+	await expect(page.getByText("1 dan 525600 daqiqagacha")).toBeVisible();
+	expect(state.calls).toEqual([]);
+	await cash.fill("120");
+	await save(page).click();
+	await expect(page.getByText("Saqlandi", { exact: true })).toBeVisible();
+	expect(state.active?.terms).toMatchObject({
+		deadlines: {
+			cash_hold_minutes: 120,
+			transfer_minutes: 15,
+			receipt_review_minutes: 1440,
+			quote_minutes: 4320,
+			individual_payment_minutes: 1440,
+			pickup_minutes: 2880,
+		},
+	});
+	await expect(cash).toHaveValue("120");
+	expect(await overflow(page)).toBe(0);
+});
+
+test("active price offers explain why the seller cannot switch from quote mode", async ({
+	page,
+}) => {
+	const state = await open(page, {
+		active: { ...pickupCash, path: "quote", consultation: true },
+		point,
+		openOffers: [
+			{
+				id: "9aaaaaaa-1111-2222-3333-444444444444",
+				valid_until: "2027-01-01T12:00:00Z",
+			},
+		],
+	});
+	await page.getByRole("radio", { name: /O‘zi rasmiylashtiradi/ }).check();
+	await expect(
+		page.getByRole("alert").filter({ hasText: "Amaldagi narx takliflari" }),
+	).toContainText("#9aaaaaaa");
+	await expect(save(page)).toBeDisabled();
+	expect(state.calls).toEqual([]);
 });

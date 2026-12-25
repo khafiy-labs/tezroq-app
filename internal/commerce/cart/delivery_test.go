@@ -43,3 +43,20 @@ func TestDeliveryQuote(t *testing.T) {
 	r.Delivery.Zone = "west"
 	check(-1)
 }
+
+func TestUnknownDeliveryNotFree(t *testing.T) {
+	for _, raw := range []string{`{}`, `{"FreeFrom":100}`, `{"Flat":null}`, `{"Zones":{}}`, `{"Zones":{"Toshkent":null}}`, `{"Zones":{"Toshkent":-1}}`} {
+		rate := decodeDeliveryRates([]byte(raw))
+		if rate.known {
+			t.Fatalf("unknown tariff shown: %s", raw)
+		}
+		if _, err := rate.fee("", 10); err != ErrDelivery {
+			t.Fatalf("unknown rate accepted %s %v", raw, err)
+		}
+	}
+	for _, raw := range []string{`{"Flat":0}`, `{"Zones":{"Samarqand":0}}`, `{"Flat":100,"FreeFrom":200}`} {
+		if !decodeDeliveryRates([]byte(raw)).known {
+			t.Fatal("explicit rate not available", raw)
+		}
+	}
+}

@@ -41,6 +41,8 @@ func failure(r *http.Request, err error) error {
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, ErrMethod):
+		return problem(r, 409, "PROVIDER_REVIEW_REQUIRED")
 	case errors.Is(err, ErrClosed), errors.Is(err, ErrConflict):
 		status = 409
 	case errors.Is(err, ErrDenied):
@@ -82,9 +84,7 @@ func Register(router chi.Router, h store.Handler, s Sandbox, providers ...Connec
 	}
 	registerMethods(router, h, limited)
 	registerReviews(router, h, limited)
-	for _, c := range providers {
-		registerProvider(router, h, c, limited)
-	}
+	registerProviders(router, h, providers, limited)
 	if len(s.Secret) >= 32 {
 		router.Post("/api/v1/webhooks/payments/sandbox/{merchant_ref}", limited(func(w http.ResponseWriter, r *http.Request) {
 			sig, err := hex.DecodeString(r.Header.Get("X-Signature"))
@@ -156,11 +156,16 @@ func (rec Recorder) write(w http.ResponseWriter, r *http.Request, tx pgx.Tx, pat
 			money
 			Method, Reference string
 			Confirmed         bool
+			ActualReason      string `json:"actual_reason,omitempty"`
 		}
 		if !decode(w, r, &b) {
 			return "", ErrInvalid
 		}
-		return rec.Record(ctx, tx, key, Manual{Amount{id, b.Currency, b.Minor}, b.Method, b.Reference, b.Confirmed})
+		m := Manual{Amount{id, b.Currency, b.Minor}, b.Method, b.Reference, b.Confirmed}
+		if b.ActualReason != "" {
+			return rec.RecordActual(ctx, tx, key, m, b.ActualReason)
+		}
+		return rec.Record(ctx, tx, key, m)
 	case reserve, cancelHold, confirm:
 		var b struct {
 			money

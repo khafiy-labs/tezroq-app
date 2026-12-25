@@ -7,6 +7,7 @@ package dbsql
 
 import (
 	"context"
+	"time"
 )
 
 const AddSalesState = `-- name: AddSalesState :execrows
@@ -201,6 +202,43 @@ func (q *Queries) HasOpenConversation(ctx context.Context, arg HasOpenConversati
 	var found bool
 	err := row.Scan(&found)
 	return found, err
+}
+
+const ListActivePriceOffers = `-- name: ListActivePriceOffers :many
+SELECT q.id::text AS id,v.valid_until FROM tezroq.quotes q JOIN tezroq.quote_versions v
+ ON (v.organization_id,v.store_id,v.quote_id,v.version)=(q.organization_id,q.store_id,q.id,q.version)
+ WHERE q.organization_id= $1 AND q.store_id= $2 AND q.status='quoted'
+ AND v.valid_until>clock_timestamp() ORDER BY v.valid_until,q.id
+`
+
+type ListActivePriceOffersParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+}
+
+type ListActivePriceOffersRow struct {
+	ID         string    `json:"id"`
+	ValidUntil time.Time `json:"valid_until"`
+}
+
+func (q *Queries) ListActivePriceOffers(ctx context.Context, arg ListActivePriceOffersParams) ([]ListActivePriceOffersRow, error) {
+	rows, err := q.db.Query(ctx, ListActivePriceOffers, arg.OrganizationID, arg.StoreID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListActivePriceOffersRow{}
+	for rows.Next() {
+		var i ListActivePriceOffersRow
+		if err := rows.Scan(&i.ID, &i.ValidUntil); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const SaveHiddenSections = `-- name: SaveHiddenSections :exec

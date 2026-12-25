@@ -2,10 +2,13 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -149,7 +152,12 @@ type Location = {
 	accuracy?: number;
 	confirmed: boolean;
 };
-async function shop(page: Page, device: Device, profile: object = {}) {
+async function shop(
+	page: Page,
+	device: Device,
+	profile: object = {},
+	mapTiles = tiles,
+) {
 	await telegram(page, device);
 	const state = {
 		orders: [] as Body[],
@@ -172,7 +180,12 @@ async function shop(page: Page, device: Device, profile: object = {}) {
 			if (state.map === "lost" || !to) return route.abort();
 			return route.fulfill({
 				status: 206,
-				body: tiles.subarray(Number(from), Number(to) + 1),
+				body: mapTiles.subarray(Number(from), Number(to) + 1),
+				headers: {
+					"Content-Type": "application/octet-stream",
+					"Content-Range": `bytes ${Number(from)}-${Math.min(Number(to), mapTiles.length - 1)}/${mapTiles.length}`,
+					"Accept-Ranges": "bytes",
+				},
 			});
 		}
 		if (!path.startsWith("/api/")) {
@@ -394,6 +407,84 @@ test("one position after a tap, corrected by hand and confirmed", async ({
 	expect(errors).toEqual([]);
 });
 
+test("a regional Samarqand PMTiles archive shows real street data and confirms the selected point", async ({
+	page,
+}) => {
+	const regional = readFileSync("tests/fixtures/samarkand.pmtiles");
+	// Resolve the exact archive decoder and vector-tile decoder that the UI's
+	// locked MapLibre installation uses, without downloading another library.
+	const uiRequire = createRequire(
+		join(process.cwd(), "packages/ui/package.json"),
+	);
+	const { PMTiles } = uiRequire("pmtiles");
+	const mapRequire = createRequire(
+		join(realpathSync("packages/ui/node_modules/maplibre-gl"), "package.json"),
+	);
+	const { VectorTile } = await import(
+		pathToFileURL(mapRequire.resolve("@mapbox/vector-tile")).href
+	);
+	const { PbfReader } = await import(
+		pathToFileURL(mapRequire.resolve("pbf")).href
+	);
+	const archive = new PMTiles({
+		getKey: () => "samarqand-fixture",
+		getBytes: async (offset: number, length: number) => ({
+			data: regional.buffer.slice(
+				regional.byteOffset + offset,
+				regional.byteOffset + Math.min(offset + length, regional.length),
+			),
+		}),
+	});
+	expect(regional.subarray(0, 7).toString()).toBe("PMTiles");
+	const header = await archive.getHeader();
+	expect(header).toMatchObject({
+		specVersion: 3,
+		centerLat: 39.653,
+		centerLon: 66.969,
+		maxZoom: 15,
+	});
+	const tile = await archive.getZxy(15, 22479, 12446);
+	expect(tile?.data).toBeDefined();
+	const decoded = new VectorTile(new PbfReader(new Uint8Array(tile.data)));
+	const roads = decoded.layers.roads;
+	expect(roads.length).toBeGreaterThan(0);
+	expect(
+		Array.from(
+			{ length: roads.length },
+			(_, i) => roads.feature(i).properties.name,
+		),
+	).toContain("Registon ko'chasi");
+	expect((await archive.getMetadata()).attribution).toContain("OpenStreetMap");
+	const state = await shop(
+		page,
+		{ version: "8.0", gps: { lat: 39.653, lng: 66.969, accuracy: 15 } },
+		{},
+		regional,
+	);
+	const statuses: number[] = [];
+	page.on("response", (r) => {
+		if (r.url().includes("/maps/")) statuses.push(r.status());
+	});
+	await checkout(page, "Samarqand, Registon ko‘chasi");
+	await openMap(page);
+	await locate(page).click();
+	await expect(confirm(page)).toBeEnabled();
+	await expect(sheet(page).getByText("© OpenStreetMap")).toBeInViewport();
+	await expect
+		.poll(() => statuses.filter((s) => s === 206).length)
+		.toBeGreaterThan(2);
+	await expect(sheet(page).locator("canvas")).toBeVisible();
+	await confirm(page).click();
+	await expect(marked(page)).toBeVisible();
+	expect(state.sent.join()).not.toMatch(/39\.653|"lat"/);
+	await order(page);
+	expect(state.orders[0].delivery?.location).toMatchObject({
+		lat: 39.653,
+		lng: 66.969,
+		confirmed: true,
+		source: "gps",
+	});
+});
 test("an accepted position keeps its accuracy and nothing else", async ({
 	page,
 }) => {
@@ -899,6 +990,22 @@ async function panel(page: Page, permissions: string[], role: string) {
 	const state = {
 		location: { status: "confirmed", ...here, source: "manual" } as object,
 		version: 1,
+		status: "pending",
+		external: undefined as "uncertain" | "booked" | undefined,
+		courier: undefined as
+			| { status: string; assignee: string; cash_authorized: boolean }
+			| undefined,
+		options: undefined as { id: string; name: string }[] | undefined,
+		cash: undefined as
+			| {
+					payment_id: string;
+					amount_minor: string;
+					name: string;
+					settled: boolean;
+			  }[]
+			| undefined,
+		due: "14000000",
+		actions: [] as { key: string; body: Record<string, unknown> }[],
 		address: "Mavzu 1",
 		edits: [] as { key: string; body: Record<string, unknown> }[],
 		outside: [] as string[],
@@ -951,12 +1058,48 @@ async function panel(page: Page, permissions: string[], role: string) {
 		if (path.endsWith("/contact"))
 			return route.fulfill({
 				json: {
-					phone: "+998901115566",
-					name: "Ona",
-					address: state.address,
-					location: state.location,
+					...(!state.courier ||
+					["assigned", "on_road"].includes(state.courier.status)
+						? {
+								phone: "+998901115566",
+								name: "Ona",
+								address: state.address,
+								location: state.location,
+							}
+						: {}),
+					courier: state.courier,
+					version: state.version,
+					cash_due_minor: state.due,
+					currency: "UZS",
 				},
 			});
+		if (path.endsWith("/actions")) {
+			const body = request.postDataJSON();
+			state.actions.push({
+				key: request.headers()["idempotency-key"] ?? "",
+				body,
+			});
+			state.version++;
+			if (body.action === "assign")
+				state.courier = {
+					status: "assigned",
+					assignee: body.assignee,
+					cash_authorized: body.cash_authorized,
+				};
+			if (state.courier && body.action === "dispatch")
+				state.courier.status = "on_road";
+			if (state.courier && body.action === "deliver")
+				state.courier.status = "delivered";
+			if (state.courier && body.action === "fail")
+				state.courier.status = "failed";
+			if (state.courier && body.action === "returning")
+				state.courier.status = "returning";
+			if (body.action === "collect_cash")
+				state.due = String(BigInt(state.due) - BigInt(body.amount_minor));
+			if (body.action === "settle_cash" && state.cash)
+				state.cash[0].settled = true;
+			return route.fulfill({ json: { order_id: id } });
+		}
 		if (path.endsWith("/address")) {
 			const body = request.postDataJSON();
 			state.edits.push({
@@ -974,7 +1117,14 @@ async function panel(page: Page, permissions: string[], role: string) {
 			return route.fulfill({
 				json: {
 					order_id: id,
-					status: "pending",
+					status: state.status,
+					courier: state.courier,
+					external_delivery_state: state.external,
+					courier_options: state.options,
+					courier_cash: state.cash,
+					payment: state.options
+						? { method: "cash", status: "unpaid" }
+						: undefined,
 					currency: "UZS",
 					total_minor: "14000000",
 					delivery_minor: "1500000",
@@ -1105,4 +1255,236 @@ test("the seller corrects the address and its point", async ({
 		address: "Navoiy 30",
 		location: { ...here, source: "gps", accuracy: 20, confirmed: true },
 	});
+});
+
+for (const width of [360, 390, 1440])
+	test("own courier desk and cash custody " + width, async ({ page }) => {
+		await page.setViewportSize({ width, height: 850 });
+		const s = await panel(
+			page,
+			[
+				"store.read",
+				"order.read",
+				"order.update",
+				"customer.read",
+				"delivery.read",
+				"finance.record",
+			],
+			"owner",
+		);
+		s.status = "ready";
+		s.options = [{ id: "courier-1", name: "Bobur" }];
+		await page.goto(origin + "/delivery");
+		await button(page, /^#55555555/).click();
+		const card = page.getByRole("dialog").first();
+		await card.getByRole("button", { name: "Kuryerni biriktirish" }).click();
+		await card
+			.getByRole("combobox", { name: "Kuryer", exact: true })
+			.selectOption("courier-1");
+		await card.getByLabel("Mijozdan naqd pul olishga ruxsat berish").check();
+		await shot(page, "courier-assignment-" + width);
+		await card
+			.getByRole("button", { name: "Biriktirish", exact: true })
+			.click();
+		await expect(
+			card.getByRole("button", { name: "Kuryerga berildi" }),
+		).toBeVisible();
+		await expect(
+			card.getByRole("button", { name: "Topshirildi", exact: true }),
+		).toHaveCount(0);
+		await card.getByRole("button", { name: "Kuryerga berildi" }).click();
+		await expect(card).toContainText("Ombordan bir marta chiqadi");
+		await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
+		await expect(
+			card.getByRole("button", { name: "Mijozga topshirildi" }),
+		).toBeVisible();
+		await card.getByRole("button", { name: "Yetkazilmadi" }).click();
+		await card.getByLabel("Sababi", { exact: true }).fill("Mijoz uyda yo‘q");
+		await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
+		await card.getByRole("button", { name: "Qaytmoqda", exact: true }).click();
+		await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
+		await expect(card).toContainText(
+			"Tovar omborda qabul qilinib tekshirilgachgina sotuvga qaytadi",
+		);
+		expect(s.actions.map((x) => x.body.action)).toEqual([
+			"assign",
+			"dispatch",
+			"fail",
+			"returning",
+		]);
+		expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+			true,
+		);
+	});
+test("courier collects cash after actual delivery", async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 850 });
+	const s = await panel(
+		page,
+		["store.read", "delivery.read", "delivery.update"],
+		"courier",
+	);
+	s.courier = {
+		status: "on_road",
+		assignee: "courier-1",
+		cash_authorized: true,
+	};
+	await page.goto(origin + "/delivery");
+	await button(page, /^#55555555/).click();
+	const card = page.getByRole("dialog");
+	await card.getByRole("button", { name: "Mijozga topshirildi" }).click();
+	await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
+	await expect(card.getByRole("link", { name: /998901115566/ })).toHaveCount(0);
+	await card.getByRole("button", { name: /Naqd pul olindi/ }).click();
+	await card.getByLabel("Haqiqatan olingan summa, so‘m").fill("150000");
+	await expect(
+		card.getByRole("button", { name: "Tasdiqlash", exact: true }),
+	).toBeDisabled();
+	await card.getByLabel("Haqiqatan olingan summa, so‘m").fill("40000");
+	await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
+	await expect(
+		card.getByRole("button", { name: /Naqd pul olindi.*100/ }),
+	).toBeVisible();
+	await card.getByRole("button", { name: /Naqd pul olindi/ }).click();
+	await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
+	await expect(
+		card.getByRole("button", { name: /Naqd pul olindi/ }),
+	).toHaveCount(0);
+	expect(s.actions.map((x) => x.body.action)).toEqual([
+		"deliver",
+		"collect_cash",
+		"collect_cash",
+	]);
+	expect(s.actions[1].body.amount_minor).toBe(4000000);
+	expect(s.actions[2].body.amount_minor).toBe(10000000);
+});
+
+test("cashier settles an existing courier receipt without another buyer collection", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 390, height: 850 });
+	const s = await panel(
+		page,
+		[
+			"store.read",
+			"order.read",
+			"customer.read",
+			"delivery.read",
+			"finance.record",
+		],
+		"finance",
+	);
+	s.status = "completed";
+	s.courier = {
+		status: "delivered",
+		assignee: "courier-1",
+		cash_authorized: true,
+	};
+	s.cash = [
+		{
+			payment_id: "pay-one",
+			amount_minor: "14000000",
+			name: "Bobur",
+			settled: false,
+		},
+	];
+	await page.goto(origin + "/delivery");
+	await button(page, /^#55555555/).click();
+	const card = page.getByRole("dialog");
+	await card.getByRole("button", { name: "Kassaga qabul qilish" }).click();
+	await expect(card).toContainText("Takroriy kirim yozilmaydi");
+	await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
+	await expect(card).toContainText("Kassaga qabul qilingan");
+	expect(s.actions.map((x) => x.body.action)).toEqual(["settle_cash"]);
+	expect(s.actions[0].body.payment_id).toBe("pay-one");
+});
+
+for (const ru of [false, true])
+	test(`external map is not a courier dispatch (${ru ? "RU desktop" : "UZ mobile"})`, async ({
+		page,
+		context,
+	}, info) => {
+		if (ru)
+			await page.addInitScript(() => localStorage.setItem("tezroq:lang", "ru"));
+		await page.setViewportSize({ width: ru ? 1440 : 360, height: 850 });
+		const state = await panel(
+			page,
+			[
+				"store.read",
+				"customer.read",
+				"order.read",
+				"order.update",
+				"delivery.read",
+			],
+			"owner",
+		);
+		state.status = "ready";
+		// Never contact the actual third-party service during this test.
+		await context.route("https://yandex.com/maps/**", (route) =>
+			route.fulfill({ contentType: "text/html", body: "<p>Mock map only</p>" }),
+		);
+		await page.goto(`${origin}/delivery`);
+		await button(page, /^#55555555/).click();
+		const card = page.getByRole("dialog").first();
+		const link = card.getByRole("link", {
+			name: ru ? "Открыть в Яндекс Картах" : "Yandex Maps’da ochish",
+		});
+		await expect(link).toHaveAttribute("href", yandex);
+		await expect(
+			card.getByText(ru ? /Курьер не вызван/ : /Kuryer chaqirilmagan/),
+		).toBeVisible();
+		const popupPromise = context.waitForEvent("page");
+		await link.click();
+		const popup = await popupPromise;
+		await expect(popup.getByText("Mock map only")).toBeVisible();
+		expect(popup.url()).toBe(yandex);
+		await popup.close();
+		expect(state.actions).toHaveLength(0);
+		expect(state.edits).toHaveLength(0);
+		expect(state.status).toBe("ready");
+		await expect(link).toBeVisible();
+		await card
+			.getByText(ru ? /Курьер не вызван/ : /Kuryer chaqirilmagan/)
+			.scrollIntoViewIfNeeded();
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth),
+		).toBe(ru ? 1440 : 360);
+		await page.screenshot({
+			path: info.outputPath("manual-map-not-dispatch.png"),
+		});
+	});
+
+test("unresolved external sandbox claim shows clear status instead of duplicate assignment", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 360, height: 850 });
+	const state = await panel(
+		page,
+		[
+			"store.read",
+			"customer.read",
+			"order.read",
+			"order.update",
+			"delivery.read",
+		],
+		"owner",
+	);
+	state.status = "ready";
+	state.external = "uncertain";
+	await page.goto(`${origin}/delivery`);
+	await button(page, /^#55555555/).click();
+	const card = page.getByRole("dialog").first();
+	await expect(
+		card.getByText(/Asl so‘rov tekshirilmaguncha boshqa kuryer chaqirmang/),
+	).toBeVisible();
+	await expect(
+		card.getByRole("button", { name: "Topshirildi", exact: true }),
+	).toHaveCount(0);
+	await expect(
+		card.getByRole("button", { name: "Bekor qilish", exact: true }),
+	).toHaveCount(0);
+	await expect(
+		card.getByRole("heading", { name: "O‘z kuryerimiz" }),
+	).toHaveCount(0);
+	await expect(card.getByText(/Kuryer chaqirilmagan/)).toHaveCount(0);
+	expect(state.actions).toHaveLength(0);
 });

@@ -40,7 +40,14 @@ func (s Service) ownAttempt(r *http.Request, tx pgx.Tx, telegram string) (paymen
 func minorText(v int64) string { return strconv.FormatInt(v, 10) }
 
 func receiptResult(a payment.Attempt) result {
-	return result{"attempt_id": a.ID, "status": a.Status, "amount_minor": minorText(a.Minor), "currency": a.Currency, "submitted_at": a.Submitted}
+	out := result{"attempt_id": a.ID, "status": a.Status, "amount_minor": minorText(a.Minor), "currency": a.Currency, "submitted_at": a.Submitted}
+	if a.ReviewDue != nil {
+		out["review_due_at"] = a.ReviewDue
+	}
+	if a.ReviewOverdue != nil {
+		out["review_overdue_at"] = a.ReviewOverdue
+	}
+	return out
 }
 
 // sendReceipt takes one image. No transaction is open while the body arrives

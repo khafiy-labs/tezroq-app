@@ -45,16 +45,47 @@ payment, the server reads the policy and the methods again.
 | the payment option is off, unknown or from another store | 409 `PAYMENT_METHOD_UNAVAILABLE` |
 | the same for the way to receive the order | 409 `FULFILLMENT_UNAVAILABLE` |
 | the price changed | 409 `PRICE_CHANGED` |
-| the policy, a method or its terms changed after the preview | 409 `SALES_TERMS_CHANGED` |
+| the policy, a method, its terms or the pickup point changed after the preview | 409 `SALES_TERMS_CHANGED` |
 | the store sells by a quote | 409 `QUOTE_REQUIRED` |
 
-A refused checkout writes no order, reservation, attempt or event. In the seller
+A refused checkout writes no order, reservation, attempt or event. A cart and a
+preview write nothing either, so they hold no stock.
+
+### Hold and order
+
+The confirmation of the buyer writes the lines, the sums, the terms, the hold,
+the order, its history and the event `order.created.v1` in one transaction. The
+first entry of `order_history` is the audit: the buyer, the time and the reason
+`checkout`. When one line is short or one write fails, nothing stays.
+
+- The hold is for the default warehouse of the store. Stock of another branch
+  does not count.
+- Two buyers of the last unit wait for the same row of `stock_balances`. The
+  first gets the order, the second gets 409 `INSUFFICIENT_STOCK`.
+- That answer has `remaining` for each short line: up to 20 other variants of the
+  product that are on sale, have a price and have free stock there. The list holds
+  no stock, so it can be old a moment later. The next answer is checked again.
+- The same `Idempotency-Key` with the same body returns the first order, also in
+  a closed store. Another body gets 409 `IDEMPOTENCY_KEY_REUSED`.
+- `orders.hold_expires_at` is a copy of the deadline at the confirmation. The API
+  cannot update it, and the buyer reads it in the own order. The current cash deadline is configured in the active sales-policy version (default 24 hours). Other durations are stored with the same version: transfer 15 minutes, receipt review 24 hours, quote 72 hours, individual prepayment 24 hours, pickup 48 hours. The selected checkout stores that version and all durations in its payment agreement.
+
+After a refusal the Mini App reads the terms again. It shows the old and the new
+total, prepayment, method, details and pickup point, and it sends the order only
+after the buyer accepts them. One method is selected for the buyer. Of two or
+more, the buyer selects one. Without a method or a way to receive the order, the
+confirmation stays closed.
+
+In the seller
 panel both options are optional, because staff can sell first and record any
 receipt.
 
 The order keeps `payment_method` and `payment_snapshot`. The API role cannot
 update them. A later change or switch-off of the method changes no order. Only
 the buyer of the order reads the full account, and only while a payment is due.
+`pickup_point` is the same kind of copy: the address and the hours that the buyer
+confirmed. It is NULL for a delivery, for an order from before migration 080 and
+for a store that had no point. The Mini App then shows the current point.
 
 ## Sales policy
 
@@ -92,6 +123,13 @@ The option then disappears from the checkout, and the policy shows the issue.
 The answer also has `choices`: the methods with their timings and issues, and
 whether the store has delivery rates. The page `/terms` of the seller panel uses
 them. The page saves a draft and activates it when the draft has no issues.
+
+The seller panel uses `/sales-policy/v2`, `/sales-policy/v2/draft` and
+`/sales-policy/v2/activate` for the six deadline settings. The original
+`/sales-policy` routes return the older closed Terms shape without
+`deadlines`. Legacy edits preserve saved deadlines; they cannot replace
+them. Both versions use the same authorization, optimistic version,
+immutable policy history and activation checks.
 
 The address and the hours of the pickup are in the settings of the store, in
 `pickup_address` and `pickup_hours`. A buyer who selects a pickup sees them in
@@ -206,6 +244,10 @@ a product, because the seller and the buyer agree the price later. An order
 cannot contain a product with the price zero. A seller who gives a product for
 free uses a discount.
 
+Buyers never see the price zero as a sum. The public catalogue sends it as null,
+and the Mini App shows that the price is agreed and does not add the variant to
+the cart.
+
 ### Variants off sale
 
 A variant with stock or an order cannot be deleted. The panel then sends `active:
@@ -217,6 +259,42 @@ orders stay. `active: true` returns it to the sale.
 Go back to the previous images and keep the migration. The previous API ignores
 `active`, so it shows the variants that are off sale again. Before the rollback,
 set the stock of these variants to zero. Down of 078 deletes the column.
+
+### Rollback of migration 080
+
+Go back to the previous images and keep the migration. The previous API ignores
+`orders.pickup_point`, so its new orders have no copy, and it does not refuse an
+order after a change of the pickup point. A cart that is open during a release or
+a rollback gets `SALES_TERMS_CHANGED` once. Down of 080 deletes the copies.
+
+### Cash reservation deadlines (KHA-146)
+
+- A new cash order keeps the policy version, its six configured minutes and its original expiry. A seller with order.update in its branch may extend an active pending cash hold through PATCH /stores/{store_id}/orders/{id}/deadline with an expected revision, a later ISO timestamp, reason and idempotency key. The active deadline changes; the original does not. The same transaction appends an audit revision containing old/new UTC timestamps.
+- The worker locks the order and current hold, rechecks expiry, status, actual receipts, proof attempts and provider transactions, and cancels only an unprotected pending cash order. Cancellation, history, inventory release and ledger all roll back together. The next run cannot release it twice. A confirmed or protected order keeps its inventory.
+- Buyer/seller see the current cash deadline in the store time zone. Legacy standalone holds retain their behavior. Noncash order cancellation and proof reconciliation follow KHA-151–153; quote/prepayment and pickup timing follow KHA-155–158. Until those tickets are integrated, new noncash holds are conservatively protected rather than released by this cash worker.
+- Migration 082 introduces a narrowly scoped worker function and API expiry column grant. Retaining 082 with an old worker does not enforce the new cancellation/protection logic: production rollback must honor a proven entry/worker maintenance gate, or forward-fix. Never use Down against live active orders.
+
+### Physical pickup (KHA-147)
+
+A new ready pickup order has an independent pickup fulfillment record with original configured duration and a due time (default 48 hours from ready, or a later agreed pickup time). An authorized seller may record an appointment through PATCH /stores/{store_id}/orders/{id}/pickup-time, preserving the reason and the history revision. A due worker marks one open operator task; rescheduling clears the overdue flag, and handover/cancellation stops it. Expiry alone never frees confirmed inventory.
+
+The handed_over transition records actual physical pickup, even if payment is still outstanding. It consumes the confirmed hold and writes a single handover stock movement in the same transaction as the pickup evidence and history. Repeat key returns the original success, any second handover is refused. Cancellation after handover is refused; a return will be handled separately. The order remains ready until the actual net receipts equal the full total and the explicit completion transition succeeds. Completion does not consume stock again. Legacy orders without a pickup record keep their previous behavior. KHA-148 reconciles the journal at physical handover; KHA-149/159 add separate physical return and delivery flows. Until integrated validation, no production release.
+
+Migration 083 creates pickup_fulfillments and narrowly scoped worker privileges (its due index is created concurrently in 085). Down refuses populated pickup evidence. Old API/worker cannot enforce the independent handover gate: use a proven maintenance gate or roll forward.
+
+### Cash recognition and reporting (KHA-148)
+
+- A confirmed cash receipt is immutable and attributed to the actor, order, currency and time. The original idempotency key replays the same receipt. A different key cannot reuse the same cashier reference; one receipt and one outbox event are written under the order lock.
+- Physical pickup recognizes the sale immediately. Prior receipts are advances; later receipts settle receivables. Completion cannot recognize the same sale twice. Existing completed non-pickup orders retain the legacy handover source. Refund accounting uses genuine physical handover, not solely the order status. Excess amounts remain subject to later reconciliation.
+- Daily/range reports distinguish actual handover sales, receipts, refunds, expenses, created order count/value, price requests, completed order count and immutable payment count. Counts and sums are tenant-local and use the store business day. The journal is reconciled against actual source rows; receipt and sale are not interchangeable.
+- Migration 084 adds the recognized handover view and updates journal/reporting functions; 085 builds pickup and report-period indexes concurrently. The unreleased 083 index was moved to 085 to honor online DDL. Down refuses when physical pickup accounting exists; no rollback may reclassify a recognized handover to a later date.
+
+### Rollback of migration 081
+
+Go back to the previous images and keep the migration. The previous API ignores
+`orders.hold_expires_at`, so its new orders have NULL there. The holds work as
+before, because they use `reservations.expires_at`. Down of 081 deletes the
+copies.
 
 ## Attempts
 
@@ -298,6 +376,15 @@ variable in production. It is JSON, all values are for tests:
 {"organization_id":"…","store_id":"…","actor_id":"…","merchant_id":"12","service_id":"34","secret_key":"at least 16 characters","pay_url":"https://pay.example.test/services/pay"}
 ```
 
+A JSON array of the same fixtures can represent multiple accounts (up to 32).
+For each branch account supply `branch_id` (the exact branch UUID); `drain: true`
+allows historic callbacks and refunds but no new Prepare. Active default store
+and branch accounts may not overlap, and the same merchant/service pair may not
+be assigned twice in the process. The declared service on a webhook selects
+which test connection verifies the signature; it never grants access. The store
+must still have a test payment method configured. Branch accounts in this
+version are trusted server-side sandbox fixtures, not a new live settings UI.
+
 `actor_id` is a member with `finance.record`. The receipts get this actor. The
 address of CLICK itself is refused as `pay_url`. The secret stays in the server
 configuration, and its type prints `[redacted]`.
@@ -327,19 +414,57 @@ the state from `payments` only.
 `Reconcile` is for a Complete that did not arrive. No answer or a timeout changes
 nothing. When CLICK and the store disagree, it returns `ErrMismatch`, and a person
 decides. `Return` refunds a whole receipt. It holds the amount first. After a
-timeout, a retry with the same source asks for the state before it refunds again.
-The hold lasts 15 minutes. After that, use a new source.
+timeout, a retry with the same source checks the state without resending after dispatch.
+For ordinary manual cash/bank refunds only, the hold lasts 15 minutes.
+CLICK uses a different safety rule (migration 103):
+
+* The authenticated Prepare freezes the original store, merchant/service and order
+  branch. A branch-restricted sandbox connection may supply `branch_id`; a
+  mismatched branch/account cannot prepare, complete, reconcile or refund. Changed
+  store-wide settings or marking an old branch connection as draining stop new transactions on the old connection, but do not move old
+  transactions to the replacement account. Keep the original credentials available
+  for draining after a real contract is approved. Existing unbound sandbox rows
+  cannot be guessed or silently migrated; investigate them manually.
+* A provider status report must authenticate the exact transaction, account,
+  attempt, minor amount and currency. No real remote gateway is implemented.
+  A normal second-method receipt or payment start is blocked while a provider
+  transaction is prepared. An independently verified actual incoming receipt can
+  still be recorded using the existing explicit actual-money review, not by
+  asking a customer to pay again.
+* The full refund capacity is reserved before remote I/O. The provider hold does
+  not expire; a claim is committed under the order lock before one dispatch.
+  Its timestamp is immutable and audited without reasons, account identifiers or
+  remote payloads. Another request cannot send a second refund, even with the
+  same source. A paid/unknown report after dispatch or a crash is **not** permission
+  to resend. Confirm only a matching cancelled status following the committed
+  dispatch. A definite rejection cancels that hold; a cancelled response before
+  our dispatch is a mismatch, not proof of our refund. If funds cannot be verified,
+  keep the existing work item open and inspect the original provider record.
+* Manual refund/confirmation/reversal endpoints cannot declare CLICK funds returned;
+  partial refunds are not supported by the mock adapter. An approved partial
+  return stays in the seller's existing refund work queue, with a clear review
+  notice on the order; do not mark it paid/refunded or transfer cash as a substitute.
+  An outstanding provider hold appears in the uncertainty queue. The buyer and
+  seller receive two separate status flags (payment and refund pending), no account
+  or provider transaction reference. The buyer is explicitly told not to pay again.
+* Never enable a live connection from these mock results. On rollback, prefer a
+  forward fix. Migration 103 refuses to remove bound transaction/hold evidence.
 
 Before CLICK can be live:
 
 1. The store has a contract with CLICK, a permission and an agreed settlement.
 2. CLICK gives test credentials, and its test tool passes against the callback.
 3. Someone compares the adapter with <https://docs.click.uz/>. The field tables of
-   that site could not be read when this was written. Fields, signature and codes
+   that site could not be read when this was written (rechecked 2026-12-25; the official [Merchant requests](https://docs.click.uz/merchant-api/requests) and [Shop requests](https://docs.click.uz/shop-api/requests) pages returned only the overview, not the field tables). Fields, signature and codes
    follow the commonly published Shop API. Check above all the answer to a
    repeated Complete, what CLICK does after `-4`, `-9` and 503, and how long it
    repeats a request.
-4. A `Gateway` calls the Merchant API for the state and the refund.
+4. A contract-tested `Gateway` must authenticate and verify remote transaction,
+   account, amount and currency and prove the exact meaning of cancelled/refunded
+   and definite refusal. If CLICK does not expose sufficient confirmation data,
+   do not adapt a generic status into proof. Keep live refund disabled. Test
+   concurrent calls, response loss, replay, partial capability and old-account
+   draining with provider-approved test credentials before any live enablement.
 5. Secrets of several stores get encrypted storage, and `Start` gets its route.
 6. A migration changes `payment_method_usable`.
 

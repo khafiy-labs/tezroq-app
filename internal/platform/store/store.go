@@ -496,7 +496,26 @@ func (h Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 				before = append(before, json.RawMessage(row.Value))
 			}
 		}
-		return map[string]any{"currency": settings.Currency, "items": visibleItems, "orders": orders, "finance": finance, "stock": stock, "actions": m.Permissions, "trend": trend, "trend_before": before}, nil
+		// Store-wide KPI access is unchanged. The work queue is separately
+		// scoped to an employee's branches or own delivery assignment.
+		scopedOrders := m.Can(access.OrderRead, access.Target{})
+		branches := m.BranchList()
+		if m.Permissions[access.OrderRead] == access.ScopeStore {
+			branches = nil
+		}
+		work, err := dbsql.New(tx).GetWorkQueue(ctx, dbsql.GetWorkQueueParams{
+			OrganizationID: s.OrganizationID, StoreID: s.StoreID, ActorID: user,
+			Orders: scopedOrders, Branches: branches,
+			Updates:   m.Can(access.OrderUpdate, access.Target{}),
+			Finance:   m.Permissions[access.FinanceRecord] == access.ScopeStore,
+			Inventory: m.Can(access.InventoryAdjust, access.Target{}),
+			Chat:      m.Permissions[access.ChatRead] == access.ScopeStore,
+			Courier:   m.Permissions[access.DeliveryRead] == access.ScopeAssigned,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"currency": settings.Currency, "items": visibleItems, "orders": orders, "finance": finance, "stock": stock, "actions": m.Permissions, "trend": trend, "trend_before": before, "work": work}, nil
 	})
 }
 

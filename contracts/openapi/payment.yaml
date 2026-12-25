@@ -40,7 +40,7 @@ paths:
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/payment-receipts:
     get:
-      description: finance.record; oldest 50 pending transfer receipts in authorized branches and total pending count. No media URLs.
+      description: finance.record; up to 50 pending transfer receipts in authorized branches, overdue first then oldest, and total pending count. No media URLs.
       parameters:
         - {$ref: '#/components/parameters/Store'}
       responses:
@@ -75,7 +75,7 @@ paths:
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/payment-receipts/{id}/review:
     post:
-      description: finance.record. Accept a bank-verified exact amount using the unique bank transaction reference, or reject with a reason. Repeating the same decision returns the original result; different decision, changed amount or duplicate accepted image/reference returns 409. An expired stock hold is flagged for review, not silently prepared. The order state machine is separate.
+      description: finance.record. Accept a bank-verified exact amount using the unique bank transaction reference, or reject with a reason. Only explicit verification of no incoming funds can grant the first one-hour retry. Repeating the same decision returns the original result; different decision, changed amount or duplicate accepted image/reference returns 409. An expired stock hold is flagged for review, not silently prepared. The order state machine is separate.
       parameters:
         - {$ref: '#/components/parameters/Store'}
         - {$ref: '#/components/parameters/ID'}
@@ -90,7 +90,9 @@ paths:
               required: [decision]
               properties:
                 decision: {type: string, enum: [accepted, rejected]}
+                no_money_confirmed: {type: boolean, description: Rejected only; operator verified no bank credit for this proof}
                 reference: {type: string, maxLength: 128, description: Required for accepted}
+                received_minor: {type: string, pattern: '^[1-9][0-9]*$', description: "Actual bank-verified amount if explicitly reconciled, may differ from expected"}
                 reason: {type: string, maxLength: 500, description: Required for rejected}
       responses:
         '200':
@@ -104,11 +106,14 @@ paths:
                   attempt_id: {type: string, format: uuid}
                   status: {type: string, enum: [accepted, rejected]}
                   payment_id: {type: string, format: uuid}
+                  received_minor: {type: string}
                   stock_review: {type: boolean}
+                  retry_until: {type: [string, 'null'], format: date-time}
+                  no_money_confirmed: {type: boolean}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/orders/{id}/payments:
     post:
-      description: finance.record. Confirm cash or bank receipt.
+      description: finance.record. Confirm cash or bank receipt. Explicit actual_reason records a verified actual amount, including over or late credit, without reopening the order.
       parameters:
         - {$ref: '#/components/parameters/Store'}
         - {$ref: '#/components/parameters/ID'}
@@ -333,6 +338,8 @@ components:
         amount_minor: {type: string}
         currency: {type: string}
         submitted_at: {type: string, format: date-time}
+        review_due_at: {type: [string, 'null'], format: date-time}
+        review_overdue_at: {type: [string, 'null'], format: date-time, description: Review escalation; never evidence of payment}
         total_minor: {type: string}
         advance_minor: {type: string}
         due_minor: {type: string}
@@ -347,6 +354,7 @@ components:
         method: {type: string, enum: [cash, bank]}
         reference: {type: string}
         confirmed: {type: boolean, const: true}
+        actual_reason: {type: string, minLength: 1, maxLength: 500, description: Explicit actual receipt reconciliation reason; requires confirmed funds}
     Refund:
       type: object
       additionalProperties: false

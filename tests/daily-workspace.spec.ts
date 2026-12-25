@@ -197,6 +197,11 @@ const answers: Record<string, (params: URLSearchParams) => unknown> = {
 	"/reports/sales/range": () => ({
 		currency: "UZS",
 		sales_minor: "1234567",
+		inquiries: 10,
+		orders: 3,
+		order_value_minor: "6000000",
+		completed_orders: 1,
+		payment_count: 2,
 		receipts_minor: "500000",
 		refunds_minor: "0",
 		expenses_minor: "20050",
@@ -252,7 +257,12 @@ const permissions = [
 	"report.read",
 	"report.export",
 ];
-async function open(page: Page, path: string, width = 1440) {
+async function open(
+	page: Page,
+	path: string,
+	width = 1440,
+	extraPermissions: string[] = [],
+) {
 	const asked: string[] = [];
 	await page.clock.setFixedTime(at(24));
 	await page.route("**/*", (route) => {
@@ -276,7 +286,7 @@ async function open(page: Page, path: string, width = 1440) {
 							name: "Test",
 							active: true,
 							role: "owner",
-							permissions,
+							permissions: [...permissions, ...extraPermissions],
 						},
 					],
 				},
@@ -475,6 +485,10 @@ test("the journal is simple until the accounting view is on", async ({
 test("a report has a period, a chart and a file", async ({ page }) => {
 	const asked = await open(page, "/reports");
 	await expect(page.getByRole("img", { name: /Savdo/ })).toBeVisible();
+	const counts = page.getByRole("region", { name: "Savdo natijalari" });
+	await expect(counts).toContainText(/Narx so‘rovlari\s*10/);
+	await expect(counts).toContainText(/Yaratilgan buyurtmalar\s*3/);
+	await expect(counts).toContainText(/Tasdiqlangan to‘lovlar\s*2/);
 	expect(asked).toContain("/reports/sales/range?from=2026-12-18&to=2026-12-24");
 	await expect(page.getByText("18-dek").first()).toBeVisible();
 	const waiting = page.waitForEvent("download");
@@ -483,7 +497,9 @@ test("a report has a period, a chart and a file", async ({ page }) => {
 	expect(file.suggestedFilename()).toBe("hisobot-2026-12-18_2026-12-24.csv");
 	const text = await readFile(await file.path(), "utf8");
 	expect(text.trim().split("\r\n")).toHaveLength(9);
-	expect(text).toContain('"Jami","12345.67","5000.00","0.00","200.50"');
+	expect(text).toContain(
+		'"Jami","12345.67","5000.00","0.00","200.50","10","3","60000.00","1","2"',
+	);
 	await page.getByRole("button", { name: "Davr", exact: true }).click();
 	await page.getByLabel("Dan").fill("2026-01-01");
 	await expect(page.getByRole("alert")).toContainText("92");
@@ -525,3 +541,603 @@ for (const width of [360, 390, 1440])
 		await expect(page.getByText("Holatlar tarixi")).toBeVisible();
 		await page.screenshot({ path: info.outputPath("order.png") });
 	});
+
+test("pending cash hold shows a deadline and an audited extension form", async ({
+	page,
+}) => {
+	await open(page, "/orders", 390);
+	let deadline = "2026-12-25T08:00:00Z";
+	let payload: Record<string, unknown> | undefined;
+	let key: string | undefined;
+	await page.route("**/orders/" + id(1), (route) =>
+		route.fulfill({
+			json: {
+				...(answers["/orders/" + id(1)](new URLSearchParams()) as Record<
+					string,
+					unknown
+				>),
+				current_hold_expires_at: deadline,
+				hold_time_zone: "Asia/Tashkent",
+				version: payload ? 2 : 1,
+			},
+		}),
+	);
+	await page.route("**/orders/" + id(1) + "/deadline", (route) => {
+		payload = route.request().postDataJSON();
+		key = route.request().headers()["idempotency-key"];
+		deadline = String(payload?.deadline);
+		return route.fulfill({ json: { order_id: id(1) } });
+	});
+	await page.getByRole("button", { name: "#00000001", exact: true }).click();
+	const drawer = page.getByRole("dialog");
+	await expect(drawer.getByText("Bron muddati", { exact: true })).toBeVisible();
+	await drawer.getByRole("button", { name: "Uzaytirish", exact: true }).click();
+	await drawer.getByLabel("Qo‘shimcha soat").fill("2");
+	await drawer.getByLabel("Sabab", { exact: true }).fill("Mijoz so‘radi");
+	await drawer.getByRole("button", { name: "Saqlash", exact: true }).click();
+	await expect(
+		drawer.getByRole("button", { name: "Uzaytirish", exact: true }),
+	).toBeVisible();
+	expect(payload).toMatchObject({
+		expected_version: 1,
+		deadline: "2026-12-25T10:00:00.000Z",
+		reason: "Mijoz so‘radi",
+	});
+	expect(key).toBeTruthy();
+});
+
+test("physical pickup is separate from payment and completion", async ({
+	page,
+}) => {
+	await open(page, "/orders", 390);
+	let handed: string | null = null;
+	let body: Record<string, unknown> | undefined;
+	await page.route("**/orders/" + id(1), (route) =>
+		route.fulfill({
+			json: {
+				...(answers["/orders/" + id(1)](new URLSearchParams()) as Record<
+					string,
+					unknown
+				>),
+				status: "ready",
+				version: handed ? 4 : 3,
+				payment: { status: "unpaid", method: "cash" },
+				paid_minor: "0",
+				pickup: {
+					ready_at: "2026-12-22T08:00:00Z",
+					due_at: "2026-12-24T08:00:00Z",
+					overdue_at: "2026-12-24T08:00:01Z",
+					handed_at: handed,
+				},
+				hold_time_zone: "Asia/Tashkent",
+			},
+		}),
+	);
+	await page.route("**/orders/" + id(1) + "/transitions", (route) => {
+		body = route.request().postDataJSON();
+		handed = "2026-12-24T08:30:00Z";
+		return route.fulfill({ json: { order_id: id(1) } });
+	});
+	await page.getByRole("button", { name: "#00000001", exact: true }).click();
+	const drawer = page.getByRole("dialog");
+	await expect(drawer.getByText(/Muddat o‘tdi. Xaridor/)).toBeVisible();
+	await expect(
+		drawer.getByRole("button", { name: "Topshirildi", exact: true }),
+	).toBeEnabled();
+	await drawer
+		.getByRole("button", { name: "Topshirildi", exact: true })
+		.click();
+	await expect(
+		drawer.getByRole("button", { name: "Yakunlash", exact: true }),
+	).toBeDisabled();
+	await expect(
+		drawer.getByText(/Yakunlash uchun pulni tasdiqlang/),
+	).toBeVisible();
+	await expect(
+		drawer.getByRole("button", { name: "Bekor qilish", exact: true }),
+	).toHaveCount(0);
+	expect(body).toMatchObject({ expected_version: 3, status: "handed_over" });
+});
+
+test("return approval, physical receipt and confirmed money are separate on mobile", async ({
+	page,
+}) => {
+	await open(page, "/orders", 390);
+	let approved = false,
+		received = false,
+		refunded = false;
+	const requests: {
+		path: string;
+		key: string;
+		body: Record<string, unknown>;
+	}[] = [];
+	await page.route("**/orders/" + id(1), (route) =>
+		route.fulfill({
+			json: {
+				...(answers["/orders/" + id(1)](new URLSearchParams()) as Record<
+					string,
+					unknown
+				>),
+				status: "completed",
+				total_minor: "32000000",
+				paid_minor: refunded ? "25000000" : "32000000",
+				payment: {
+					status: "paid",
+					method: "cash",
+					payable_minor: approved ? "25000000" : "32000000",
+					refund_due_minor: approved && !refunded ? "7000000" : "0",
+				},
+				can_receive_returns: true,
+				can_refund_returns: true,
+				lines: [
+					{
+						line_no: 1,
+						sku: "R",
+						name: "Atlas",
+						quantity: "1",
+						unit: "dona",
+						total_minor: "7000000",
+					},
+				],
+				receipts: [
+					{ id: id(71), method: "cash", amount_minor: "32000000", at: at(23) },
+				],
+				returns: approved
+					? [
+							{
+								id: id(72),
+								line_no: 1,
+								name: "Atlas",
+								unit: "dona",
+								quantity: "1",
+								amount_minor: "7000000",
+								reason: "Sinov",
+								received_at: received ? at(24) : null,
+								good_quantity: received ? "1" : "",
+							},
+						]
+					: [],
+			},
+		}),
+	);
+	for (const suffix of [
+		"/orders/" + id(1) + "/returns",
+		"/orders/" + id(1) + "/returns/" + id(72) + "/receive",
+		"/payments/" + id(71) + "/refunds",
+		"/payments/" + id(71) + "/refunds/confirm",
+	]) {
+		await page.route("**" + suffix, (route) => {
+			requests.push({
+				path: suffix,
+				key: route.request().headers()["idempotency-key"],
+				body: route.request().postDataJSON(),
+			});
+			if (suffix.endsWith("/returns")) approved = true;
+			if (suffix.endsWith("/receive")) received = true;
+			if (suffix.endsWith("/confirm")) refunded = true;
+			return route.fulfill({ json: { id: id(72), return_id: id(72) } });
+		});
+	}
+	await page.getByRole("button", { name: "#00000001", exact: true }).click();
+	const drawer = page.getByRole("dialog");
+	await drawer
+		.getByRole("button", { name: "Qaytarishni rasmiylashtirish" })
+		.click();
+	await drawer.getByLabel("Sabab", { exact: true }).fill("Sinov");
+	await drawer.getByRole("button", { name: "Qaytarishni tasdiqlash" }).click();
+	await expect(
+		drawer.getByText("Jismoniy qaytarilishi kutilmoqda"),
+	).toBeVisible();
+	await expect(drawer.getByText("Qaytarilishi kerak")).toBeVisible();
+	await drawer
+		.getByRole("button", { name: "Qabul qilish", exact: true })
+		.click();
+	await drawer
+		.getByRole("combobox", { name: "Ombor", exact: true })
+		.selectOption(id(70));
+	await drawer
+		.getByRole("button", { name: "Haqiqiy qabulni tasdiqlash" })
+		.click();
+	await expect(drawer.getByText("Omborga qabul qilindi: 1")).toBeVisible();
+	await drawer
+		.getByRole("button", { name: "Pul qaytarish", exact: true })
+		.click();
+	await drawer
+		.getByRole("combobox", { name: "Asl to‘lov", exact: true })
+		.selectOption(id(71));
+	await drawer.getByLabel("Summa (so‘m)").fill("70000");
+	await drawer.getByLabel("Sabab", { exact: true }).fill("Sinov");
+	await drawer
+		.getByRole("button", { name: "Qaytarish summasini band qilish" })
+		.click();
+	await expect(
+		drawer.getByRole("button", { name: "Pul qaytarildi", exact: true }),
+	).toBeVisible();
+	expect(refunded).toBe(false);
+	await drawer
+		.getByRole("button", { name: "Pul qaytarildi", exact: true })
+		.click();
+	await expect(drawer.getByText("Qaytarilishi kerak")).toHaveCount(0);
+	expect(requests).toHaveLength(4);
+	expect(requests[0].body).toMatchObject({ line_no: 1, quantity: "1" });
+	expect(requests[1].body).toMatchObject({
+		warehouse_id: id(70),
+		good_quantity: "1",
+	});
+	expect(requests[2].body).toMatchObject({ amount_minor: "7000000" });
+	expect(requests[3].key).toBe(requests[2].key);
+});
+
+test("manual transfer retry needs explicit verified no money and reason", async ({
+	page,
+}) => {
+	await open(page, "/orders", 390);
+	let payload: Record<string, unknown> | undefined;
+	let key = "";
+	await page.route("**/orders/" + id(1), (route) =>
+		route.fulfill({
+			json: {
+				...(answers["/orders/" + id(1)](new URLSearchParams()) as Record<
+					string,
+					unknown
+				>),
+				status: "pending",
+				version: 3,
+				can_confirm_no_money: true,
+				payment: {
+					status: "rejected",
+					method: "transfer",
+					payment_deadline: "2026-12-24T08:00:00Z",
+					retry_blocked: !payload,
+					retry_verified: !!payload,
+					retry_until: payload?.deadline,
+				},
+			},
+		}),
+	);
+	await page.route("**/orders/" + id(1) + "/deadline", (route) => {
+		payload = route.request().postDataJSON();
+		key = route.request().headers()["idempotency-key"];
+		return route.fulfill({ json: { order_id: id(1) } });
+	});
+	await page.getByRole("button", { name: "#00000001", exact: true }).click();
+	const drawer = page.getByRole("dialog");
+	await drawer.getByRole("button", { name: "Yana imkon berish" }).click();
+	await drawer.getByLabel("Sabab", { exact: true }).fill("Bank tekshirildi");
+	await expect(
+		drawer.getByRole("button", { name: "Saqlash", exact: true }),
+	).toBeDisabled();
+	await drawer.getByLabel("Chek bo‘yicha pul tushmaganini tekshirdim.").check();
+	await drawer.getByRole("button", { name: "Saqlash", exact: true }).click();
+	await expect(
+		drawer.getByRole("button", { name: "Yana imkon berish" }),
+	).toBeVisible();
+	expect(payload).toMatchObject({
+		expected_version: 3,
+		no_money_confirmed: true,
+		reason: "Bank tekshirildi",
+	});
+	expect(key).toBeTruthy();
+});
+
+test("cashier can record a verified late credit without reopening the order", async ({
+	page,
+}) => {
+	await open(page, "/orders", 390, ["finance.record"]);
+	let payload: Record<string, unknown> | undefined;
+	await page.route("**/orders/" + id(1), (route) =>
+		route.fulfill({
+			json: {
+				...(answers["/orders/" + id(1)](new URLSearchParams()) as Record<
+					string,
+					unknown
+				>),
+				status: "cancelled",
+				paid_minor: payload ? "9600000" : "0",
+				payment: {
+					status: payload ? "partial" : "unpaid",
+					method: "transfer",
+					payable_minor: "0",
+					refund_due_minor: payload ? "9600000" : "0",
+					stock_review: !!payload,
+					remaining_minor: "0",
+					received_minor: payload ? "9600000" : "0",
+				},
+			},
+		}),
+	);
+	await page.route("**/orders/" + id(1) + "/payments", (route) => {
+		payload = route.request().postDataJSON();
+		return route.fulfill({ status: 201, json: { id: id(70) } });
+	});
+	await page.getByRole("button", { name: "#00000001", exact: true }).click();
+	const drawer = page.getByRole("dialog");
+	await drawer
+		.getByRole("button", { name: "Haqiqiy kirimni qayd etish", exact: true })
+		.click();
+	await drawer
+		.getByRole("textbox", { name: "Summa", exact: true })
+		.fill("96000");
+	await drawer.getByLabel("Bank tranzaksiya raqami").fill("BANK-LATE");
+	await drawer.getByLabel("Solishtirish sababi").fill("Kech tushgan pul");
+	await drawer.getByLabel("Pul haqiqatan tushganini tasdiqlayman.").check();
+	await drawer.getByRole("button", { name: "To‘lovni saqlash" }).click();
+	await expect(
+		drawer.getByText("Qaytarilishi kerak", { exact: true }),
+	).toBeVisible();
+	await expect(
+		drawer.getByText("Bekor qilingan", { exact: true }),
+	).toBeVisible();
+	await expect(
+		drawer.getByText(/Yopilgan buyurtma qayta ochilmaydi/),
+	).toBeVisible();
+	expect(payload).toMatchObject({
+		amount_minor: "9600000",
+		currency: "UZS",
+		method: "bank",
+		reference: "BANK-LATE",
+		actual_reason: "Kech tushgan pul",
+		confirmed: true,
+	});
+});
+
+test("late receipt reconciliation appears as an actionable dashboard task", async ({
+	page,
+}) => {
+	await open(page, "/", 390);
+	await page.route("**/dashboard*", (route) => {
+		const data = answers["/dashboard"](new URLSearchParams()) as {
+			items: object[];
+		};
+		return route.fulfill({
+			json: {
+				...data,
+				items: [
+					...data.items,
+					{
+						Kind: "review",
+						ID: id(1),
+						OrderID: id(1),
+						Value: "cancelled",
+						Day: 0,
+						Total: "9600000",
+					},
+				],
+			},
+		});
+	});
+	await page.reload();
+	const heading = page.getByRole("heading", {
+		name: /To‘lov va zaxirani solishtirish/,
+	});
+	await expect(heading).toBeVisible();
+	await expect(page.getByText(/Qaytarilishi kerak: 96/)).toBeVisible();
+	// The existing order drawer is reused; it remains the authorized detail.
+	const task = page
+		.locator("section,div")
+		.filter({ has: heading })
+		.filter({ has: page.getByText(/Qaytarilishi kerak: 96/) })
+		.last();
+	await task.getByRole("button", { name: "#00000001", exact: true }).click();
+	await expect(page.getByRole("dialog")).toBeVisible();
+});
+
+for (const width of [360, 390, 1440])
+	test(
+		"dashboard separates counts and next actionable work " + width,
+		async ({ page }, info) => {
+			await open(page, "/", width, ["finance.record"]);
+			await page.route("**/payment-receipts", (route) =>
+				route.fulfill({
+					json: {
+						pending: 2,
+						items: [2, 1].map((n) => ({
+							attempt_id: id(90 + n),
+							order_id: id(n),
+							customer: "Sinov " + n,
+							amount_minor: "100000",
+							currency: "UZS",
+							submitted_at: at(24),
+							total_minor: "100000",
+							advance_minor: "0",
+							due_minor: "100000",
+							order_status: "pending",
+						})),
+					},
+				}),
+			);
+			await page.route("**/dashboard*", (route) => {
+				const d = answers["/dashboard"](new URLSearchParams()) as Record<
+					string,
+					unknown
+				>;
+				return route.fulfill({
+					json: {
+						...d,
+						actions: {
+							...(d.actions as object),
+							"order.read": "store",
+							"finance.record": "store",
+						},
+						work: [
+							{
+								kind: "hold_overdue",
+								id: id(4),
+								order_id: id(4),
+								due: at(23),
+								count: 1,
+							},
+							{
+								kind: "receipt",
+								id: id(1),
+								order_id: id(1),
+								due: at(24),
+								count: 1,
+							},
+							{
+								kind: "prepare",
+								id: id(2),
+								order_id: id(2),
+								due: at(24),
+								count: 2,
+							},
+							{
+								kind: "cash_settle",
+								id: id(3),
+								order_id: id(3),
+								due: at(24),
+								count: 1,
+							},
+						],
+						trend: trend.slice(0, 30).map((v, i) => ({
+							...v,
+							inquiries: i ? "0" : "10",
+							orders: i ? "0" : "3",
+							order_value_minor: i ? "0" : "135000000",
+							payment_count: i ? "0" : "2",
+							net_receipts_minor: i ? "0" : "90000000",
+						})),
+					},
+				});
+			});
+			await page.reload();
+			const main = page.getByRole("main");
+			await expect(
+				main.getByRole("heading", { name: "Bugungi ishlar", exact: true }),
+			).toBeVisible();
+			await expect(main.getByText("So‘rovlar", { exact: true })).toBeVisible();
+			await expect(
+				main.getByText("Buyurtma qiymati", { exact: true }),
+			).toBeVisible();
+			await expect(main.getByText("Sof tushum", { exact: true })).toBeVisible();
+			await expect(main.getByText(/900\s000 so‘m/)).toBeVisible();
+			await main.getByRole("button", { name: /Bron muddati o‘tgan/ }).click();
+			await expect(main.getByText(/Muddat:/)).toBeVisible();
+			await main.getByRole("button", { name: /Tayyorlash 2/ }).click();
+			await main
+				.getByRole("button", { name: "#00000002", exact: true })
+				.first()
+				.click();
+			await expect(page.getByRole("dialog")).toBeVisible();
+			await page.getByRole("button", { name: "Yopish" }).click();
+			await main
+				.getByRole("button", { name: /Kuryerdan naqd qabul qilish/ })
+				.click();
+			await expect(
+				main.getByRole("button", { name: "#00000003", exact: true }),
+			).toBeVisible();
+			expect(
+				await page.evaluate(() => document.documentElement.scrollWidth),
+			).toBe(width);
+			await main.screenshot({ path: info.outputPath("work-queue.png") });
+			if (width < 768)
+				await page.getByRole("button", { name: "Menyu", exact: true }).click();
+			await page.getByRole("button", { name: "Русский" }).click();
+			if (width < 768)
+				await page
+					.getByRole("navigation")
+					.getByRole("link", { name: "Главная", exact: true })
+					.click();
+			await expect(
+				main.getByRole("heading", { name: "Задачи на сегодня" }),
+			).toBeVisible();
+			await main.getByRole("button", { name: /Срок резерва истёк/ }).click();
+			await expect(main.getByText(/Срок:/)).toBeVisible();
+			expect(
+				await page.evaluate(() => document.documentElement.scrollWidth),
+			).toBe(width);
+			await main.getByRole("button", { name: /Проверить чек/ }).click();
+			await main.getByRole("link", { name: /Проверить #00000001/ }).click();
+			await expect(
+				page.getByRole("heading", { name: /Чеки на проверке/ }),
+			).toBeVisible();
+			await expect(page.getByRole("article").first()).toContainText(
+				"#00000001",
+			);
+		},
+	);
+
+test("CLICK refund needs separate review, cannot be manually confirmed on mobile", async ({
+	page,
+}, info) => {
+	await open(page, "/orders", 390);
+	await page.route("**/orders/" + id(1), (route) =>
+		route.fulfill({
+			json: {
+				...(answers["/orders/" + id(1)](new URLSearchParams()) as Record<
+					string,
+					unknown
+				>),
+				status: "completed",
+				total_minor: "32000000",
+				paid_minor: "32000000",
+				can_refund_returns: true,
+				payment: {
+					status: "paid",
+					method: "click",
+					payable_minor: "25000000",
+					refund_due_minor: "7000000",
+				},
+				receipts: [
+					{ id: id(71), method: "click", amount_minor: "32000000", at: at(23) },
+				],
+			},
+		}),
+	);
+	await page.getByRole("button", { name: "#00000001", exact: true }).click();
+	const drawer = page.getByRole("dialog");
+	await expect(
+		drawer.getByText(/CLICK orqali qaytarish alohida tekshiruvni talab qiladi/),
+	).toBeVisible();
+	await expect(
+		drawer.getByRole("button", { name: "Pul qaytarish", exact: true }),
+	).toHaveCount(0);
+	await expect(
+		drawer.getByRole("button", { name: "Pul qaytarildi", exact: true }),
+	).toHaveCount(0);
+	await drawer
+		.getByText(/CLICK orqali qaytarish alohida/)
+		.scrollIntoViewIfNeeded();
+	await drawer.screenshot({ path: info.outputPath("click-refund-review.png") });
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+		390,
+	);
+});
+
+test("unconfirmed CLICK payment hides ordinary receipt action (RU desktop)", async ({
+	page,
+}) => {
+	await page.addInitScript(() => localStorage.setItem("tezroq:lang", "ru"));
+	await open(page, "/orders", 1440, ["finance.record"]);
+	await page.route("**/orders/" + id(1), (route) =>
+		route.fulfill({
+			json: {
+				...(answers["/orders/" + id(1)](new URLSearchParams()) as Record<
+					string,
+					unknown
+				>),
+				status: "pending",
+				total_minor: "32000000",
+				paid_minor: "0",
+				payment: {
+					status: "unpaid",
+					method: "click",
+					payable_minor: "32000000",
+					provider_pending: true,
+				},
+				receipts: [],
+			},
+		}),
+	);
+	await page.getByRole("button", { name: "#00000001", exact: true }).click();
+	const drawer = page.getByRole("dialog");
+	await expect(
+		drawer.getByText(/Статус оплаты CLICK пока не подтверждён/),
+	).toBeVisible();
+	await expect(
+		drawer.getByRole("button", { name: "Записать фактическое поступление" }),
+	).toHaveCount(0);
+	await expect(
+		drawer.getByRole("button", { name: "Записать оплату" }),
+	).toHaveCount(0);
+});

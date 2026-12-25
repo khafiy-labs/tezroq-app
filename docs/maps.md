@@ -33,6 +33,10 @@ interfaces, because it does not permit hotlinks. The same is true for tile.opens
 
 `tests/fixtures/toshkent.pmtiles` (310 KB, zoom 14 and 15, about 2 km²) is a part of the same data under ODbL. The browser tests use it.
 
+`tests/fixtures/samarkand.pmtiles` (629,886 bytes) is a regional test extract from the same attributed Protomaps build of 23 December 2026, archive URL
+[build.protomaps.com/20261223.pmtiles](https://build.protomaps.com/20261223.pmtiles). It preserves original OpenStreetMap vector tiles and metadata (ODbL 1.0). Only 18 actual tiles at zooms 14 and 15 surrounding 39.653° N, 66.969° E are included (z14 x=11238–11240, y=6222–6224; z15 x=22478–22480, y=12445–12447; upstream ETag `dce479298ac6a148d5f98a3b1c2714be-524`); no live customer location is used. The regional test validates the PMTiles v3 header, HTTP 206 ranges, the original roads layer including Registon ko‘chasi, OpenStreetMap attribution, and a simulated confirmed point. SHA-256: `67e770839d14b01bfd1a96aff1b2db253071482cca4fdd351f78c535c87e37af`.
+Both local fixture files are under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) and [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright). They are limited test extracts, not a complete map or proof that a mobile production server has published the full country file.
+
 Sizes of the build 20261223 for `infra/uzbekistan.geojson` (a rough outline, not an official border), from `extract --dry-run`:
 
 | Maximum zoom | Size |
@@ -93,7 +97,7 @@ The own server needs 338 MB of disk and no more memory or processor time than fo
 - A position that comes after a manual move, or after the sheet closed, is ignored.
 - Nothing leaves the page before the order. The order has the latitude, the longitude, the source and, for an unmoved position, the accuracy.
   Altitude, course and speed never leave the phone.
-- A changed address needs a new confirmation. More details at the end of the same address keep the point.
+- A changed address needs a new confirmation. More details at the end of the same address keep the point. Before checkout, the current zone and tariff are recalculated and a changed price requires fresh consent. After the order exists, its financial snapshot is immutable; a staff address correction is within the already agreed tariff, and a different-priced zone requires a new agreement/order rather than a silent charge.
 - The point for another recipient, saved or confirmed on the map, belongs to the name and the phone. After a change of one of them it does not go into the order.
 - The point changes neither the zone nor the fee. There is no reverse geocoding.
 
@@ -130,3 +134,22 @@ The old interfaces work with the new API.
 To turn the map off, remove the map file. The checkout then works with the text only.
 To roll back, publish the previous interfaces and then the previous API. It runs on the new schema, but orders and address edits have no point then.
 Down of 071 refuses to run while confirmed points exist.
+
+### O‘z kuryeri · B21.23
+
+Buyurtma, topshirish va to‘lov holatlari alohida. Sotuvchi tayyor buyurtmaga
+faol kuryerni tanlaydi; tayinlash (va almashtirish) ombor chiqimi emas.
+Mahsulot kuryerga haqiqatan berilganda bron bir marta sarflanadi. Mijozga
+topshirilishi alohida savdo faktidir; naqd qoldiq to‘lanmaguncha buyurtma
+yakunlanmaydi. Qayta yuborilgan bir xil so‘rov takroriy chiqim yaratmaydi.
+
+COD qoldig‘i bo‘lsa kuryer naqd qabul qilish uchun vakolatli xodim tomonidan
+oldindan belgilanishi kerak. Faqat joriy kuryer haqiqiy tushumni yozishi
+mumkin. Kassir o‘sha yozuvning pulini qabul qiladi; bu ikkinchi mijoz kirimi
+emas. Eski kuryer qayta tayinlanganda manzil va amal ruxsatini yo‘qotadi.
+Topshirilgan yoki yetkazilmagan jo‘natmada kontakt qayta ko‘rsatilmaydi.
+
+Yetkazilmagan mahsulot: sabab → qaytmoqda → qator bo‘yicha ombor qabul
+qiladi va yaroqli miqdorni tasdiqlaydi. Bekor qilish, qaytishni ma’qullash
+yoki kuryerga berishning o‘zi qoldiqni tiklamaydi. Faqat haqiqiy, sifat
+tekshiruvidan o‘tgan miqdor erkin qoldiqqa qaytariladi.

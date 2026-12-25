@@ -33,6 +33,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { asError, bot, canOrder, enter, type Shop, useShop } from "./buyer";
 import { closedText } from "./problems";
+import { ChatInquiry } from "./chat";
 import { Flow, freshFor, type Line, load, useBasket } from "./purchase";
 import "./storefront.css";
 
@@ -49,7 +50,7 @@ function startCode(search: string, hash: string) {
 }
 const parseCode = (code: string | null) =>
 	code?.match(
-		/^([a-z0-9][a-z0-9-]{1,61}[a-z0-9])(?:_([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}))?$/,
+		/^([a-z0-9][a-z0-9-]{1,61}[a-z0-9])(?:_((?:q_)?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}))?$/,
 	);
 const slugPattern = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 /** Slug of the store of a bot, or the status of the failure. */
@@ -95,7 +96,9 @@ if (valid && bot === undefined) {
 function productIn(search: string, hash: string) {
 	const found = valid ? parseCode(startCode(search, hash)) : undefined;
 	// A bot shows only its own store, so a product of another store does not open.
-	return found?.[1] === slug ? found?.[2] : undefined;
+	return found?.[1] === slug && !found?.[2]?.startsWith("q_")
+		? found?.[2]
+		: undefined;
 }
 
 type Variant = {
@@ -828,11 +831,13 @@ function Catalog({
 	shop,
 	catalog,
 	openProduct,
+	onQuotes,
 }: {
 	ru: boolean;
 	shop: Shop | null | undefined;
 	catalog: ReturnType<typeof useCatalog>;
 	openProduct: (id: string) => void;
+	onQuotes: () => void;
 }) {
 	const {
 		cursor,
@@ -903,11 +908,24 @@ function Catalog({
 	return (
 		<>
 			<ShopHead shop={shop} count={count && countLabel(...count, ru)} />
+			{canOrder && shop?.sales_path === "quote" && (
+				<Action className={quietAction} onClick={onQuotes}>
+					{ru ? "Мои предложения" : "Takliflarim"}
+				</Action>
+			)}
 			{shop?.open === false && (
 				<output className="block rounded-md bg-warning-soft px-4 py-3 text-[15px]/5.5 font-medium text-warning">
 					{closedText(shop, ru)}
 				</output>
 			)}
+			{canOrder &&
+				slug &&
+				(shop?.state === "inquiries_only" ||
+					(shop?.open &&
+						(shop.consultation || shop.sales_path === "quote"))) && (
+					<ChatInquiry slug={slug} ru={ru} lines={[]} onSent={() => {}} />
+				)}
+
 			<label className="relative block">
 				<Search
 					aria-hidden="true"
@@ -1081,8 +1099,19 @@ function Buyer({
 		void navigate({ to, replace });
 	};
 	const basket = useBasket(slug ?? "");
+	const selectedQuote =
+		target?.[1] === slug && target?.[2]?.startsWith("q_")
+			? target[2].slice(2)
+			: undefined;
+	const [quoteOpened, setQuoteOpened] = useState(false);
+	useEffect(() => {
+		if (selectedQuote && !quoteOpened && page === "catalog") {
+			setQuoteOpened(true);
+			void navigate({ to: "/history", replace: true });
+		}
+	}, [selectedQuote, quoteOpened, page, navigate]);
 	const inCart = basket.lines.reduce((n, l) => n + l.qty, 0);
-	const shop = useShop(valid ? slug : "");
+	const [shop, reloadShop] = useShop(valid ? slug : "");
 	const scheme = useDocumentScheme();
 	// Undefined until the store of a first visit answers.
 	const color = shop
@@ -1129,6 +1158,7 @@ function Buyer({
 				ru={ru}
 				shop={shop}
 				catalog={catalog}
+				onQuotes={() => go("/history")}
 				openProduct={(id) => {
 					cover();
 					open(`/?startapp=${slug}_${id}`);
@@ -1143,7 +1173,9 @@ function Buyer({
 				slug={slug ?? ""}
 				// Without a Telegram account there are only drafts, so the rules of the store do not apply.
 				store={(canOrder && shop) || undefined}
+				reloadStore={reloadShop}
 				shopName={shop?.name}
+				selectedQuote={selectedQuote}
 			/>
 		);
 	return (

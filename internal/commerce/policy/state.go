@@ -67,7 +67,7 @@ func registerState(router chi.Router, h store.Handler, slots api.Limiter, chat b
 				if err := store.Active(ctx, tx, user, s, route.action); err != nil {
 					return nil, err
 				}
-				e := stateEditor{editor{r, tx, s.OrganizationID, s.StoreID, user}, chat, h.Bot != 0}
+				e := stateEditor{editor{r: r, tx: tx, org: s.OrganizationID, shop: s.StoreID, user: user}, chat, h.Bot != 0}
 				if route.method == http.MethodGet {
 					return e.view(ctx)
 				}

@@ -1,3 +1,4 @@
+import type { OrderWork } from "@tezroq/ui/quote-model";
 import { ReceiptText, WifiOff } from "@tezroq/ui/buyer-controls";
 import { PageTitle } from "@tezroq/ui/shop-shell";
 import { Skeleton } from "@tezroq/ui/states";
@@ -15,9 +16,11 @@ import {
 	type OrderPayment,
 	openedOrder,
 	openOrder,
+	type PickupPoint,
 } from "./buyer";
-import { paymentChip, TransferPayment } from "./payment";
 import { ChatLink } from "./chat";
+import { pointText } from "./checkout";
+import { paymentChip, TransferPayment } from "./payment";
 import { problemText } from "./problems";
 import {
 	amount,
@@ -47,13 +50,25 @@ type Order = {
 	payment?: Pick<OrderPayment, "method" | "status">;
 };
 type Detail = Omit<Order, "created_at" | "payment"> & {
+	work?: OrderWork;
 	payment?: OrderPayment;
 	delivery: boolean;
+	delivery_status?: string;
 	delivery_minor: string;
 	advance_minor: string;
 	address: string | null;
 	/** Null for a pickup. An older server sends none. */
 	location?: { status: string } | null;
+	/** The point that the buyer confirmed. Null for a delivery or an older order. */
+	pickup_point?: PickupPoint | null;
+	current_hold_expires_at?: string | null;
+	hold_time_zone?: string;
+	pickup?: {
+		due_at: string;
+		agreed_at?: string | null;
+		handed_at?: string | null;
+		cancelled_at?: string | null;
+	} | null;
 	comment?: string | null;
 	history: { status: string; at: string }[] | null;
 };
@@ -65,6 +80,44 @@ const statuses: Record<string, [string, string]> = {
 	ready: ["Tayyor", "Готов"],
 	completed: ["Yakunlandi", "Завершён"],
 	cancelled: ["Bekor qilindi", "Отменён"],
+};
+const deliveryStates: Record<string, [string, string, string, string]> = {
+	assigned: [
+		"Yetkazishga tayyor",
+		"Готов к доставке",
+		"Kuryer biriktirildi. Mahsulot unga berilishi kutilmoqda.",
+		"Курьер назначен. Ожидается передача товара.",
+	],
+	on_road: [
+		"Yo‘lda",
+		"В пути",
+		"Buyurtmangiz manzilingizga yetkazilmoqda.",
+		"Ваш заказ доставляется по адресу.",
+	],
+	delivered: [
+		"Topshirildi",
+		"Доставлен",
+		"Buyurtma topshirildi. Hisob-kitob yakunlanishi kutilmoqda.",
+		"Заказ доставлен. Ожидаем завершения расчёта.",
+	],
+	failed: [
+		"Yetkazilmadi",
+		"Не доставлен",
+		"Do‘kon bilan bog‘lanib keyingi qadamni kelishing.",
+		"Свяжитесь с магазином, чтобы согласовать дальнейшие действия.",
+	],
+	returning: [
+		"Qaytmoqda",
+		"Возвращается",
+		"Mahsulot do‘konga qaytmoqda.",
+		"Товар возвращается в магазин.",
+	],
+	returned: [
+		"Qaytarildi",
+		"Возвращён",
+		"Mahsulot do‘konga qaytarildi.",
+		"Товар возвращён в магазин.",
+	],
 };
 const hints: Record<string, [string, string]> = {
 	pending: [
@@ -359,7 +412,7 @@ export function OrderStatus({
 	point,
 }: Common & {
 	shopName?: string;
-	/** Address and hours of a pickup. */
+	/** Current pickup point of the store, for an order without its own copy. */
 	point?: string;
 }) {
 	const [id] = useState(openedOrder);
@@ -367,7 +420,11 @@ export function OrderStatus({
 	const [error, setError] = useState<BuyerError>();
 	const [attempt, setAttempt] = useState(0);
 	const refresh = useRef<() => Promise<unknown>>(async () => {});
-	const done = order && ["completed", "cancelled"].includes(order.status);
+	const done =
+		order &&
+		(order.status === "completed" ||
+			(order.status === "cancelled" &&
+				!["failed", "returning"].includes(order.delivery_status ?? "")));
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a new attempt repeats the request
 	useEffect(() => {
 		if (!id || done) return;
@@ -424,8 +481,16 @@ export function OrderStatus({
 			<Loading ru={ru} count={2} />
 		);
 	const transfer =
-		order.payment?.method === "transfer" ? order.payment : undefined;
-	const place = order.delivery ? order.address : point || shopName;
+		order.payment?.method === "transfer" && !order.payment.provider_pending
+			? order.payment
+			: undefined;
+	const courierStatus = order.delivery_status
+		? deliveryStates[order.delivery_status]
+		: undefined;
+	const courierReady = order.status === "ready" && courierStatus;
+	const place = order.delivery
+		? order.address
+		: pointText(order.pickup_point) || point || shopName;
 	return (
 		<>
 			{error && (
@@ -442,23 +507,89 @@ export function OrderStatus({
 						{ru ? "Заказ" : "Buyurtma"} #{order.order_id.slice(-8)}
 					</span>
 					<h1 className="m-0 font-display text-2xl/7.5 font-normal">
-						{statusText(order.status, ru)}
+						{courierReady
+							? courierReady[ru ? 1 : 0]
+							: order.status === "ready" && order.pickup?.handed_at
+								? ru
+									? "Выдан"
+									: "Topshirildi"
+								: statusText(order.status, ru)}
 					</h1>
 					<p className="m-0 text-muted">
-						{order.status === "ready" && order.delivery
-							? ru
-								? "Магазин доставит заказ по вашему адресу."
-								: "Do‘kon buyurtmani manzilingizga yetkazadi."
-							: transfer && order.status === "pending"
+						{courierReady
+							? courierReady[ru ? 3 : 2]
+							: order.status === "ready" && order.delivery
 								? ru
-									? "Магазин подтвердит заказ, когда проверит оплату."
-									: "Do‘kon to‘lovni tekshirgach, buyurtmani tasdiqlaydi."
-								: hints[order.status]?.[ru ? 1 : 0]}
+									? "Магазин доставит заказ по вашему адресу."
+									: "Do‘kon buyurtmani manzilingizga yetkazadi."
+								: transfer && order.status === "pending"
+									? ru
+										? "Магазин подтвердит заказ, когда проверит оплату."
+										: "Do‘kon to‘lovni tekshirgach, buyurtmani tasdiqlaydi."
+									: order.status === "ready" && order.pickup?.handed_at
+										? ru
+											? "Заказ выдан. Ожидаем завершения расчёта."
+											: "Buyurtma topshirildi. Hisob-kitob yakunlanishi kutilmoqda."
+										: hints[order.status]?.[ru ? 1 : 0]}
 					</p>
 				</div>
+				{order.status === "cancelled" && courierStatus && (
+					<p className="m-0 text-muted">
+						{ru ? "Доставка" : "Yetkazish"}: {courierStatus[ru ? 1 : 0]}
+					</p>
+				)}
+				{order.status === "pending" && order.current_hold_expires_at && (
+					<p className="m-0 text-muted">
+						{ru ? "Резерв до: " : "Bron muddati: "}
+						{new Date(order.current_hold_expires_at).toLocaleString(
+							ru ? "ru-RU" : "uz-UZ",
+							{
+								timeZone: order.hold_time_zone || "Asia/Tashkent",
+								day: "2-digit",
+								month: "2-digit",
+								year: "numeric",
+								hour: "2-digit",
+								minute: "2-digit",
+							},
+						)}
+					</p>
+				)}
+				{order.status === "ready" &&
+					order.pickup &&
+					!order.pickup.handed_at && (
+						<p className="m-0 text-muted">
+							{ru ? "Забрать до: " : "Olib ketish muddati: "}
+							{new Date(order.pickup.due_at).toLocaleString(
+								ru ? "ru-RU" : "uz-UZ",
+								{
+									timeZone: order.hold_time_zone || "Asia/Tashkent",
+									day: "2-digit",
+									month: "2-digit",
+									year: "numeric",
+									hour: "2-digit",
+									minute: "2-digit",
+								},
+							)}
+						</p>
+					)}
 				<Timeline order={order} ru={ru} />
 				<ChatLink slug={slug} order={order.order_id} ru={ru} />
+				{order.payment?.provider_pending && (
+					<output className="m-0 rounded-[14px] bg-warning-soft px-3.5 py-3 text-warning">
+						{ru
+							? "Проверяем оплату. Пока не платите повторно. Если есть вопрос, напишите магазину."
+							: "To‘lov tekshirilmoqda. Hozircha qayta to‘lamang. Savolingiz bo‘lsa, do‘konga yozing."}
+					</output>
+				)}
+				{order.payment?.provider_refund_pending && (
+					<output className="m-0 rounded-[14px] bg-warning-soft px-3.5 py-3 text-warning">
+						{ru
+							? "Возврат денег проверяется. Напишите магазину, если есть вопрос."
+							: "Pul qaytarilishi tekshirilmoqda. Savolingiz bo‘lsa, do‘konga yozing."}
+					</output>
+				)}
 				{!transfer &&
+					!order.payment?.provider_pending &&
 					order.status === "pending" &&
 					order.advance_minor !== "0" && (
 						<p className="m-0 rounded-[14px] bg-warning-soft px-3.5 py-3 text-[15px]/5.5 text-warning">
@@ -470,12 +601,26 @@ export function OrderStatus({
 						</p>
 					)}
 			</section>
+			{BigInt(order.payment?.return_approved_minor ?? "0") > 0n && (
+				<section className={panel}>
+					<p className="m-0">
+						{ru ? "Одобрено к возврату: " : "Tasdiqlangan qaytarish: "}
+						{money(BigInt(order.payment?.return_approved_minor ?? "0"), ru)}
+					</p>
+				</section>
+			)}
+			{BigInt(order.payment?.refund_due_minor ?? "0") > 0n && (
+				<p className="m-0 rounded-[14px] bg-warning-soft px-3.5 py-3 text-warning">
+					{ru ? "Ожидается возврат: " : "Pul qaytarilishi kutilmoqda: "}
+					{money(BigInt(order.payment?.refund_due_minor ?? "0"), ru)}
+				</p>
+			)}
 			{transfer && (
 				<TransferPayment
 					slug={slug}
 					order={order.order_id}
 					status={order.status}
-					total={BigInt(order.total_minor)}
+					total={BigInt(order.payment?.payable_minor ?? order.total_minor)}
 					payment={transfer}
 					ru={ru}
 					reload={() => refresh.current()}
@@ -505,6 +650,45 @@ export function OrderStatus({
 						</span>
 					</div>
 				))}
+				{order.work?.custom_lines?.map((l, i) => (
+					// biome-ignore lint/suspicious/noArrayIndexKey: immutable ordered custom-line snapshot, duplicate names are allowed
+					<div key={"work-" + i} className={row}>
+						<div className="min-w-0">
+							<div className="leading-snug">{l.name}</div>
+							<div className="text-sm text-muted">× {l.quantity}</div>
+						</div>
+						<span className={amount + " font-semibold"}>
+							{money(BigInt(l.total_minor), ru)}
+						</span>
+					</div>
+				))}
+				{order.work?.ready_at && (
+					<div className="grid gap-1 text-sm">
+						<span>
+							{ru ? "Согласованный срок:" : "Kelishilgan muddat:"}{" "}
+							<strong>
+								{new Intl.DateTimeFormat(ru ? "ru-RU" : "uz-UZ", {
+									dateStyle: "medium",
+									timeStyle: "short",
+									timeZone: "Asia/Tashkent",
+								}).format(new Date(order.work.ready_at))}
+							</strong>
+						</span>
+						{order.work.requested_date && (
+							<span className="text-muted">
+								{ru ? "Желаемая дата:" : "Siz so‘ragan sana:"}{" "}
+								{order.work.requested_date.split("-").reverse().join(".")}
+							</span>
+						)}
+						{!order.work.scheduled && (
+							<span className="text-muted">
+								{ru
+									? "Дата согласована вручную, автоматической брони нет."
+									: "Muddat qo‘lda kelishilgan, avtomatik kalendar broni yo‘q."}
+							</span>
+						)}
+					</div>
+				)}
 				<div className="grid gap-2.5 border-t border-divider pt-3">
 					<div className={row}>
 						<div className="min-w-0">
