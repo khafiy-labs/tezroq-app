@@ -62,6 +62,11 @@ export function Failure({
 			<ErrorState
 				title={ru ? "Данные не загрузились" : "Ma’lumot yuklanmadi"}
 				text={
+					(error instanceof ApiError &&
+						error.code === "STORE_OPENING_REQUIRED" &&
+						(ru
+							? "Сначала откройте магазин."
+							: "Avval do‘konni ishga tushiring.")) ||
 					(error instanceof ApiError && errors[error.status]?.[ru ? 1 : 0]) ||
 					(ru ? "Повторите чуть позже." : "Birozdan keyin qayta urining.")
 				}

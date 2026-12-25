@@ -463,3 +463,18 @@ func TestOpeningDraftMigration(t *testing.T) {
 	up()
 	state("t t t")
 }
+
+func TestOpeningPanelGate(t *testing.T) {
+	w, _ := draftWorld(t)
+	shop, root := w.newShop("opening-gate")
+	w.expect(403, "STORE_OPENING_REQUIRED", "GET", root+"/dashboard", "opening-gate", "")
+	w.expect(403, "STORE_OPENING_REQUIRED", "GET", root+"/events", "opening-gate", "")
+	w.expect(403, "STORE_OPENING_REQUIRED", "GET", "/api/v1/staff", "opening-gate", "")
+	w.expect(200, "", "GET", root+"/setup", "opening-gate", "")
+	w.expect(200, "", "GET", root+"/categories", "opening-gate", "")
+	w.expect(200, "", "GET", root+"/inventory/warehouses", "opening-gate", "")
+	w.expect(404, "STORE_NOT_FOUND", "GET", "/api/v1/stores/"+planShopA+"/dashboard", "opening-gate", "")
+	// A previously launched store remains accessible even while closed.
+	w.exec("UPDATE tezroq.store_setups SET launched_at=now() WHERE store_id=$1", shop)
+	w.expect(200, "", "GET", root+"/dashboard", "opening-gate", "")
+}

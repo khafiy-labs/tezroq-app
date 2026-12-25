@@ -311,3 +311,28 @@ test("a quote store also selects a way to receive and to pay", async ({
 	await at(page, "telegram");
 	expect(state.terms?.path).toBe("quote");
 });
+
+test("a draft cannot enter seller panel by deep link", async ({ page }) => {
+	await serve(page, draft("product"));
+	for (const path of [
+		"orders",
+		"customers",
+		"reports",
+		"inventory",
+		"staff",
+		"messages",
+	]) {
+		await page.goto(`${origin}/${path}`);
+		await at(page, "product");
+		await expect(page.getByRole("link", { name: "Buyurtmalar" })).toHaveCount(
+			0,
+		);
+	}
+});
+
+test("a new owner deep link starts the store questions", async ({ page }) => {
+	await serve(page, fresh());
+	await page.goto(`${origin}/orders`);
+	await expect(page.getByLabel("Do‘kon nomi")).toBeVisible();
+	await expect(page.getByRole("link", { name: "Buyurtmalar" })).toHaveCount(0);
+});

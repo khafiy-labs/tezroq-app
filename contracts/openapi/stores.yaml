@@ -126,7 +126,7 @@ components:
       description: UNAUTHORIZED (active seller session required)
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
     Forbidden:
-      description: FORBIDDEN (the member's role lacks the permission; see migration 007). Every change also returns STORE_SUSPENDED while the active store is suspended
+      description: FORBIDDEN (the member's role lacks the permission; see migration 007). Every change also returns STORE_SUSPENDED while the active store is suspended. An owner of a never launched store gets STORE_OPENING_REQUIRED for operations outside setup.
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
     NotSelected:
       description: STORE_NOT_SELECTED (no active store or membership removed)
@@ -483,7 +483,7 @@ paths:
                 event: order.created.v1
                 data: {"id":"00000000-0000-4000-8000-000000000001","kind":"order.created.v1","order_id":"00000000-0000-4000-8000-000000000002","created_at":"2026-12-20T10:00:00Z"}
         '401': {description: No active seller session}
-        '403': {description: "The store is not the active store, or store.read is missing"}
+        '403': {description: "The store is not the active store, store.read is missing, or first opening is required (STORE_OPENING_REQUIRED)"}
         '409': {description: No active store selected}
   /stores/{store_id}/reports/sales:
     parameters: *storeParams

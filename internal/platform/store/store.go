@@ -691,6 +691,9 @@ func (h Handler) sellerTx(r *http.Request, write, reserve bool, fn func(pgx.Tx, 
 				return errSuspended
 			}
 		}
+		if err := checkOpening(r, tx, userID, s); err != nil {
+			return err
+		}
 		selected := s
 		if write && original != nil {
 			replay := bytes.NewReader(prefix.Bytes())

@@ -126,8 +126,9 @@ export function redirectOf(page: string, path: string, stores: Store[]) {
 		const done = path === "/open/done" && !!active && isOwn(active);
 		return draft || done || !stores.some(isOwn) ? undefined : "/";
 	}
-	if (!stores.length) return page === "home" ? "/open" : undefined;
-	return draft ? replaced[page] : undefined;
+	if (page === "sign-in" || page === "invite") return undefined;
+	if (!stores.length) return "/open";
+	return draft ? (replaced[page] ?? "/open") : undefined;
 }
 
 /** Set while a step of the flow shows a page of the panel. A save calls it. */

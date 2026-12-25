@@ -355,7 +355,40 @@ export function mount(
 					{!telegram && theme}
 				</SignInPage>
 			);
-		if (redirect) return <div className="min-h-dvh bg-canvas" />;
+		if (redirect || leave || (!signedOut && waiting))
+			return <div className="min-h-dvh bg-canvas" />;
+		if (!known && stores.error)
+			return (
+				<OpeningFrame
+					main={main}
+					tools={
+						<>
+							{language("opening-language")}
+							{theme}
+						</>
+					}
+				>
+					<Failure
+						error={stores.error}
+						lang={lang}
+						retry={() => void stores.refetch()}
+					/>
+				</OpeningFrame>
+			);
+		if (page === "invite" && (!known?.length || store?.launched === false))
+			return (
+				<OpeningFrame
+					main={main}
+					tools={
+						<>
+							{language("opening-language")}
+							{theme}
+						</>
+					}
+				>
+					<AcceptInvitation ru={lang === "ru"} />
+				</OpeningFrame>
+			);
 		if (page === "open")
 			return (
 				<OpeningFrame
