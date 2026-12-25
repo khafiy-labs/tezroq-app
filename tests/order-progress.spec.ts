@@ -2,6 +2,9 @@ import { expect, type Page, test } from "@playwright/test";
 import { pickup, sells } from "./options-mock";
 import { mockTelegram, type Probe } from "./telegram-mock";
 
+// The tests read the local time of the order history.
+test.use({ timezoneId: "Asia/Tashkent" });
+
 // The API here follows next_actions and handed_over_at of the contracts.
 // database/order_stages_test.go runs the same steps against the real API.
 // database/order_settlement_test.go does the same for the payment.
