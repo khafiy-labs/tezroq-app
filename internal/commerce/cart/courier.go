@@ -222,5 +222,8 @@ func (s Service) CourierAction(ctx context.Context, t pgx.Tx, actor, key, id str
 			return 409, ErrConflict
 		}
 	}
+	if err == nil {
+		err = s.publishChange(ctx, t, id)
+	}
 	return 200, err
 }

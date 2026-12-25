@@ -394,7 +394,11 @@ func (s Service) loadFacts(ctx context.Context, t pgx.Tx, id string) (OrderFacts
 	if err != nil {
 		return OrderFacts{}, err
 	}
-	f := OrderFacts{RequiredAdvance: order.RequiredAdvance, Fulfillment: "picked_up", Quick: order.QuickReady}
+	state, err := s.orderProgress(ctx, t, []string{id}, nil)
+	if err != nil {
+		return OrderFacts{}, err
+	}
+	f := OrderFacts{RequiredAdvance: order.RequiredAdvance, Fulfillment: "picked_up", Quick: state[id].readyStock}
 	if order.Delivery {
 		f.Fulfillment = "delivered"
 	}
@@ -464,9 +468,16 @@ func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id strin
 	if err != nil {
 		return nil, err
 	}
-	if item["payment"], err = payment.OrderSummary(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id); err != nil {
+	summary, err := payment.OrderSummary(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
+	if err != nil {
 		return nil, err
 	}
+	state, err := s.orderProgress(ctx, t, []string{o.ID}, map[string]payment.Summary{o.ID: summary})
+	if err != nil {
+		return nil, err
+	}
+	item["payment"], item["quick_ready"] = summary, state[o.ID].readyStock
+	item["handed_over_at"], item["next_actions"] = state[o.ID].handedAt, state[o.ID].next(m)
 	item["paid_minor"] = strconv.FormatInt(paid, 10)
 	item["can_confirm_no_money"] = m.Can(access.FinanceRecord, access.Target{BranchID: o.BranchID})
 	item["can_refund_returns"] = m.Can(access.OrderRefund, access.Target{BranchID: o.BranchID})

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -90,18 +91,25 @@ func (s Service) orderList(r *http.Request, t pgx.Tx, m access.Member) (any, err
 	if err != nil {
 		return nil, err
 	}
+	states, err := s.orderProgress(ctx, t, ids, payments)
+	if err != nil {
+		return nil, err
+	}
 	type item struct {
 		dbsql.ListOrdersRow
 		CustomerName  *string `json:"customer_name"`
 		RecipientName string  `json:"recipient_name,omitempty"`
 		// These two fields hide the raw columns of the row.
-		Contact        *string `json:"contact,omitempty"`
-		RecipientPhone *string `json:"recipient_phone,omitempty"`
-		Payment        any     `json:"payment"`
+		Contact        *string    `json:"contact,omitempty"`
+		RecipientPhone *string    `json:"recipient_phone,omitempty"`
+		Payment        any        `json:"payment"`
+		HandedOverAt   *time.Time `json:"handed_over_at"`
+		NextActions    []string   `json:"next_actions"`
 	}
 	items := make([]item, len(rows))
 	for i, row := range rows {
-		items[i] = item{ListOrdersRow: row, Payment: payments[row.OrderID]}
+		state := states[row.OrderID]
+		items[i] = item{ListOrdersRow: row, Payment: payments[row.OrderID], HandedOverAt: state.handedAt, NextActions: state.next(m)}
 		if list.Customers {
 			people := customer.PeopleOf(row.Contact, row.RecipientName, row.RecipientPhone)
 			// The name that the buyer typed comes before the profile name.
@@ -147,7 +155,6 @@ func (s Service) orderDetails(ctx context.Context, t pgx.Tx, m access.Member, id
 	}
 	item["created_at"], item["delivery"], item["history"], item["receipts"], item["lines"] = more.CreatedAt, more.Delivery, more.History, more.Receipts, lines
 	item["hold_expires_at"], item["current_hold_expires_at"], item["hold_time_zone"] = more.HoldExpiresAt, more.CurrentHoldExpiresAt, more.HoldTimeZone
-	item["quick_ready"] = more.QuickReady
 	pickup, err := pickupView(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
 	if err != nil {
 		return err
