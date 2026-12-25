@@ -12,7 +12,7 @@ import {
 	type Server,
 	serve,
 } from "./opening-api";
-import { button, field, overflow, shirt, shot } from "./product-api";
+import { button, overflow, shirt, shot } from "./product-api";
 
 const state = (page: Page, name: string) =>
 	expect(page.locator(`[data-draft=${name}]`)).toBeVisible();
@@ -27,9 +27,13 @@ const twice = (b: HTMLButtonElement) => {
 	b.click();
 	b.click();
 };
+const nameOf = (page: Page) =>
+	page.getByRole("textbox", { name: "Nomi", exact: true });
+const categoryOf = (page: Page) =>
+	page.getByRole("combobox", { name: "Kategoriya", exact: true });
 const fillProduct = async (page: Page) => {
-	await field(page, "Nomi").fill("Atlas ko‘ylak");
-	await page.getByLabel("Kategoriya").selectOption("cat-1");
+	await nameOf(page).fill("Atlas ko‘ylak");
+	await categoryOf(page).selectOption("cat-1");
 	await page.getByLabel("Sotuv narxi").fill("189 000");
 	await page.getByLabel("Boshlang‘ich qoldiq").fill("5");
 	await page.getByLabel("Tavsif").fill("Yozgi");
@@ -114,7 +118,7 @@ test("the product form comes back after Back, a refresh and on another device", 
 	await page.getByRole("link", { name: "Orqaga" }).click();
 	await expect(heading(page)).toHaveText("Do‘koningiz haqida");
 	await page.goBack();
-	await expect(field(page, "Nomi")).toHaveValue("Atlas ko‘ylak");
+	await expect(nameOf(page)).toHaveValue("Atlas ko‘ylak");
 	await page.reload();
 	await expect(page.getByLabel("Sotuv narxi")).toHaveValue(/189\s000/);
 	await expect(page.getByLabel("Tavsif")).toHaveValue("Yozgi");
@@ -125,7 +129,7 @@ test("the product form comes back after Back, a refresh and on another device", 
 	const phone = await device(browser, s, 360);
 	await phone.goto(origin);
 	await expect(phone.getByLabel("Boshlang‘ich qoldiq")).toHaveValue("5");
-	await expect(phone.getByLabel("Kategoriya")).toHaveValue("cat-1");
+	await expect(categoryOf(phone)).toHaveValue("cat-1");
 	// A second window that only reads does not make the first one old.
 	await phone.waitForTimeout(1200);
 	expect(s.typed.product.version).toBe(version);
@@ -154,7 +158,7 @@ for (const lost of ["products", "inventory/movements"])
 		expect(s.products).toHaveLength(1);
 		s.after = undefined;
 		await page.reload();
-		await expect(field(page, "Nomi")).toHaveValue("Atlas ko‘ylak");
+		await expect(nameOf(page)).toHaveValue("Atlas ko‘ylak");
 		await expect(page.getByLabel("Boshlang‘ich qoldiq")).toHaveValue("5");
 		// The owner corrects the price before the retry.
 		await page.getByLabel("Sotuv narxi").fill("150 000");
@@ -198,11 +202,11 @@ test("the older window gets a message and loads the newer values", async ({
 	await page.goto(origin);
 	await phone.goto(origin);
 	await fillProduct(page);
-	await field(page, "Nomi").blur();
+	await nameOf(page).blur();
 	await state(page, "saved");
 	await expect.poll(() => s.typed.product.values.description).toBe("Yozgi");
 	await fillProduct(phone);
-	await field(phone, "Nomi").fill("Boshqa nom");
+	await nameOf(phone).fill("Boshqa nom");
 	await state(phone, "conflict");
 	await expect(phone.getByText(/boshqa oynada yoki qurilmada/)).toBeVisible();
 	expect(await overflow(phone)).toBe(0);
@@ -212,7 +216,7 @@ test("the older window gets a message and loads the newer values", async ({
 	expect(s.products).toHaveLength(0);
 	expect(s.typed.product.values.name).toBe("Atlas ko‘ylak");
 	await button(phone, "Yangilash").click();
-	await expect(field(phone, "Nomi")).toHaveValue("Atlas ko‘ylak");
+	await expect(nameOf(phone)).toHaveValue("Atlas ko‘ylak");
 	await state(phone, "saved");
 	// Both windows have the key of one product now.
 	await button(phone, "E’lon qilish").click();
@@ -262,9 +266,9 @@ test("a change without internet is saved after the connection", async ({
 	const s = draft("product");
 	await serve(page, s);
 	await page.goto(origin);
-	await expect(field(page, "Nomi")).toBeVisible();
+	await expect(nameOf(page)).toBeVisible();
 	await context.setOffline(true);
-	await field(page, "Nomi").fill("Atlas ko‘ylak");
+	await nameOf(page).fill("Atlas ko‘ylak");
 	await state(page, "offline");
 	await expect(page.getByText(/Internet yo‘q/)).toHaveCount(1);
 	await context.setOffline(false);
@@ -341,9 +345,9 @@ test("a deleted category and a deleted photo do not block the product", async ({
 	};
 	await serve(page, s);
 	await page.goto(origin);
-	await expect(page.getByLabel("Kategoriya")).toHaveValue("");
+	await expect(categoryOf(page)).toHaveValue("");
 	await expect(page.getByText(/Rasm saqlanmagan/)).toBeVisible();
-	await page.getByLabel("Kategoriya").selectOption("cat-1");
+	await categoryOf(page).selectOption("cat-1");
 	await button(page, "E’lon qilish").click();
 	await expect(heading(page)).toHaveText("Olish va to‘lov");
 	expect(s.products[0]).toMatchObject({ category_id: "cat-1", images: [] });
@@ -360,7 +364,7 @@ test("a failed read of the draft has a retry", async ({ page }) => {
 	await expect(button(page, "Qayta urinish")).toBeVisible();
 	broken = false;
 	await button(page, "Qayta urinish").click();
-	await expect(field(page, "Nomi")).toHaveValue("Paxta ko‘ylak");
+	await expect(nameOf(page)).toHaveValue("Paxta ko‘ylak");
 });
 
 for (const [width, ru, dark] of [
@@ -385,7 +389,10 @@ for (const [width, ru, dark] of [
 		);
 		await serve(page, s);
 		await page.goto(origin);
-		const name = page.getByLabel(ru ? "Название" : "Nomi", { exact: true });
+		const name = page.getByRole("textbox", {
+			name: ru ? "Название" : "Nomi",
+			exact: true,
+		});
 		const take = async (state: string) => {
 			expect(await overflow(page)).toBe(0);
 			await shot(
