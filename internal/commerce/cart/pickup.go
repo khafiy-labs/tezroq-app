@@ -130,5 +130,5 @@ func (s Service) EditPickupTime(ctx context.Context, t pgx.Tx, actor, key string
 	if n != 1 {
 		return 409, ErrConflict
 	}
-	return 200, nil
+	return 200, s.publishChange(ctx, t, e.OrderID)
 }

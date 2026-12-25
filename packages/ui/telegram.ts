@@ -23,6 +23,7 @@ type BottomButton = Button & {
 	hideProgress(): void;
 };
 type Event =
+	| "activated"
 	| "themeChanged"
 	| "safeAreaChanged"
 	| "contentSafeAreaChanged"
@@ -94,6 +95,18 @@ export function webApp(): WebApp | undefined {
 }
 export function isTelegram() {
 	return webApp() !== undefined;
+}
+/** True for an address that Telegram or a link of a store opened for a buyer. */
+export function isBuyerLink({
+	search,
+	hash,
+}: Pick<Location, "search" | "hash">) {
+	const params = new URLSearchParams(search);
+	const fragment = new URLSearchParams(hash.replace(/^#/, ""));
+	return (
+		["bot", "startapp", "tgWebAppStartParam"].some((key) => params.has(key)) ||
+		["tgWebAppData", "tgWebAppStartParam"].some((key) => fragment.has(key))
+	);
 }
 
 /** True when this Telegram app can ask the user for the phone. */
@@ -170,6 +183,26 @@ export function startTelegram(onScheme?: (scheme: Scheme) => void) {
 		app.offEvent("themeChanged", scheme);
 		app.offEvent("safeAreaChanged", insets);
 		app.offEvent("contentSafeAreaChanged", insets);
+	};
+}
+
+/**
+ * Calls `read` when the user comes back to the page: from another tab or app,
+ * from the minimized Mini App or after a lost connection. Returns a cleanup
+ * function.
+ */
+export function onReturn(read: Handler) {
+	const visible = () => {
+		if (document.visibilityState === "visible") read();
+	};
+	const app = webApp();
+	window.addEventListener("online", read);
+	document.addEventListener("visibilitychange", visible);
+	app?.onEvent("activated", read);
+	return () => {
+		window.removeEventListener("online", read);
+		document.removeEventListener("visibilitychange", visible);
+		app?.offEvent("activated", read);
 	};
 }
 

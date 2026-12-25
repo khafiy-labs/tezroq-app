@@ -17,15 +17,16 @@ func TestEventNoticeText(t *testing.T) {
 		{"created", 0, "№1001 · Buyurtmangiz yaratildi.", "Ваш заказ создан."},
 		{"payment", 0, "№1001 · Do‘kon to‘lovingizni qabul qildi.", "Магазин принял вашу оплату."},
 		{"receipt_rejected", 0, "№1001 · Chek qabul qilinmadi.", "Чек не принят."},
-		{"handover", 0, "№1001 · Buyurtma topshirildi.", "Заказ выдан."},
+		{"handover", 0, "№1001 · Buyurtma topshirildi. Xaridingiz uchun rahmat.", "Заказ выдан. Спасибо за покупку."},
+		{"handover_unpaid", 0, "№1001 · Buyurtma topshirildi. To‘lov kutilmoqda.", "Заказ выдан. Ожидает оплаты."},
 	} {
 		got := eventNoticeText("Navro‘z", orderFacts{label: "№1001"}, quote, c.version, c.kind)
 		lines := strings.Split(got, "\n")
 		if len(lines) != 3 || lines[0] != "Navro‘z" || !strings.HasPrefix(lines[1], c.uz) || !strings.HasPrefix(lines[2], c.ru) {
 			t.Fatalf("%s: wrong text %q", c.kind, got)
 		}
-		// Each notice tells the buyer the next step in the two languages.
-		if !strings.HasSuffix(lines[1], " do‘konni oching.") || !strings.Contains(lines[2], " Откройте магазин, чтобы увидеть") {
+		// A handover has no next step in the store. Each other notice names it in the two languages.
+		if !strings.HasPrefix(c.kind, "handover") && (!strings.HasSuffix(lines[1], " do‘konni oching.") || !strings.Contains(lines[2], " Откройте магазин, чтобы увидеть")) {
 			t.Errorf("%s: no next step in %q", c.kind, got)
 		}
 	}

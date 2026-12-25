@@ -28,7 +28,7 @@ import {
 	useDocumentScheme,
 	VariantPicker,
 } from "@tezroq/ui/storefront";
-import { isTelegram } from "@tezroq/ui/telegram";
+import { isBuyerLink, isTelegram } from "@tezroq/ui/telegram";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { asError, bot, canOrder, enter, type Shop, useShop } from "./buyer";
@@ -1198,23 +1198,32 @@ function Buyer({
 		</>
 	);
 }
-mount(
-	"storefront",
-	{
-		"/": "catalog",
-		"/cart": "cart",
-		"/checkout": "checkout",
-		"/confirm": "confirm",
-		"/status": "status",
-		"/history": "history",
-	},
-	(ru, page, product) =>
-		typeof botShop === "number" ? (
-			<BotFailed ru={ru} failure={botShop} />
-		) : isTelegram() ? (
-			<Buyer ru={ru} page={page} product={product} />
-		) : (
-			<TelegramOnly ru={ru} />
-		),
-	{ home: valid ? "/?startapp=" + slug : undefined, product: productIn },
-);
+// With the Mini App at the root, the main address of the site belongs to it. A person
+// in a browser goes on to the panel, which has the way to open a store and to sign in.
+const mainAddress =
+	import.meta.env.BASE_URL === "/" &&
+	location.pathname === "/" &&
+	!isTelegram() &&
+	!isBuyerLink(location);
+if (mainAddress) location.replace(import.meta.env.VITE_ADMIN_PATH ?? "/admin/");
+else
+	mount(
+		"storefront",
+		{
+			"/": "catalog",
+			"/cart": "cart",
+			"/checkout": "checkout",
+			"/confirm": "confirm",
+			"/status": "status",
+			"/history": "history",
+		},
+		(ru, page, product) =>
+			typeof botShop === "number" ? (
+				<BotFailed ru={ru} failure={botShop} />
+			) : isTelegram() ? (
+				<Buyer ru={ru} page={page} product={product} />
+			) : (
+				<TelegramOnly ru={ru} />
+			),
+		{ home: valid ? "/?startapp=" + slug : undefined, product: productIn },
+	);

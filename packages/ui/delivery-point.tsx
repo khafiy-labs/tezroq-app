@@ -254,7 +254,7 @@ export function AddressEditor({
 			{!same && (
 				<p className="m-0 type-small text-muted">
 					{ru
-						? "Адрес исправляется в рамках согласованного тарифа. Если зона изменилась, сначала согласуйте новый заказ с покупателем."
+						? "Адрес исправляется в рамках согласованного тарифа. Если зона изменилась, сначала согласуйте новый заказ с клиентом."
 						: "Manzil kelishilgan tarif doirasida tuzatiladi. Hudud o‘zgargan bo‘lsa, avval mijoz bilan yangi buyurtmani kelishing."}
 				</p>
 			)}

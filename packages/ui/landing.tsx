@@ -12,9 +12,12 @@ import {
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import collection from "./assets/forma.webp?url";
+import mark from "./assets/tijoratchi-symbol.svg";
 import logoLight from "./assets/tijoratchi-wordmark-primary.svg";
+import logoDark from "./assets/tijoratchi-wordmark-reverse.svg";
 import { cn } from "./cn";
 import { initials } from "./format";
+import { NavIcon } from "./icons";
 
 /** Texts are pairs: Uzbek, then Russian. */
 type Text = [string, string];
@@ -126,14 +129,35 @@ const cardTitle =
 	"font-bold tracking-[-0.045em] text-[1.625rem]/[1.12] text-balance";
 const card = "rounded-3xl p-6 sm:p-9";
 const move = "transition-colors duration-300 motion-reduce:transition-none";
-// The page has fixed colors, so the focus ring does not follow the theme.
+// The brand colors of the page need their own focus ring.
 const onDark = "[&_:focus-visible]:outline-orange-500";
-const onLight = "[&_:focus-visible]:outline-gray-950";
+const onLight =
+	"[&_:focus-visible]:outline-gray-950 dark:[&_:focus-visible]:outline-orange-500";
+const quietText = "text-gray-700 dark:text-gray-300";
+const line = "border-gray-200 dark:border-gray-800";
+
+function Logo({ className }: { className: string }) {
+	return (
+		<>
+			<img
+				src={logoLight}
+				alt="Tijoratchi"
+				className={cn("h-auto dark:hidden", className)}
+			/>
+			<img
+				src={logoDark}
+				alt="Tijoratchi"
+				className={cn("hidden h-auto dark:block", className)}
+			/>
+		</>
+	);
+}
 
 function OpenStore({ children }: { children: ReactNode }) {
 	return (
 		<Link
-			to="/sign-in"
+			// Without a session this page opens the login first and then comes back.
+			to="/open"
 			className="relative inline-flex min-h-14 items-center justify-center gap-4 rounded-full bg-orange-500 px-7 font-bold text-gray-950 transition-[background-color,scale] hover:bg-orange-400 motion-safe:active:scale-97"
 		>
 			{children} <ArrowUpRight aria-hidden="true" size={21} />
@@ -228,9 +252,13 @@ function Phone({
 export function Landing({
 	ru,
 	setLang,
+	dark,
+	setDark,
 }: {
 	ru: boolean;
 	setLang: (lang: "uz-Latn" | "ru") => void;
+	dark: boolean;
+	setDark: (dark: boolean) => void;
 }) {
 	const [name, setName] = useState("");
 	const [color, setColor] = useState(colors[0]);
@@ -240,20 +268,26 @@ export function Landing({
 	const open = t("Do‘kon ochish", "Открыть магазин");
 	const quiet =
 		"inline-flex min-h-11.5 cursor-pointer items-center rounded-full px-4 font-semibold whitespace-nowrap transition-colors sm:px-5";
+	const hover = "hover:bg-gray-100 dark:hover:bg-gray-800";
 	return (
-		<div className="min-h-dvh overflow-x-clip bg-[#fcfbf8] text-lg/[1.55] text-gray-950">
+		<div className="min-h-dvh overflow-x-clip bg-[#fcfbf8] text-lg/[1.55] text-gray-950 dark:bg-gray-950 dark:text-gray-100">
 			<div className={cn("pt-(--tg-safe-top)", onLight)}>
 				<header
 					className={cn(
 						wide,
-						"flex h-18 items-center justify-between gap-2 border-b border-gray-200 sm:h-22 text-base",
+						"flex h-18 items-center justify-between gap-2 border-b text-base sm:h-22",
+						line,
 					)}
 				>
+					{/* The wordmark must not be narrower than 90px. */}
 					<img
-						src={logoLight}
+						src={mark}
 						alt="Tijoratchi"
-						className="h-auto w-33 sm:w-44"
+						className="size-9 min-[356px]:hidden"
 					/>
+					<span className="max-[355px]:hidden">
+						<Logo className="w-26.5 sm:w-44" />
+					</span>
 					<nav
 						aria-label={t("Sahifa bo‘limlari", "Разделы страницы")}
 						className="hidden gap-9 font-medium lg:flex"
@@ -273,22 +307,35 @@ export function Landing({
 							type="button"
 							lang={ru ? "uz-Latn" : "ru"}
 							aria-label={ru ? "O‘zbekcha" : "Русский"}
-							className={cn(quiet, "px-3 hover:bg-gray-100 sm:px-3")}
+							className={cn(quiet, hover, "px-3 sm:px-3")}
 							onClick={() => setLang(ru ? "uz-Latn" : "ru")}
 						>
 							{ru ? "UZ" : "RU"}
 						</button>
-						<Link
-							to="/sign-in"
-							className={cn(quiet, "max-sm:bg-gray-100 hover:bg-gray-100")}
+						<button
+							type="button"
+							aria-label={t("Qorong‘i rejim", "Тёмный режим")}
+							aria-pressed={dark}
+							className={cn(quiet, hover, "px-3 sm:px-3")}
+							onClick={() => setDark(!dark)}
 						>
-							{t("Kirish", "Войти")}
-						</Link>
+							<NavIcon name={dark ? "sun" : "moon"} />
+						</button>
 						<Link
 							to="/sign-in"
 							className={cn(
 								quiet,
-								"bg-gray-950 text-white hover:bg-gray-800 max-sm:hidden sm:px-6",
+								hover,
+								"max-sm:bg-gray-100 dark:max-sm:bg-gray-800",
+							)}
+						>
+							{t("Kirish", "Войти")}
+						</Link>
+						<Link
+							to="/open"
+							className={cn(
+								quiet,
+								"dark:bg-gray-100 dark:text-gray-950 dark:hover:bg-white bg-gray-950 text-white hover:bg-gray-800 max-sm:hidden sm:px-6",
 							)}
 						>
 							{open}
@@ -312,16 +359,27 @@ export function Landing({
 								className="ms-1 inline-block size-[0.14em] rounded-[20%] bg-orange-500"
 							/>
 						</h1>
-						<p className="max-w-120 text-lg text-gray-700 sm:text-xl">
+						<p className={cn("max-w-120 text-lg sm:text-xl", quietText)}>
 							{t(
 								"Mahsulotlaringizni joylang, do‘kon havolasini ulashing va buyurtmalarni bir joyda boshqaring.",
 								"Добавьте товары, поделитесь ссылкой на магазин и управляйте заказами в одном месте.",
 							)}
 						</p>
-						<div>
+						<div className="grid justify-items-start gap-3">
 							<OpenStore>{open}</OpenStore>
+							<p className={cn("max-w-100 text-base", quietText)}>
+								{t(
+									"Avval hisobingizga kirasiz. Birinchi kirishda hisob o‘zi ochiladi.",
+									"Сначала войдите в аккаунт. При первом входе он создаётся сам.",
+								)}
+							</p>
 						</div>
-						<div className="mt-3 grid min-w-0 w-full max-md:order-last max-md:mt-0 max-w-125 gap-3 border-t border-gray-200 pt-6">
+						<div
+							className={cn(
+								"mt-3 grid min-w-0 w-full max-md:order-last max-md:mt-0 max-w-125 gap-3 border-t pt-6",
+								line,
+							)}
+						>
 							<label className="grid min-w-0 gap-2 text-base font-semibold">
 								{t(
 									"Sinab ko‘ring — do‘koningizga nom bering",
@@ -333,7 +391,7 @@ export function Landing({
 									value={name}
 									onChange={(e) => setName(e.target.value)}
 									placeholder="Forma"
-									className="h-12 min-w-0 rounded-xl border border-gray-300 bg-white px-4 font-normal text-gray-950 placeholder:text-gray-500"
+									className="h-12 min-w-0 rounded-xl border border-gray-300 bg-white px-4 font-normal text-gray-950 placeholder:text-gray-500 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-400"
 								/>
 							</label>
 							<fieldset
@@ -349,7 +407,7 @@ export function Landing({
 										type="button"
 										aria-label={item.name[i]}
 										aria-pressed={item === color}
-										className="size-11.5 cursor-pointer rounded-full border-2 border-transparent p-1.5 aria-pressed:border-gray-950"
+										className="size-11.5 cursor-pointer rounded-full border-2 border-transparent p-1.5 aria-pressed:border-gray-950 dark:aria-pressed:border-gray-100"
 										onClick={() => setColor(item)}
 									>
 										<span
@@ -369,7 +427,7 @@ export function Landing({
 						<Phone name={name.trim() || "Forma"} color={color} i={i} />
 						<div
 							aria-hidden="true"
-							className="absolute right-4 bottom-4 flex items-center gap-3 rounded-2xl bg-white px-4 py-3 text-sm shadow-xl sm:right-[5%] sm:bottom-6"
+							className="absolute right-4 bottom-4 flex items-center gap-3 rounded-2xl bg-white px-4 py-3 text-sm text-gray-950 shadow-xl sm:right-[5%] sm:bottom-6"
 						>
 							<Check className="size-8 rounded-full bg-emerald-700 p-1.5 text-white" />
 							<div>
@@ -394,7 +452,7 @@ export function Landing({
 					{steps.map(([head, text], n) => (
 						<li
 							key={head[0]}
-							className="flex flex-col gap-3.5 border-t border-gray-300 pt-6"
+							className="flex flex-col gap-3.5 border-t border-gray-300 pt-6 dark:border-gray-700"
 						>
 							<span
 								aria-hidden="true"
@@ -405,13 +463,16 @@ export function Landing({
 							<h3 className="font-bold tracking-[-0.045em] text-2xl/[1.12]">
 								{head[i]}
 							</h3>
-							<p className="text-gray-700">{text[i]}</p>
+							<p className={quietText}>{text[i]}</p>
 						</li>
 					))}
 				</ol>
 			</section>
 
-			<section id="imkoniyatlar" className={cn("bg-gray-100", onLight)}>
+			<section
+				id="imkoniyatlar"
+				className={cn("bg-gray-100 dark:bg-gray-900", onLight)}
+			>
 				<div className={cn(wide, section, "flex flex-col gap-12")}>
 					<h2 className={cn(title, "max-w-180")}>
 						{t(
@@ -480,7 +541,10 @@ export function Landing({
 							</ol>
 						</div>
 						<div
-							className={cn(card, "flex flex-col gap-6 bg-white lg:col-span-5")}
+							className={cn(
+								card,
+								"flex flex-col gap-6 bg-white dark:bg-gray-800 lg:col-span-5",
+							)}
 						>
 							<div className="flex flex-col gap-3">
 								<h3 className={cardTitle}>
@@ -489,7 +553,7 @@ export function Landing({
 										"Цену доставки назначаете вы",
 									)}
 								</h3>
-								<p className="text-gray-700">
+								<p className={quietText}>
 									{t(
 										"Har bir hududga alohida narx. Olib ketish ham bor.",
 										"Своя цена для каждой зоны. Есть и самовывоз.",
@@ -500,7 +564,7 @@ export function Landing({
 								{zones.map(([zone, price]) => (
 									<div
 										key={zone[0]}
-										className="flex justify-between gap-4 border-t border-gray-200 py-3"
+										className="flex justify-between gap-4 border-t border-gray-200 py-3 dark:border-gray-700"
 									>
 										<dt>{zone[i]}</dt>
 										<dd className="font-semibold whitespace-nowrap tabular-nums">
@@ -513,7 +577,7 @@ export function Landing({
 						<div
 							className={cn(
 								card,
-								"flex flex-col justify-between gap-7 bg-[#ffdfcf] lg:col-span-5",
+								"flex flex-col justify-between gap-7 bg-[#ffdfcf] text-gray-950 lg:col-span-5",
 							)}
 						>
 							<div className="flex flex-col gap-3">
@@ -555,7 +619,7 @@ export function Landing({
 						<div
 							className={cn(
 								card,
-								"flex justify-between gap-8 bg-white max-sm:flex-col sm:items-center lg:col-span-7",
+								"flex justify-between gap-8 bg-white dark:bg-gray-800 max-sm:flex-col sm:items-center lg:col-span-7",
 							)}
 						>
 							<div className="flex min-w-0 flex-1 flex-col gap-3 self-start">
@@ -565,7 +629,7 @@ export function Landing({
 										"Управляйте продажами с телефона",
 									)}
 								</h3>
-								<p className="text-gray-700">
+								<p className={quietText}>
 									{t(
 										"Yangi buyurtma, ombordagi qoldiq, mijozlar va hisobotlar bitta panelda.",
 										"Новые заказы, остатки на складе, клиенты и отчёты в одной панели.",
@@ -576,7 +640,7 @@ export function Landing({
 								{panel.map(([Icon, text]) => (
 									<li
 										key={text[0]}
-										className="flex min-h-13.5 items-center gap-3.5 rounded-2xl bg-gray-100 px-4"
+										className="flex min-h-13.5 items-center gap-3.5 rounded-2xl bg-gray-100 px-4 dark:bg-gray-700"
 									>
 										<Icon aria-hidden="true" size={22} strokeWidth={1.75} />
 										{text[i]}
@@ -600,12 +664,12 @@ export function Landing({
 				<h2 className={title}>
 					{t("Ko‘p so‘raladigan savollar", "Частые вопросы")}
 				</h2>
-				<div className="border-b border-gray-200">
+				<div className={cn("border-b", line)}>
 					{questions.map(([question, answer], n) => (
 						<details
 							key={question[0]}
 							open={n === 0}
-							className="group border-t border-gray-200"
+							className={cn("group border-t", line)}
 						>
 							<summary className="flex min-h-19 cursor-pointer list-none items-center justify-between gap-5 py-4 text-xl/[1.35] font-semibold [&::-webkit-details-marker]:hidden">
 								{question[i]}
@@ -615,14 +679,14 @@ export function Landing({
 									className="shrink-0 group-open:rotate-45 motion-safe:transition-[rotate]"
 								/>
 							</summary>
-							<p className="pe-12 pb-6.5 text-gray-700">{answer[i]}</p>
+							<p className={cn("pe-12 pb-6.5", quietText)}>{answer[i]}</p>
 						</details>
 					))}
 				</div>
 			</section>
 
 			<section className={cn(wide, onDark, "pb-8")}>
-				<div className="relative flex flex-col items-start gap-6 overflow-hidden rounded-[2.25rem] bg-gray-950 px-6 py-10 text-white sm:p-18">
+				<div className="relative flex flex-col items-start gap-6 overflow-hidden rounded-[2.25rem] bg-gray-950 px-6 dark:bg-gray-900 py-10 text-white sm:p-18">
 					<svg
 						aria-hidden="true"
 						viewBox="-34.2 -700 756.1 700"
@@ -654,10 +718,11 @@ export function Landing({
 				className={cn(
 					wide,
 					onLight,
-					"flex flex-wrap items-center justify-between gap-4 pt-6 pb-12 text-base text-gray-700",
+					"flex flex-wrap items-center justify-between gap-4 pt-6 pb-12 text-base",
+					quietText,
 				)}
 			>
-				<img src={logoLight} alt="Tijoratchi" className="h-auto w-44" />
+				<Logo className="w-44" />
 				<a
 					href="https://tijoratchi.uz"
 					className="inline-flex min-h-11 items-center font-medium underline-offset-5 hover:underline"

@@ -108,7 +108,7 @@ var tableOwners = map[string]string{
 	"platform/bot":        "store_bots bot_test_links bot_testers bot_test_orders managed_bot_requests",
 	"platform/events":     "outbox inbox deliveries_log",
 	"platform/plan":       "plans plan_metrics plan_versions plan_entitlements plan_requests store_plan_grants plan_overrides plan_usage plan_usage_events plan_rollout",
-	"commerce/catalog":    "categories products variants attributes option_values product_media",
+	"commerce/catalog":    "categories starter_categories products variants attributes option_values product_media",
 	"commerce/inventory":  "stock_balances stock_movements reservations reservation_items calendar_slots",
 	"commerce/customer":   "customers customer_channels customer_orders addresses recipients consents buyers contact_requests",
 	"commerce/cart":       "carts orders order_items order_history pickup_fulfillments order_returns courier_fulfillments courier_cash external_courier_requests",

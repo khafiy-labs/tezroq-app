@@ -1,11 +1,15 @@
 import { expect, test } from "@playwright/test";
 import {
+	durationName,
+	formatDuration,
 	formatMoney,
 	formatQuantity,
 	formatSize,
 	groupMoney,
+	joinDuration,
 	parseMoney,
 	parseQuantity,
+	splitDuration,
 } from "../packages/ui/format";
 import { stepQuantity } from "../packages/ui/inputs";
 import { repeatedSkus, variantRows } from "../packages/ui/product-variants";
@@ -51,6 +55,36 @@ test("typed money and quantities become API text", () => {
 	expect(parseQuantity("0,000")).toBe("0");
 	for (const wrong of ["", "-1", "1,1234567", "kg"])
 		expect(parseQuantity(wrong), wrong).toBeUndefined();
+});
+
+test("a time limit uses the largest unit that gives a whole number", () => {
+	const table: [number, string, string][] = [
+		[1, "1 daqiqa", "1 минута"],
+		[15, "15 daqiqa", "15 минут"],
+		[22, "22 daqiqa", "22 минуты"],
+		[60, "1 soat", "1 час"],
+		[90, "90 daqiqa", "90 минут"],
+		[120, "2 soat", "2 часа"],
+		[300, "5 soat", "5 часов"],
+		[1440, "1 kun", "1 день"],
+		[1500, "25 soat", "25 часов"],
+		[2880, "2 kun", "2 дня"],
+		[4320, "3 kun", "3 дня"],
+		[7200, "5 kun", "5 дней"],
+		[15840, "11 kun", "11 дней"],
+		[30240, "21 kun", "21 день"],
+		[525600, "365 kun", "365 дней"],
+	];
+	for (const [minutes, uz, ru] of table) {
+		expect(formatDuration(minutes)).toBe(uz.replace(" ", NBSP));
+		expect(formatDuration(minutes, "ru")).toBe(ru.replace(" ", NBSP));
+	}
+	// The form keeps each number of minutes.
+	for (let minutes = 1; minutes <= 10_000; minutes++) {
+		const { value, unit } = splitDuration(minutes);
+		expect(joinDuration(value, unit)).toBe(minutes);
+	}
+	expect(durationName(0, "day", "ru")).toBe("дней");
 });
 
 test("file sizes round up", () => {

@@ -44,48 +44,6 @@ type Page = {
 	more_after: boolean;
 };
 
-const kinds = ["chat.message.v1", "chat.status.v1", "chat.updated.v1"];
-const pause = 30_000;
-
-/**
- * Calls `changed` after each chat event of the store and after each connection,
- * because the stream does not repeat what it sent while the client was away.
- * Without a stream it calls every 30 seconds.
- */
-export function useChatEvents(store: string, changed: () => void) {
-	const latest = useRef(changed);
-	latest.current = changed;
-	useEffect(() => {
-		const signal = () => latest.current();
-		let source: EventSource;
-		function connect() {
-			source = new EventSource(
-				`/api/v1/stores/${encodeURIComponent(store)}/events`,
-			);
-			source.addEventListener("open", signal);
-			for (const kind of kinds) source.addEventListener(kind, signal);
-		}
-		connect();
-		const timer = setInterval(() => {
-			if (source.readyState === EventSource.OPEN) return;
-			signal();
-			// The browser gives up after a refusal, for example of too many streams.
-			if (source.readyState === EventSource.CLOSED) connect();
-		}, pause);
-		const visible = () => {
-			if (document.visibilityState === "visible") signal();
-		};
-		window.addEventListener("online", signal);
-		document.addEventListener("visibilitychange", visible);
-		return () => {
-			source.close();
-			clearInterval(timer);
-			window.removeEventListener("online", signal);
-			document.removeEventListener("visibilitychange", visible);
-		};
-	}, [store]);
-}
-
 const at = (message?: Message) => Number(message?.seq ?? 0);
 /** The status of the message or its photo can still change without a person. */
 const unsettled = (message: Message) =>

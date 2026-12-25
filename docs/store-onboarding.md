@@ -69,11 +69,62 @@ Each piece of information has one place in the flow.
 | Home checklist, tests | The test question and the test order | 4 |
 | **Savdo holati** | The first opening | 4 |
 
-Step 1 does not have the categories yet. The owner selects or creates a category
-in the product form of step 2. KHA-195 moves the categories to step 1.
+The server creates the starter categories together with the business type. See
+[starter categories](#starter-categories). Step 1 does not show them yet. The owner
+selects or creates a category in the product form of step 2. KHA-195 moves the
+categories to step 1.
 
 The panel has no page for the delivery price. Because of this, step 3 can use only
 the pickup until KHA-198.
+
+## Starter categories
+
+A new store gets the categories of its business type in the transaction that saves
+the type. This is the creation of the store, or the first save of the answers with an
+`industry` from an older client. `internal/commerce/catalog/starter` has the lists and
+the rules. The panel sends its language in `locale`. Without it the server uses the
+locale of the store.
+
+A starter category is a usual row of `tezroq.categories`. Its `name` is the name of
+the seller. `tezroq.starter_categories` has the other facts, one row for each key of
+the store:
+
+| Column | Fact |
+|---|---|
+| `key` | The permanent internal key, for example `clothing.dresses`. Do not rename or reuse a key |
+| `position` | The order in the list of the business type |
+| `name_uz`, `name_ru` | The two translations |
+| `category_id` | The category. Null means that the seller deleted it |
+
+- **Name for the buyer.** If the name of the category is equal to `name_uz` or
+  `name_ru`, use the translation for the language of the buyer. If it is not equal, or
+  if there is no row, use the name of the category.
+- **Edit by hand.** The name is not equal to a translation. The stored translations
+  never change, so a new text in the code does not look like an edit.
+- **Deleted category.** The database clears `category_id` in each delete. The row
+  stays, and the server does not create the category again.
+- **No copies.** The primary key permits each key one time in a store. A repeated or
+  parallel request, another language and a repeated save of the same type create
+  nothing.
+- **Older stores.** A launched store gets nothing. A draft that has only its own
+  categories also gets nothing.
+- **Plan.** The starter categories take places in the plan. If the plan has fewer
+  places, the server creates only the first categories of the list. The request does
+  not fail.
+
+A new business type before the launch replaces a starter category only if all these
+conditions are true. All other categories stay.
+
+- The name is equal to a translation.
+- The category has no image and is at the top level.
+- It has no products, also no archived products, and no subcategories.
+
+The server forgets the key of a category that it replaced. If the owner selects the
+first type again, that category comes back. The server does not add a category if the
+store has one with the same name.
+
+Down of migration 120 removes the keys and the translations. The categories stay with
+the name of the seller.
 
 ## Old drafts
 

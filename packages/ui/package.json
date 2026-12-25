@@ -27,6 +27,7 @@
 		"./store-theme": "./store-theme.ts",
 		"./shop-shell": "./shop-shell.tsx",
 		"./storefront": "./storefront.tsx",
+		"./order-state": "./order-state.ts",
 		"./quote-model": "./quote-model.ts",
 		"./telegram": "./telegram.ts"
 	},
