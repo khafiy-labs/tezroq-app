@@ -23,6 +23,7 @@ import {
 	shown,
 	StaleNote,
 } from "./order-detail";
+import { type PaymentAction, paymentName } from "./order-payment";
 import { handedOverAt, orderStage } from "./order-state";
 import { ApiError, request, type Store } from "./session";
 import { EmptyState, ErrorState } from "./states";
@@ -46,7 +47,8 @@ type Row = {
 	pickup_overdue_at?: string | null;
 	handed_over_at?: string | null;
 	next_actions?: string[];
-	payment?: { status: string; remaining_minor?: string };
+	payment_action?: PaymentAction | null;
+	payment?: { status: string; remaining_minor?: string; due_minor?: string };
 };
 type Page = {
 	orders: Row[];
@@ -95,6 +97,20 @@ export function ListError({
 			onRetry={retry}
 		/>
 	);
+}
+/** The name of the main action. It is empty when this member has none. */
+function rowStep(row: Row, ru: boolean) {
+	const { payment, payment_action: action } = row;
+	if (action && payment?.due_minor)
+		return paymentName(payment.due_minor, payment.status === "partial", ru);
+	if (orderStage(row) === "handed_over_unpaid")
+		// Another member takes the money, or a receipt waits for its review.
+		return action === undefined
+			? ru
+				? "Принять оплату"
+				: "To‘lovni qabul qilish"
+			: "";
+	return nextStep(row)?.[ru ? 2 : 1] ?? "";
 }
 export function Orders({
 	store,
@@ -269,10 +285,7 @@ export function Orders({
 					<tbody>
 						{rows.map((row) => {
 							const stage = orderStage(row);
-							const step =
-								stage === "handed_over_unpaid"
-									? ["payment", "To‘lovni qabul qilish", "Принять оплату"]
-									: nextStep(row);
+							const step = rowStep(row, ru);
 							const more = (row.item_count ?? 0) - 1;
 							const date = dateTime(row.created_at);
 							return (
@@ -370,11 +383,11 @@ export function Orders({
 												<Button
 													variant="secondary"
 													size="sm"
-													className="max-md:min-h-(--size-tap) max-md:w-full"
-													aria-label={`${orderNumber(row.order_number, row.order_id)}: ${step[ru ? 2 : 1]}`}
+													className="py-1 whitespace-normal max-md:min-h-(--size-tap) max-md:w-full"
+													aria-label={`${orderNumber(row.order_number, row.order_id)}: ${step}`}
 													onClick={() => show(row)}
 												>
-													{step[ru ? 2 : 1]}
+													{step}
 												</Button>
 											) : (
 												"—"
