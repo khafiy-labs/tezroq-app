@@ -98,3 +98,22 @@ func TestLaunch(t *testing.T) {
 		t.Error("delivery without rates")
 	}
 }
+
+func TestOpeningNeedsPaymentsForEachWay(t *testing.T) {
+	cash := Rule{Method: "cash", Timing: Receipt, Fulfillments: []string{Pickup}}
+	terms := Terms{Path: Quote, Consultation: true, Pickup: true, Delivery: true, Payments: []Rule{cash}}
+	p := Policy{Version: 1, Terms: terms}
+	l := launch{active: p, latest: p, methods: []payment.Method{{Name: "cash", OnReceipt: true}}, delivers: true}
+	if got := l.lacksTerms(); len(got) != 1 || got[0] != "PAYMENT_REQUIRED" {
+		t.Fatalf("partial terms passed: %v", got)
+	}
+	p.Terms.Payments[0].Fulfillments = []string{Pickup, Delivery}
+	l.active, l.latest = p, p
+	if got := l.lacksTerms(); len(got) != 0 {
+		t.Fatal(got)
+	}
+	l.methods[0].Issue = "METHOD_OFF"
+	if got := l.lacksTerms(); len(got) != 1 || got[0] != "PAYMENT_REQUIRED" {
+		t.Fatalf("unavailable method passed: %v", got)
+	}
+}

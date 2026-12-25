@@ -103,7 +103,7 @@ func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 				if !ok {
 					return quota
 				}
-				if err := provision(ctx, tx, user, name, ids, answers); err != nil {
+				if err := provision(ctx, tx, user, name, input.Locale, ids, answers); err != nil {
 					return err
 				}
 				shop := starter.Shop{Organization: ids.Organization, ID: ids.Store, User: user}
@@ -209,7 +209,7 @@ func claim(ctx context.Context, tx pgx.Tx, user string, request creation) (resul
 	return result{org, store}, opened, err
 }
 
-func provision(ctx context.Context, tx pgx.Tx, user, name string, ids result, answers Answers) error {
+func provision(ctx context.Context, tx pgx.Tx, user, name, locale string, ids result, answers Answers) error {
 	q := dbsql.New(tx)
 	branch, err := q.NewID(ctx)
 	if err != nil {
@@ -225,7 +225,7 @@ func provision(ctx context.Context, tx pgx.Tx, user, name string, ids result, an
 	if err = q.CreateOrganization(ctx, dbsql.CreateOrganizationParams{ID: org, Name: name}); err != nil {
 		return err
 	}
-	if err = q.CreateStore(ctx, dbsql.CreateStoreParams{OrganizationID: org, ID: store, Name: name}); err != nil {
+	if err = q.CreateStore(ctx, dbsql.CreateStoreParams{OrganizationID: org, ID: store, Name: name, Locale: locale}); err != nil {
 		return err
 	}
 	if err = q.CreateDefaultBranch(ctx, dbsql.CreateDefaultBranchParams{OrganizationID: org, StoreID: store, ID: branch}); err != nil {

@@ -27,7 +27,7 @@ SELECT gen_random_uuid()::text;
 INSERT INTO tezroq.organizations(id,name) VALUES (@id,@name);
 
 -- name: CreateStore :exec
-INSERT INTO tezroq.stores(organization_id,id,name) VALUES (@organization_id,@id,@name);
+INSERT INTO tezroq.stores(organization_id,id,name,locale) VALUES (@organization_id,@id,@name,coalesce(nullif(@locale::text,''),'uz-Latn'));
 
 -- name: CreateDefaultBranch :exec
 INSERT INTO tezroq.branches(organization_id,store_id,id,name) VALUES (@organization_id,@store_id,@id,'Asosiy filial');

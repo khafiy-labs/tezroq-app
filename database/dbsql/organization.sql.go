@@ -98,17 +98,23 @@ func (q *Queries) CreateOrganization(ctx context.Context, arg CreateOrganization
 }
 
 const CreateStore = `-- name: CreateStore :exec
-INSERT INTO tezroq.stores(organization_id,id,name) VALUES ($1,$2,$3)
+INSERT INTO tezroq.stores(organization_id,id,name,locale) VALUES ($1,$2,$3,coalesce(nullif($4::text,''),'uz-Latn'))
 `
 
 type CreateStoreParams struct {
 	OrganizationID string `json:"organization_id"`
 	ID             string `json:"id"`
 	Name           string `json:"name"`
+	Locale         string `json:"locale"`
 }
 
 func (q *Queries) CreateStore(ctx context.Context, arg CreateStoreParams) error {
-	_, err := q.db.Exec(ctx, CreateStore, arg.OrganizationID, arg.ID, arg.Name)
+	_, err := q.db.Exec(ctx, CreateStore,
+		arg.OrganizationID,
+		arg.ID,
+		arg.Name,
+		arg.Locale,
+	)
 	return err
 }
 

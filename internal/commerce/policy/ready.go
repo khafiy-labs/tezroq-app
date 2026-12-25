@@ -3,6 +3,7 @@ package policy
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
@@ -59,8 +60,30 @@ func (l launch) lacksTerms() []string {
 		return []string{"TERMS_NOT_ACTIVE"}
 	case !l.active.Terms.Pickup && !l.active.Terms.Delivery:
 		return []string{"FULFILLMENT_REQUIRED"}
-	case !l.active.sells(l.methods, l.delivers):
-		return []string{"PAYMENT_REQUIRED"}
+	}
+	// Every offered fulfillment needs a working payment, including guided quote stores.
+	for _, way := range []string{Pickup, Delivery} {
+		if !l.active.Offers(way) {
+			continue
+		}
+		if way == Delivery && !l.delivers {
+			return []string{"DELIVERY_RATES_REQUIRED"}
+		}
+		ready := false
+		for _, rule := range l.active.Terms.Payments {
+			if !slices.Contains(rule.Fulfillments, way) {
+				continue
+			}
+			for _, m := range l.methods {
+				if m.Name == rule.Method && m.Issue == "" && ((rule.Timing == Receipt && m.OnReceipt) || (rule.Timing != Receipt && m.Prepaid)) {
+					ready = true
+					break
+				}
+			}
+		}
+		if !ready {
+			return []string{"PAYMENT_REQUIRED"}
+		}
 	}
 	return nil
 }

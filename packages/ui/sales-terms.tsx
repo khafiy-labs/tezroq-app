@@ -427,7 +427,17 @@ function Fields({
 	const client = useQueryClient();
 	const id = store.store_id;
 	const { active, draft, choices } = policy;
-	const terms = draft?.terms ?? active?.terms ?? defaults(choices);
+	const terms =
+		draft?.terms ??
+		active?.terms ??
+		defaults(
+			onDone
+				? {
+						...choices,
+						payments: choices.payments.filter((m) => m.method === "cash"),
+					}
+				: choices,
+		);
 	const rate = choices.delivery_rate;
 	const saved: Form = {
 		purchase: purchaseOf(terms),
@@ -463,8 +473,42 @@ function Fields({
 	const [asking, setAsking] = useState(false);
 	const formRef = useRef<HTMLFormElement>(null);
 	const form = { ...saved, ...edits };
-	const cells = { ...savedCells, ...cellEdits };
+	const rawCells = { ...savedCells, ...cellEdits };
 	const methods = choices.payments.map(({ method }) => method);
+	const cells: Cells = { ...rawCells };
+	let different = false;
+	if (onDone) {
+		for (const method of choices.payments) {
+			const existing = ways.filter(
+				(way) =>
+					saved[way] || rawCells[cellKey(way, method.method)] !== undefined,
+			);
+			const ordered = [...existing].sort(
+				(a, b) => Number(form[b]) - Number(form[a]),
+			);
+			const present = ordered.map(
+				(way) => rawCells[cellKey(way, method.method)] ?? noCell,
+			);
+			const canonical =
+				present[0] ??
+				(method.method === "cash" && method.on_receipt && !method.issue
+					? { ...noCell, timing: "receipt" as const }
+					: noCell);
+			// Both previously configured ways may have deliberately different terms.
+			// Do not silently replace them; ask the owner to unify.
+			if (
+				form.pickup &&
+				form.delivery &&
+				present.length > 1 &&
+				JSON.stringify(present[0]) !== JSON.stringify(present[1])
+			)
+				different = true;
+			for (const way of ways) cells[cellKey(way, method.method)] = canonical;
+		}
+	}
+	const selectedWays = ways.filter((way) => form[way]);
+	const paymentWays = onDone ? selectedWays.slice(0, 1) : selectedWays;
+
 	const savedDeadlines = terms.deadlines ?? defaultDeadlines;
 	const typedOf = (key: keyof Deadlines): Typed => {
 		const { value, unit } = splitDuration(savedDeadlines[key]);
@@ -517,6 +561,10 @@ function Fields({
 	const refuse = (key: string, code: string) => {
 		wrong[key] ??= describe(code, ru);
 	};
+	if (different)
+		wrong.payments = ru
+			? "Сначала объедините условия оплаты."
+			: "Avval to‘lov shartlarini birlashtiring.";
 	if (!form.purchase) refuse("path", "PATH_REQUIRED");
 	if (!form.pickup && !form.delivery && !free)
 		refuse("ways", "FULFILLMENT_REQUIRED");
@@ -620,10 +668,15 @@ function Fields({
 		save.reset();
 	}
 	function setCell(key: string, change: Partial<Cell>) {
-		setCellEdits({
-			...cellEdits,
-			[key]: { ...noCell, ...cells[key], ...change },
-		});
+		const changed = { ...noCell, ...cells[key], ...change };
+		if (onDone) {
+			const method = key.split(":")[1] as Method;
+			setCellEdits({
+				...cellEdits,
+				[cellKey("pickup", method)]: changed,
+				[cellKey("delivery", method)]: changed,
+			});
+		} else setCellEdits({ ...cellEdits, [key]: changed });
 		save.reset();
 	}
 	const now = active?.terms.path || "direct";
@@ -932,102 +985,153 @@ function Fields({
 								: "Avval buyurtmani olish usulini yoqing."}
 						</p>
 					)}
-					{ways
-						.filter((way) => form[way])
-						.map((way) => (
-							<fieldset
-								key={way}
-								className={group}
-								data-invalid={error(way) ? true : undefined}
+					{onDone && different && (
+						<div
+							role="alert"
+							className="grid gap-2 rounded-sm bg-warning-soft p-3"
+						>
+							<p className="m-0 type-small">
+								{ru
+									? "Раньше для способов получения были разные условия. Примените один набор или измените его здесь."
+									: "Oldingi olish usullaridagi to‘lovlar turlicha. Bitta to‘lov sozlamasini qo‘llang yoki shu yerda o‘zgartiring."}
+							</p>
+							<Button
+								size="sm"
+								variant="secondary"
+								className="justify-self-start"
+								onClick={() => {
+									setCellEdits({ ...cells });
+									save.reset();
+								}}
 							>
-								<legend className={legend}>{wayNames[way].payment[i]}</legend>
-								{choices.payments.map((method) => {
-									const key = cellKey(way, method.method);
-									const cell = cells[key] ?? noCell;
-									// A method that cannot work stays in view only while the terms use it.
-									if (method.issue && !cell.timing) return null;
-									const options = (
-										["receipt", "full", "advance"] as const
-									).filter((timing) =>
-										timing === "receipt" ? method.on_receipt : method.prepaid,
-									);
-									const name = methodNames[method.method][i];
+								{ru ? "Объединить условия" : "To‘lov shartlarini birlashtirish"}
+							</Button>
+						</div>
+					)}
+					{paymentWays.map((way) => (
+						<fieldset
+							key={way}
+							className={group}
+							data-invalid={error(way) ? true : undefined}
+						>
+							<legend className={legend}>
+								{onDone
+									? ru
+										? "Для всех выбранных способов получения"
+										: "Barcha tanlangan olish usullari uchun"
+									: wayNames[way].payment[i]}
+							</legend>
+							{choices.payments.map((method) => {
+								const key = cellKey(way, method.method);
+								const cell = cells[key] ?? noCell;
+								// A method that cannot work stays in view only while the terms use it.
+								if (method.issue && !cell.timing) return null;
+								if (onDone && method.issue)
 									return (
 										<div
 											key={key}
-											className="grid min-w-0 items-start gap-3 md:grid-cols-2"
+											role="alert"
+											className="grid gap-2 rounded-sm bg-warning-soft p-3"
 										>
-											<FormField label={name} error={error(key)}>
-												{(aria) => (
-													<Select
-														{...aria}
-														className="mt-1.5"
-														value={cell.timing}
-														onChange={(e) =>
-															setCell(key, {
-																timing: e.target.value as Cell["timing"],
-															})
-														}
-													>
-														<option value="">
-															{ru ? "Не принимаем" : "Qabul qilinmaydi"}
-														</option>
-														{options.map((timing) => (
-															<option key={timing} value={timing}>
-																{timings[timing][i]}
-															</option>
-														))}
-													</Select>
-												)}
-											</FormField>
-											{cell.timing === "advance" && (
-												<FormField
-													label={
-														ru
-															? "Предоплата, % от суммы"
-															: "Oldindan to‘lov, summadan %"
-													}
-													required={!cell.amount}
-													hint={
-														cell.amount && !cell.percent
-															? `${ru ? "Сейчас фиксированная сумма" : "Hozir aniq summa"}: ${formatMoney(
-																	{
-																		amount_minor: cell.amount,
-																		currency: "UZS",
-																	},
-																	ru ? "ru" : "uz",
-																)}`
-															: undefined
-													}
-													error={error(`${key}:percent`)}
-												>
-													{(aria) => (
-														<input
-															{...aria}
-															className={cn(controlClass, "min-h-(--size-tap)")}
-															inputMode="numeric"
-															autoComplete="off"
-															maxLength={2}
-															value={cell.percent}
-															onChange={(e) =>
-																setCell(key, {
-																	percent: e.target.value.replace(/\D/g, ""),
-																})
-															}
-														/>
-													)}
-												</FormField>
-											)}
+											<p className="m-0 type-small">
+												{ru
+													? "Ранее выбранный способ оплаты недоступен."
+													: "Avval tanlangan to‘lov usuli hozir ishlamayapti."}
+											</p>
+											<Button
+												variant="secondary"
+												size="sm"
+												className="justify-self-start"
+												onClick={() => setCell(key, noCell)}
+											>
+												{ru
+													? "Удалить способ оплаты"
+													: "To‘lovni olib tashlash"}
+											</Button>
 										</div>
 									);
-								})}
-								{error(way) && (
-									<span role="alert" className="type-small text-danger">
-										{error(way)}
-									</span>
-								)}
-							</fieldset>
-						))}
+								const options = (
+									["receipt", "full", "advance"] as const
+								).filter((timing) =>
+									timing === "receipt" ? method.on_receipt : method.prepaid,
+								);
+								const name = methodNames[method.method][i];
+								return (
+									<div
+										key={key}
+										className="grid min-w-0 items-start gap-3 md:grid-cols-2"
+									>
+										<FormField label={name} error={error(key)}>
+											{(aria) => (
+												<Select
+													{...aria}
+													className="mt-1.5"
+													value={cell.timing}
+													onChange={(e) =>
+														setCell(key, {
+															timing: e.target.value as Cell["timing"],
+														})
+													}
+												>
+													<option value="">
+														{ru ? "Не принимаем" : "Qabul qilinmaydi"}
+													</option>
+													{options.map((timing) => (
+														<option key={timing} value={timing}>
+															{timings[timing][i]}
+														</option>
+													))}
+												</Select>
+											)}
+										</FormField>
+										{cell.timing === "advance" && (
+											<FormField
+												label={
+													ru
+														? "Предоплата, % от суммы"
+														: "Oldindan to‘lov, summadan %"
+												}
+												required={!cell.amount}
+												hint={
+													cell.amount && !cell.percent
+														? `${ru ? "Сейчас фиксированная сумма" : "Hozir aniq summa"}: ${formatMoney(
+																{
+																	amount_minor: cell.amount,
+																	currency: "UZS",
+																},
+																ru ? "ru" : "uz",
+															)}`
+														: undefined
+												}
+												error={error(`${key}:percent`)}
+											>
+												{(aria) => (
+													<input
+														{...aria}
+														className={cn(controlClass, "min-h-(--size-tap)")}
+														inputMode="numeric"
+														autoComplete="off"
+														maxLength={2}
+														value={cell.percent}
+														onChange={(e) =>
+															setCell(key, {
+																percent: e.target.value.replace(/\D/g, ""),
+															})
+														}
+													/>
+												)}
+											</FormField>
+										)}
+									</div>
+								);
+							})}
+							{error(way) && (
+								<span role="alert" className="type-small text-danger">
+									{error(way)}
+								</span>
+							)}
+						</fieldset>
+					))}
 					{!onDone &&
 						pages.payments &&
 						choices.payments.some(({ issue }) => issue) && (

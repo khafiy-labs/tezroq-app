@@ -492,3 +492,61 @@ for (const mode of ["free", "fixed"] as const) {
 		expect(s.terms?.delivery).toBe(true);
 	});
 }
+
+test("cash is default once for both delivery and pickup", async ({ page }) => {
+	const s = draft("sales");
+	await serve(page, s);
+	await page.goto(origin);
+	await page.getByRole("switch", { name: "Olib ketish" }).check();
+	await page.getByLabel("Manzil").fill("Chilonzor 9");
+	await page.getByLabel("Ish vaqti").fill("9:00–20:00");
+	await page.getByRole("switch", { name: "Yetkazib berish" }).check();
+	await pick(page, "Bepul");
+	await expect(page.getByLabel("Naqd pul")).toHaveCount(1);
+	await expect(page.getByLabel("Naqd pul")).toHaveValue("receipt");
+	await expect(page.getByLabel("Karta yoki bankka o‘tkazma")).toHaveCount(0);
+	await next(page).click();
+	await expect(heading(page)).toHaveText("Telegram va ishga tushirish");
+	expect(s.terms?.payments).toEqual([
+		expect.objectContaining({
+			method: "cash",
+			timing: "receipt",
+			fulfillments: ["pickup", "delivery"],
+		}),
+	]);
+});
+
+test("the older divergent payment settings require explicit unification", async ({
+	page,
+}) => {
+	const s = draft("sales", {
+		deliveryRate: { kind: "flat", amount_minor: "0", revision: "a".repeat(64) },
+		storefront: { pickup_address: "Chilonzor", pickup_hours: "9:00–20:00" },
+		terms: {
+			path: "direct",
+			consultation: false,
+			pickup: true,
+			delivery: true,
+			payments: [
+				{ method: "cash", timing: "receipt", fulfillments: ["pickup"] },
+				{ method: "transfer", timing: "full", fulfillments: ["delivery"] },
+			],
+		},
+	});
+	await serve(page, s);
+	await page.goto(origin);
+	await next(page).click();
+	await expect(heading(page)).toHaveText("Olish va to‘lov");
+	await expect(button(page, "To‘lov shartlarini birlashtirish")).toBeVisible();
+	await button(page, "To‘lov shartlarini birlashtirish").click();
+	await expect(button(page, "To‘lov shartlarini birlashtirish")).toHaveCount(0);
+	await next(page).click();
+	await expect(heading(page)).toHaveText("Telegram va ishga tushirish");
+	expect(s.terms?.payments).toEqual([
+		expect.objectContaining({
+			method: "cash",
+			timing: "receipt",
+			fulfillments: ["pickup", "delivery"],
+		}),
+	]);
+});

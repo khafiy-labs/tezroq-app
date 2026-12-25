@@ -133,6 +133,13 @@ func TestStarterCategories(t *testing.T) {
 			for i, locale := range []string{"uz-Latn", "ru"} {
 				shop := w.open(industry+"-"+locale[:2], industry, locale, 201, "")
 				w.has(shop, names[i]...)
+				var savedLocale, currency, zone string
+				if err := w.super.QueryRow(t.Context(), `SELECT locale,currency,time_zone FROM tezroq.stores WHERE id=$1`, shop).Scan(&savedLocale, &currency, &zone); err != nil {
+					t.Fatal(err)
+				}
+				if savedLocale != locale || currency != "UZS" || zone != "Asia/Tashkent" {
+					t.Fatalf("defaults %s %s %s", savedLocale, currency, zone)
+				}
 				var both [2][]string
 				var keys []string
 				if err := w.super.QueryRow(t.Context(), `SELECT array_agg(name_uz ORDER BY position),array_agg(name_ru ORDER BY position),array_agg(key ORDER BY position)
