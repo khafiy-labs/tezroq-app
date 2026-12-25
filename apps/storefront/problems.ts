@@ -55,8 +55,8 @@ const problems: Record<string, [string, string]> = {
 		"Условия оплаты или получения изменились. Проверьте новые данные.",
 	],
 	FULFILLMENT_UNAVAILABLE: [
-		"Do‘kon buyurtmani hozir bu usulda bermaydi. Boshqa usulni tanlang yoki do‘konga yozing.",
-		"Магазин сейчас не выдаёт заказы этим способом. Выберите другой или напишите магазину.",
+		"Do‘kon buyurtmani hozir bu usulda bermaydi. Boshqa usulni tanlang yoki do‘kon bilan bog‘laning.",
+		"Магазин сейчас не выдаёт заказы этим способом. Выберите другой или свяжитесь с магазином.",
 	],
 	ORDER_UNAVAILABLE: [
 		"Do‘kon hozir yangi buyurtma qabul qila olmayapti. Savatcha saqlanib turadi. Do‘konga savol yozing, u sizga javob beradi.",

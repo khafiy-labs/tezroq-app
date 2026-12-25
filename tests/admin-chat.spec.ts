@@ -308,7 +308,7 @@ for (const width of [360, 390, 1440])
 		await page.keyboard.type("Ertaga");
 		expect(posted(api, "/messages")).toHaveLength(0);
 		await page.keyboard.press("Enter");
-		await expect(bubble(page, "Ha, bor\nErtaga")).toContainText("Navbatda");
+		await expect(bubble(page, "Ha, bor\nErtaga")).toContainText("Yuborilmoqda");
 		await expect(field).toHaveValue("");
 		await expect(field).toBeFocused();
 		await expect(field).toBeInViewport();
@@ -342,7 +342,7 @@ test("a reconnect updates the same bubble and adds what was missed", async ({
 		message(4, { direction: "out", text: "Kuting", status: "pending" }),
 	);
 	await open(page);
-	await expect(bubble(page, "Kuting")).toContainText("Navbatda");
+	await expect(bubble(page, "Kuting")).toContainText("Yuborilmoqda");
 	// The status changes without a new sequence and without an event.
 	const change = (status: string, error = "") => {
 		api.messages = api.messages.map((m) =>
@@ -372,7 +372,7 @@ test("a result above the newest page still arrives", async ({ page }) => {
 	api.stream = true;
 	api.messages = [message(1, { direction: "out", status: "pending" })];
 	await open(page);
-	await expect(page.getByRole("article")).toContainText("Navbatda");
+	await expect(page.getByRole("article")).toContainText("Yuborilmoqda");
 	for (let seq = 2; seq <= 90; seq++) api.messages.push(message(seq));
 	await expect(page.getByRole("article")).toHaveCount(90);
 	api.messages[0] = message(1, { direction: "out", status: "sent" });
@@ -404,18 +404,18 @@ test("the seller repeats a failed message, and an uncertain one only after a war
 	await expect(bubble(page, "Birinchi")).toContainText("Yuborilmadi");
 	await shot(page, "failed-360");
 	await bubble(page, "Birinchi").getByRole("button").click();
-	await expect(bubble(page, "Birinchi")).toContainText("Navbatda");
+	await expect(bubble(page, "Birinchi")).toContainText("Yuborilmoqda");
 	expect(posted(api, "/m4/retry").map((s) => s.body)).toEqual(["{}"]);
 	const again = bubble(page, "Ikkinchi").getByRole("button");
 	await again.click();
 	const dialog = page.getByRole("alertdialog");
 	await expect(dialog).toContainText("ikki marta");
 	await shot(page, "uncertain-360");
-	await dialog.getByRole("button", { name: "Bekor qilish" }).click();
+	await dialog.getByRole("button", { name: "Yopish" }).click();
 	expect(posted(api, "/m5/retry")).toHaveLength(0);
 	await again.click();
 	await dialog.getByRole("button", { name: "Baribir yuborish" }).click();
-	await expect(bubble(page, "Ikkinchi")).toContainText("Navbatda");
+	await expect(bubble(page, "Ikkinchi")).toContainText("Yuborilmoqda");
 	expect(posted(api, "/m5/retry").map((s) => s.body)).toEqual([
 		'{"confirm_duplicate":true}',
 	]);
@@ -435,7 +435,9 @@ test("a lost answer keeps the text and repeats the same key", async ({
 			: undefined;
 	await field.fill("Yangi xat");
 	await send.click();
-	await expect(page.getByRole("alert")).toContainText("Tarmoq yo‘q");
+	await expect(page.getByRole("alert")).toHaveText(
+		"Javob kelmadi. Internetni tekshirib, qayta urining.",
+	);
 	await expect(field).toHaveValue("Yangi xat");
 	api.fault = undefined;
 	await send.click();
@@ -451,6 +453,50 @@ test("a lost answer keeps the text and repeats the same key", async ({
 	await expect(page.getByText("4097 / 4096")).toBeVisible();
 	await expect(send).toBeDisabled();
 });
+
+for (const [ru, code, text] of [
+	[
+		false,
+		"CHAT_DISABLED",
+		"Xabar yuborilmadi. Yozishmalar hozir ishlamayapti. Tijoratchi bilan bog‘laning.",
+	],
+	[
+		true,
+		"CHAT_DISABLED",
+		"Сообщение не отправлено. Переписка сейчас не работает. Свяжитесь с Tijoratchi.",
+	],
+	[
+		false,
+		"BOT_TOKEN_REVOKED",
+		"Xabar yuborilmadi. Bot kaliti ishlamayapti. Bot sahifasida yangi kalitni qo‘ying.",
+	],
+	[
+		true,
+		"BOT_TOKEN_REVOKED",
+		"Сообщение не отправлено. Ключ бота не работает. Вставьте новый на странице бота.",
+	],
+] as const)
+	test(`a refused message says what to do: ${code} ${ru ? "ru" : "uz"}`, async ({
+		page,
+	}) => {
+		if (ru)
+			await page.addInitScript(() => localStorage.setItem("tezroq:lang", "ru"));
+		const api = await admin(page);
+		await open(page);
+		api.fault = (s) =>
+			s.path.endsWith("/messages") && s.method === "POST"
+				? { http: 409, code }
+				: undefined;
+		const field = page.getByRole("textbox", {
+			name: ru ? "Текст сообщения" : "Xabar matni",
+		});
+		await field.fill("Ha, bor");
+		await page
+			.getByRole("button", { name: ru ? "Отправить" : "Yuborish", exact: true })
+			.click();
+		await expect(page.getByRole("alert")).toHaveText(text);
+		await expect(field).toHaveValue("Ha, bor");
+	});
 
 test("photos go both ways and open on the full screen", async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 800 });
@@ -478,14 +524,16 @@ test("photos go both ways and open on the full screen", async ({ page }) => {
 		mimeType: "text/plain",
 		buffer: Buffer.from("x"),
 	});
-	await expect(page.getByRole("alert")).toContainText("Rasm yaroqsiz");
+	await expect(page.getByRole("alert")).toContainText("Rasm to‘g‘ri kelmadi");
 	api.fault = (s) =>
 		s.path.endsWith("/photos")
 			? { http: 503, code: "MEDIA_UNAVAILABLE" }
 			: undefined;
 	const file = { name: "a.png", mimeType: "image/png", buffer: png };
 	await attach.setInputFiles(file);
-	await expect(page.getByRole("alert")).toContainText("Rasm xotirasi");
+	await expect(page.getByRole("alert")).toContainText(
+		"Rasmni hozir yuborib bo‘lmaydi",
+	);
 	await expect(send).toBeDisabled();
 	api.fault = undefined;
 	await page.getByRole("button", { name: "Qayta urinish" }).last().click();
@@ -799,7 +847,9 @@ test("seller creates a buyer quote from the exact chat inquiry on mobile", async
 	await section.getByLabel("Manzil", { exact: true }).fill("Navoiy 1");
 	await expect(section.getByText(/500\s000/)).toBeVisible();
 	await section.getByRole("button", { name: "Taklif yuborish" }).click();
-	await expect(section.getByRole("status")).toContainText("Taklif saqlandi");
+	await expect(section.getByRole("status")).toContainText(
+		"Narx taklifi saqlandi",
+	);
 	expect(api.quote.agreement.lines[0].quantity).toBe(2);
 	expect(
 		api.sent.filter(
@@ -848,7 +898,9 @@ test("seller selects an available calendar time, not a full slot", async ({
 		section.getByLabel("Tayyor bo‘lish sanasi (Toshkent vaqti)"),
 	).toBeDisabled();
 	await section.getByRole("button", { name: "Taklif yuborish" }).click();
-	await expect(section.getByRole("status")).toContainText("Taklif saqlandi");
+	await expect(section.getByRole("status")).toContainText(
+		"Narx taklifi saqlandi",
+	);
 	const post = api.sent.find(
 		(s) => s.method === "POST" && s.path.includes("quote-inquiries"),
 	);
@@ -894,7 +946,9 @@ test("individual advance preview has exact whole-som amounts and fixed choice on
 	await expect(section.getByText(/40\s000/)).toBeVisible();
 	await expect(section.getByText(/60\s005/)).toBeVisible();
 	await section.getByRole("button", { name: "Taklif yuborish" }).click();
-	await expect(section.getByRole("status")).toContainText("Taklif saqlandi");
+	await expect(section.getByRole("status")).toContainText(
+		"Narx taklifi saqlandi",
+	);
 	const post = api.sent.find(
 		(s) => s.method === "POST" && s.path.includes("quote-inquiries"),
 	);

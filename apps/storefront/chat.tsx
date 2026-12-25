@@ -79,8 +79,8 @@ export function ChatLink({
 			<Action className={quietAction} busy={busy} onClick={() => void open()}>
 				{linked
 					? ru
-						? "Написать продавцу"
-						: "Sotuvchiga yozish"
+						? "Написать магазину"
+						: "Do‘konga yozish"
 					: ru
 						? "Открыть бота"
 						: "Botni ochish"}
@@ -231,15 +231,15 @@ export function ChatInquiry({
 						? "Запросить цену"
 						: "Narxni kelishish"
 					: ru
-						? "Вопрос продавцу"
-						: "Sotuvchiga savol"}
+						? "Вопрос магазину"
+						: "Do‘konga savol"}
 			</strong>
 			{sent ? (
 				<>
 					<output className="block m-0 text-success">
 						{ru
-							? "Запрос отправлен. Откройте бота, чтобы получить ответ."
-							: "So‘rov yuborildi. Javob olish uchun Telegram botni oching."}
+							? "Вопрос отправлен. Откройте бота, чтобы получить ответ."
+							: "Savol yuborildi. Javob olish uchun Telegram botni oching."}
 					</output>
 					<ChatLink slug={slug} ru={ru} />
 					<Action className={quietAction} onClick={() => setSent(false)}>
@@ -250,7 +250,7 @@ export function ChatInquiry({
 				<>
 					<p className="m-0 text-sm text-muted">
 						{ru
-							? "Это не заказ. Оплата и резерв не создаются."
+							? "Это не заказ. Деньги сейчас не списываются, и товар не бронируется."
 							: "Bu buyurtma emas. Hozir pul yechilmaydi va mahsulot band qilinmaydi."}
 					</p>
 					<label className={label}>
@@ -285,8 +285,8 @@ export function ChatInquiry({
 							/>
 							<span className="text-xs text-muted">
 								{ru
-									? "Магазин подтвердит срок отдельно."
-									: "Do‘kon muddatni taklifda alohida tasdiqlaydi."}
+									? "Магазин подтвердит день в предложении цены."
+									: "Do‘kon kunni narx taklifida tasdiqlaydi."}
 							</span>
 						</label>
 					)}
@@ -308,8 +308,8 @@ export function ChatInquiry({
 								? "Отправить снова"
 								: "Qayta yuborish"
 							: ru
-								? "Отправить запрос"
-								: "So‘rov yuborish"}
+								? "Отправить вопрос"
+								: "Savolni yuborish"}
 					</Action>
 					{!primary && (
 						<Action
@@ -320,7 +320,7 @@ export function ChatInquiry({
 								setExpanded(false);
 							}}
 						>
-							{ru ? "Отмена" : "Bekor qilish"}
+							{ru ? "Закрыть" : "Yopish"}
 						</Action>
 					)}
 				</>

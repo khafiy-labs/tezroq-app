@@ -286,8 +286,8 @@ const botCheck: Help["action"] = {
 const silent: Record<string, Pick<Help, "text" | "action"> | undefined> = {
 	CHAT_DISABLED: {
 		text: [
-			"Xabarlar xizmati hozir ishlamayapti. Tezroq bilan bog‘laning.",
-			"Сервис сообщений сейчас не работает. Свяжитесь с Tezroq.",
+			"Xabarlar xizmati hozir ishlamayapti. Tijoratchi bilan bog‘laning.",
+			"Сервис сообщений сейчас не работает. Свяжитесь с Tijoratchi.",
 		],
 		action: null,
 	},

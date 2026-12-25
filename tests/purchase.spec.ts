@@ -5,6 +5,7 @@ import {
 	type Page,
 	test,
 } from "@playwright/test";
+import { delivery, sells } from "./options-mock";
 import { back, last, mockTelegram } from "./telegram-mock";
 
 // Emulated phones, not real ones: Telegram itself is a stand-in here.
@@ -327,3 +328,70 @@ test("landscape keeps the cart clear of side cutouts", async ({
 		).toBe(width);
 	}
 });
+
+for (const ru of [false, true])
+	test(`the button names the missing options ${ru ? "ru" : "uz"}`, async ({
+		page,
+	}) => {
+		await page.addInitScript(
+			(lang) => sessionStorage.setItem("tezroq:lang", lang),
+			ru ? "ru" : "uz-Latn",
+		);
+		const variant = (id: string, color: string, size: string) => ({
+			id,
+			combination: ["color", color, "size", size],
+			price_minor: "12500000",
+		});
+		await page.route(new RegExp(`/api/.*${id}$`), (route) =>
+			route.fulfill({
+				json: {
+					...product,
+					variants: [variant("v1", "Ko‘k", "M"), variant("v2", "Oq", "XL")],
+				},
+			}),
+		);
+		await page.goto(`${origin}/?tgWebAppStartParam=atlas_${id}`);
+		await expect(
+			button(page, ru ? "Выберите: цвет, размер" : "Tanlang: rang, o‘lcham"),
+		).toBeDisabled();
+		await page.getByText("Oq", { exact: true }).click();
+		await expect(
+			button(page, ru ? "Выберите: размер" : "Tanlang: o‘lcham"),
+		).toBeDisabled();
+		await page.getByText("XL", { exact: true }).click();
+		await expect(
+			button(page, ru ? "Добавить в корзину" : "Savatchaga qo‘shish"),
+		).toBeEnabled();
+	});
+
+for (const [inquiries, text] of [
+	[false, "Bu hududga yetkazish narxi hali yo‘q. Boshqa usulni tanlang."],
+	[
+		true,
+		"Bu hududga yetkazish narxi hali yo‘q. Boshqa usulni tanlang yoki do‘konga yozing.",
+	],
+] as const)
+	test(`a delivery without a price says what to do, questions ${inquiries ? "open" : "closed"}`, async ({
+		page,
+	}) => {
+		await page.route(`${origin}/api/v1/shop/atlas`, (route) =>
+			route.fulfill({
+				json: {
+					open: true,
+					inquiries,
+					require_name: true,
+					require_phone: true,
+					...sells({
+						...delivery({}),
+						required_fields: ["phone", "address"],
+					}),
+				},
+			}),
+		);
+		await addToCart(page);
+		await button(page, "Rasmiylashtirish").click();
+		await contact(page);
+		await page.getByLabel("Yetkazish manzili").fill("Test manzil");
+		await button(page, /Davom etish/).click();
+		await expect(page.getByRole("alert")).toHaveText(text);
+	});

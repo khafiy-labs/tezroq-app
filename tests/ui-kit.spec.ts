@@ -272,7 +272,7 @@ test("form schema mirrors field constraints", async () => {
 	).toEqual({
 		title: "Минимум 2 символов",
 		count: "Не больше 4",
-		price: "Неверный формат",
+		price: "Введено неверно, исправьте",
 	});
 	expect(
 		issues({ title: "Atlas", count: "2", price: "125000,25", agree: true }),

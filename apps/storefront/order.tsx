@@ -540,7 +540,9 @@ export function OrderStatus({
 				)}
 				{order.status === "pending" && order.current_hold_expires_at && (
 					<p className="m-0 text-muted">
-						{ru ? "Резерв до: " : "Bron muddati: "}
+						{ru
+							? "Товар забронирован для вас до: "
+							: "Mahsulot siz uchun shu vaqtgacha band: "}
 						{new Date(order.current_hold_expires_at).toLocaleString(
 							ru ? "ru-RU" : "uz-UZ",
 							{
@@ -593,10 +595,10 @@ export function OrderStatus({
 					order.status === "pending" &&
 					order.advance_minor !== "0" && (
 						<p className="m-0 rounded-[14px] bg-warning-soft px-3.5 py-3 text-[15px]/5.5 text-warning">
-							{ru ? "Аванс: " : "Avans: "}
+							{ru ? "Предоплата: " : "Oldindan to‘lov: "}
 							{money(BigInt(order.advance_minor), ru)}
 							{ru
-								? ". Как его внести, сообщит магазин."
+								? ". Как её внести, сообщит магазин."
 								: ". To‘lash tartibini do‘kon aytadi."}
 						</p>
 					)}
@@ -683,8 +685,8 @@ export function OrderStatus({
 						{!order.work.scheduled && (
 							<span className="text-muted">
 								{ru
-									? "Дата согласована вручную, автоматической брони нет."
-									: "Muddat qo‘lda kelishilgan, avtomatik kalendar broni yo‘q."}
+									? "День согласован, место в календаре не занято."
+									: "Kun kelishilgan, kalendarda joy band qilinmagan."}
 							</span>
 						)}
 					</div>

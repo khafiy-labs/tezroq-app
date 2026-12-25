@@ -560,7 +560,7 @@ for (const [state, text] of [
 			await page.getByText("Savatchaga qo‘shish").click();
 			await page.getByText("Savatchani ochish").click();
 			await expect(
-				page.getByRole("button", { name: "So‘rov yuborish" }),
+				page.getByRole("button", { name: "Savolni yuborish" }),
 			).toBeVisible();
 			await expect(
 				page.getByRole("button", { name: "Rasmiylashtirish" }),
@@ -679,9 +679,9 @@ test("a store without a place for an order takes an inquiry", async ({
 	// The buyer learns nothing about the plan of the store.
 	await expect(page.locator("body")).not.toContainText(/tarif|limit|kvota/i);
 	await page
-		.getByRole("button", { name: "So‘rov yuborish", exact: true })
+		.getByRole("button", { name: "Savolni yuborish", exact: true })
 		.click();
-	await expect(page.getByText("So‘rov yuborildi.")).toBeVisible();
+	await expect(page.getByText("Savol yuborildi.")).toBeVisible();
 	expect(inquiries).toHaveLength(1);
 	expect(inquiries[0].lines).toMatchObject([{ quantity: "2" }]);
 	expect(state.orders).toHaveLength(1);
@@ -1128,11 +1128,11 @@ for (const width of [360, 390, 1440])
 				.getByRole("button", { name: "Savol berish", exact: true })
 				.click();
 			await page.getByLabel("Savolingiz").fill("Qachon tayyor?");
-			await page.getByRole("button", { name: "So‘rov yuborish" }).click();
+			await page.getByRole("button", { name: "Savolni yuborish" }).click();
 			await expect(page.getByRole("alert")).toBeVisible();
-			await page.getByRole("button", { name: "So‘rov yuborish" }).click();
+			await page.getByRole("button", { name: "Savolni yuborish" }).click();
 			await expect(
-				page.getByRole("status").filter({ hasText: "So‘rov yuborildi" }),
+				page.getByRole("status").filter({ hasText: "Savol yuborildi" }),
 			).toBeVisible();
 			expect(state.inquiries.length).toBe(2);
 			expect(state.inquiries[0]).toEqual(state.inquiries[1]);
@@ -1160,7 +1160,7 @@ test("quote and inquiries-only do not show checkout action", async ({
 	await page.getByText("Savatchaga qo‘shish").click();
 	await page.getByText("Savatchani ochish").click();
 	await expect(
-		page.getByRole("button", { name: "So‘rov yuborish" }),
+		page.getByRole("button", { name: "Savolni yuborish" }),
 	).toBeVisible();
 	await expect(
 		page.getByRole("button", { name: "Rasmiylashtirish" }),
@@ -1176,7 +1176,7 @@ test("quote and inquiries-only do not show checkout action", async ({
 	state.open = false;
 	await page.reload();
 	await expect(
-		page.getByRole("button", { name: "So‘rov yuborish" }),
+		page.getByRole("button", { name: "Savolni yuborish" }),
 	).toBeVisible();
 	await expect(page.getByText("Narxni kelishish", { exact: true })).toHaveCount(
 		0,
@@ -1245,13 +1245,13 @@ for (const code of ["STORE_CLOSED", "CHAT_DISABLED"])
 		await text.fill("Shanbaga ulguradimi?");
 		state.silent = true;
 		state.inquiryRefused = code;
-		await page.getByRole("button", { name: "So‘rov yuborish" }).click();
+		await page.getByRole("button", { name: "Savolni yuborish" }).click();
 		await expect(page.getByRole("alert")).toContainText(
 			"Do‘kon hozir savol qabul qilmayapti. Matningiz o‘chmadi",
 		);
 		await expect(text).toHaveValue("Shanbaga ulguradimi?");
 		// The other pages have no button, and the text waits in the catalog.
-		await page.getByRole("button", { name: "Bekor qilish" }).waitFor();
+		await page.getByRole("button", { name: "Yopish" }).waitFor();
 		await page.evaluate(() => history.pushState({}, "", "/history"));
 		await page.evaluate(() => dispatchEvent(new PopStateEvent("popstate")));
 		await expect(text).toHaveCount(0);
@@ -1262,7 +1262,7 @@ for (const code of ["STORE_CLOSED", "CHAT_DISABLED"])
 		state.inquiryRefused = undefined;
 		await page.getByRole("button", { name: "Qayta yuborish" }).click();
 		await expect(
-			page.getByRole("status").filter({ hasText: "So‘rov yuborildi" }),
+			page.getByRole("status").filter({ hasText: "Savol yuborildi" }),
 		).toBeVisible();
 		expect(state.inquiries).toHaveLength(2);
 		expect(state.inquiries[0]).toEqual(state.inquiries[1]);
@@ -1291,14 +1291,14 @@ for (const [width, height] of [
 		// The keyboard of the phone takes the lower part of the screen.
 		await page.setViewportSize({ width, height });
 		await expect.poll(() => uncovered(text)).toBe(true);
-		const send = page.getByRole("button", { name: "So‘rov yuborish" });
+		const send = page.getByRole("button", { name: "Savolni yuborish" });
 		await text.fill("Yetkazib berasizmi?");
 		await expect.poll(() => uncovered(send)).toBe(true);
 		await page.screenshot({ path: info.outputPath("question.png") });
 		expect(
 			await page.evaluate(() => document.documentElement.scrollWidth),
 		).toBe(width);
-		await page.getByRole("button", { name: "Bekor qilish" }).click();
+		await page.getByRole("button", { name: "Yopish" }).click();
 		await expect(order).toBeVisible();
 		await expect(menu).toBeVisible();
 	});
@@ -1319,7 +1319,7 @@ test("the form of a quote store hides the menu only during the input", async ({
 	await expect.poll(() => uncovered(text)).toBe(true);
 	await expect
 		.poll(() =>
-			uncovered(page.getByRole("button", { name: "So‘rov yuborish" })),
+			uncovered(page.getByRole("button", { name: "Savolni yuborish" })),
 		)
 		.toBe(true);
 	await text.blur();
@@ -1342,7 +1342,7 @@ test("a failed order without questions does not ask for a request", async ({
 	await expect(page.getByLabel("Savolingiz")).toHaveCount(0);
 	state.consultation = true;
 	await page.getByRole("button", { name: "Qayta tekshirish" }).click();
-	await expect(page.getByRole("alert")).toContainText("So‘rov qoldiring");
+	await expect(page.getByRole("alert")).toContainText("Do‘konga yozing");
 	await expect(page.getByLabel("Savolingiz")).toBeVisible();
 });
 
@@ -1399,20 +1399,20 @@ for (const width of [360, 390, 1440])
 				await expect(page).toHaveURL(`${origin}/history`);
 				await expect(
 					page.getByRole("region", {
-						name: say("Takliflarim", "Мои предложения"),
+						name: say("Narx takliflari", "Предложения цены"),
 					}),
 				).toBeVisible();
 				await expect(
 					page
 						.getByRole("region", {
-							name: say("Takliflarim", "Мои предложения"),
+							name: say("Narx takliflari", "Предложения цены"),
 						})
 						.getByText("Atlas × 2", { exact: true }),
 				).toBeVisible();
 				await expect(
 					page
 						.getByRole("region", {
-							name: say("Takliflarim", "Мои предложения"),
+							name: say("Narx takliflari", "Предложения цены"),
 						})
 						.getByText(/Navoiy 1/),
 				).toBeVisible();
@@ -1430,8 +1430,8 @@ for (const width of [360, 390, 1440])
 				await expect(
 					page.getByText(
 						ru
-							? /автоматической брони в календаре нет/
-							: /kalendar orqali avtomatik band qilinmagan/,
+							? /место в календаре не занято/
+							: /kalendarda joy band qilinmagan/,
 					),
 				).toBeVisible();
 				await page
@@ -1443,10 +1443,12 @@ for (const width of [360, 390, 1440])
 					say("Shartlar o‘zgardi", "Условия изменились"),
 				);
 				await expect(
-					page.getByText(say("Taklifdagi mahsulotlar", "Товары в предложении")),
+					page.getByText(say("Mahsulotlar", "Товары"), { exact: true }),
 				).toBeVisible();
 				await expect(
-					page.getByText(say("Taklif narxi", "Цена предложения")),
+					page.getByText(say("Narx taklifi", "Предложение цены"), {
+						exact: true,
+					}),
 				).toBeVisible();
 				await expect(
 					page.getByText(say("Yetkazish", "Доставка"), { exact: true }),
@@ -1508,12 +1510,12 @@ test("buyer request dates are wishes and survive lost-response retries on mobile
 	await page.getByLabel("Xohlagan sana (ixtiyoriy)").fill(requestDate);
 	await page.getByLabel("Savolingiz").fill("Shu sanaga tayyor bo‘ladimi?");
 	await expect(
-		page.getByText("Do‘kon muddatni taklifda alohida tasdiqlaydi."),
+		page.getByText("Do‘kon kunni narx taklifida tasdiqlaydi."),
 	).toBeVisible();
-	await page.getByRole("button", { name: "So‘rov yuborish" }).click();
+	await page.getByRole("button", { name: "Savolni yuborish" }).click();
 	await expect(page.getByRole("alert")).toBeVisible();
-	await page.getByRole("button", { name: "So‘rov yuborish" }).click();
-	await expect(page.getByRole("status")).toContainText("So‘rov yuborildi");
+	await page.getByRole("button", { name: "Savolni yuborish" }).click();
+	await expect(page.getByRole("status")).toContainText("Savol yuborildi");
 	expect(state.inquiries[0]).toEqual(state.inquiries[1]);
 	expect(state.inquiries[0].body.requested_date).toBe(requestDate);
 	expect(state.orders).toHaveLength(0);

@@ -154,7 +154,7 @@ func (h handler) inquiry(w http.ResponseWriter, r *http.Request) {
 		}
 		text := in.Text
 		if text == "" {
-			text = "Mahsulotlar haqida so‘rov"
+			text = strings.Join([]string{"Mahsulotlar haqida savol", "Вопрос о товарах"}, "\n")
 		}
 		if err = tx.QueryRow(ctx, `INSERT INTO tezroq.chat_messages(organization_id,store_id,conversation_id,seq,direction,bot_id,telegram_id,body,status,inquiry_key,inquiry_hash,inquiry_cart,inquiry_requested_date) VALUES($1,$2,$3,$4,'in',$5,$6,$7,'received',$8,$9,$10,nullif($11,'')::date) RETURNING id::text`, org, st, conversation, seq, id, telegram, text, key, digest[:], snapshot, in.RequestedDate).Scan(&msg); err != nil {
 			return err

@@ -708,8 +708,15 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 				{unpriced && (
 					<p role="alert" className="m-0 text-[15px]/5.5 text-warning">
 						{ru
-							? "Стоимость доставки в эту зону ещё не указана. Выберите другой способ или напишите магазину."
-							: "Bu hududga yetkazish narxi hali yo‘q. Boshqa usulni tanlang yoki do‘konga yozing."}
+							? "Стоимость доставки в эту зону ещё не указана. "
+							: "Bu hududga yetkazish narxi hali yo‘q. "}
+						{store?.inquiries
+							? ru
+								? "Выберите другой способ или напишите магазину."
+								: "Boshqa usulni tanlang yoki do‘konga yozing."
+							: ru
+								? "Выберите другой способ."
+								: "Boshqa usulni tanlang."}
 					</p>
 				)}
 				<div

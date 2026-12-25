@@ -32,11 +32,11 @@ export const steps: Record<string, [string, string, string]> = {
 };
 const paymentStates: Record<string, [string, string, Tone]> = {
 	unpaid: ["To‘lanmagan", "Не оплачен", "neutral"],
-	pending_review: ["Chek tekshiruvda", "Чек на проверке", "warning"],
+	pending_review: ["Chek tekshirilmoqda", "Чек проверяется", "warning"],
 	partial: ["Qisman to‘langan", "Оплачен частично", "warning"],
 	paid: ["To‘langan", "Оплачен", "success"],
-	rejected: ["Chek rad etilgan", "Чек отклонён", "danger"],
-	refunded: ["Pul qaytarilgan", "Возвращён", "neutral"],
+	rejected: ["Chek qabul qilinmadi", "Чек не принят", "danger"],
+	refunded: ["Pul qaytarilgan", "Деньги возвращены", "neutral"],
 };
 export function PaymentBadge({ status, ru }: { status?: string; ru: boolean }) {
 	const state = paymentStates[status ?? ""];
@@ -1619,7 +1619,9 @@ export function OrderDrawer({
 					<div className="grid min-h-0 flex-1 content-start gap-6 overflow-y-auto p-4 sm:p-6">
 						{detail.isError ? (
 							<div role="alert" className="grid justify-items-start gap-3">
-								{ru ? "Ошибка загрузки" : "Yuklashda xato"}
+								{ru
+									? "Заказ не загрузился. Проверьте интернет и повторите."
+									: "Buyurtma yuklanmadi. Internetni tekshirib, qayta urining."}
 								<Button
 									variant="secondary"
 									onClick={() => void detail.refetch()}

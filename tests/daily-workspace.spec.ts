@@ -312,7 +312,7 @@ test("an order shows who, when, the payment and the next step", async ({
 	const row = page.getByRole("row").filter({ hasText: "#00000001" });
 	await expect(row).toContainText("Dilnoza Karimova");
 	await expect(row).toContainText("23.12.2026");
-	await expect(row).toContainText("Chek tekshiruvda");
+	await expect(row).toContainText("Chek tekshirilmoqda");
 	await expect(row).toContainText("Tasdiqlash");
 	// One filter holds the statuses with their counts.
 	await expect(
