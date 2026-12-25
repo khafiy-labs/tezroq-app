@@ -26,28 +26,33 @@ export function OpeningFrame({
 	children: ReactNode;
 }) {
 	return (
-		<div className="isolate min-h-dvh bg-canvas [--bar:calc(4rem+var(--tg-safe-top,0px))]">
-			<header className="sticky top-0 z-30 flex h-(--bar) items-center gap-2 border-b border-divider bg-panel px-4 pt-(--tg-safe-top) md:px-8">
-				<img
-					src={logo}
-					alt="Tijoratchi"
-					className="w-24 shrink-0 sm:w-28 dark:hidden"
-				/>
-				<img
-					src={logoDark}
-					alt="Tijoratchi"
-					className="hidden w-24 shrink-0 sm:w-28 dark:block"
-				/>
-				<div className="ms-auto flex min-w-0 items-center gap-2">{tools}</div>
-			</header>
-			<main
-				id="content"
-				ref={main}
-				tabIndex={-1}
-				className="mx-auto min-w-0 max-w-5xl scroll-mt-(--bar) p-4 outline-none [overflow-wrap:anywhere] md:p-6 xl:p-8"
+		<div className="isolate min-h-dvh bg-canvas [--bar:calc(4rem+var(--tg-safe-top,0px))] md:grid md:h-dvh md:min-h-0 md:place-items-center md:p-4">
+			<div
+				data-opening-window
+				className="min-w-0 md:flex md:h-[min(90dvh,56rem)] md:w-full md:max-w-[960px] md:flex-col md:overflow-hidden md:rounded-lg md:border md:border-divider md:bg-panel md:shadow-pop"
 			>
-				{children}
-			</main>
+				<header className="sticky top-0 z-30 flex h-(--bar) items-center gap-2 border-b border-divider bg-panel px-4 pt-(--tg-safe-top) md:shrink-0 md:px-6">
+					<img
+						src={logo}
+						alt="Tijoratchi"
+						className="w-24 shrink-0 sm:w-28 dark:hidden"
+					/>
+					<img
+						src={logoDark}
+						alt="Tijoratchi"
+						className="hidden w-24 shrink-0 sm:w-28 dark:block"
+					/>
+					<div className="ms-auto flex min-w-0 items-center gap-2">{tools}</div>
+				</header>
+				<main
+					id="content"
+					ref={main}
+					tabIndex={-1}
+					className="mx-auto min-w-0 max-w-5xl scroll-mt-(--bar) p-4 outline-none [overflow-wrap:anywhere] md:min-h-0 md:w-full md:flex-1 md:overflow-y-auto md:p-0"
+				>
+					{children}
+				</main>
+			</div>
 		</div>
 	);
 }
@@ -68,8 +73,11 @@ export function StepList({
 }) {
 	const last = stepKeys.indexOf(current);
 	return (
-		<nav aria-label={ru ? "Шаги" : "Qadamlar"} className="mb-6">
-			<ol className="m-0 grid list-none grid-cols-4 gap-1 p-0 sm:gap-2">
+		<nav
+			aria-label={ru ? "Шаги" : "Qadamlar"}
+			className="mb-6 md:mb-0 md:overflow-y-auto md:border-e md:border-divider md:bg-canvas md:p-5"
+		>
+			<ol className="m-0 grid list-none grid-cols-4 gap-1 p-0 sm:gap-2 md:grid-cols-1 md:gap-4">
 				{stepKeys.map((key, at) => {
 					const ready = steps.some((s) => s.key === key && s.ready);
 					const open = key === step;
@@ -77,7 +85,7 @@ export function StepList({
 						<>
 							<span
 								className={cn(
-									"mx-auto grid size-7 place-items-center rounded-full border",
+									"mx-auto grid size-7 md:mx-0 place-items-center rounded-full border",
 									ready || open
 										? "border-accent bg-accent-soft text-link"
 										: "border-divider",
@@ -92,7 +100,7 @@ export function StepList({
 						</>
 					);
 					const look = cn(
-						"grid min-h-(--size-tap) min-w-0 content-start gap-1.5 rounded-sm text-center type-caption no-underline",
+						"grid min-h-(--size-tap) min-w-0 content-start gap-1.5 rounded-sm text-center type-caption no-underline md:grid-cols-[1.75rem_minmax(0,1fr)] md:items-center md:gap-3 md:text-start md:type-small",
 						open ? "font-semibold text-link" : "text-muted",
 					);
 					return (
@@ -153,7 +161,11 @@ export function StepBody({
 				{hint && <p className="m-0 text-muted">{hint}</p>}
 			</div>
 			<div className="grid min-w-0 gap-4">{children}</div>
-			{action && <div className="grid gap-3">{action}</div>}
+			{action && (
+				<div className="grid gap-3 md:sticky md:bottom-0 md:z-10 md:-mx-5 md:-mb-5 md:border-t md:border-divider md:bg-panel md:p-4">
+					{action}
+				</div>
+			)}
 		</section>
 	);
 }

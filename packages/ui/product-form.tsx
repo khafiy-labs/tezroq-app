@@ -1273,7 +1273,7 @@ export function ProductForm({
 				<div
 					className={cn(
 						"grid items-start gap-4",
-						!isLive && "xl:grid-cols-[minmax(0,1fr)_18rem] xl:gap-6",
+						!isLive && !flow && "xl:grid-cols-[minmax(0,1fr)_18rem] xl:gap-6",
 					)}
 				>
 					<fieldset
@@ -1849,7 +1849,7 @@ export function ProductForm({
 						</ExtraSettings>
 					</fieldset>
 
-					{!isLive && (
+					{!isLive && !flow && (
 						<aside
 							className={cn(
 								card,
@@ -1885,7 +1885,12 @@ export function ProductForm({
 					)}
 				</div>
 
-				<div className="sticky bottom-0 z-10 -mx-4 mt-4 -mb-4 md:-mx-6 md:-mb-6 xl:-mx-8 xl:-mb-8">
+				<div
+					className={cn(
+						"sticky bottom-0 z-10 -mx-4 mt-4 -mb-4",
+						flow ? "md:-mx-5 md:-mb-5" : "md:-mx-6 md:-mb-6 xl:-mx-8 xl:-mb-8",
+					)}
+				>
 					<div ref={message} tabIndex={-1} className="outline-none">
 						{isLive && done && !dirty && !shown && !saving && (
 							<output className="mx-4 mb-3 flex flex-wrap items-center gap-3 rounded-md border border-divider bg-panel-raised px-4 py-2 text-ink shadow-pop md:ms-auto md:me-6 md:w-fit xl:me-8">

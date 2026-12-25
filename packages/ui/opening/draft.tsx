@@ -13,8 +13,8 @@ import {
 import { Button } from "../button";
 import { cn } from "../cn";
 import { ConfirmDialog } from "../components";
-import { useLeaveQuestion } from "../leave";
-import { ApiError, request, useOnline } from "../session";
+import { mayLeave, useLeaveQuestion } from "../leave";
+import { ApiError, request, signOut, useOnline } from "../session";
 import { useClosingConfirmation } from "../telegram";
 import { type Answers, type StepKey, stepKeys } from "./state";
 
@@ -396,6 +396,8 @@ export function DraftArea({
 	children: ReactNode;
 }) {
 	const [asked, setAsked] = useState<(leave: boolean) => void>();
+	const [leaving, setLeaving] = useState(false);
+	const [leaveFailed, setLeaveFailed] = useState(false);
 	const online = useOnline();
 	const stuck = stepKeys.some(
 		(key) => !["saved", "saving"].includes(draft.status(key, online)),
@@ -436,7 +438,34 @@ export function DraftArea({
 	}, [draft]);
 	return (
 		<Current value={draft}>
-			<DraftState draft={draft} ru={ru} />
+			<div className="md:sticky md:top-0 md:z-20 md:-mt-5 md:-mx-5 md:mb-4 md:flex md:items-center md:justify-between md:gap-2 md:border-b md:border-divider md:bg-panel md:px-5 md:py-2">
+				<DraftState draft={draft} ru={ru} />
+				<Button
+					variant="ghost"
+					size="sm"
+					className="hidden shrink-0 md:inline-flex"
+					disabled={leaving}
+					onClick={async () => {
+						setLeaveFailed(false);
+						if (!(await mayLeave())) return;
+						setLeaving(true);
+						try {
+							setLeaveFailed(!(await signOut(false)));
+						} finally {
+							setLeaving(false);
+						}
+					}}
+				>
+					{ru ? "Позже" : "Keyinroq"}
+				</Button>
+			</div>
+			{leaveFailed && (
+				<p role="alert" className="type-small text-danger">
+					{ru
+						? "Не удалось выйти. Повторите."
+						: "Chiqib bo‘lmadi. Qayta urining."}
+				</p>
+			)}
 			{children}
 			{asked && (
 				<ConfirmDialog
@@ -514,7 +543,7 @@ function DraftState({ draft, ru }: { draft: OpeningDraft; ru: boolean }) {
 		}
 	};
 	return (
-		<div className="pointer-events-none sticky top-[calc(var(--bar)+0.5rem)] z-20 -mt-4 mb-2 flex min-h-8 justify-end">
+		<div className="pointer-events-none sticky top-[calc(var(--bar)+0.5rem)] z-20 -mt-4 mb-2 flex min-h-8 justify-end md:static md:m-0 md:flex-1 md:justify-start">
 			{(!calm || state === "saving" || draft.touched) && (
 				<div
 					data-draft={state}

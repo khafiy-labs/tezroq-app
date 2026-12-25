@@ -336,3 +336,48 @@ test("a new owner deep link starts the store questions", async ({ page }) => {
 	await expect(page.getByLabel("Do‘kon nomi")).toBeVisible();
 	await expect(page.getByRole("link", { name: "Buyurtmalar" })).toHaveCount(0);
 });
+
+test("desktop setup has a centered modal with separate scrollable content", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await serve(page, fresh());
+	await page.goto(origin);
+	await expect(page.getByLabel("Do‘kon nomi")).toBeVisible();
+	const window = page.locator("[data-opening-window]");
+	const box = await window.boundingBox();
+	expect(box?.width).toBeGreaterThanOrEqual(880);
+	expect(box?.width).toBeLessThanOrEqual(960);
+	expect(box?.height).toBeLessThanOrEqual(810);
+	const nav = await page
+		.getByRole("navigation", { name: "Qadamlar" })
+		.boundingBox();
+	const form = await page.locator("[data-opening-content]").boundingBox();
+	expect((nav?.x ?? 0) + (nav?.width ?? 0)).toBeLessThanOrEqual(form?.x ?? 0);
+	await page.getByLabel("Do‘kon nomi").focus();
+	await expect(page.getByLabel("Do‘kon nomi")).toBeFocused();
+	await page.keyboard.type("Saqlangan do‘kon");
+	await expect(button(page, "Keyinroq")).toBeVisible();
+	expect(await overflow(page)).toBe(0);
+});
+
+test("desktop Later flushes the draft and leaves without opening the panel", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	const state = fresh();
+	await serve(page, state);
+	await page.route("**/api/v1/auth/logout", (route) =>
+		route.fulfill({ status: 204 }),
+	);
+	await page.goto(origin);
+	await page.getByLabel("Do‘kon nomi").fill("Saqlangan do‘kon");
+	await pick(page, "Kiyim");
+	await button(page, "Keyinroq").click();
+	await expect(page).toHaveURL(`${origin}/sign-in`);
+	expect(state.typed.store.values).toMatchObject({
+		name: "Saqlangan do‘kon",
+		industry: "clothing",
+	});
+	await expect(page.getByRole("link", { name: "Buyurtmalar" })).toHaveCount(0);
+});

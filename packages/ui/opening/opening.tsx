@@ -79,12 +79,17 @@ export function Opening({
 		if (draft.error) return failure(draft.error, draft.open);
 		if (!draft.ready) return null;
 		return (
-			<>
+			<div className="md:grid md:h-full md:min-h-0 md:grid-cols-[15rem_minmax(0,1fr)]">
 				<StepList step="store" current="store" ru={ru} />
-				<DraftArea draft={draft} step="store" ru={ru}>
-					<NewStore key={draft.revision} employee={!!active} ru={ru} />
-				</DraftArea>
-			</>
+				<div
+					data-opening-content
+					className="min-w-0 md:min-h-0 md:overflow-y-auto md:scroll-pt-16 md:scroll-pb-24 md:p-5"
+				>
+					<DraftArea draft={draft} step="store" ru={ru}>
+						<NewStore key={draft.revision} employee={!!active} ru={ru} />
+					</DraftArea>
+				</div>
+			</div>
 		);
 	}
 	const setup = query.data;
@@ -113,24 +118,30 @@ export function Opening({
 		return isError ? undefined : data;
 	};
 	return (
-		<>
+		<div className="md:grid md:h-full md:min-h-0 md:grid-cols-[15rem_minmax(0,1fr)]">
 			<StepList step={step} current={current} steps={setup.steps} ru={ru} />
-			<DraftArea draft={draft} step={step} ru={ru}>
-				<Step
-					key={`${step}:${draft.revision}`}
-					store={store}
-					setup={setup}
-					ru={ru}
-					refresh={refresh}
-					next={async () => {
-						const fresh = await refresh();
-						const ready = !!fresh?.steps.find(({ key }) => key === step)?.ready;
-						if (ready && at + 1 < stepKeys.length)
-							await navigate({ to: `/open/${stepKeys[at + 1]}` });
-						return ready;
-					}}
-				/>
-			</DraftArea>
-		</>
+			<div
+				data-opening-content
+				className="min-w-0 md:min-h-0 md:overflow-y-auto md:scroll-pt-16 md:scroll-pb-24 md:p-5"
+			>
+				<DraftArea draft={draft} step={step} ru={ru}>
+					<Step
+						key={`${step}:${draft.revision}`}
+						store={store}
+						setup={setup}
+						ru={ru}
+						refresh={refresh}
+						next={async () => {
+							const fresh = await refresh();
+							const ready = !!fresh?.steps.find(({ key }) => key === step)
+								?.ready;
+							if (ready && at + 1 < stepKeys.length)
+								await navigate({ to: `/open/${stepKeys[at + 1]}` });
+							return ready;
+						}}
+					/>
+				</DraftArea>
+			</div>
+		</div>
 	);
 }
