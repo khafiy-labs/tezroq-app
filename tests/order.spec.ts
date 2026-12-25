@@ -1484,8 +1484,8 @@ for (const width of [360, 390, 1440])
 				await expect(
 					page.getByText(
 						say(
-							"Siz so‘ragan sana: 06.01.2027",
-							"Ваша желаемая дата: 06.01.2027",
+							"Siz tanlagan kun: 06.01.2027",
+							"Выбранный вами день: 06.01.2027",
 						),
 					),
 				).toBeVisible();
@@ -1710,7 +1710,7 @@ for (const width of [390, 1440])
 			await page.getByText("№1001").click();
 			const dialog = page.getByRole("dialog");
 			await expect(dialog).toContainText("Individual tort");
-			await expect(dialog).toContainText("Mijoz so‘ragan sana");
+			await expect(dialog).toContainText("Mijozga kerak bo‘lgan kun");
 			await expect(dialog).toContainText("Kelishilgan kun va vaqt");
 			await expect(
 				dialog.getByRole("button", {

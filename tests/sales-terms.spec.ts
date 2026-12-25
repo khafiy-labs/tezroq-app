@@ -168,7 +168,9 @@ for (const width of [360, 1440])
 		await expect(
 			page.getByRole("region", { name: "Shartlar ishlamayapti" }),
 		).toContainText("kamida bitta usulini yoqing");
-		await expect(page.getByRole("radio", { name: /O‘zi/ })).toBeChecked();
+		await expect(
+			page.getByRole("radio", { name: /O‘zi rasmiylashtiradi/ }),
+		).toBeChecked();
 		await expect(save(page)).toBeDisabled();
 		// Delivery has no price yet, so the page explains why it is off.
 		await expect(way(page, "Yetkazib berish")).toBeDisabled();
@@ -376,7 +378,7 @@ test("a product with an agreed price is for sale only in a quote store", async (
 	page.on("dialog", (dialog) => void dialog.accept());
 	await page.goto(`${origin}/products/new`);
 	await fillProduct(page);
-	await expect(page.getByText("Narxni xaridor bilan kelishasiz")).toBeVisible();
+	await expect(page.getByText("Narxni mijoz bilan kelishasiz")).toBeVisible();
 	await publish.click();
 	await expect(page.getByText("Mahsulot sotuvga chiqarildi")).toBeVisible();
 	expect(products[0]).toMatchObject({ status: "published" });

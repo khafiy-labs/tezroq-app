@@ -859,7 +859,7 @@ test("seller creates a buyer quote from the exact chat inquiry on mobile", async
 		name: "Narx taklifini tayyorlash",
 	});
 	await expect(section).toBeVisible();
-	await expect(section).toContainText("Mijoz so‘ragan sana");
+	await expect(section).toContainText("Mijozga kerak bo‘lgan kun");
 	await expect(section).toContainText("05.01.2027");
 	await section.getByLabel("Bir dona narxi, so‘m").fill("250000");
 	await section.getByLabel("Manzil", { exact: true }).fill("Navoiy 1");

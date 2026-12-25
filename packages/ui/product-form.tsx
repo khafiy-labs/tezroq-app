@@ -513,7 +513,7 @@ export function failure(error: unknown, t: Copy) {
 }
 
 export const card =
-	"grid gap-4 rounded-md border border-divider bg-panel p-4 shadow-card md:p-5";
+	"grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 rounded-md border border-divider bg-panel p-4 shadow-card md:p-5";
 const tap = "min-h-(--size-tap)";
 const control = cn(controlClass, tap);
 // The sticky panels must not cover a field that gets the keyboard focus.
@@ -1302,13 +1302,13 @@ export function ProductForm({
 				{shown && <div className="mb-4">{shown}</div>}
 				<div
 					className={cn(
-						"grid items-start gap-4",
+						"grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4",
 						!isLive && !flow && "xl:grid-cols-[minmax(0,1fr)_18rem] xl:gap-6",
 					)}
 				>
 					<fieldset
 						disabled={saving}
-						className="m-0 grid min-w-0 gap-4 border-0 p-0"
+						className="m-0 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 border-0 p-0"
 					>
 						{(canUpload || images.length > 0) && (
 							<Card
@@ -1653,14 +1653,17 @@ export function ProductForm({
 							</FormField>
 							{(!flow || typed.characteristics.length > 0) && (
 								<>
-									<div className="flex items-center justify-between gap-3">
+									<div className="flex flex-wrap items-center justify-between gap-3">
 										<h3 className="m-0 type-small font-semibold text-ink">
 											{t.characteristics}
 										</h3>
 										<Button
 											ref={addCharacteristic}
 											variant="secondary"
-											className={cn(tap, "shrink-0")}
+											className={cn(
+												tap,
+												"min-w-0 max-w-full whitespace-normal text-wrap",
+											)}
 											disabled={typed.characteristics.length >= 30}
 											onClick={() => {
 												const key = crypto.randomUUID();

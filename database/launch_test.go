@@ -300,7 +300,7 @@ func checkLaunch(t *testing.T, p *pgxpool.Pool, url string) {
 		launched(user, true)
 	}
 	call("owner", "PUT", seat+"/setup", fmt.Sprintf(`{"expected_version":%d,"answers":{"industry":"other","preparation":"made","purchase":"self"}}`, first.Version), 409, "SETUP_COMPLETED")
-	checkB23FirstSale(t, admin, router, chats, telegram, shop, product, row.Variants[0].ID, warehouse, token)
+	checkB23FirstSale(t, admin, router, telegram, shop, product, row.Variants[0].ID, warehouse, token)
 
 	// A pause and a broken bot do not return the store to the flow.
 	call("owner", "POST", seat+"/sales-state", `{"expected_version":`+version()+`,"state":"paused"}`, 200)
@@ -322,7 +322,7 @@ func checkLaunch(t *testing.T, p *pgxpool.Pool, url string) {
 // checkB23FirstSale connects the newly launched shop's real bot code to a fake
 // transport and uses actual signed buyer auth, stock, payment, report and chat paths.
 // All values belong to a disposable database; no network or money is involved.
-func checkB23FirstSale(t *testing.T, admin *pgx.Conn, router http.Handler, chats *chat.Service, telegram *fakeTelegram, shop, product, variant, warehouse, token string) {
+func checkB23FirstSale(t *testing.T, admin *pgx.Conn, router http.Handler, telegram *fakeTelegram, shop, product, variant, warehouse, token string) {
 	ctx := t.Context()
 	const buyerID = "9861001"
 	const buyerPath = "shop/launch-atlas/"
@@ -452,7 +452,6 @@ func checkB23FirstSale(t *testing.T, admin *pgx.Conn, router http.Handler, chats
 		t.Fatalf("first sale: payment/hand/receipt/notices %d/%d/%d/%d: %v", payments, handover, receipt, notices, err)
 	}
 	t.Log("G02: signed buyer, auto-generated SKU, 5/1/4 then 4/0/4, 85000 UZS sale, 0 then 85000 received, 0 due, two queued bot notices, one receipt; no external calls")
-	_ = chats
 }
 
 // The migration finds the stores that opened before it.
