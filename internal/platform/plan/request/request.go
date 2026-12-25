@@ -25,6 +25,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/events/outbox"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/plan"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
 
@@ -93,6 +94,16 @@ type Usage struct {
 	Each     bool       `json:"each"`
 	Enforced bool       `json:"enforced"`
 	ResetAt  *time.Time `json:"reset_at"`
+	// Level is 70, 90 or 100 when the usage reached this percent.
+	Level int    `json:"level"`
+	Grace *Grace `json:"grace,omitempty"`
+}
+
+// Grace is the only period of a month with orders above the limit.
+type Grace struct {
+	Extra    int64      `json:"extra"`
+	StartsAt *time.Time `json:"started_at"`
+	EndsAt   *time.Time `json:"ends_at"`
 }
 
 // Overview is the plan screen. A member that is not the owner gets no offer,
@@ -288,6 +299,21 @@ func usage(ctx context.Context, q *dbsql.Queries) ([]Usage, error) {
 		}
 		if x.Monthly {
 			out[i].ResetAt = &rows[i].ResetAt
+		}
+		if !x.Each {
+			out[i].Level = plan.Level(x.Used, x.Cap)
+		}
+		if x.Metric != "orders" {
+			continue
+		}
+		grace, err := q.GetOrderGrace(ctx, false)
+		if err != nil {
+			return nil, err
+		}
+		out[i].Grace = &Grace{Extra: grace.Extra}
+		if grace.Started {
+			end := grace.StartedAt.Add(24 * time.Hour)
+			out[i].Grace.StartsAt, out[i].Grace.EndsAt = &grace.StartedAt, &end
 		}
 	}
 	return out, err

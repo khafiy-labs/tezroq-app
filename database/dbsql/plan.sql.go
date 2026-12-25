@@ -193,6 +193,33 @@ func (q *Queries) GetCurrentPlan(ctx context.Context) (GetCurrentPlanRow, error)
 	return i, err
 }
 
+const GetOrderGrace = `-- name: GetOrderGrace :one
+WITH clock AS MATERIALIZED (SELECT clock_timestamp() AS moment)
+SELECT g.extra::bigint AS extra,(g.started_at IS NOT NULL)::bool AS started,coalesce(g.started_at,'epoch')::timestamptz AS started_at,
+ coalesce(c.moment>=coalesce(g.started_at,CASE WHEN $1::bool THEN g.over_at END)+interval '24 hours',false)::bool AS ended
+FROM clock c CROSS JOIN LATERAL tezroq.plan_order_grace(c.moment) g
+`
+
+type GetOrderGraceRow struct {
+	Extra     int64     `json:"extra"`
+	Started   bool      `json:"started"`
+	StartedAt time.Time `json:"started_at"`
+	Ended     bool      `json:"ended"`
+}
+
+// started_at has a meaning only if started is true.
+func (q *Queries) GetOrderGrace(ctx context.Context, shadow bool) (GetOrderGraceRow, error) {
+	row := q.db.QueryRow(ctx, GetOrderGrace, shadow)
+	var i GetOrderGraceRow
+	err := row.Scan(
+		&i.Extra,
+		&i.Started,
+		&i.StartedAt,
+		&i.Ended,
+	)
+	return i, err
+}
+
 const GetPlanCapacity = `-- name: GetPlanCapacity :one
 WITH clock AS MATERIALIZED (SELECT clock_timestamp() AS moment)
 SELECT coalesce(tezroq.plan_limit($1::text,c.moment),-1)::bigint AS cap,
@@ -435,5 +462,14 @@ SELECT tezroq.note_plan_refusal($1::text)
 
 func (q *Queries) NotePlanRefusal(ctx context.Context, metric string) error {
 	_, err := q.db.Exec(ctx, NotePlanRefusal, metric)
+	return err
+}
+
+const StartOrderGrace = `-- name: StartOrderGrace :exec
+SELECT tezroq.start_order_grace()
+`
+
+func (q *Queries) StartOrderGrace(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, StartOrderGrace)
 	return err
 }

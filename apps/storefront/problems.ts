@@ -58,6 +58,10 @@ const problems: Record<string, [string, string]> = {
 		"Do‘kon buyurtmani hozir bu usulda bermaydi. Boshqa usulni tanlang.",
 		"Магазин сейчас не выдаёт заказы этим способом. Выберите другой.",
 	],
+	ORDER_UNAVAILABLE: [
+		"Do‘kon hozir yangi buyurtma qabul qila olmayapti. Savatcha saqlanib turadi. So‘rov qoldiring, do‘kon sizga javob beradi.",
+		"Магазин сейчас не может принять новый заказ. Корзина сохранится. Оставьте запрос, и магазин вам ответит.",
+	],
 	QUOTE_REQUIRED: [
 		"Bu do‘kon narxni avval kelishadi. Buyurtma uchun do‘kon bilan bog‘laning.",
 		"Этот магазин сначала согласует цену. Для заказа свяжитесь с магазином.",

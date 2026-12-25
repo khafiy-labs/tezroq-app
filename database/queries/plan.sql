@@ -11,6 +11,16 @@ SELECT coalesce(tezroq.plan_limit(@metric::text,c.moment),-1)::bigint AS cap,
  m.monthly,((tezroq.plan_month(c.moment)+interval '1 month') AT TIME ZONE 'Asia/Tashkent')::timestamptz AS reset_at
 FROM clock c JOIN tezroq.plan_metrics m ON m.code= @metric::text;
 
+-- started_at has a meaning only if started is true.
+-- name: GetOrderGrace :one
+WITH clock AS MATERIALIZED (SELECT clock_timestamp() AS moment)
+SELECT g.extra::bigint AS extra,(g.started_at IS NOT NULL)::bool AS started,coalesce(g.started_at,'epoch')::timestamptz AS started_at,
+ coalesce(c.moment>=coalesce(g.started_at,CASE WHEN @shadow::bool THEN g.over_at END)+interval '24 hours',false)::bool AS ended
+FROM clock c CROSS JOIN LATERAL tezroq.plan_order_grace(c.moment) g;
+
+-- name: StartOrderGrace :exec
+SELECT tezroq.start_order_grace();
+
 -- name: NotePlanRefusal :exec
 SELECT tezroq.note_plan_refusal(@metric::text);
 

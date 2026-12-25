@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
@@ -25,6 +26,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/plan"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
 
@@ -42,7 +44,16 @@ func failure(r *http.Request, status int, err error) error {
 	}
 
 	var db *pgconn.PgError
+	var full *plan.Refusal
 	switch {
+	case errors.As(err, &full):
+		p := full.Problem()
+		p.Request = middleware.GetReqID(r.Context())
+		return p
+	case errors.Is(err, plan.ErrSuspended):
+		return problem(r, 403, "STORE_SUSPENDED")
+	case errors.Is(err, plan.ErrDenied):
+		status = 403
 	case err == nil && status < 400:
 		return nil
 	case err == nil:

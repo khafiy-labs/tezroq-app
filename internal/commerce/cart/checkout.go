@@ -19,6 +19,8 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/pricing"
 
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart/orders"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/plan"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
 
@@ -184,6 +186,20 @@ func (s Service) Checkout(ctx context.Context, tx pgx.Tx, actor, key string, r C
 		}
 		if estimate.Merchandise.Currency != currency {
 			return ErrScope
+		}
+		// A repeated request returned the prior order above. A test takes no place.
+		if !r.trial {
+			check := plan.Check{Action: plan.PlaceOrder}
+			if !r.buyer {
+				member, err := access.Load(ctx, t, org, shop, actor)
+				if err != nil {
+					return err
+				}
+				check.Member = &member
+			}
+			if err := plan.Authorize(ctx, t, org, shop, check); err != nil {
+				return err
+			}
 		}
 		err = store.AttachMedia(ctx, t, org, shop, actor, r.Media)
 		if errors.Is(err, store.ErrMediaUnavailable) {

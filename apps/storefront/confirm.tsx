@@ -13,6 +13,7 @@ import {
 	placeOrder,
 	testOrder,
 } from "./buyer";
+import { ChatInquiry } from "./chat";
 import {
 	delivers,
 	deliveryFee,
@@ -458,6 +459,13 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 				button: repeat,
 				act: again,
 			};
+		if (error.code === "ORDER_UNAVAILABLE")
+			return {
+				title: ru ? "Оставьте запрос" : "So‘rov qoldiring",
+				text: problemText(error, ru),
+				button: repeat,
+				act: again,
+			};
 		if (error.code === "QUOTE_REQUIRED")
 			return {
 				title: ru ? "Цена по договорённости" : "Narx kelishiladi",
@@ -595,6 +603,15 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 						</button>
 					)}
 				</div>
+			)}
+			{error?.code === "ORDER_UNAVAILABLE" && (
+				<ChatInquiry
+					slug={slug}
+					ru={ru}
+					lines={lines}
+					primary
+					onSent={basket.setInquiry}
+				/>
 			)}
 			{quote?.test && !alert && (
 				<output className="grid gap-1 rounded-lg bg-warning-soft p-4 text-warning">

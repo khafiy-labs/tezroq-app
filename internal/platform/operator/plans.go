@@ -50,6 +50,7 @@ func (h handler) registerPlans(r chi.Router) {
 	r.Post("/stores/{id}/plan/overrides", h.override)
 	r.Post("/stores/{id}/plan/overrides/{override_id}/end", h.endOverride)
 	r.Post("/stores/{id}/plan/requests/{request_id}/status", h.decide)
+	r.Post("/stores/{id}/plan/orders/{order_id}/reversal", h.reverse)
 }
 
 // plans is tx for an admin that also manages the plans. The database functions
@@ -295,6 +296,26 @@ func (h handler) override(w http.ResponseWriter, r *http.Request) {
 		}
 		return change{operation: "override", confirmation: in.confirmation, key: key, at: in.StartsAt,
 			input: map[string]any{"metric": in.Metric, "amount": in.Amount, "starts_at": in.StartsAt, "ends_at": in.EndsAt, "reason": in.Reason}}, err
+	})
+}
+
+// reverse takes an order that an error of the platform created out of the
+// monthly limit. A cancelled order of a buyer still counts.
+func (h handler) reverse(w http.ResponseWriter, r *http.Request) {
+	h.changePlan(w, r, func() (change, error) {
+		id := chi.URLParam(r, "order_id")
+		if !uuidPattern.MatchString(id) {
+			return change{}, errNotFound
+		}
+		var in struct {
+			Reason string `json:"reason"`
+			confirmation
+		}
+		if err := decode(r, &in); err != nil {
+			return change{}, err
+		}
+		reason, err := cause(in.Reason)
+		return change{operation: "order_reversal", input: map[string]any{"id": id, "reason": reason}, confirmation: in.confirmation}, err
 	})
 }
 

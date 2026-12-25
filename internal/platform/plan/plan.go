@@ -41,6 +41,8 @@ type rule struct {
 	buyer bool
 	// free is what the owner can do to get a place without another plan.
 	free string
+	// grace permits a few places above the limit for 24 hours.
+	grace bool
 }
 
 const upgrade = "request_plan"
@@ -52,7 +54,7 @@ var rules = map[Action]rule{
 	AddCategory:  {metric: "categories", permission: access.CatalogWrite, free: "delete_category"},
 	AddImage:     {metric: "product_images", permission: access.CatalogWrite, free: "delete_image"},
 	AddStaff:     {metric: "staff", permission: access.StaffManage, free: "remove_staff"},
-	PlaceOrder:   {metric: "orders", permission: access.OrderCreate, buyer: true, free: upgrade},
+	PlaceOrder:   {metric: "orders", permission: access.OrderCreate, buyer: true, free: upgrade, grace: true},
 	ImportJob:    {metric: "import_job_rows", permission: access.CatalogWrite, free: "split_import"},
 	ImportRows:   {metric: "import_rows", permission: access.CatalogWrite, free: upgrade},
 	StoreCatalog: {metric: "storage_bytes", permission: access.MediaWrite, free: "delete_image"},
@@ -167,7 +169,7 @@ func Authorize(ctx context.Context, tx pgx.Tx, org, shop string, c Check) error 
 	case shadow:
 		// A savepoint keeps the transaction of the seller usable after an error.
 		if err := pgx.BeginFunc(ctx, tx, func(tx pgx.Tx) error {
-			err := capacity(ctx, tx, r, c)
+			err := capacity(ctx, tx, r, c, shadow)
 			var refused *Refusal
 			if errors.As(err, &refused) {
 				return dbsql.New(tx).NotePlanRefusal(ctx, r.metric)
@@ -183,25 +185,42 @@ func Authorize(ctx context.Context, tx pgx.Tx, org, shop string, c Check) error 
 		if err := q.LockKey(ctx, strings.Join([]string{org, shop, "plan", r.metric}, "/")); err != nil {
 			return err
 		}
-		return capacity(ctx, tx, r, c)
+		return capacity(ctx, tx, r, c, enforce)
 	}
 	return errUnknown
 }
 
-func capacity(ctx context.Context, tx pgx.Tx, r rule, c Check) error {
+// preview is a capacity check that starts no grace.
+const preview = "preview"
+
+func capacity(ctx context.Context, tx pgx.Tx, r rule, c Check, mode string) error {
 	params := dbsql.GetPlanCapacityParams{Metric: r.metric}
 	if c.Source != "" {
 		params.Source = &c.Source
 	}
-	now, err := dbsql.New(tx).GetPlanCapacity(ctx, params)
+	q := dbsql.New(tx)
+	now, err := q.GetPlanCapacity(ctx, params)
 	if err != nil {
 		return err
 	}
 	if now.Cap < 0 || now.Used < 0 {
 		return errUnknown
 	}
-	if now.Used+max(c.Units, 1) <= now.Cap {
+	above := now.Used + max(c.Units, 1) - now.Cap
+	if above <= 0 {
 		return nil
+	}
+	if r.grace {
+		grace, err := q.GetOrderGrace(ctx, mode == shadow)
+		if err != nil {
+			return err
+		}
+		if above <= grace.Extra && !grace.Ended {
+			if mode == enforce && !grace.Started {
+				return q.StartOrderGrace(ctx)
+			}
+			return nil
+		}
 	}
 	e := &Refusal{Excluded: now.Cap == 0, Metric: r.metric, Used: now.Used, Limit: now.Cap, AllowedAction: r.free}
 	if e.Excluded {
@@ -224,12 +243,25 @@ func Preview(ctx context.Context, tx pgx.Tx, org, shop string, c Check) (*Refusa
 	if err != nil || gate.Mode != enforce {
 		return nil, err
 	}
-	err = capacity(ctx, tx, r, c)
+	err = capacity(ctx, tx, r, c, preview)
 	var refused *Refusal
 	if errors.As(err, &refused) {
 		return refused, nil
 	}
 	return nil, err
+}
+
+// Level is the highest of 70, 90 and 100 percent that the usage reached, or 0.
+func Level(used, limit int64) int {
+	if limit <= 0 {
+		return 0
+	}
+	for _, level := range []int64{100, 90, 70} {
+		if used >= (limit*level+99)/100 {
+			return int(level)
+		}
+	}
+	return 0
 }
 
 // CountImport records the rows that an import created in this transaction.

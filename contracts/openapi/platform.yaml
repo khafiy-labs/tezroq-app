@@ -62,6 +62,13 @@ components:
               used: {type: [integer, 'null'], description: Usage now. Null for an unknown value and for a limit of one record}
               monthly: {type: boolean}
               ceiling: {type: integer, description: Security limit}
+        order_grace:
+          type: object
+          description: Orders above the monthly limit. A month has one grace of 24 hours
+          properties:
+            extra: {type: integer}
+            started_at: {type: [string, 'null'], format: date-time}
+            ends_at: {type: [string, 'null'], format: date-time}
         grants: {type: array, maxItems: 50, items: {$ref: '#/components/schemas/PlanGrant'}}
         overrides:
           type: array
@@ -670,6 +677,35 @@ paths:
         '403': {description: INVALID_ORIGIN or FORBIDDEN, $ref: '#/components/responses/Error'}
         '404': {description: NOT_FOUND, $ref: '#/components/responses/Error'}
         '409': {description: PLAN_STALE or PLAN_CLOSED, $ref: '#/components/responses/Error'}
+        '422': {description: INVALID_FIELD, $ref: '#/components/responses/Error'}
+  /stores/{id}/plan/orders/{order_id}/reversal:
+    parameters:
+      - {$ref: '#/components/parameters/ID'}
+      - {name: order_id, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: reversePlanOrder
+      summary: Take an order that an error of the platform created out of the monthly limit
+      description: |
+        The order does not change. A cancellation of a buyer or a seller is not a reason.
+        A repeated request changes nothing. Send preview or confirm.
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: {$ref: '#/components/schemas/PlanReason'}
+                preview: {type: boolean}
+                confirm: {type: boolean}
+      responses:
+        '200': {description: The plan and the usage of the store, content: {application/json: {schema: {$ref: '#/components/schemas/StorePlan'}}}}
+        '400': {description: INVALID_JSON, $ref: '#/components/responses/Error'}
+        '403': {description: INVALID_ORIGIN or FORBIDDEN, $ref: '#/components/responses/Error'}
+        '404': {description: NOT_FOUND, $ref: '#/components/responses/Error'}
         '422': {description: INVALID_FIELD, $ref: '#/components/responses/Error'}
   /stores/{id}/plan/requests/{request_id}/status:
     parameters:

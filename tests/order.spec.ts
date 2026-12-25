@@ -620,6 +620,7 @@ for (const [code, title, next] of [
 		"Boshqa usulni tanlash",
 	],
 	["QUOTE_REQUIRED", "Narx kelishiladi", "Qayta tekshirish"],
+	["ORDER_UNAVAILABLE", "So‘rov qoldiring", "Qayta tekshirish"],
 ])
 	test(`${code} tells the buyer what to do`, async ({ page }) => {
 		const state = await shop(page);
@@ -635,6 +636,34 @@ for (const [code, title, next] of [
 		await expect(page.getByRole("alert")).toHaveCount(0);
 		expect(state.orders).toHaveLength(1);
 	});
+
+test("a store without a place for an order takes an inquiry", async ({
+	page,
+}) => {
+	const state = await shop(page);
+	const inquiries: Record<string, unknown>[] = [];
+	await page.route("**/me/chat/inquiries", (route) => {
+		inquiries.push(route.request().postDataJSON());
+		return route.fulfill({ status: 200, json: { id: "inquiry-1" } });
+	});
+	state.replies.push({
+		status: 409,
+		json: { error: { code: "ORDER_UNAVAILABLE", fields: [] } },
+	});
+	await review(page);
+	await send(page).click();
+	const alert = page.getByRole("alert");
+	await expect(alert).toContainText("Savatcha saqlanib turadi");
+	// The buyer learns nothing about the plan of the store.
+	await expect(page.locator("body")).not.toContainText(/tarif|limit|kvota/i);
+	await page
+		.getByRole("button", { name: "So‘rov yuborish", exact: true })
+		.click();
+	await expect(page.getByText("So‘rov yuborildi.")).toBeVisible();
+	expect(inquiries).toHaveLength(1);
+	expect(inquiries[0].lines).toMatchObject([{ quantity: "1" }]);
+	expect(state.orders).toHaveLength(1);
+});
 
 test("the seller confirms and cancels an order", async ({ page }) => {
 	const moves: { key: string; body: Record<string, unknown> }[] = [];

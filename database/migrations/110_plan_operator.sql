@@ -140,6 +140,25 @@ BEGIN
 END $$;
 -- +goose StatementEnd
 
+-- Takes one order out of its month after an error of the platform. The order
+-- itself does not change. One order has one reversal.
+-- +goose StatementBegin
+CREATE FUNCTION tezroq.plan_reverse_order(org uuid,shop uuid,actor uuid,change jsonb) RETURNS text
+LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+DECLARE target uuid := (change->>'id')::uuid; month date;
+BEGIN
+ SELECT tezroq.plan_month(created_at) INTO month FROM tezroq.order_history
+ WHERE organization_id=org AND store_id=shop AND order_id=target AND version=1;
+ IF NOT FOUND THEN RETURN 'missing'; END IF;
+ IF EXISTS(SELECT FROM tezroq.plan_usage_events WHERE organization_id=org AND store_id=shop AND metric='orders'
+  AND kind='reversal' AND source_id=target) THEN RETURN 'repeated'; END IF;
+ INSERT INTO tezroq.plan_usage(organization_id,store_id,metric,period) VALUES(org,shop,'orders',month) ON CONFLICT DO NOTHING;
+ INSERT INTO tezroq.plan_usage_events(organization_id,store_id,metric,period,kind,source_id,delta,reason,actor_id)
+ VALUES(org,shop,'orders',month,'reversal',target,-1,change->>'reason',actor);
+ RETURN 'done';
+END $$;
+-- +goose StatementEnd
+
 -- Changes the plan of one store under its own tenant context. NULL means no store.
 -- +goose StatementBegin
 CREATE FUNCTION tezroq.platform_plan_change(shop uuid,operation text,change jsonb,idem text,digest bytea) RETURNS text
@@ -165,6 +184,7 @@ BEGIN
    WHEN 'move' THEN tezroq.plan_move_grant(org,shop,change)
    WHEN 'override' THEN tezroq.plan_add_override(org,shop,actor,change,idem,digest)
    WHEN 'override_end' THEN tezroq.plan_end_override(org,shop,change)
+   WHEN 'order_reversal' THEN tezroq.plan_reverse_order(org,shop,actor,change)
   END;
   IF outcome IS NULL THEN RAISE invalid_parameter_value; END IF;
  EXCEPTION
@@ -203,6 +223,8 @@ BEGIN
   'usage',(SELECT jsonb_agg(jsonb_build_object('metric',m.code,'limit',tezroq.plan_limit(m.code,at),'monthly',m.monthly,
     'used',CASE WHEN m.code NOT IN ('product_images','import_job_rows') THEN tezroq.plan_used(m.code,moment) END,'ceiling',m.ceiling) ORDER BY m.code)
    FROM tezroq.plan_metrics m WHERE m.kind='limit'),
+  'order_grace',(SELECT jsonb_build_object('extra',o.extra,'started_at',o.started_at,'ends_at',o.started_at+interval '24 hours')
+   FROM tezroq.plan_order_grace(moment) o),
   'grants',coalesce((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at DESC,x.id) FROM (
    SELECT g.id,g.plan_code,g.plan_version,g.starts_at,g.ends_at,tezroq.plan_access_until(g.plan_code,g.ends_at,g.expiry_grace) AS access_until,
     g.trial,g.source,g.reason,g.change_reason,coalesce(u.email,'') AS actor,g.request_id,g.version,g.created_at
@@ -227,12 +249,12 @@ END $$;
 -- +goose StatementEnd
 
 REVOKE ALL ON FUNCTION tezroq.allow_plan_operator,tezroq.plan_decide_request,tezroq.plan_add_grant,tezroq.plan_move_grant,
- tezroq.plan_add_override,tezroq.plan_end_override FROM PUBLIC,tezroq_api,tezroq_worker;
+ tezroq.plan_add_override,tezroq.plan_end_override,tezroq.plan_reverse_order FROM PUBLIC,tezroq_api,tezroq_worker;
 REVOKE ALL ON FUNCTION tezroq.plan_operator,tezroq.platform_plan_change,tezroq.platform_store_plan FROM PUBLIC,tezroq_worker;
 GRANT EXECUTE ON FUNCTION tezroq.plan_operator,tezroq.platform_plan_change,tezroq.platform_store_plan TO tezroq_api;
 
 -- +goose Down
-DROP FUNCTION tezroq.platform_store_plan,tezroq.platform_plan_change,tezroq.plan_end_override,tezroq.plan_add_override,
+DROP FUNCTION tezroq.platform_store_plan,tezroq.platform_plan_change,tezroq.plan_reverse_order,tezroq.plan_end_override,tezroq.plan_add_override,
  tezroq.plan_move_grant,tezroq.plan_add_grant,tezroq.plan_decide_request,tezroq.plan_operator,tezroq.allow_plan_operator;
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION tezroq.remove_platform_admin(address text) RETURNS void

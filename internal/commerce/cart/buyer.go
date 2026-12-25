@@ -29,6 +29,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/plan"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
 
@@ -52,10 +53,16 @@ func buyerInvalid(path string) error {
 func buyerFailure(err error) buyerError {
 	var known buyerError
 	var refused *api.Error
+	var full *plan.Refusal
 	var db *pgconn.PgError
 	switch {
 	case errors.As(err, &known):
 		return known
+	// The buyer sees neither the plan nor its limit.
+	case errors.As(err, &full):
+		return buyerError{status: 409, code: "ORDER_UNAVAILABLE"}
+	case errors.Is(err, plan.ErrSuspended):
+		return buyerError{status: 409, code: "STORE_CLOSED"}
 	case errors.As(err, &refused):
 		return buyerError{status: refused.Status, code: refused.Code}
 	case errors.Is(err, store.ErrClosed):

@@ -143,6 +143,44 @@ LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 $$;
 -- +goose StatementEnd
 
+-- The orders above the monthly limit that a store can take in one period of 24
+-- hours. over_at is the time of the first order above the limit.
+-- +goose StatementBegin
+CREATE FUNCTION tezroq.plan_order_grace(moment timestamptz) RETURNS TABLE(extra bigint,started_at timestamptz,over_at timestamptz)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE
+ org uuid := nullif(current_setting('app.organization_id',true),'')::uuid;
+ shop uuid := nullif(current_setting('app.store_id',true),'')::uuid;
+ month date := tezroq.plan_month(moment);
+ cap bigint := tezroq.plan_limit('orders',moment);
+BEGIN
+ IF org IS NULL OR shop IS NULL OR cap IS NULL THEN RETURN; END IF;
+ extra := CASE WHEN cap=0 THEN 0 WHEN (SELECT p.plan_code FROM tezroq.store_plan(moment) p)='free' THEN 5 ELSE least(cap*5/100,100) END;
+ SELECT u.grace_at INTO started_at FROM tezroq.plan_usage u
+ WHERE u.organization_id=org AND u.store_id=shop AND u.metric='orders' AND u.period=month;
+ SELECT h.created_at INTO over_at FROM tezroq.order_history h
+ WHERE h.organization_id=org AND h.store_id=shop AND h.version=1
+  AND h.created_at>=month::timestamp AT TIME ZONE 'Asia/Tashkent' AND h.created_at<(month+interval '1 month') AT TIME ZONE 'Asia/Tashkent'
+ ORDER BY h.created_at OFFSET cap-(SELECT coalesce(sum(e.delta),0) FROM tezroq.plan_usage_events e
+  WHERE e.organization_id=org AND e.store_id=shop AND e.metric='orders' AND e.period=month) LIMIT 1;
+ RETURN NEXT;
+END $$;
+-- +goose StatementEnd
+
+-- A month has one grace. A change of the plan does not start a new one.
+-- +goose StatementBegin
+CREATE FUNCTION tezroq.start_order_grace() RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE moment timestamptz := clock_timestamp();
+BEGIN
+ IF tezroq.plan_used('orders',moment)>=tezroq.plan_limit('orders',moment) THEN
+  INSERT INTO tezroq.plan_usage AS u (organization_id,store_id,metric,period,grace_at)
+  VALUES(current_setting('app.organization_id')::uuid,current_setting('app.store_id')::uuid,'orders',tezroq.plan_month(moment),moment)
+  ON CONFLICT(organization_id,store_id,metric,period) DO UPDATE SET grace_at=excluded.grace_at WHERE u.grace_at IS NULL;
+ END IF;
+END $$;
+-- +goose StatementEnd
+
 -- One new source counts once. The events of one import have one source.
 -- +goose StatementBegin
 CREATE FUNCTION tezroq.count_import_rows(source uuid,added bigint) RETURNS void
@@ -160,6 +198,9 @@ END $$;
 -- +goose StatementEnd
 REVOKE ALL ON FUNCTION tezroq.count_import_rows FROM PUBLIC,tezroq_worker;
 GRANT EXECUTE ON FUNCTION tezroq.count_import_rows TO tezroq_api;
+REVOKE ALL ON FUNCTION tezroq.plan_order_grace,tezroq.start_order_grace FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION tezroq.plan_order_grace TO tezroq_api,tezroq_worker;
+GRANT EXECUTE ON FUNCTION tezroq.start_order_grace TO tezroq_api;
 REVOKE ALL ON FUNCTION tezroq.plan_month,tezroq.plan_access_until,tezroq.store_plan,tezroq.plan_limit,tezroq.plan_used,tezroq.note_plan_refusal FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION tezroq.plan_month,tezroq.plan_access_until,tezroq.store_plan,tezroq.plan_limit,tezroq.plan_used TO tezroq_api,tezroq_worker;
 GRANT EXECUTE ON FUNCTION tezroq.note_plan_refusal TO tezroq_api;
@@ -167,7 +208,7 @@ GRANT EXECUTE ON FUNCTION tezroq.note_plan_refusal TO tezroq_api;
 -- +goose Down
 DROP TRIGGER unused_media ON tezroq.categories;
 DROP TRIGGER unused_media ON tezroq.product_media;
-DROP FUNCTION tezroq.expire_unused_media,tezroq.count_import_rows;
+DROP FUNCTION tezroq.expire_unused_media,tezroq.count_import_rows,tezroq.start_order_grace,tezroq.plan_order_grace;
 DROP POLICY unused ON tezroq.media;
 DROP POLICY plan_usage ON tezroq.media;
 ALTER TABLE tezroq.media DROP COLUMN purpose, DROP COLUMN bytes;

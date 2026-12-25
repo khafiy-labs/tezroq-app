@@ -49,7 +49,7 @@ components:
         expired: {type: boolean, description: True during the grace period}
     Usage:
       type: object
-      required: [metric, used, limit, each, enforced, reset_at]
+      required: [metric, used, limit, each, enforced, reset_at, level]
       properties:
         metric: {type: string, examples: [products, orders, staff]}
         used: {type: [integer, 'null'], description: Null for an unknown value and for a limit of one record}
@@ -57,6 +57,15 @@ components:
         each: {type: boolean, description: True for a limit of one product or one import}
         enforced: {type: boolean, description: False while the limit only informs}
         reset_at: {type: [string, 'null'], format: date-time, description: Start of the next month in Asia/Tashkent for a monthly limit}
+        level: {type: integer, enum: [0, 70, 90, 100], description: The highest percent of the limit that the usage reached}
+        grace:
+          type: object
+          description: Only for orders. A month has one period of 24 hours with orders above the limit
+          required: [extra, started_at, ends_at]
+          properties:
+            extra: {type: integer}
+            started_at: {type: [string, 'null'], format: date-time}
+            ends_at: {type: [string, 'null'], format: date-time}
     Offer:
       type: object
       description: The last published version of a plan

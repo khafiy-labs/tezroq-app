@@ -105,7 +105,7 @@ func (w *planWorld) override(metric string, amount int) {
  VALUES($1,$2,$3,$4,now()+interval '1 day','Test',$5)`, planOrgA, planShopA, metric, amount, planOwnerB)
 }
 
-func (w *planWorld) call(method, path, user, body string, header ...string) (int, map[string]any) {
+func (w *planWorld) send(method, path, user, body string, header ...string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set("Origin", origin)
 	req.AddCookie(&http.Cookie{Name: "__Host-session", Value: user})
@@ -114,6 +114,11 @@ func (w *planWorld) call(method, path, user, body string, header ...string) (int
 	}
 	rec := httptest.NewRecorder()
 	w.router.ServeHTTP(rec, req)
+	return rec
+}
+
+func (w *planWorld) call(method, path, user, body string, header ...string) (int, map[string]any) {
+	rec := w.send(method, path, user, body, header...)
 	out := map[string]any{}
 	_ = json.Unmarshal(rec.Body.Bytes(), &out)
 	return rec.Code, out
@@ -321,7 +326,8 @@ func TestPlanAccess(t *testing.T) {
 		if err := w.authorize(plan.Check{Action: plan.PlaceOrder, Units: 20}); err != nil {
 			t.Fatal(err)
 		}
-		r := w.refused(w.authorize(plan.Check{Action: plan.PlaceOrder, Units: 21}), false, 0, 20)
+		// Free has five orders above its limit.
+		r := w.refused(w.authorize(plan.Check{Action: plan.PlaceOrder, Units: 26}), false, 0, 20)
 		tashkent := time.FixedZone("Asia/Tashkent", 5*60*60)
 		if r.ResetAt == nil || r.ResetAt.In(tashkent).Day() != 1 || r.ResetAt.In(tashkent).Hour() != 0 || !r.ResetAt.After(time.Now()) {
 			t.Fatal(r.ResetAt)
@@ -330,7 +336,7 @@ func TestPlanAccess(t *testing.T) {
 		if err := w.authorize(plan.Check{Action: plan.PlaceOrder, Units: 30}); err != nil {
 			t.Fatal(err)
 		}
-		w.refused(w.authorize(plan.Check{Action: plan.PlaceOrder, Units: 31}), false, 0, 30)
+		w.refused(w.authorize(plan.Check{Action: plan.PlaceOrder, Units: 36}), false, 0, 30)
 	})
 	// A broken resolver gives no paid plan, and stops only an enforced action.
 	t.Run("failure", func(t *testing.T) {

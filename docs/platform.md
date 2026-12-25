@@ -73,6 +73,19 @@ The transaction that takes a place checks the limit and holds a lock for the sto
 
 The limits `stores.product_limit` and `stores.monthly_product_limit` still work and still count each created product.
 
+### Order limit
+
+An accepted order counts once in its month of `Asia/Tashkent`. A cancelled order still counts.
+
+- The check runs before the reservation and the payment. A repeated request returns the prior order and counts nothing.
+- The first order above the limit starts a grace of 24 hours. Free has 5 extra orders. A paid plan has 5 percent of its limit, and 100 at most.
+- A month has one grace. A change of the plan or of the time zone does not start another one.
+- After the grace, a buyer gets `ORDER_UNAVAILABLE` and can send an inquiry. A seller gets `LIMIT_REACHED`.
+- The limit stops only a new order. Payment, handover, cancellation, refund and export of an old order continue.
+- A plan operator can take an order that an error of the platform created out of the month. The reason goes to the audit log.
+
+In the `shadow` mode `plan_usage.shadow_refused` counts the orders that the `enforce` mode refuses.
+
 ### Plan requests
 
 The owner of a store sends a request for contact with the routes of `contracts/openapi/plan.yaml`.
