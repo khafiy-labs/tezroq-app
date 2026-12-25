@@ -74,6 +74,21 @@ for (const { id } of tokens.color.themes)
 test("built admin applies tokens in both themes", async ({ page }) => {
 	await page.route("https://admin.test/**", (route) => {
 		const path = new URL(route.request().url()).pathname;
+		if (path === "/api/v1/stores")
+			return route.fulfill({
+				json: {
+					stores: [
+						{
+							store_id: "a",
+							organization_id: "org-a",
+							name: "A",
+							active: true,
+						},
+					],
+				},
+			});
+		if (path.startsWith("/api/"))
+			return route.fulfill({ json: { items: [], next_cursor: "" } });
 		return route.fulfill({
 			path: `apps/admin/dist${path.startsWith("/assets/") ? path : "/index.html"}`,
 		});
@@ -118,6 +133,29 @@ for (const app of ["admin", "storefront"]) {
 			await page.route("**/*", (route) => {
 				const url = new URL(route.request().url());
 				if (url.origin !== origin) return route.abort();
+				if (app === "admin" && url.pathname === "/api/v1/stores")
+					return route.fulfill({
+						json: {
+							stores: [
+								{
+									store_id: "a",
+									organization_id: "org-a",
+									name: "A",
+									active: true,
+								},
+							],
+						},
+					});
+				if (app === "admin" && url.pathname.startsWith("/api/"))
+					return route.fulfill({
+						json: {
+							items: [],
+							orders: true,
+							finance: false,
+							stock: false,
+							actions: {},
+						},
+					});
 				return route.fulfill({
 					path:
 						"apps/" +
@@ -130,10 +168,11 @@ for (const app of ["admin", "storefront"]) {
 			});
 			await page.goto(origin);
 			const dashboard = app === "admin";
-			await expect(page.locator("main h1")).toHaveCSS(
-				"font-family",
-				dashboard ? /^Inter,/ : /Days One/,
-			);
+			await expect(
+				dashboard
+					? page.getByRole("heading", { level: 1 })
+					: page.locator("main h1"),
+			).toHaveCSS("font-family", dashboard ? /^Inter,/ : /Days One/);
 			await expect(page.locator("body")).toHaveCSS(
 				"font-family",
 				dashboard ? /^Inter,/ : /Onest Variable/,

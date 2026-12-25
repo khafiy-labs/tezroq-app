@@ -364,7 +364,7 @@ export function mount(
 					{!telegram && theme}
 				</SignInPage>
 			);
-		if (redirect || leave || (!signedOut && waiting))
+		if (redirect || leave || (!signedOut && waiting && (!known || !!pick)))
 			return <div className="min-h-dvh bg-canvas" />;
 		if (!known && stores.error)
 			return (
