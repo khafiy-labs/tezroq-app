@@ -18,6 +18,7 @@ func TestOpeningOperations(t *testing.T) {
 		{"/api/v1/stores/shop/reports/sales", "GET", false},
 		{"/api/v1/stores/foreign/categories", "POST", false},
 		{"/api/v1/staff", "GET", false},
+		{"/api/v1/platform/stores/foreign/bot", "PUT", true},
 	} {
 		if openingOperation(tc.path, tc.method, "shop") != tc.allowed {
 			t.Errorf("%s %s: want %v", tc.method, tc.path, tc.allowed)

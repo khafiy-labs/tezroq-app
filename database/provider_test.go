@@ -185,7 +185,18 @@ func checkProviders(t *testing.T, p *pgxpool.Pool, dsn string) {
 
 	// A Telegram user works without an email.
 	solo := run("telegram", "solo", "", nil)
-	expect(201, "POST", "/api/v1/organizations", `{"name":"Solo"}`, solo)
+	created := expect(201, "POST", "/api/v1/organizations", `{"name":"Solo"}`, solo)
+	expect(403, "GET", "/api/v1/staff", "", solo)
+	var opened struct {
+		StoreID string `json:"store_id"`
+	}
+	if err := json.Unmarshal([]byte(created), &opened); err != nil || opened.StoreID == "" {
+		t.Fatal("no solo store", err)
+	}
+	if _, err := admin.Exec(t.Context(), "UPDATE tezroq.store_setups SET launched_at=now() WHERE store_id=$1", opened.StoreID); err != nil {
+		t.Fatal(err)
+	}
+
 	if body := expect(200, "GET", "/api/v1/staff", "", solo); !strings.Contains(body, `"email":""`) || !strings.Contains(body, `"name":"Aziza"`) {
 		t.Fatal(body)
 	}

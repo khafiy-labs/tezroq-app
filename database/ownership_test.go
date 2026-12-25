@@ -196,6 +196,9 @@ func checkOwnership(t *testing.T, p *pgxpool.Pool, url string) {
 	refuseBot(403, "FORBIDDEN")
 	call("worker", "POST", "session/store", fmt.Sprintf(`{"organization_id":%q,"store_id":%q}`, own.Org, own.ID), 200)
 	refuseBot(404, "STORE_NOT_FOUND")
+	call("worker", "GET", "staff", "", 403, "STORE_OPENING_REQUIRED")
+	// Ownership is verified after the shops have first opened; no client data is used.
+	exec("UPDATE tezroq.store_setups SET launched_at=now() WHERE store_id IN ($1,$2)", own.ID, boss.ID)
 	call("worker", "GET", "staff", "", 200)
 	if len(telegram.calls) != 0 {
 		t.Fatalf("refused bots reached Telegram: %v", telegram.calls)

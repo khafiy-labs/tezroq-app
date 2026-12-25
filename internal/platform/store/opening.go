@@ -19,6 +19,10 @@ var errOpeningRequired = &api.Error{Status: 403, Code: "STORE_OPENING_REQUIRED"}
 // The gate never grants permission. Every setup endpoint retains its scope,
 // role, plan, validation and CSRF checks.
 func openingOperation(path, method, shop string) bool {
+	// Platform routes have their own platform authorization, independent of the selected seller store.
+	if strings.HasPrefix(path, "/api/v1/platform/") {
+		return true
+	}
 	switch path {
 	case "/api/v1/stores", "/api/v1/session/store", "/api/v1/store",
 		"/api/v1/setup/draft", "/api/v1/invitations/accept", "/api/v1/organizations":
