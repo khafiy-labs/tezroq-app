@@ -1,7 +1,9 @@
 package catalog
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"github.com/go-chi/chi/v5"
@@ -30,6 +32,7 @@ type result map[string]any
 var invalid = errors.New("invalid input")
 var conflict = errors.New("version conflict")
 var forbidden = errors.New("forbidden")
+var reused = errors.New("idempotency key reused")
 
 func failure(r *http.Request, out any, err error) error {
 	if transaction.Retryable(err) {
@@ -64,6 +67,8 @@ func failure(r *http.Request, out any, err error) error {
 		status, code = 409, "PRICE_REQUIRED"
 	case errors.As(err, &taken):
 		status, code = 409, "SKU_TAKEN"
+	case err == reused:
+		status, code = 409, "IDEMPOTENCY_KEY_REUSED"
 	case err == conflict, db != nil && db.Code == "23505":
 		status, code = 409, "CONFLICT"
 	case err == invalid, err == ErrSearch, db != nil && (strings.HasPrefix(db.Code, "22") || strings.HasPrefix(db.Code, "23")):
@@ -166,10 +171,44 @@ func sellerRequest(w http.ResponseWriter, r *http.Request, tx pgx.Tx, user strin
 		return a.price(ctx, b, kind == "prices/confirm")
 	}
 	id := chi.URLParam(r, "id")
-	if id == "" {
-		return a.create(ctx, kind, b)
+	var reserved *string
+	if key := r.Header.Get("Idempotency-Key"); key != "" && method == "POST" && (kind == "products" || kind == "products/{id}/copy") {
+		product, repeated, err := a.claim(ctx, key, []any{kind, id, b.Product, b.Prefix})
+		if err != nil || repeated {
+			return result{"id": product}, err
+		}
+		reserved = &product
 	}
-	return a.edit(ctx, kind, id, r.Header.Get("If-Match"), method, b)
+	if id == "" {
+		return a.create(ctx, kind, reserved, b)
+	}
+	return a.edit(ctx, kind, id, r.Header.Get("If-Match"), method, reserved, b)
+}
+
+// claim reserves the identifier of a new product for the key. A repeated request
+// gets the identifier of the first one. Parallel requests wait here.
+func (a Writer) claim(ctx context.Context, key string, request []any) (id string, repeated bool, err error) {
+	if len(key) > 128 || strings.TrimSpace(key) != key {
+		return "", false, invalid
+	}
+	raw, err := json.Marshal(request)
+	if err != nil {
+		return "", false, err
+	}
+	digest := sha256.Sum256(raw)
+	q := dbsql.New(a.tx)
+	id, err = q.ClaimProductRequest(ctx, dbsql.ClaimProductRequestParams{OrganizationID: a.org, StoreID: a.shop, UserID: a.actor, Key: key, Digest: digest[:]})
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return id, false, err
+	}
+	first, err := q.GetProductRequest(ctx, dbsql.GetProductRequestParams{OrganizationID: a.org, StoreID: a.shop, UserID: a.actor, Key: key})
+	if err != nil {
+		return "", false, err
+	}
+	if !bytes.Equal(first.Digest, digest[:]) {
+		return "", false, reused
+	}
+	return first.ProductID, true, nil
 }
 
 func Register(router chi.Router, h store.Handler) {
@@ -379,7 +418,7 @@ func (a Writer) read(r *http.Request, kind string, public, cost, stocked bool) (
 	return result{"items": items, "next_cursor": next}, nil
 }
 
-func (a Writer) create(ctx context.Context, kind string, b input) (any, error) {
+func (a Writer) create(ctx context.Context, kind string, reserved *string, b input) (any, error) {
 	var id string
 	var err error
 	switch kind {
@@ -389,18 +428,31 @@ func (a Writer) create(ctx context.Context, kind string, b input) (any, error) {
 			_, err = a.tx.Exec(ctx, "UPDATE tezroq.categories SET media_id=nullif($2,'')::uuid WHERE id=$1", id, *b.Media)
 		}
 	case "products":
-		id, err = a.Create(ctx, b.Product)
+		id, err = a.insert(ctx, reserved, b.Product)
 	case "attributes":
 		err = a.tx.QueryRow(ctx, "INSERT INTO tezroq.attributes(organization_id,store_id,name) VALUES($1,$2,$3) RETURNING id", a.org, a.shop, b.Name).Scan(&id)
 	case "variants":
 		if err = a.permit(ctx, plan.AddSKU, 1, ""); err != nil {
 			return nil, err
 		}
-		if err = a.add(ctx, b.ProductID, Variant{SKU: b.SKU, Barcode: b.Product.Barcode, Options: b.Options}); err == nil {
-			err = a.tx.QueryRow(ctx, "UPDATE tezroq.variants SET price_minor=$2,extras=coalesce($3,'{}'::jsonb) WHERE sku=$1 RETURNING id", b.SKU, b.Price, b.Extras).Scan(&id)
-			if err == nil {
-				err = a.priced(ctx, nil, &id)
+		if id, err = a.add(ctx, b.ProductID, Variant{SKU: b.SKU, Barcode: b.Product.Barcode, Options: b.Options}); err != nil {
+			return nil, err
+		}
+		price := dbsql.PriceVariantParams{OrganizationID: a.org, StoreID: a.shop, ID: id}
+		if b.Price != nil {
+			minor, err := strconv.ParseInt(*b.Price, 10, 64)
+			if err != nil {
+				return nil, invalid
 			}
+			price.PriceMinor = &minor
+		}
+		if b.Extras != nil {
+			if price.Extras, err = json.Marshal(b.Extras); err != nil {
+				return nil, err
+			}
+		}
+		if err = dbsql.New(a.tx).PriceVariant(ctx, price); err == nil {
+			err = a.priced(ctx, nil, &id)
 		}
 	case "images":
 		if err = a.permit(ctx, plan.AddImage, 1, b.ProductID); err != nil {
@@ -412,7 +464,7 @@ func (a Writer) create(ctx context.Context, kind string, b input) (any, error) {
 	return result{"id": id}, err
 }
 
-func (a Writer) edit(ctx context.Context, kind, id, match, method string, b input) (any, error) {
+func (a Writer) edit(ctx context.Context, kind, id, match, method string, reserved *string, b input) (any, error) {
 	if kind == "products/{id}/copy" {
 		kind = "products"
 	}
@@ -434,7 +486,7 @@ func (a Writer) edit(ctx context.Context, kind, id, match, method string, b inpu
 		return nil, conflict
 	}
 	if method == "POST" {
-		copyID, err := a.Copy(ctx, id, b.Prefix)
+		copyID, err := a.duplicate(ctx, reserved, id, b.Prefix)
 		return result{"id": copyID}, err
 	}
 	if method == "DELETE" {

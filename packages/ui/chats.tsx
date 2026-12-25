@@ -3,7 +3,7 @@ import {
 	useInfiniteQuery,
 	useQuery,
 } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
 	ArrowDown,
 	ChevronLeft,
@@ -22,6 +22,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { canOpen } from "./admin";
 import { Button } from "./button";
 import { type ChatPhoto, type Message, useThread } from "./chat-sync";
 import { cn } from "./cn";
@@ -45,7 +46,7 @@ import {
 } from "./states";
 import { useBackButton } from "./telegram";
 import { SellerQuote } from "./seller-quote";
-import { useSalesState } from "./sales-state";
+import { QuestionAction, questionHelp, useSalesState } from "./sales-state";
 import { chatEvents, useStoreEvents } from "./store-events";
 
 type Conversation = {
@@ -185,8 +186,11 @@ export function Chats({
 		getNextPageParam: (page) => page.next_cursor,
 	});
 	const [changes, setChanges] = useState(0);
+	const sales = useSalesState(store);
 	useStoreEvents(store.store_id, chatEvents, () => {
 		void inbox.refetch();
+		// A refused token stops the questions without a change of the settings.
+		void sales.refetch();
 		setChanges((n) => n + 1);
 	});
 	useLoading(inbox.isPending);
@@ -213,6 +217,16 @@ export function Chats({
 		).values(),
 	];
 	const unread = inbox.data?.pages[0].unread_chats;
+	const help = questionHelp(sales.data);
+	const narrowed = !!asked || filter !== "open";
+	const link = (help: NonNullable<ReturnType<typeof questionHelp>>) => (
+		<QuestionAction
+			help={help}
+			store={store}
+			ru={ru}
+			className="flex min-h-(--size-tap) items-center font-semibold text-link"
+		/>
+	);
 	return (
 		<section
 			className={cn(
@@ -254,6 +268,20 @@ export function Chats({
 						onChange={(text) => setQuery(text.slice(0, 100))}
 					/>
 				</div>
+				{help && (items.length > 0 || narrowed) && (
+					<div
+						className={cn(
+							"grid justify-items-start border-b border-divider px-4 py-3 type-small",
+							help.status === "unavailable"
+								? "bg-danger-soft text-danger"
+								: "bg-panel-sunken text-muted",
+						)}
+					>
+						<strong>{say(ru, ...help.title)}</strong>
+						<span>{say(ru, ...help.text)}</span>
+						{link(help)}
+					</div>
+				)}
 				{inbox.isError && !items.length ? (
 					<ListError
 						error={inbox.error}
@@ -262,23 +290,47 @@ export function Chats({
 					/>
 				) : !inbox.isPending && !items.length ? (
 					<output className="block">
-						<EmptyState
-							icon={<NavIcon name="messages" />}
-							title={
-								asked || filter !== "open"
-									? say(ru, "Yozishma topilmadi", "Переписок не найдено")
-									: say(ru, "Hali xabar yo‘q", "Сообщений пока нет")
-							}
-							text={
-								asked || filter !== "open"
-									? undefined
-									: say(
-											ru,
-											"Mijoz do‘kon botiga yozganda xabar shu yerda ko‘rinadi. Birinchi bo‘lib yozish uchun buyurtmani oching.",
-											"Здесь появятся сообщения клиентов из бота магазина. Чтобы написать первым, откройте заказ.",
+						{narrowed ? (
+							<EmptyState
+								icon={<NavIcon name="messages" />}
+								title={say(ru, "Yozishma topilmadi", "Переписок не найдено")}
+							/>
+						) : help ? (
+							<EmptyState
+								icon={
+									help.status === "unavailable" ? (
+										<CircleAlert aria-hidden="true" className="text-danger" />
+									) : (
+										<NavIcon name="messages" />
+									)
+								}
+								title={say(ru, ...help.title)}
+								text={say(ru, ...help.text)}
+								action={link(help)}
+							/>
+						) : (
+							!sales.isPending && (
+								<EmptyState
+									icon={<NavIcon name="messages" />}
+									title={say(ru, "Hali xabar yo‘q", "Сообщений пока нет")}
+									text={say(
+										ru,
+										"Mijoz do‘kon botiga yozganda xabar shu yerda ko‘rinadi. Do‘kon botini mijozlarga yuboring. Birinchi bo‘lib yozish uchun buyurtmani oching.",
+										"Здесь появятся сообщения клиентов из бота магазина. Отправьте клиентам бота магазина. Чтобы написать первым, откройте заказ.",
+									)}
+									action={
+										canOpen("bot", store.permissions) && (
+											<Link
+												to="/bot"
+												className="flex min-h-(--size-tap) items-center font-semibold text-link"
+											>
+												{say(ru, "Botni ochish", "Открыть бота")}
+											</Link>
 										)
-							}
-						/>
+									}
+								/>
+							)
+						)}
 					</output>
 				) : (
 					<div className="min-h-0 flex-1 md:overflow-y-auto">

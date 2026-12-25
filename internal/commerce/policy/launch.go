@@ -167,7 +167,7 @@ func (l launch) accepts() accepts {
 	bot, _ := l.bot()
 	talks := l.chat && bot == stepReady
 	return accepts{
-		Inquiries: l.sales.Inquiries() && talks,
+		Inquiries: l.questions().Open(),
 		Offers:    l.sales.Offers() && talks,
 		Orders:    l.sales.Orders() && !l.sales.Quote() && l.hasProduct && l.active.sells(l.methods, l.delivers),
 	}

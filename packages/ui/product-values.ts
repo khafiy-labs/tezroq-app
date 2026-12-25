@@ -8,7 +8,6 @@ import {
 	type SavedVariant,
 } from "./product-save";
 import {
-	skuCodes,
 	variantRows,
 	type VariantEdit,
 	type VariantRow,
@@ -27,7 +26,7 @@ export type Values = {
 	name: string;
 	category: string;
 	unit: string;
-	/** With variants, the start of the SKU of new variants. */
+	/** Code of a product without variants. The server gives a code when it is empty. */
 	sku: string;
 	barcode: string;
 	/** With variants, the price of each variant without its own price. */
@@ -55,9 +54,7 @@ export const empty: Values = {
 	variants: { on: false, attributes: [], edits: {} },
 };
 export function rowsOf(values: Values) {
-	return values.variants.on
-		? variantRows(values.variants, values.sku, values.price)
-		: [];
+	return values.variants.on ? variantRows(values.variants, values.price) : [];
 }
 
 /** The server sorts the attributes by name, but sellers say "Qora S". */
@@ -92,7 +89,7 @@ function priceText({ price_minor }: SavedVariant) {
 /** The variants as one table, or undefined when their attributes differ. */
 function variantValues(
 	variants: SavedVariant[],
-): Pick<Values, "sku" | "price" | "variants"> | undefined {
+): Pick<Values, "price" | "variants"> | undefined {
 	const options = variants.map(savedOptions);
 	const names = attributesInOrder(Object.keys(options[0]));
 	const attributes = names.map((name) => ({
@@ -101,33 +98,17 @@ function variantValues(
 		values: inOrder(options.flatMap((option) => option[name] ?? [])),
 	}));
 	const price = mostCommon(variants.map(priceText).filter(Boolean));
-	const codes = attributes.map(({ values }) => {
-		const all = skuCodes(values);
-		return new Map(values.map((value, i) => [value, all[i]]));
-	});
-	const starts = variants.flatMap(({ sku }, i) => {
-		const end = names.map((name, at) => `-${codes[at].get(options[i][name])}`);
-		return sku.endsWith(end.join(""))
-			? sku.slice(0, sku.length - end.join("").length)
-			: [];
-	});
-	const sku = mostCommon(starts);
 	const byKey = new Map(
 		variants.map((variant, i) => [combinationKey(options[i]), variant]),
 	);
 	const edits: Record<string, VariantEdit> = {};
 	let found = 0;
-	for (const row of variantRows(
-		{ on: true, attributes, edits: {} },
-		sku,
-		price,
-	)) {
+	for (const row of variantRows({ on: true, attributes, edits: {} }, price)) {
 		const variant = byKey.get(combinationKey(row.options));
 		if (variant) found++;
 		const own = variant && priceText(variant);
 		edits[row.key] = variant
 			? {
-					// A new start must not rename the variants that already have labels.
 					sku: variant.sku,
 					barcode: variant.barcode ?? "",
 					...(own !== price && { price: own }),
@@ -136,7 +117,7 @@ function variantValues(
 			: { off: true };
 	}
 	if (found !== variants.length) return undefined;
-	return { sku, price, variants: { on: true, attributes, edits } };
+	return { price, variants: { on: true, attributes, edits } };
 }
 
 /** The form of a saved product. Undefined when the form cannot show its variants. */
@@ -185,6 +166,26 @@ export function toValues(product: Detail): Values | undefined {
 		};
 	const table = variantValues(variants);
 	return table && { ...values, ...table };
+}
+
+/** The form with the codes that the server gave to the empty fields. */
+export function withSavedCodes(values: Values, saved: SavedVariant[]): Values {
+	const codes = new Map(
+		saved.map((variant) => [
+			combinationKey(savedOptions(variant)),
+			variant.sku,
+		]),
+	);
+	if (!values.variants.on)
+		return values.sku.trim()
+			? values
+			: { ...values, sku: codes.get(combinationKey({})) ?? "" };
+	const edits = { ...values.variants.edits };
+	for (const { key, on, sku, options } of rowsOf(values)) {
+		const code = codes.get(combinationKey(options));
+		if (on && !sku.trim() && code) edits[key] = { ...edits[key], sku: code };
+	}
+	return { ...values, variants: { ...values.variants, edits } };
 }
 
 function sameText(a: string, b: string) {
@@ -279,7 +280,7 @@ function mergeVariants(
 	const [old, mine, theirs] = [before, typed, fresh].map(index);
 	const edits: Record<string, VariantEdit> = {};
 	const table = { on: true, attributes, edits: typed.variants.edits };
-	for (const row of variantRows(table, typed.sku, price)) {
+	for (const row of variantRows(table, price)) {
 		const key = combinationKey(row.options);
 		const was = old.get(key);
 		const now = mine.get(key);
@@ -294,8 +295,6 @@ function mergeVariants(
 			const text = !changed && server?.on ? server[cell] : typedText;
 			if (cell !== "price" || !samePrice(text, price)) edit[cell] = text;
 		}
-		// A variant that nobody has yet takes the generated SKU.
-		if (!now && !server?.on) edit.sku = undefined;
 		edits[row.key] = edit;
 	}
 	return { on: true, attributes, edits };
@@ -340,7 +339,6 @@ export type FieldNames = Record<
 	| "name"
 	| "category"
 	| "unit"
-	| "barcode"
 	| "price"
 	| "extras"
 	| "description"
@@ -365,7 +363,12 @@ export function differences(
 	fresh: Values,
 	now: Values,
 	t: FieldNames,
-	show: { category: (id: string) => string; locale: "uz" | "ru" },
+	show: {
+		category: (id: string) => string;
+		locale: "uz" | "ru";
+		/** Names of the codes, when the seller sees them. */
+		codes?: { code: string; barcode: string };
+	},
 ): Difference[] {
 	function money(text: string) {
 		const minor = parseMoney(text);
@@ -383,8 +386,10 @@ export function differences(
 			start = "",
 			key = "",
 		) => {
-			add(`${start}SKU`, row.sku, `${key}sku`);
-			add(start + t.barcode, row.barcode, `${key}barcode`);
+			if (show.codes) {
+				add(start + show.codes.code, row.sku, `${key}sku`);
+				add(start + show.codes.barcode, row.barcode, `${key}barcode`);
+			}
 			add(start + t.price, money(row.price), `${key}price`);
 		};
 		add(t.name, values.name);

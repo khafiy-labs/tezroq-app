@@ -385,8 +385,8 @@ function Records({
 			];
 	const searchLabel = stock
 		? ru
-			? "Товар, SKU или штрихкод"
-			: "Mahsulot, SKU yoki shtrix-kod"
+			? "Название товара"
+			: "Mahsulot nomi"
 		: page === "customers"
 			? ru
 				? "Имя или телефон"
@@ -527,7 +527,9 @@ function Records({
 							variant="secondary"
 							size="sm"
 							className="max-sm:min-h-(--size-tap) max-sm:w-full"
-							aria-label={`${stockName(row as StockRow).name} ${stockName(row as StockRow).details}: ${edit}`}
+							aria-label={`${Object.values(stockName(row as StockRow))
+								.filter(Boolean)
+								.join(" ")}: ${edit}`}
 							onClick={(e) => {
 								opener.current = e.currentTarget;
 								setEditing(row as StockRow);

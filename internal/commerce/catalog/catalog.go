@@ -2,7 +2,9 @@
 package catalog
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -47,12 +49,14 @@ func (w Writer) permit(ctx context.Context, action plan.Action, units int, produ
 	return plan.Authorize(ctx, w.tx, w.org, w.shop, plan.Check{Action: action, Member: &w.member, Units: int64(units), Source: product})
 }
 
+// Variant gets its SKU from the database when SKU is empty.
 type Variant struct {
 	SKU, Barcode string
 	Options      map[string]string
 }
 
-// SKUTakenError reports a SKU that another variant in the store already uses.
+// SKUTakenError reports a SKU that another variant in the store has, or that
+// another product had earlier.
 type SKUTakenError struct {
 	SKU string
 	err error
@@ -61,11 +65,11 @@ type SKUTakenError struct {
 func (e *SKUTakenError) Error() string { return "SKU is taken: " + e.err.Error() }
 func (e *SKUTakenError) Unwrap() error { return e.err }
 
-// skuTaken names the SKU when err violates the unique SKU constraint. Other
+// skuTaken names the SKU when err violates one of the unique SKU constraints. Other
 // errors, including a repeated option combination, pass through unchanged.
 func skuTaken(err error, sku string) error {
 	var db *pgconn.PgError
-	if errors.As(err, &db) && db.Code == "23505" && db.ConstraintName == "variants_organization_id_store_id_sku_key" {
+	if errors.As(err, &db) && db.Code == "23505" && (db.ConstraintName == "variants_organization_id_store_id_sku_key" || db.ConstraintName == "sku_history_pkey") {
 		return &SKUTakenError{sku, err}
 	}
 	return err
@@ -130,6 +134,12 @@ func (w Writer) Category(ctx context.Context, name string, parent *string) (stri
 }
 
 func (w Writer) Create(ctx context.Context, p Product) (string, error) {
+	return w.insert(ctx, nil, p)
+}
+
+// insert creates the product with the identifier that a request reserved, or
+// with a new one when reserved is nil.
+func (w Writer) insert(ctx context.Context, reserved *string, p Product) (string, error) {
 	if len(p.Variants) == 0 {
 		p.Variants = []Variant{{SKU: p.SKU, Barcode: p.Barcode}}
 	}
@@ -153,9 +163,12 @@ func (w Writer) Create(ctx context.Context, p Product) (string, error) {
 			return "", err
 		}
 	}
-	var id string
-	err = w.tx.QueryRow(ctx, `INSERT INTO tezroq.products(organization_id,store_id,category_id,name,unit,description,characteristics)
- VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, w.org, w.shop, p.Category, p.Name, p.Unit, description, characteristics).Scan(&id)
+	list, err := json.Marshal(characteristics)
+	if err != nil {
+		return "", err
+	}
+	id, err := dbsql.New(w.tx).AddProduct(ctx, dbsql.AddProductParams{OrganizationID: w.org, StoreID: w.shop, ID: reserved, CategoryID: p.Category,
+		Name: p.Name, Unit: p.Unit, Description: description, Characteristics: list})
 	if err != nil {
 		return "", err
 	}
@@ -177,69 +190,70 @@ func (w Writer) Create(ctx context.Context, p Product) (string, error) {
 			return "", pgx.ErrNoRows
 		}
 	}
-	for _, v := range p.Variants {
-		if err := w.add(ctx, id, v); err != nil {
+	// The typed codes go first, so the database does not give one of them to another variant.
+	variants := slices.SortedStableFunc(slices.Values(p.Variants), func(a, b Variant) int {
+		return cmp.Compare(min(len(b.SKU), 1), min(len(a.SKU), 1))
+	})
+	for _, v := range variants {
+		if _, err := w.add(ctx, id, v); err != nil {
 			return "", err
 		}
 	}
 	return id, nil
 }
 
-func (w Writer) add(ctx context.Context, id string, v Variant) error {
+func (w Writer) add(ctx context.Context, id string, v Variant) (string, error) {
 	keys := slices.Sorted(maps.Keys(v.Options))
 	pairs := make([]string, 0, 2*len(keys))
 	for _, k := range keys {
 		pairs = append(pairs, k, v.Options[k])
 	}
-	var variant string
-	err := w.tx.QueryRow(ctx, `INSERT INTO tezroq.variants(organization_id,store_id,product_id,sku,barcode,combination)
- VALUES($1,$2,$3,$4,nullif($5,''),$6) RETURNING id`, w.org, w.shop, id, v.SKU, v.Barcode, pairs).Scan(&variant)
+	variant, err := dbsql.New(w.tx).AddVariant(ctx, dbsql.AddVariantParams{OrganizationID: w.org, StoreID: w.shop, ProductID: id, Sku: v.SKU, Barcode: v.Barcode, Combination: pairs})
 	if err != nil {
-		return skuTaken(err, v.SKU)
+		return "", skuTaken(err, v.SKU)
 	}
 	for _, k := range keys {
 		_, err = w.tx.Exec(ctx, `INSERT INTO tezroq.attributes(organization_id,store_id,name) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, w.org, w.shop, k)
 		if err != nil {
-			return err
+			return "", err
 		}
 		_, err = w.tx.Exec(ctx, `INSERT INTO tezroq.option_values(organization_id,store_id,variant_id,attribute_id,value)
  SELECT organization_id,store_id,$4,id,$5 FROM tezroq.attributes WHERE organization_id=$1 AND store_id=$2 AND name=$3`, w.org, w.shop, k, variant, v.Options[k])
 		if err != nil {
-			return err
+			return "", err
 		}
 	}
-	return nil
+	return variant, nil
 }
 
-// Copy preserves image links, options and the text for buyers. New SKUs use the supplied prefix and barcodes are cleared.
+// Copy preserves image links, options and the text for buyers. It clears the
+// barcodes. Each variant gets a new SKU, or the old one after a prefix.
 func (w Writer) Copy(ctx context.Context, id, prefix string) (string, error) {
+	return w.duplicate(ctx, nil, id, prefix)
+}
+
+func (w Writer) duplicate(ctx context.Context, reserved *string, id, prefix string) (string, error) {
 	var p Product
 	err := w.tx.QueryRow(ctx, `SELECT category_id,name,unit,description,characteristics,ARRAY(SELECT media_id::text FROM tezroq.product_media WHERE product_id=$1)
  FROM tezroq.products WHERE id=$1`, id).Scan(&p.Category, &p.Name, &p.Unit, &p.Description, &p.Characteristics, &p.Images)
 	if err != nil {
 		return "", err
 	}
-	rows, err := w.tx.Query(ctx, "SELECT sku,combination FROM tezroq.variants WHERE product_id=$1", id)
+	variants, err := dbsql.New(w.tx).ListVariantCodes(ctx, dbsql.ListVariantCodesParams{OrganizationID: w.org, StoreID: w.shop, ProductID: id})
 	if err != nil {
 		return "", err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var sku string
-		var pairs []string
-		if err := rows.Scan(&sku, &pairs); err != nil {
-			return "", err
+	for _, source := range variants {
+		v := Variant{Options: map[string]string{}}
+		if prefix != "" {
+			v.SKU = prefix + source.Sku
 		}
-		v := Variant{SKU: prefix + sku, Options: map[string]string{}}
-		for i := 0; i < len(pairs); i += 2 {
-			v.Options[pairs[i]] = pairs[i+1]
+		for i := 0; i < len(source.Combination); i += 2 {
+			v.Options[source.Combination[i]] = source.Combination[i+1]
 		}
 		p.Variants = append(p.Variants, v)
 	}
-	if err := rows.Err(); err != nil {
-		return "", err
-	}
-	return w.Create(ctx, p)
+	return w.insert(ctx, reserved, p)
 }
 
 func (w Writer) Transition(ctx context.Context, id, status string) error {

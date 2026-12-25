@@ -32,7 +32,6 @@ type Row = {
 	price?: Money | null;
 	price_varies?: boolean;
 	image_url?: string;
-	sku?: string;
 	variant_count?: number;
 	/** Null when the employee cannot read the stock. */
 	available?: string | null;
@@ -211,9 +210,7 @@ export function Products({ store, ru }: { store: Store; ru: boolean }) {
 				<ListPanel>
 					<Toolbar>
 						<SearchField
-							label={
-								ru ? "Название, SKU или штрихкод" : "Nomi, SKU yoki shtrix-kod"
-							}
+							label={ru ? "Название товара" : "Mahsulot nomi"}
 							value={query}
 							onChange={setQuery}
 						/>
@@ -276,11 +273,9 @@ export function Products({ store, ru }: { store: Store; ru: boolean }) {
 												>
 													{row.name}
 												</Link>
-												{row.sku && (
-													<span className="block type-small text-muted [overflow-wrap:anywhere]">
-														{row.sku}
-														{(row.variant_count ?? 0) > 1 &&
-															` · ${row.variant_count} ${ru ? "вар." : "ta variant"}`}
+												{(row.variant_count ?? 0) > 1 && (
+													<span className="block type-small text-muted">
+														{row.variant_count} {ru ? "вар." : "ta variant"}
 													</span>
 												)}
 												{/* A phone has no room for these columns. */}
