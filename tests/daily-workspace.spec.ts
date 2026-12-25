@@ -373,7 +373,7 @@ for (const language of ["uz", "ru"])
 			const codes = ["ATL-1", "ATL-2", "ATL-3"];
 			await open(page, "/orders", width);
 			await page
-				.getByRole("button", { name: "#00000001", exact: true })
+				.getByRole("button", { name: "№1001", exact: true })
 				.first()
 				.click();
 			await expect(page.getByRole("dialog")).toContainText("Qizil M");
