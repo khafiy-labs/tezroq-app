@@ -181,12 +181,12 @@ func checkTwoStores(t *testing.T, p, admin *pgxpool.Pool, run int) {
 		t.Fatalf("the menu has %d places: %s", n, menu.Body)
 	}
 	for i := range shops {
-		if n := strings.Count(menu.Body.String(), names[i]+" · buyurtma #"+orders[i][28:]); n != 1 {
+		if n := strings.Count(menu.Body.String(), names[i]+" · buyurtma №1001"); n != 1 {
 			t.Fatalf("the menu names the order of store %d %d times: %s", i, n, menu.Body)
 		}
 	}
 	for i := range shops {
-		for _, query := range []string{"", "?q=" + strings.Fields(people[i])[0], "?q=%23" + orders[i][28:]} {
+		for _, query := range []string{"", "?q=" + strings.Fields(people[i])[0], "?q=%23" + orders[i][28:], "?q=%E2%84%961001", "?q=1001"} {
 			var out struct {
 				Items []struct {
 					ID       string
@@ -380,12 +380,28 @@ func checkTwoStores(t *testing.T, p, admin *pgxpool.Pool, run int) {
 		}
 	}
 	sent := transport.calls()
-	if len(sent) != 2 || !strings.Contains(sent[0].text, "Taklifingiz yangilandi") || !strings.Contains(sent[1].text, "topshirildi") {
+	if len(sent) != 2 || !strings.Contains(sent[0].text, "narx taklifini yangiladi") || !strings.Contains(sent[1].text, "topshirildi. Xaridingiz uchun rahmat") {
 		t.Fatalf("wrong notices: %+v", sent)
 	}
 	// Preserve durable evidence after a second scan, even if the chat is deleted.
 	if more, err := chats.QueueNextNotice(ctx); err != nil || more {
 		t.Fatalf("event duplicated %v %v", more, err)
+	}
+	// The same handover of an order without a payment says that the money is open.
+	unpaid := id(5, 6)
+	unpaidHash := sha256.Sum256([]byte(unpaid))
+	exec(`INSERT INTO tezroq.reservations(organization_id,store_id,id,actor_id,batch_hash,expires_at,status) VALUES($1,$2,$3,$4,$5,now(),'confirmed')`, org, shops[0], unpaid, user, unpaidHash[:])
+	exec(`INSERT INTO tezroq.orders(organization_id,store_id,id,actor_id,request_key,request_hash,reservation_id,contact,currency,total,branch_id,status) VALUES($1,$2,$3,$4,'notice-unpaid',$5,$3,'fixture','UZS',100000,$6,'ready')`, org, shops[0], unpaid, user, unpaidHash[:], branch)
+	exec(`INSERT INTO tezroq.pickup_fulfillments(organization_id,store_id,order_id,duration_minutes,due_at) VALUES($1,$2,$3,60,now()+interval '1 hour')`, org, shops[0], unpaid)
+	exec(`UPDATE tezroq.pickup_fulfillments SET handed_at=now(),handed_by=$4 WHERE organization_id=$1 AND store_id=$2 AND order_id=$3`, org, shops[0], unpaid, owner)
+	if more, err := chats.QueueNextNotice(ctx); err != nil || !more {
+		t.Fatalf("queue the unpaid handover: %v %v", more, err)
+	}
+	if more, err := chats.SendNext(ctx); err != nil || !more {
+		t.Fatalf("send the unpaid handover: %v %v", more, err)
+	}
+	if sent = transport.calls(); !strings.Contains(sent[len(sent)-1].text, "topshirildi. To‘lov kutilmoqda.\nЗаказ выдан. Ожидает оплаты.") {
+		t.Fatalf("wrong notice: %+v", sent[len(sent)-1])
 	}
 	// A failed optional write is isolated from the actual order transition.
 	cancelled := id(5, 5)

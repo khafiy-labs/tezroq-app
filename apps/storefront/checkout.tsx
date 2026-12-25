@@ -1,9 +1,9 @@
 import { Check, Store, Truck } from "@tezroq/ui/buyer-controls";
+import { phoneError, validPhone, wrongPhone } from "@tezroq/ui/phone";
 import { BottomBar } from "@tezroq/ui/shop-shell";
 import { Action } from "@tezroq/ui/storefront";
 import { type ReactNode, useRef, useState } from "react";
 import { canOrder, type PickupPoint, type Shop } from "./buyer";
-import { validPhone } from "./phone";
 import { bindPin, DeliveryPin } from "./point";
 import { closedText, problemText } from "./problems";
 import {
@@ -66,7 +66,10 @@ const control =
 export function Checkout({ basket, slug, ru, go, store }: Props) {
 	const { lines, form, profile } = basket;
 	const { loading, failed, retry } = useProfile(basket, slug);
-	const [tried, setTried] = useState(false);
+	const { refused } = basket;
+	const [tried, setTried] = useState(
+		!!refused.phone || !!refused.recipientPhone,
+	);
 	const element = useRef<HTMLFormElement>(null);
 	const zones = wayOf(store, "delivery")?.zones ?? [];
 	const pickup = !store || !!wayOf(store, "pickup");
@@ -79,9 +82,14 @@ export function Checkout({ basket, slug, ru, go, store }: Props) {
 	const needPhone = !store || store.require_phone || (delivery && !form.other);
 	const wrong: Record<TextKey | "zone", boolean> = {
 		name: needName && !form.name.trim(),
-		phone: form.phone.trim() ? !validPhone(form.phone) : needPhone,
+		phone: form.phone.trim()
+			? !validPhone(form.phone) || form.phone === refused.phone
+			: needPhone,
 		recipient: form.other && !form.recipient.trim(),
-		recipientPhone: form.other && !validPhone(form.recipientPhone),
+		recipientPhone:
+			form.other &&
+			(!validPhone(form.recipientPhone) ||
+				form.recipientPhone === refused.recipientPhone),
 		zone:
 			delivery && zones.length > 0 && !zones.some((z) => z.zone === form.zone),
 		address: delivery && !form.address.trim(),
@@ -129,9 +137,7 @@ export function Checkout({ basket, slug, ru, go, store }: Props) {
 					error(
 						key,
 						tel
-							? ru
-								? "В номере телефона должно быть 9 цифр."
-								: "Telefon raqami 9 ta raqamdan iborat bo‘lishi kerak."
+							? phoneError(form[key], ru) || wrongPhone(ru)
 							: key === "address"
 								? ru
 									? "Укажите адрес."
@@ -437,23 +443,28 @@ export function Checkout({ basket, slug, ru, go, store }: Props) {
 					/>
 				</section>
 			)}
-			{canOrder && !loading && unsaved(form, delivery, profile) && (
-				<section className={panel + " gap-1"}>
-					{tick(
-						ru
-							? "Сохранить для следующего заказа"
-							: "Keyingi buyurtma uchun saqlash",
-						form.save,
-						(save) => change({ save }),
-					)}
-					<p className="m-0 text-sm text-muted">
-						{ru
-							? `${delivery ? "Имя, телефон, адрес и точка на карте" : "Имя и телефон"} сохранятся только в этом магазине. Их можно удалить.`
-							: `${delivery ? "Ism, telefon, manzil va xaritadagi nuqta" : "Ism va telefon"} faqat shu do‘konda saqlanadi. Ularni o‘chirish mumkin.`}
-					</p>
-				</section>
+			{canOrder &&
+				!store?.test &&
+				!loading &&
+				unsaved(form, delivery, profile) && (
+					<section className={panel + " gap-1"}>
+						{tick(
+							ru
+								? "Сохранить для следующего заказа"
+								: "Keyingi buyurtma uchun saqlash",
+							form.save,
+							(save) => change({ save }),
+						)}
+						<p className="m-0 text-sm text-muted">
+							{ru
+								? `${delivery ? "Имя, телефон, адрес и точка на карте" : "Имя и телефон"} сохранятся только в этом магазине. Их можно удалить.`
+								: `${delivery ? "Ism, telefon, manzil va xaritadagi nuqta" : "Ism va telefon"} faqat shu do‘konda saqlanadi. Ularni o‘chirish mumkin.`}
+						</p>
+					</section>
+				)}
+			{canOrder && !store?.test && (
+				<Forget basket={basket} slug={slug} ru={ru} />
 			)}
-			{canOrder && <Forget basket={basket} slug={slug} ru={ru} />}
 			<p className="m-0 px-1 text-[15px]/5.5 text-muted">
 				{canOrder
 					? ru

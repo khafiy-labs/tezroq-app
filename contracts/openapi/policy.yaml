@@ -65,6 +65,26 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/PolicyV2'}
         default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/sales-policy/v2/delivery-rate:
+    parameters: [{$ref: '#/components/parameters/Store'}]
+    put:
+      summary: Set an explicit free or fixed fee; preserve advanced tariffs
+      description: store.settings_update. The rate revision prevents conflicting edits. A repeated equal amount is idempotent.
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_revision, amount_minor]
+              properties:
+                expected_revision: {type: string, pattern: '^[0-9a-f]{64}$'}
+                amount_minor: {type: string, pattern: '^(0|[1-9][0-9]{0,14})$'}
+      responses:
+        '200': {$ref: '#/components/responses/PolicyV2'}
+        default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/sales-policy/v2/draft:
     parameters: [{$ref: '#/components/parameters/Store'}]
     put:
@@ -164,6 +184,59 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/State'}
         default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/sales-state/v2:
+    parameters: [{$ref: '#/components/parameters/Store'}]
+    get:
+      summary: What the store takes now, what is missing and the open work (no pagination)
+      description: store.read. steps are in the order of the work. Only the status ready means that the step works now.
+      responses:
+        '200': {$ref: '#/components/responses/StateV2'}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      summary: Open the store, pause it or take only inquiries
+      description: >
+        store.sales_manage, which only the owner has. In each state the orders that exist, their receipts, refunds and handover continue.
+        inquiries_only takes questions and refuses orders, offers and payments of new orders. paused refuses new business of each kind.
+        A state with missing steps gets 422 STORE_NOT_READY, and error.fields has their keys. Nobody returns to draft, and a draft cannot be
+        paused. Another version than expected_version gets 409 STALE_STATE. A repeated request for the current state changes nothing.
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_version, state]
+              properties:
+                expected_version: {type: integer, minimum: 0, description: version of the last answer}
+                state: {type: string, enum: [inquiries_only, live, paused]}
+            example: {expected_version: 3, state: paused}
+      responses:
+        '200': {$ref: '#/components/responses/StateV2'}
+        default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/sales-state/v2/sections:
+    parameters: [{$ref: '#/components/parameters/Store'}]
+    put:
+      summary: Select the sections that the menu does not show
+      description: >
+        store.settings_update. It changes only the menu. The section still opens, and it stops no work. The sales terms turn a section off
+        for new work. Terms that turn it on again also show it.
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [hidden]
+              properties:
+                hidden: {type: array, uniqueItems: true, items: {$ref: '#/components/schemas/SectionKey'}}
+            example: {hidden: [delivery]}
+      responses:
+        '200': {$ref: '#/components/responses/StateV2'}
+        default: {$ref: '#/components/responses/Error'}
 components:
   securitySchemes:
     session: {type: apiKey, in: cookie, name: __Host-session}
@@ -217,7 +290,7 @@ components:
         application/json:
           schema:
             type: object
-            required: [version, state, path, accepts, steps, missing, unchecked, open_work, sections]
+            required: [version, state, path, accepts, questions, steps, missing, unchecked, open_work, sections]
             properties:
               version: {type: integer, description: Zero when nobody changed the state yet}
               state: {type: string, enum: [draft, inquiries_only, live, paused]}
@@ -227,10 +300,94 @@ components:
                 description: What works now. It is false also in a live store when a service that it needs does not work
                 required: [inquiries, offers, orders]
                 properties:
-                  inquiries: {type: boolean}
+                  inquiries: {type: boolean, description: True only when the status of questions is open}
                   offers: {type: boolean}
                   orders: {type: boolean}
+              questions:
+                type: object
+                description: Why the store takes no new question. The Mini App and the bots use the same fact
+                required: [status, issue]
+                properties:
+                  status:
+                    type: string
+                    enum: [open, closed, unavailable]
+                    description: >
+                      open - a new question comes in now. closed - the state or the sales policy takes no new questions.
+                      unavailable - the owner takes questions, but the service that brings them does not work
+                  issue:
+                    type: string
+                    description: >
+                      The reason of unavailable, or empty. STORE_SUSPENDED comes with closed. CHAT_DISABLED - the platform has the messages off.
+                      BOT_NOT_CONNECTED, BOT_CONNECTING or an error of the bot, for example BOT_TOKEN_REVOKED
               steps: {type: array, items: {$ref: '#/components/schemas/Step'}}
+              missing:
+                type: object
+                description: Keys of the steps that each state still needs
+                required: [inquiries_only, live]
+                properties:
+                  inquiries_only: {type: array, items: {type: string}}
+                  live: {type: array, items: {type: string}}
+              unchecked:
+                type: array
+                description: >
+                  Conditions of an opening that the platform cannot check yet. They are not ready, and they do not refuse a change.
+                  seller_terms is the seller, the offer and the terms for the buyers
+                items: {type: string, enum: [seller_terms]}
+              open_work:
+                type: object
+                description: Work that continues in each state
+                required: [orders, deliveries, offers, questions]
+                properties:
+                  orders: {type: integer}
+                  deliveries: {type: integer}
+                  offers: {type: integer, description: Offers that a buyer can still answer}
+                  questions: {type: integer}
+              sections:
+                type: array
+                items:
+                  type: object
+                  required: [key, hidden, new_work, open]
+                  properties:
+                    key: {$ref: '#/components/schemas/SectionKey'}
+                    hidden: {type: boolean}
+                    new_work: {type: [boolean, 'null'], description: Whether the sales terms allow new work here. Null for a part of every sale}
+                    open: {type: integer, description: Work that is not finished}
+    StateV2:
+      description: State of the sales
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [version, state, path, accepts, questions, steps, missing, unchecked, open_work, sections]
+            properties:
+              version: {type: integer, description: Zero when nobody changed the state yet}
+              state: {type: string, enum: [draft, inquiries_only, live, paused]}
+              path: {type: string, enum: [direct, quote]}
+              accepts:
+                type: object
+                description: What works now. It is false also in a live store when a service that it needs does not work
+                required: [inquiries, offers, orders]
+                properties:
+                  inquiries: {type: boolean, description: True only when the status of questions is open}
+                  offers: {type: boolean}
+                  orders: {type: boolean}
+              questions:
+                type: object
+                description: Why the store takes no new question. The Mini App and the bots use the same fact
+                required: [status, issue]
+                properties:
+                  status:
+                    type: string
+                    enum: [open, closed, unavailable]
+                    description: >
+                      open - a new question comes in now. closed - the state or the sales policy takes no new questions.
+                      unavailable - the owner takes questions, but the service that brings them does not work
+                  issue:
+                    type: string
+                    description: >
+                      The reason of unavailable, or empty. STORE_SUSPENDED comes with closed. CHAT_DISABLED - the platform has the messages off.
+                      BOT_NOT_CONNECTED, BOT_CONNECTING or an error of the bot, for example BOT_TOKEN_REVOKED
+              steps: {type: array, items: {$ref: '#/components/schemas/StepV2'}}
               missing:
                 type: object
                 description: Keys of the steps that each state still needs
@@ -292,12 +449,28 @@ components:
         status: {type: string, enum: [todo, progress, ready, error, unavailable]}
         issues: {type: array, items: {type: object, required: [code, path], properties: {code: {type: string}, path: {type: string}}}}
         required_for: {type: array, items: {type: string, enum: [inquiries_only, live]}}
+    StepV2:
+      type: object
+      required: [key, status, issues, required_for]
+      properties:
+        key: {type: string, enum: [store_setup, product, sales_policy, bot, chat, question_test, order_test]}
+        status: {type: string, enum: [todo, progress, ready, error, unavailable]}
+        issues: {type: array, items: {type: object, required: [code, path], properties: {code: {type: string}, path: {type: string}}}}
+        required_for: {type: array, items: {type: string, enum: [inquiries_only, live]}}
     Choices:
       type: object
       description: What the terms can use now
       required: [delivery, payments]
       properties:
         delivery: {type: boolean, description: True when the store has delivery rates}
+        delivery_rate:
+          description: Present only in v2. Advanced rates are read-only in the simple form.
+          type: object
+          required: [kind, revision]
+          properties:
+            kind: {type: string, enum: [unset, flat, advanced]}
+            revision: {type: string, pattern: '^[0-9a-f]{64}$'}
+            amount_minor: {type: string, description: 'Explicit flat rate in tiyin, including zero'}
         payments:
           type: array
           items:

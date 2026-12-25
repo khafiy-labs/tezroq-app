@@ -19,6 +19,7 @@
 		"./icons": "./icons.tsx",
 		"./map-picker": "./map-picker.tsx",
 		"./order": "./order.tsx",
+		"./phone": "./phone.ts",
 		"./photo-viewer": "./photo-viewer.tsx",
 		"./session": "./session.ts",
 		"./shell": "./shell.tsx",
@@ -26,6 +27,7 @@
 		"./store-theme": "./store-theme.ts",
 		"./shop-shell": "./shop-shell.tsx",
 		"./storefront": "./storefront.tsx",
+		"./order-state": "./order-state.ts",
 		"./quote-model": "./quote-model.ts",
 		"./telegram": "./telegram.ts"
 	},

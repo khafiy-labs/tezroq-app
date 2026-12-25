@@ -21,7 +21,7 @@ const LoginSubject = "Selgo: kirish · вход"
 
 func LoginText(link string) string {
 	return "Selgo boshqaruv paneliga kirish uchun havolani oching. Havola 10 daqiqa ishlaydi.\n" +
-		"Откройте ссылку, чтобы войти в Selgo. Ссылка действует 10 минут.\n\n" + link +
+		"Откройте ссылку, чтобы войти в панель управления Selgo. Ссылка действует 10 минут.\n\n" + link +
 		"\n\nAgar siz so‘ramagan bo‘lsangiz, xatga e’tibor bermang.\nЕсли вы не запрашивали вход, проигнорируйте письмо.\n"
 }
 

@@ -87,7 +87,10 @@ async function serve(
 		if (path.startsWith("/api/v1/")) {
 			const name = path.slice("/api/v1/".length);
 			calls.push(`${route.request().method()} ${name}`);
-			return route.fulfill(api(name, route) ?? { status: 403 });
+			// An account without a store has an empty draft of the opening flow.
+			const other =
+				name === "setup/draft" ? { json: { sections: {} } } : { status: 403 };
+			return route.fulfill(api(name, route) ?? other);
 		}
 		const file = path.startsWith("/admin/assets/")
 			? path.slice("/admin".length)
@@ -237,7 +240,7 @@ test("a failed provider login shows its reason", async ({ page }) => {
 		if (path === "auth/providers") return providers();
 	});
 	for (const [code, text] of [
-		["cancelled", "bekor qilindi"],
+		["cancelled", "Kirish to‘xtatildi"],
 		["email", "Email havolasi bilan kiring"],
 		["<b>x", "Kirib bo‘lmadi"],
 	]) {
@@ -251,7 +254,9 @@ test("a failed provider login shows its reason", async ({ page }) => {
 	active = true;
 	await page.goto(`${origin}/admin/sign-in?error=taken`);
 	await expect(page.getByRole("alert")).toContainText("boshqa foydalanuvchiga");
-	await page.getByRole("button", { name: "Adminkaga qaytish" }).click();
+	await page
+		.getByRole("button", { name: "Boshqaruv paneliga qaytish" })
+		.click();
 	await expect(page.getByRole("banner")).toContainText("Atlas");
 });
 
@@ -406,7 +411,11 @@ for (const width of [360, 1440])
 		await create.click();
 		const header = page.getByRole("banner");
 		await expect(header).toContainText("Atlas");
-		expect(sent[0].body).toEqual({ name: "Atlas", industry: "clothing" });
+		expect(sent[0].body).toEqual({
+			name: "Atlas",
+			industry: "clothing",
+			locale: "uz-Latn",
+		});
 		expect(sent[0].key).toBeTruthy();
 		expect(sent[1]).toEqual(sent[0]);
 		// One store gives nothing to switch and nothing to add.
@@ -467,7 +476,7 @@ for (const width of [360, 1440])
 			}
 		});
 		await page.goto(`${origin}/admin/menu`);
-		const open = page.getByRole("button", { name: "O‘z do‘konimni ochish" });
+		const open = page.getByRole("link", { name: "O‘z do‘konimni ochish" });
 		await open.click();
 		await page.getByLabel("Do‘kon nomi").fill("Bahor");
 		await page.getByRole("radio", { name: "Kiyim" }).check();
@@ -479,7 +488,11 @@ for (const width of [360, 1440])
 			"Atlas",
 			"Bahor",
 		]);
-		expect(body).toEqual({ name: "Bahor", industry: "clothing" });
+		expect(body).toEqual({
+			name: "Bahor",
+			industry: "clothing",
+			locale: "uz-Latn",
+		});
 		await expect(open).toHaveCount(0);
 		await expect(page.getByLabel("Do‘kon nomi")).toHaveCount(0);
 		expect(
@@ -504,7 +517,7 @@ test("an owner gets no second store in the menu", async ({ page }) => {
 		page.getByRole("button", { name: "Hisob" }).first(),
 	).toBeVisible();
 	await expect(
-		page.getByRole("button", { name: "O‘z do‘konimni ochish" }),
+		page.getByRole("link", { name: "O‘z do‘konimni ochish" }),
 	).toHaveCount(0);
 });
 
@@ -588,10 +601,10 @@ test("an owner invites a seller and revokes the invitation", async ({
 		role: "seller",
 		branch_ids: ["b1"],
 	});
-	await page.getByRole("button", { name: "Bekor qilish" }).click();
-	await expect(page.getByRole("button", { name: "Bekor qilish" })).toHaveCount(
-		0,
-	);
+	await page.getByRole("button", { name: "Taklifni qaytarib olish" }).click();
+	await expect(
+		page.getByRole("button", { name: "Taklifni qaytarib olish" }),
+	).toHaveCount(0);
 	expect(calls).toContain("DELETE staff/invitations/i1");
 });
 
@@ -738,15 +751,9 @@ test("the menus hide screens without a working API", async ({ page }) => {
 	});
 	await page.goto(`${origin}/admin/menu`);
 	await expect(
-		page.getByRole("navigation").getByRole("link", { name: "Tranzaksiyalar" }),
+		page.getByRole("navigation").getByRole("link", { name: "Moliya" }),
 	).toBeVisible();
-	for (const name of [
-		"Moliya",
-		"Manzillar",
-		"Refundlar",
-		"Integratsiyalar",
-		"Tarif",
-	])
+	for (const name of ["Manzillar", "Pul qaytarish", "Integratsiyalar", "Tarif"])
 		await expect(page.getByRole("link", { name, exact: true })).toHaveCount(0);
 });
 

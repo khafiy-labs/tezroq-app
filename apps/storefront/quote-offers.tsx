@@ -86,13 +86,13 @@ export function BuyerQuoteInbox({
 			setError(
 				fail.code === "QUOTE_VERSION_STALE"
 					? say(
-							"Shartlar o‘zgardi. Yangi taklifni ko‘rib chiqing va o‘zingiz tasdiqlang.",
-							"Условия изменились. Проверьте новое предложение и подтвердите самостоятельно.",
+							"Shartlar o‘zgardi. Yangi narx taklifini ko‘rib chiqib, qabul qiling.",
+							"Условия изменились. Проверьте новое предложение цены и примите его.",
 						)
 					: fail.code === "QUOTE_EXPIRED"
 						? say(
-								"Taklif muddati tugadi. Sotuvchidan yangi taklif so‘rang.",
-								"Срок истёк. Запросите новое предложение.",
+								"Narx taklifining muddati tugadi. Do‘kondan yangisini so‘rang.",
+								"Срок предложения цены истёк. Попросите у магазина новое.",
 							)
 						: problemText(fail, ru),
 			);
@@ -148,11 +148,11 @@ export function BuyerQuoteInbox({
 	return (
 		<section
 			className="grid gap-3"
-			aria-label={say("Takliflarim", "Мои предложения")}
+			aria-label={say("Narx takliflari", "Предложения цены")}
 		>
 			<div className="flex items-center justify-between">
 				<h2 className="m-0 font-semibold">
-					{say("Takliflarim", "Мои предложения")}
+					{say("Narx takliflari", "Предложения цены")}
 				</h2>
 				<button
 					type="button"
@@ -164,7 +164,7 @@ export function BuyerQuoteInbox({
 			</div>
 			{!all && (
 				<Action className={quietAction} onClick={() => setAll(true)}>
-					{say("Barcha takliflar", "Все предложения")}
+					{say("Barcha narx takliflari", "Все предложения цены")}
 				</Action>
 			)}
 			{error && (
@@ -177,7 +177,7 @@ export function BuyerQuoteInbox({
 			)}
 			{items?.length === 0 && (
 				<p className="m-0 rounded-md bg-panel p-3 text-muted">
-					{say("Hozircha narx taklifi yo‘q.", "Предложений пока нет.")}
+					{say("Hozircha narx taklifi yo‘q.", "Предложений цены пока нет.")}
 				</p>
 			)}
 			{items?.map((o) => {
@@ -195,14 +195,12 @@ export function BuyerQuoteInbox({
 							{changed && (
 								<output className="block m-0 text-muted">
 									{say(
-										"Taklif yangilandi. Yangi shartlarni ko‘rib chiqing.",
-										"Предложение обновилось. Проверьте новые условия.",
+										"Narx taklifi yangilandi. Yangi shartlarni ko‘rib chiqing.",
+										"Предложение цены обновилось. Проверьте новые условия.",
 									)}
 								</output>
 							)}
-							<strong>
-								{say("Taklifdagi mahsulotlar", "Товары в предложении")}
-							</strong>
+							<strong>{say("Mahsulotlar", "Товары")}</strong>
 							{a.lines.map((l, i) => (
 								<div
 									key={l.variant_id ?? i}
@@ -231,26 +229,23 @@ export function BuyerQuoteInbox({
 								· {a.address}
 							</p>
 							<p className="m-0">
-								{say(
-									"Taklifdagi tayyor bo‘lish vaqti",
-									"Срок готовности в предложении",
-								)}
-								: {date(a.ready_at)}
+								{say("Tayyor bo‘lish vaqti", "Время готовности")}:{" "}
+								{date(a.ready_at)}
 								{a.slot_id
 									? ` · ${say("kalendar joyi", "мест в календаре")}: ${a.slot_units ?? 1}`
 									: ""}
 							</p>
 							{a.requested_date && (
 								<p className="m-0 text-muted">
-									{say("Siz so‘ragan sana", "Ваша желаемая дата")}:{" "}
+									{say("Siz tanlagan kun", "Выбранный вами день")}:{" "}
 									{a.requested_date.split("-").reverse().join(".")}
 								</p>
 							)}
 							{!a.slot_id && (
 								<p className="m-0 text-muted">
 									{say(
-										"Sotuvchi bu muddatni taklif qildi, kalendar orqali avtomatik band qilinmagan.",
-										"Срок предложен продавцом, автоматической брони в календаре нет.",
+										"Bu vaqtni do‘kon taklif qildi, kalendarda joy band qilinmagan.",
+										"Это время предложил магазин, место в календаре не занято.",
 									)}
 								</p>
 							)}
@@ -266,10 +261,13 @@ export function BuyerQuoteInbox({
 							{a.timing === "advance" && (
 								<p className="m-0 text-muted">
 									{a.advance_fixed_minor
-										? say("Aniq avans summasi", "Фиксированный аванс")
+										? say(
+												"Oldindan to‘lov summasi belgilangan",
+												"Сумма предоплаты указана",
+											)
 										: say(
-												`Avans: ${a.advance_percent}% · ${a.advance_basis === "merchandise" ? "faqat mahsulotlardan" : "jami summadan"}`,
-												`Аванс: ${a.advance_percent}% · ${a.advance_basis === "merchandise" ? "от стоимости товаров" : "от общей суммы"}`,
+												`Oldindan to‘lov: ${a.advance_percent}% · ${a.advance_basis === "merchandise" ? "faqat mahsulotlardan" : "jami summadan"}`,
+												`Предоплата: ${a.advance_percent}% · ${a.advance_basis === "merchandise" ? "от стоимости товаров" : "от общей суммы"}`,
 											)}
 								</p>
 							)}
@@ -277,8 +275,8 @@ export function BuyerQuoteInbox({
 								a.deadlines?.individual_payment_minutes && (
 									<p className="m-0 text-muted">
 										{say(
-											"To‘lov muddati taklif qabul qilingach boshlanadi:",
-											"Срок оплаты начинается после принятия:",
+											"Narx taklifini qabul qilganingizdan keyin to‘lash uchun vaqt:",
+											"Время на оплату после принятия предложения цены:",
 										)}{" "}
 										{a.deadlines.individual_payment_minutes % 60 === 0
 											? `${a.deadlines.individual_payment_minutes / 60} ${say("soat", "ч")}`
@@ -286,12 +284,15 @@ export function BuyerQuoteInbox({
 									</p>
 								)}
 							<p className="m-0 text-muted">
-								{say("Taklif amal qiladi", "Действует до")}:{" "}
-								{date(o.valid_until)}
+								{say(
+									"Narx taklifi shu vaqtgacha amal qiladi",
+									"Предложение цены действует до",
+								)}
+								: {date(o.valid_until)}
 							</p>
 						</div>
 						<QuoteCard
-							title={say("Taklif narxi", "Цена предложения")}
+							title={say("Narx taklifi", "Предложение цены")}
 							version={say(`${o.version}-taklif`, `Предложение ${o.version}`)}
 							amount={{ amount_minor: a.total_minor, currency: "UZS" }}
 							split={[
@@ -311,7 +312,7 @@ export function BuyerQuoteInbox({
 									amount: { amount_minor: a.due_minor, currency: "UZS" },
 								},
 								{
-									label: say("Qolgan to‘lov", "Остаток"),
+									label: say("Keyin to‘lanadi", "К оплате позже"),
 									amount: {
 										amount_minor: String(
 											BigInt(a.total_minor) - BigInt(a.due_minor),
@@ -324,14 +325,17 @@ export function BuyerQuoteInbox({
 							staleText={
 								changed
 									? say(
-											"Yangi taklifni ko‘rib chiqing",
-											"Проверьте новое предложение",
+											"Yangi narx taklifini ko‘rib chiqing",
+											"Проверьте новое предложение цены",
 										)
 									: o.order_id
 										? say("Buyurtma yaratildi", "Заказ создан")
 										: expired
-											? say("Taklif muddati tugagan", "Срок истёк")
-											: say("Taklif yopilgan", "Предложение закрыто")
+											? say(
+													"Narx taklifining muddati tugagan",
+													"Срок предложения истёк",
+												)
+											: say("Narx taklifi yopilgan", "Предложение цены закрыто")
 							}
 							accept={say(
 								"Qabul qilish va buyurtma berish",
@@ -368,7 +372,7 @@ export function BuyerQuoteInbox({
 										disabled={!!busy}
 										onClick={() => void reject(o)}
 									>
-										{say("Ha, taklifni rad etish", "Да, отклонить")}
+										{say("Ha, rad etish", "Да, отклонить")}
 									</Action>
 								</div>
 							) : (
@@ -376,7 +380,10 @@ export function BuyerQuoteInbox({
 									className={quietAction}
 									onClick={() => setDeclining(o.id)}
 								>
-									{say("Taklifni rad etish", "Отклонить предложение")}
+									{say(
+										"Narx taklifini rad etish",
+										"Отклонить предложение цены",
+									)}
 								</Action>
 							))}
 						{o.order_id && (

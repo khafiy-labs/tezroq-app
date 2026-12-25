@@ -31,7 +31,7 @@ async function open(
 				json: { items: options.warehouses ?? two, next_cursor: "" },
 			});
 		if (![`${api}inventory`, `${api}inventory/reservations`].includes(pathname))
-			return route.fulfill({ json: {} });
+			return route.fulfill({ json: { items: [], next_cursor: "" } });
 		asked.push(searchParams);
 		const warehouse = searchParams.get("warehouse_id");
 		const cursor = searchParams.get("cursor") ?? "first";
@@ -53,12 +53,16 @@ const rows = (page: Page) => page.locator("tbody");
 
 for (const [path, link] of [
 	["/inventory", "Ombor"],
-	["/reservations", "Bronlar"],
+	["/reservations", "Band qilingan"],
 ]) {
 	test(`${path} from the menu asks for a warehouse and follows the selection`, async ({
 		page,
 	}) => {
 		const { asked, ids } = await open(page, "/menu");
+		await page
+			.getByRole("main")
+			.getByRole("link", { name: "Mahsulotlar", exact: true })
+			.click();
 		await page
 			.getByRole("main")
 			.getByRole("link", { name: link, exact: true })

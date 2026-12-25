@@ -3,6 +3,7 @@ export const stepKeys = [
 	"product",
 	"sales_policy",
 	"bot",
+	"chat",
 	"question_test",
 	"order_test",
 ] as const;
@@ -27,18 +28,28 @@ export function salesState({
 	>,
 	hidden = [] as string[],
 	consultation = true,
+	/** The reason why the messages do not work. */
+	silent = "",
 } = {}) {
 	const quote = path === "quote";
 	const needed: Record<StepKey, string[]> = {
 		product: ["inquiries_only", "live"],
 		sales_policy: ["live"],
 		bot: ["inquiries_only", "live"],
-		question_test: quote ? ["inquiries_only", "live"] : ["inquiries_only"],
-		order_test: quote ? [] : ["live"],
+		chat: quote ? ["inquiries_only", "live"] : ["inquiries_only"],
+		question_test: [],
+		order_test: [],
 	};
 	const steps: Step[] = stepKeys.map((key) => ({
 		key,
-		status: ready.includes(key) ? "ready" : "todo",
+		status:
+			key === "chat"
+				? silent
+					? "unavailable"
+					: "ready"
+				: ready.includes(key)
+					? "ready"
+					: "todo",
 		issues: [],
 		required_for: needed[key],
 		...changed[key],
@@ -55,16 +66,20 @@ export function salesState({
 		...work,
 	};
 	const works = !missing("live").length;
+	const asks =
+		state === "inquiries_only" || (state === "live" && (consultation || quote));
 	return {
 		version,
 		state,
 		path,
 		accepts: {
-			inquiries:
-				state === "inquiries_only" ||
-				(state === "live" && (consultation || quote)),
+			inquiries: asks && !silent,
 			offers: state === "live" && quote && works,
 			orders: state === "live" && !quote && works,
+		},
+		questions: {
+			status: !asks ? "closed" : silent ? "unavailable" : "open",
+			issue: asks ? silent : "",
 		},
 		steps,
 		missing: {

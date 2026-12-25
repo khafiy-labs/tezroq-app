@@ -725,7 +725,7 @@ function OpenRequest({
 					error={error}
 					busy={busy}
 					cancel={ru ? "Назад" : "Ortga"}
-					confirm={ru ? "Отменить заявку" : "Bekor qilish"}
+					confirm={ru ? "Отменить заявку" : "Arizani bekor qilish"}
 					tone="danger"
 					onConfirm={() => void cancel()}
 					onCancel={() => setAsking(false)}

@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -128,6 +129,7 @@ type State struct {
 	BotUsername  string   `json:"bot_username,omitempty"`
 	BotReady     bool     `json:"bot_ready"`
 	MainApp      bool     `json:"main_app"`
+	PublicURL    string   `json:"public_url,omitempty"`
 }
 type handler struct {
 	stores        store.Handler
@@ -148,6 +150,8 @@ func Register(r chi.Router, stores store.Handler, base, central string, botEnabl
 	slots := api.NewLimiter(32)
 	r.Get(path, slots.Wrap("onboarding", "", h.serve))
 	r.Post(path, slots.Wrap("onboarding", "", h.serve))
+	r.Get(path+"/v2", slots.Wrap("onboarding", "", h.serve))
+	r.Post(path+"/v2", slots.Wrap("onboarding", "", h.serve))
 }
 
 func (h handler) serve(w http.ResponseWriter, r *http.Request) {
@@ -161,7 +165,13 @@ func (h handler) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	h.stores.SellerStatus(w, r, write, 200, func(tx pgx.Tx, user string, s *login.Seller) (any, error) {
+	h.stores.SellerStatus(w, r, write, 200, func(tx pgx.Tx, user string, s *login.Seller) (out any, err error) {
+		defer func() {
+			if state, ok := out.(State); ok && !strings.HasSuffix(r.URL.Path, "/v2") {
+				state.PublicURL = ""
+				out = state
+			}
+		}()
 		ctx := r.Context()
 		if s.StoreID != chi.URLParam(r, "store_id") {
 			return nil, problem(404, "STORE_NOT_FOUND")
@@ -196,6 +206,14 @@ func (h handler) serve(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		if !write {
+			// The unsaved name is only a preview. It cannot claim an address or change the store.
+			if raw := r.URL.Query().Get("name"); raw != "" && h.base != "" && !state.AddressSet {
+				name := strings.TrimSpace(raw)
+				if name == "" || utf8.RuneCountInString(raw) > 120 || strings.ContainsFunc(raw, unicode.IsControl) {
+					return nil, problem(422, "INVALID_SETTING")
+				}
+				state.Suggested = Suggest(name)
+			}
 			if h.base != "" && r.URL.Query().Has("slug") {
 				err = h.check(ctx, q, &state, r.URL.Query().Get("slug"))
 			}
@@ -276,7 +294,29 @@ func (h handler) read(ctx context.Context, q *dbsql.Queries, org, shop, name, sl
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return state, err
 	}
+	sales, err := q.GetSalesState(ctx, dbsql.GetSalesStateParams{OrganizationID: org, StoreID: shop})
+	if err != nil {
+		return state, err
+	}
+	state.PublicURL = h.publicURL(state, sales.State)
+
 	return state, nil
+}
+
+// publicURL uses the authorized store's own state only. An existing bot
+// with a ready menu gets its Telegram link, not an unrelated saved URL.
+func (h handler) publicURL(state State, sale string) string {
+	if sale != store.Live || !state.BotReady || !botName.MatchString(state.BotUsername) {
+		return ""
+	}
+	if state.Enabled && state.AddressSet && h.allowed(state.Slug) {
+		return "https://" + state.Slug + "." + state.Domain
+	}
+	link := "https://t.me/" + state.BotUsername
+	if state.MainApp && validLabel(state.Slug) {
+		link += "?startapp=" + url.QueryEscape(state.Slug)
+	}
+	return link
 }
 
 func (h handler) check(ctx context.Context, q *dbsql.Queries, state *State, raw string) error {

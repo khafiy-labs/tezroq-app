@@ -16,14 +16,14 @@ export const states: Record<string, [string, string, string, string]> = {
 	no_telegram: [
 		"Telegram yo‘q",
 		"Нет Telegram",
-		"Buyurtma Mini App’dan kelmagan. Mijoz bilan telefon orqali bog‘laning.",
-		"Заказ создан не в Mini App. Свяжитесь с клиентом по телефону.",
+		"Mijoz bu buyurtmani Telegramdagi do‘kondan bermagan. U bilan telefon orqali bog‘laning.",
+		"Клиент оформил этот заказ не в магазине в Telegram. Свяжитесь с ним по телефону.",
 	],
 	not_started: [
 		"Bot ochilmagan",
 		"Бот не открыт",
-		"Bot birinchi bo‘lib yoza olmaydi. Mijoz Mini App’dagi buyurtma sahifasida «Botni ochish» tugmasini bosishi kerak.",
-		"Бот не может написать первым. Клиент должен нажать «Открыть бота» на странице заказа в Mini App.",
+		"Bot birinchi bo‘lib yoza olmaydi. Mijoz Telegramdagi do‘konda, buyurtma sahifasida «Botni ochish» tugmasini bosishi kerak.",
+		"Бот не может написать первым. Клиент должен нажать «Открыть бота» на странице заказа в магазине в Telegram.",
 	],
 	linked: ["Bot ulangan", "Бот подключён", "", ""],
 	blocked: [
@@ -36,17 +36,25 @@ export const states: Record<string, [string, string, string, string]> = {
 const failures: Record<string, [string, string]> = {
 	BOT_BLOCKED: ["Mijoz botni bloklagan.", "Клиент заблокировал бота."],
 	BOT_TOKEN_REVOKED: [
-		"Bot tokeni ishlamayapti. Selgo bilan bog‘laning.",
-		"Токен бота не работает. Свяжитесь с Selgo.",
+		"Bot kaliti ishlamayapti. Bot sahifasida yangi kalitni qo‘ying.",
+		"Ключ бота не работает. Вставьте новый на странице бота.",
 	],
 	BOT_RATE_LIMITED: [
-		"Telegram so‘rovlarni vaqtincha chekladi. Keyinroq urining.",
-		"Telegram временно ограничил запросы. Повторите позже.",
+		"Telegram xabar yuborishni vaqtincha chekladi. Keyinroq urining.",
+		"Telegram временно ограничил отправку. Повторите позже.",
 	],
 };
 
 /** Shows whether a bot can write to the buyer. It never claims that a message was read. */
-export function OrderChat({ path, ru }: { path: string; ru: boolean }) {
+export function OrderChat({
+	path,
+	number,
+	ru,
+}: {
+	path: string;
+	number?: number;
+	ru: boolean;
+}) {
 	const i = ru ? 1 : 0;
 	const client = useQueryClient();
 	const navigate = useNavigate();
@@ -61,6 +69,7 @@ export function OrderChat({ path, ru }: { path: string; ru: boolean }) {
 					chat: conversation_id,
 					// The path is "stores/{id}/orders/{id}/chat".
 					order: decodeURIComponent(path.split("/")[3]),
+					number,
 				},
 			}),
 	});

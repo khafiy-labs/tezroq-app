@@ -2,11 +2,13 @@ package bot
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
@@ -23,6 +25,7 @@ func (h handler) registerOwner(r chi.Router) {
 	r.Get(path+"/test", h.trial)
 	r.Post(path+"/test", h.startTrial)
 	r.Delete(path+"/test", h.endTrial)
+	r.Post(path+"/test/orders/{id}", slots.Wrap("bot-owner", "BOTS_BUSY", h.advanceTrial))
 	h.registerManaged(r, path)
 }
 
@@ -64,6 +67,7 @@ func (h handler) preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.Sign(r.Context(), h.Media)
+	h.PreviewPhoto(r.Context(), found, out)
 	api.JSON(w, http.StatusOK, out)
 }
 
@@ -81,6 +85,13 @@ func (h handler) connect(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = h.owner(r, true, func(tx pgx.Tx, _, o, s string) (err error) {
 			org, shop = o, s
+			setup, e := dbsql.New(tx).GetStoreSetup(r.Context(), dbsql.GetStoreSetupParams{OrganizationID: o, StoreID: s})
+			if e != nil && !errors.Is(e, pgx.ErrNoRows) {
+				return e
+			}
+			if e == nil && setup.LaunchedAt == nil && input.Revision == "" {
+				return errInUse
+			}
 			old, err = h.Connect(r.Context(), tx, org, shop, next, Choice{Texts: input.Texts, Photo: input.Photo, Confirm: input.Revision != "", Revision: input.Revision})
 			return err
 		})

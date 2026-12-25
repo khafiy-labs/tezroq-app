@@ -1,6 +1,7 @@
 package database
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -36,11 +37,16 @@ type fakeTelegram struct {
 	manager       string
 	managedNames  map[string]string
 	managedTokens map[int64]string
+	thumbnail     []byte
 }
 
 func (f *fakeTelegram) RoundTrip(r *http.Request) (*http.Response, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if strings.HasPrefix(r.URL.Path, "/file/bot") && strings.HasSuffix(r.URL.Path, "/photos/p.jpg") {
+		f.calls = append(f.calls, "downloadPhoto")
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(f.thumbnail))}, nil
+	}
 	token, method, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/bot"), "/")
 	id, _, _ := strings.Cut(token, ":")
 	raw, _ := io.ReadAll(r.Body)

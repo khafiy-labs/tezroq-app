@@ -13,14 +13,14 @@ async function open(
 		path_?: string;
 		permissions?: string[];
 		setup?: string;
-		industry?: string;
+		role?: string;
 	} = {},
 ) {
 	const {
 		path_: at = "sales",
 		permissions,
 		setup,
-		industry,
+		role = "owner",
 		...options
 	} = start;
 	const store = {
@@ -45,7 +45,7 @@ async function open(
 							store_id: "a",
 							organization_id: "org",
 							name: "Rayhon Cakes",
-							role: "owner",
+							role,
 							active: true,
 							setup,
 							hidden_sections: store.options.hidden,
@@ -66,14 +66,6 @@ async function open(
 			});
 		const method = route.request().method();
 		const path = pathname.slice("/api/v1/stores/a/".length);
-		if (path === "setup")
-			return route.fulfill({
-				json: {
-					version: 2,
-					answers: { industry, purchase: "self" },
-					completed_at: "2026-12-24T10:00:00Z",
-				},
-			});
 		if (path === "dashboard")
 			return route.fulfill({
 				json: {
@@ -84,7 +76,7 @@ async function open(
 					actions: {},
 				},
 			});
-		if (path === "sales-state" && method === "POST") {
+		if (path === "sales-state/v2" && method === "POST") {
 			const body = route.request().postDataJSON();
 			store.calls.push(["state", body]);
 			if (store.refusal) {
@@ -98,12 +90,12 @@ async function open(
 				state: body.state as State,
 			};
 		}
-		if (path === "sales-state/sections") {
+		if (path === "sales-state/v2/sections") {
 			const body = route.request().postDataJSON();
 			store.calls.push(["sections", body]);
 			store.options = { ...store.options, hidden: body.hidden };
 		}
-		if (path.startsWith("sales-state"))
+		if (path.startsWith("sales-state/v2"))
 			return route.fulfill({ json: salesState(store.options) });
 		return route.fulfill({ status: 404, json: {} });
 	});
@@ -131,26 +123,26 @@ for (const width of [360, 1440])
 		const now = card(page, "Hozirgi holat");
 		await expect(now).toContainText("Buyurtmalar ochiq");
 		await expect(now.getByRole("listitem")).toHaveText([
-			"Taklif Qabul qilinadi",
+			"Narx taklifi Qabul qilinadi",
 			"Savol Qabul qilinadi",
 		]);
 		await button(page, "Vaqtincha yopish").click();
 		await expect(dialog(page)).toContainText(
-			"Yangi buyurtma, savol va taklif qabul qilinmaydi. Ochiq ishlar davom etadi: 2 ta buyurtma, 3 ta savol. Javobsiz 1 ta taklifni qabul qilib bo‘lmaydi",
+			"Yangi buyurtma, savol va narx takliflari yopiq bo‘ladi. Ochiq ishlar davom etadi: 2 ta buyurtma, 3 ta savol. Mijozlar javobsiz 1 ta narx taklifini qabul qila olmaydi",
 		);
-		await dialog(page).getByRole("button", { name: "Bekor qilish" }).click();
+		await dialog(page).getByRole("button", { name: "Orqaga" }).click();
 		expect(store.calls).toEqual([]);
 		await button(page, "Vaqtincha yopish").click();
 		await dialog(page)
-			.getByRole("button", { name: "Yopish", exact: true })
+			.getByRole("button", { name: "Vaqtincha yopish", exact: true })
 			.click();
 		await expect(now).toContainText("Vaqtincha yopiq");
 		await expect(now.getByRole("listitem")).toHaveText([
-			"Taklif Yopiq",
+			"Narx taklifi Yopiq",
 			"Savol Yopiq",
 		]);
 		await expect(now).toContainText(
-			"Yakunlash kerak: 2 ta buyurtma, 1 ta javobsiz taklif, 3 ta savol",
+			"Yakunlash kerak: 2 ta buyurtma, 1 ta javobsiz narx taklifi, 3 ta savol",
 		);
 		expect(store.calls).toEqual([
 			["state", { expected_version: 1, state: "paused" }],
@@ -184,16 +176,16 @@ test("B05: a store opens only inquiries while money is not ready", async ({
 	await expect(
 		now.getByRole("link", { name: "Savdo shartlarini belgilash" }),
 	).toHaveAttribute("href", "/terms");
-	await button(page, "Faqat so‘rovlarni ochish").click();
+	await button(page, "Faqat savollarni ochish").click();
 	await expect(dialog(page)).toContainText(
-		"Yangi buyurtma, taklif va uning to‘lovi yopiq bo‘ladi",
+		"Yangi buyurtma, narx taklifi va ularning to‘lovi yopiq bo‘ladi",
 	);
 	await expect(dialog(page)).toContainText(
 		"maxfiylik shartlari tekshirilmagan",
 	);
 	await expect(dialog(page)).not.toContainText("Fiskal chek");
 	await dialog(page).getByRole("button", { name: "Ochish" }).click();
-	await expect(now).toContainText("So‘rovlar ochiq");
+	await expect(now).toContainText("Faqat savollar ochiq");
 	await expect(now.getByRole("listitem")).toHaveText([
 		"Buyurtma Yopiq",
 		"Savol Qabul qilinadi",
@@ -221,11 +213,11 @@ test("P7 pilot readiness remains unverified in Russian on mobile", async ({
 	);
 	await expect(dialog(page)).toContainText("фискальный чек и счёт для оплаты");
 	await expect(
-		dialog(page).getByRole("button", { name: "Отмена" }),
+		dialog(page).getByRole("button", { name: "Назад" }),
 	).toBeVisible();
 	expect(await overflow(page)).toBe(0);
 	await shot(page, "pilot-readiness-ru-390");
-	await dialog(page).getByRole("button", { name: "Отмена" }).click();
+	await dialog(page).getByRole("button", { name: "Назад" }).click();
 	expect(store.calls).toEqual([]);
 });
 
@@ -243,7 +235,7 @@ test("B11: a service that does not work is not ready in an open store", async ({
 				status: "error",
 				issues: [{ code: "BOT_TOKEN_REVOKED", path: "bot" }],
 			},
-			question_test: { status: "unavailable" },
+			chat: { status: "unavailable" },
 		},
 	});
 	const now = card(page, "Hozirgi holat");
@@ -252,17 +244,17 @@ test("B11: a service that does not work is not ready in an open store", async ({
 	);
 	await expect(now.getByRole("listitem").first()).toHaveText("Buyurtma Yopiq");
 	const list = card(page, "Tayyorlik ro‘yxati");
-	await expect(list).toContainText("2 / 6");
+	await expect(list).toContainText("1 / 5");
 	const row = (name: string) =>
 		list.getByRole("listitem").filter({ hasText: name });
 	await expect(row("Savdo shartlari")).toContainText(
 		"Bu to‘lov usuli o‘chirilgan",
 	);
-	await expect(row("Telegram bot")).toContainText("Bot tokeni ishlamayapti");
-	await expect(row("Sinov savoli")).toContainText(
+	await expect(row("Telegram bot")).toContainText("Bot kaliti ishlamayapti");
+	await expect(row("Mijoz bilan aloqa")).toContainText(
 		"Xabarlar xizmati hozir ishlamayapti",
 	);
-	for (const name of ["Savdo shartlari", "Telegram bot", "Sinov savoli"])
+	for (const name of ["Savdo shartlari", "Telegram bot", "Mijoz bilan aloqa"])
 		await expect(row(name).getByText("Tayyor", { exact: true })).toHaveCount(0);
 	await expect(row("Mahsulot").getByText("Tayyor")).toBeVisible();
 	// The panel cannot check the offer, so it is never ready.
@@ -280,6 +272,29 @@ test("B11: a service that does not work is not ready in an open store", async ({
 	);
 });
 
+test("the questions are open, closed or out of order", async ({ page }) => {
+	const now = card(page, "Hozirgi holat");
+	const item = now.getByRole("listitem").filter({ hasText: "Savol" });
+	await open(page);
+	await expect(item).toContainText("Qabul qilinadi");
+	await open(page, { consultation: false });
+	await expect(item).toContainText("Yopiq");
+	await expect(
+		now.getByRole("link", { name: "Savdo shartlarini o‘zgartirish" }),
+	).toHaveAttribute("href", "/terms");
+	await open(page, { silent: "BOT_TOKEN_REVOKED" });
+	await expect(item).toContainText("Ishlamayapti");
+	await expect(now).toContainText("Bot kaliti ishlamayapti.");
+	await expect(
+		now.getByRole("link", { name: "Kalitni almashtirish" }),
+	).toHaveAttribute("href", "/bot");
+	await expect(
+		card(page, "Menyu bo‘limlari")
+			.getByRole("listitem")
+			.filter({ hasText: "Xabarlar" }),
+	).toContainText("Savollar kelmayapti");
+});
+
 test("a refused change shows the reason and the state of the server", async ({
 	page,
 }) => {
@@ -289,12 +304,12 @@ test("a refused change shows the reason and the state of the server", async ({
 	store.options = { ...store.options, version: 5 };
 	await button(page, "Vaqtincha yopish").click();
 	await dialog(page)
-		.getByRole("button", { name: "Yopish", exact: true })
+		.getByRole("button", { name: "Vaqtincha yopish", exact: true })
 		.click();
 	await expect(page.getByRole("alert")).toContainText("boshqa joyda o‘zgardi");
 	await button(page, "Vaqtincha yopish").click();
 	await dialog(page)
-		.getByRole("button", { name: "Yopish", exact: true })
+		.getByRole("button", { name: "Vaqtincha yopish", exact: true })
 		.click();
 	await expect(card(page, "Hozirgi holat")).toContainText("Vaqtincha yopiq");
 	expect(store.calls.map(([, body]) => body)).toEqual([
@@ -335,7 +350,7 @@ test("a hidden section leaves the menu, and its work stays in view", async ({
 	await shown.click();
 	await expect(shown).not.toBeChecked();
 	await expect(menu.getByRole("link", { name: "Xabarlar" })).toHaveCount(0);
-	await expect(menu.getByRole("link", { name: "Ombor" })).toBeVisible();
+	await expect(menu.getByRole("link", { name: "Mahsulotlar" })).toBeVisible();
 	expect(store.calls).toEqual([["sections", { hidden: ["messages"] }]]);
 
 	await page.goto(origin);
@@ -345,37 +360,34 @@ test("a hidden section leaves the menu, and its work stays in view", async ({
 	await expect(page).toHaveURL(`${origin}/messages`);
 	await page.goto(`${origin}/menu`);
 	await expect(
-		page.getByRole("main").getByRole("link", { name: "Ombor" }),
+		page.getByRole("main").getByRole("link", { name: "Mahsulotlar" }),
 	).toBeVisible();
 	await expect(
 		page.getByRole("main").getByRole("link", { name: "Xabarlar" }),
 	).toHaveCount(0);
 });
 
-for (const [industry, label] of [
-	["clothing", "Birinchi modelni qo‘shish"],
-	["flowers", "Guldasta qo‘shish"],
-	["other", "Mahsulot qo‘shish"],
-])
-	test(`the first action of ${industry}`, async ({ page }) => {
-		await open(page, {
-			path_: "",
-			state: "draft",
-			ready: [],
-			setup: "done",
-			industry,
-		});
-		const first = page.getByRole("region", { name: "Nimadan boshlaysiz" });
-		await expect(first.getByRole("link").first()).toHaveText(label);
-		await expect(first).toContainText(
-			"Savdo shartlari → Telegram bot → Sinov buyurtmasi",
-		);
+test("a draft of another owner names its first action", async ({ page }) => {
+	await open(page, {
+		state: "draft",
+		ready: [],
+		setup: "done",
+		role: "manager",
 	});
+	const now = card(page, "Hozirgi holat");
+	await expect(now.getByRole("link").first()).toHaveText("Mahsulot qo‘shish");
+	await page.goto(origin);
+	await expect(page.getByText("E’tibor talab qiladi")).toBeVisible();
+	// Only the opening flow leads a new store, so the home page has no second list.
+	await expect(page.getByRole("region", { name: "Savdo holati" })).toHaveCount(
+		0,
+	);
+});
 
 test("a store that sells without a problem has no reminder", async ({
 	page,
 }) => {
-	const answer = page.waitForResponse("**/sales-state");
+	const answer = page.waitForResponse("**/sales-state/v2");
 	await open(page, { path_: "" });
 	await answer;
 	await expect(page.getByText("E’tibor talab qiladi")).toBeVisible();

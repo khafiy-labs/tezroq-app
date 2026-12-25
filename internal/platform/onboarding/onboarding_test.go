@@ -65,3 +65,25 @@ func TestPublicHosts(t *testing.T) {
 		}
 	}
 }
+
+func TestOwnPublicURL(t *testing.T) {
+	h := handler{base: "example.org", central: "admin.example.org"}
+	base := State{Enabled: true, AddressSet: true, Domain: "example.org", Slug: "atlas", BotReady: true, BotUsername: "atlas_bot", MainApp: true}
+	for _, tc := range []struct {
+		name, sale, want string
+		edit             func(*State)
+	}{
+		{"own address", "live", "https://atlas.example.org", func(*State) {}},
+		{"no domain", "live", "https://t.me/atlas_bot?startapp=atlas", func(s *State) { s.Enabled = false }},
+		{"menu only", "live", "https://t.me/atlas_bot", func(s *State) { s.AddressSet = false; s.MainApp = false }},
+		{"paused", "paused", "", func(*State) {}},
+		{"disconnected", "live", "", func(s *State) { s.BotReady = false }},
+		{"invalid bot", "live", "", func(s *State) { s.BotUsername = "attacker.example/url" }},
+	} {
+		s := base
+		tc.edit(&s)
+		if got := h.publicURL(s, tc.sale); got != tc.want {
+			t.Errorf("%s: %q want %q", tc.name, got, tc.want)
+		}
+	}
+}

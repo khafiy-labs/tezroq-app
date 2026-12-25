@@ -31,7 +31,7 @@ SELECT h.organization_id,h.store_id,h.order_id,h.version+1,@actor_id::uuid,h.sta
 FROM tezroq.order_history h WHERE h.organization_id= @organization_id AND h.store_id= @store_id AND h.order_id= @order_id ORDER BY h.version DESC LIMIT 1;
 
 -- name: GetCourierContact :one
-SELECT o.branch_id::text AS branch_id,o.recipient_phone::text AS recipient_phone,h.address::text AS address,coalesce(o.recipient_name,'')::text AS recipient_name,h.location
+SELECT o.branch_id::text AS branch_id,o.recipient_phone::text AS recipient_phone,h.address::text AS address,coalesce(o.recipient_name,'')::text AS recipient_name,o.contact,h.location
 FROM tezroq.orders o JOIN tezroq.order_history h ON (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id)
 WHERE o.organization_id= @organization_id AND o.store_id= @store_id AND o.id= @id AND h.assignee= @assignee::uuid
 AND h.version=(SELECT max(x.version) FROM tezroq.order_history x WHERE (x.organization_id,x.store_id,x.order_id)=(o.organization_id,o.store_id,o.id))
@@ -60,8 +60,7 @@ SELECT branch_id::text AS branch_id,status,reservation_id::text AS reservation_i
 FROM tezroq.orders WHERE organization_id= @organization_id AND store_id= @store_id AND id= @id AND branch_id IS NOT NULL FOR UPDATE;
 
 -- name: LockOrderFacts :one
-SELECT o.required_advance,(o.recipient_phone IS NOT NULL)::bool AS delivery,
- coalesce(o.source='buyer' AND o.payment_snapshot ? 'deadlines' AND r.slot_id IS NULL,false)::bool AS quick_ready
+SELECT o.required_advance,(o.recipient_phone IS NOT NULL)::bool AS delivery
 FROM tezroq.orders o JOIN tezroq.reservations r ON (r.organization_id,r.store_id,r.id)=(o.organization_id,o.store_id,o.reservation_id)
 WHERE o.organization_id= @organization_id AND o.store_id= @store_id AND o.id= @id FOR UPDATE OF o;
 
@@ -89,7 +88,7 @@ SELECT coalesce(sum(p.amount_minor-coalesce((SELECT sum(CASE d.kind WHEN 'refund
 FROM tezroq.payments p WHERE p.order_id= @order_id;
 
 -- name: GetOrder :one
-SELECT o.id::text AS id,o.branch_id::text AS branch_id,o.status,o.currency,o.total::text AS total,h.version,coalesce(h.assignee::text,'')::text AS assignee,coalesce(h.address,'')::text AS address,
+SELECT o.id::text AS id,o.number AS order_number,o.branch_id::text AS branch_id,o.status,o.currency,o.total::text AS total,h.version,coalesce(h.assignee::text,'')::text AS assignee,coalesce(h.address,'')::text AS address,
  o.delivery_minor::text AS delivery_minor,o.required_advance::text AS required_advance,o.contact,coalesce(o.recipient_name,'')::text AS recipient_name,
  coalesce(o.recipient_phone,'')::text AS recipient_phone,coalesce(o.buyer_comment,'')::text AS buyer_comment,h.location
 FROM tezroq.orders o JOIN tezroq.order_history h ON (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id)
@@ -107,18 +106,19 @@ WITH page AS MATERIALIZED (
  AND (@branches::uuid[] IS NULL OR o.branch_id=ANY(@branches::uuid[]))
  AND (@assignee::text='' OR (SELECT h.assignee::text FROM tezroq.order_history h
  WHERE (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id) ORDER BY h.version DESC LIMIT 1)= @assignee::text)
- AND (@search::text='' OR (@search::text LIKE '#_%' OR length(@search::text)>=6) AND strpos(o.id::text,lower(ltrim(@search::text,'#')))>0
- OR @customers::bool AND (strpos(lower(o.recipient_name),lower(@search::text))>0 OR strpos(o.contact,@search::text)>0 OR strpos(o.recipient_phone,@search::text)>0
+ AND (@search::text='' OR (@search::text LIKE '#_%' OR length(@search::text)>=6) AND strpos(o.id::text,lower(ltrim(@search::text,'#')))>0 OR o.number=sqlc.narg(number)::bigint
+ OR @customers::bool AND (strpos(lower(o.recipient_name),lower(@search::text))>0 OR strpos(lower(o.contact),lower(@search::text))>0 OR strpos(o.recipient_phone,@search::text)>0
  OR EXISTS (SELECT FROM tezroq.customer_orders l JOIN tezroq.customers c ON (c.organization_id,c.id)=(l.organization_id,l.customer_id)
  WHERE (l.organization_id,l.store_id,l.order_id)=(o.organization_id,o.store_id,o.id) AND strpos(lower(c.display_name),lower(@search::text))>0)))
  AND (@status::text='' OR o.status= @status::text) AND (sqlc.narg(cursor)::uuid IS NULL OR (made.created_at,o.id)<(
  SELECT x.created_at,x.order_id FROM tezroq.order_history x WHERE x.organization_id= @organization_id::uuid AND x.store_id= @store_id::uuid AND x.order_id=sqlc.narg(cursor)::uuid AND x.version=1))
  ORDER BY made.created_at DESC,o.id DESC LIMIT @page_size
 )
-SELECT o.id::text AS order_id,o.status,o.currency,o.total::text AS total_minor,o.delivery_minor::text AS delivery_minor,
+SELECT o.id::text AS order_id,o.number AS order_number,o.status,o.currency,o.total::text AS total_minor,o.delivery_minor::text AS delivery_minor,
  (SELECT max(h.version) FROM tezroq.order_history h WHERE (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id))::bigint AS version,
  page.created_at,(o.recipient_phone IS NOT NULL)::bool AS delivery,
- CASE WHEN @customers::bool THEN coalesce(nullif(c.display_name,''),nullif(o.recipient_name,''),nullif(o.contact,'')) END AS customer_name,
+ coalesce(CASE WHEN @customers::bool THEN c.display_name END,'')::text AS customer_name,coalesce(CASE WHEN @customers::bool THEN o.contact END,'')::text AS contact,
+ coalesce(CASE WHEN @customers::bool THEN o.recipient_name END,'')::text AS recipient_name,coalesce(CASE WHEN @customers::bool THEN o.recipient_phone END,'')::text AS recipient_phone,
  items.name AS item_name,items.count AS item_count,pickup.handed_at AS pickup_handed_at,pickup.overdue_at AS pickup_overdue_at
 FROM page JOIN tezroq.orders o ON (o.organization_id,o.store_id,o.id)=(@organization_id::uuid,@store_id::uuid,page.id)
 LEFT JOIN tezroq.pickup_fulfillments pickup ON (pickup.organization_id,pickup.store_id,pickup.order_id)=(o.organization_id,o.store_id,o.id)
@@ -134,8 +134,8 @@ WHERE o.organization_id= @organization_id::uuid AND o.store_id= @store_id::uuid 
 AND (@branches::uuid[] IS NULL OR o.branch_id=ANY(@branches::uuid[]))
 AND (@assignee::text='' OR (SELECT h.assignee::text FROM tezroq.order_history h
 WHERE (h.organization_id,h.store_id,h.order_id)=(o.organization_id,o.store_id,o.id) ORDER BY h.version DESC LIMIT 1)= @assignee::text)
-AND (@search::text='' OR (@search::text LIKE '#_%' OR length(@search::text)>=6) AND strpos(o.id::text,lower(ltrim(@search::text,'#')))>0
-OR @customers::bool AND (strpos(lower(o.recipient_name),lower(@search::text))>0 OR strpos(o.contact,@search::text)>0 OR strpos(o.recipient_phone,@search::text)>0
+AND (@search::text='' OR (@search::text LIKE '#_%' OR length(@search::text)>=6) AND strpos(o.id::text,lower(ltrim(@search::text,'#')))>0 OR o.number=sqlc.narg(number)::bigint
+OR @customers::bool AND (strpos(lower(o.recipient_name),lower(@search::text))>0 OR strpos(lower(o.contact),lower(@search::text))>0 OR strpos(o.recipient_phone,@search::text)>0
 OR EXISTS (SELECT FROM tezroq.customer_orders l JOIN tezroq.customers c ON (c.organization_id,c.id)=(l.organization_id,l.customer_id)
 WHERE (l.organization_id,l.store_id,l.order_id)=(o.organization_id,o.store_id,o.id) AND strpos(lower(c.display_name),lower(@search::text))>0)))
 GROUP BY o.status;
@@ -145,7 +145,6 @@ SELECT (SELECT h.created_at FROM tezroq.order_history h WHERE (h.organization_id
  (o.recipient_phone IS NOT NULL)::bool AS delivery,
  o.hold_expires_at,
  current_hold.expires_at AS current_hold_expires_at,hold_store.time_zone AS hold_time_zone,
- coalesce(o.source='buyer' AND o.payment_snapshot ? 'deadlines' AND NOT EXISTS(SELECT FROM tezroq.reservations r WHERE (r.organization_id,r.store_id,r.id)=(o.organization_id,o.store_id,o.reservation_id) AND r.slot_id IS NOT NULL),false)::bool AS quick_ready,
  (SELECT json_agg(json_build_object('status',a.status,'at',a.created_at) ORDER BY a.version) FROM tezroq.order_history a
  WHERE (a.organization_id,a.store_id,a.order_id)=(o.organization_id,o.store_id,o.id) AND a.status IS DISTINCT FROM a.previous_status AND a.edit_key IS NULL)::json AS history,
  (SELECT coalesce(json_agg(json_build_object('id',p.id,'method',p.method,'amount_minor',p.amount_minor::text,'at',p.created_at) ORDER BY p.created_at,p.id),'[]') FROM tezroq.payments p
@@ -165,7 +164,7 @@ LEFT JOIN tezroq.customers c ON (c.organization_id,c.id)=(l.organization_id,l.cu
 WHERE o.organization_id= @organization_id AND o.store_id= @store_id AND o.id= @id;
 
 -- name: ListBuyerOrders :many
-SELECT o.id::text AS order_id,o.status,o.currency,o.total::text AS total_minor,h.created_at,
+SELECT o.id::text AS order_id,o.number AS order_number,o.status,o.currency,o.total::text AS total_minor,h.created_at,
  (SELECT json_agg(json_build_object('variant_id',i.variant_id,'name',i.name,
  'options',ARRAY(SELECT u.v FROM unnest(i.combination) WITH ORDINALITY u(v,n) WHERE u.n%2=0 ORDER BY u.n),
  'quantity',trim_scale(i.quantity)::text,'unit',i.unit,'total_minor',(i.gross-i.discount)::text) ORDER BY i.line_no)
@@ -176,8 +175,8 @@ WHERE o.organization_id= @organization_id::uuid AND o.store_id= @store_id::uuid 
 ORDER BY h.created_at DESC,o.id DESC LIMIT @page_size;
 
 -- name: GetBuyerOrder :one
-SELECT o.id::text AS order_id,o.status,o.currency,o.total::text AS total_minor,o.delivery_minor::text AS delivery_minor,
- o.required_advance::text AS advance_minor,(o.recipient_phone IS NOT NULL)::bool AS delivery,o.buyer_comment AS comment,o.pickup_point,o.hold_expires_at,
+SELECT o.id::text AS order_id,o.number AS order_number,o.status,o.currency,o.total::text AS total_minor,o.delivery_minor::text AS delivery_minor,
+ o.contact,coalesce(o.recipient_name,'')::text AS recipient_name,coalesce(o.recipient_phone,'')::text AS recipient_phone,o.required_advance::text AS advance_minor,(o.recipient_phone IS NOT NULL)::bool AS delivery,o.buyer_comment AS comment,o.pickup_point,o.hold_expires_at,
  current_hold.expires_at AS current_hold_expires_at,hold_store.time_zone AS hold_time_zone,
  (SELECT a.address FROM tezroq.order_history a WHERE (a.organization_id,a.store_id,a.order_id)=(o.organization_id,o.store_id,o.id) ORDER BY a.version DESC LIMIT 1) AS address,
  (SELECT json_agg(json_build_object('status',a.status,'at',a.created_at) ORDER BY a.version) FROM tezroq.order_history a
@@ -190,6 +189,18 @@ FROM tezroq.orders o
 JOIN tezroq.stores hold_store ON (hold_store.organization_id,hold_store.id)=(o.organization_id,o.store_id)
 LEFT JOIN tezroq.reservations current_hold ON (current_hold.organization_id,current_hold.store_id,current_hold.id)=(o.organization_id,o.store_id,o.reservation_id) AND current_hold.status='active' AND o.payment_method='cash'
 WHERE o.organization_id= @organization_id AND o.store_id= @store_id AND o.actor_id= @actor_id AND o.id::text= @id::text;
+
+-- The numbers that people see. An ID of another store has no row.
+-- name: ListOrderNumbers :many
+SELECT id::text AS id,number FROM tezroq.orders WHERE organization_id= @organization_id AND store_id= @store_id AND id=ANY(@ids::uuid[]);
+
+-- name: FindOrderByNumber :one
+SELECT id::text AS id FROM tezroq.orders WHERE organization_id= @organization_id AND store_id= @store_id AND number= @number;
+
+-- What a message to the buyer says about an order.
+-- name: GetOrderNotice :one
+SELECT number,contact,coalesce(recipient_name,'')::text AS recipient_name,coalesce(recipient_phone,'')::text AS recipient_phone
+FROM tezroq.orders WHERE organization_id= @organization_id AND store_id= @store_id AND id= @id;
 
 -- name: GetOrderLocation :one
 SELECT location FROM tezroq.order_history

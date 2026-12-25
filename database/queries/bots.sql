@@ -1,6 +1,10 @@
 -- name: GetBotHolder :one
 SELECT h.connected::bool AS connected,h.taken::bool AS taken,h.name::text AS name FROM tezroq.bot_holder(@bot_id::bigint) h;
 
+-- name: MarkBotRevoked :exec
+UPDATE tezroq.store_bots SET sync_error='BOT_TOKEN_REVOKED',retry_at=NULL
+WHERE organization_id= @organization_id AND store_id= @store_id AND bot_id= @bot_id AND sync_error<>'BOT_TOKEN_REVOKED';
+
 -- name: SaveBotTestLink :one
 INSERT INTO tezroq.bot_test_links(organization_id,store_id,digest,created_by,expires_at)
 VALUES (@organization_id,@store_id,@digest,@created_by,now()+interval '10 minutes')
@@ -35,5 +39,12 @@ INSERT INTO tezroq.bot_test_orders(organization_id,store_id,telegram_id,request_
 VALUES (@organization_id,@store_id,@telegram_id,@request_key,@total_minor,@currency,@delivery) ON CONFLICT DO NOTHING;
 
 -- name: ListBotTestOrders :many
-SELECT total_minor::text AS total_minor,currency,delivery,created_at FROM tezroq.bot_test_orders
+SELECT id::text AS id,status,total_minor::text AS total_minor,currency,delivery,created_at FROM tezroq.bot_test_orders
 WHERE organization_id= @organization_id AND store_id= @store_id ORDER BY created_at DESC,id LIMIT 5;
+
+-- name: AdvanceBotTestOrder :execrows
+UPDATE tezroq.bot_test_orders SET status= @next_status
+WHERE organization_id= @organization_id AND store_id= @store_id AND id= @id AND status= @expected_status;
+
+-- name: BotTestOrderStatus :one
+SELECT status FROM tezroq.bot_test_orders WHERE organization_id= @organization_id AND store_id= @store_id AND id= @id;

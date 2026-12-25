@@ -40,6 +40,15 @@ func moneyAction(w http.ResponseWriter, r *http.Request, h store.Handler, status
 	api.JSON(w, status, out)
 }
 
+// Failure is the answer to an error of Record for a route outside this package.
+func Failure(r *http.Request, err error) error { return failure(r, err) }
+
+// Refuse writes the answer to a refused receipt and records the refusal.
+func Refuse(w http.ResponseWriter, r *http.Request, h store.Handler, err error) {
+	recordRefusal(r, h, operations[manual], err)
+	store.Fail(w, err)
+}
+
 // refusalReason returns the code of a refusal. It is empty for an invalid
 // input, a missing session and a failure of the server. A page of another
 // origin does not act for the user, so it must not write in the log.

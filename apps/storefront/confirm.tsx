@@ -1,10 +1,10 @@
-import { BottomBar } from "@tezroq/ui/shop-shell";
+import { BottomBar, useShopShell } from "@tezroq/ui/shop-shell";
 import { Action } from "@tezroq/ui/storefront";
 import { haptic } from "@tezroq/ui/telegram";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
 	asError,
-	type BuyerError,
+	BuyerError,
 	buyerRequest,
 	canOrder,
 	type FulfillmentOption,
@@ -161,9 +161,14 @@ async function compare(slug: string, lines: Line[], signal: AbortSignal) {
 	return changes;
 }
 
+/** The server has no price for the zone of the buyer. */
+const unpriced = ({ code, fields }: BuyerError) =>
+	code === "INVALID_FIELD" && fields.some((f) => f.path === "delivery");
+
 /** Checks the prices, shows the server total and sends the order. Without a Telegram account it keeps a draft. */
 export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 	const { lines, form } = basket;
+	const { home } = useShopShell();
 	const [changes, setChanges] = useState<Change[]>();
 	const [quote, setQuote] = useState<Quote>();
 	const [error, setError] = useState<BuyerError>();
@@ -176,6 +181,7 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 	/** The first terms that this order showed, or the last that the buyer accepted. */
 	const [agreed, setAgreed] = useState<{ order: object; quote: Quote }>();
 	const sending = useRef(false);
+	const practiceKey = useRef<string | undefined>(undefined);
 	const delivery = delivers(form, store);
 	const zoned = wayOf(store, "delivery")?.zones.length !== 0;
 	const order = useMemo(
@@ -221,6 +227,10 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 				{ body: JSON.stringify(order) },
 			);
 			if (signal.aborted) return;
+			if (store?.test && !priced.test) {
+				refuse(new BuyerError(409, "TEST_ENDED"));
+				return;
+			}
 			setQuote(priced);
 			setAgreed((old) =>
 				old?.order === order ? old : { order, quote: priced },
@@ -243,12 +253,31 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 
 	function refuse(problem: BuyerError) {
 		setError(problem);
+		if (problem.code === "INVALID_FIELD") {
+			const has = (path: string) => problem.fields.some((f) => f.path === path);
+			basket.setRefused({
+				phone: has("phone") ? form.phone : undefined,
+				recipientPhone: has("recipient.phone")
+					? form.recipientPhone
+					: undefined,
+			});
+		}
 		// The server knows newer rules than this page.
-		if (problem.status === 409) reloadStore();
+		if (problem.status === 409 || unpriced(problem)) reloadStore();
 	}
 	async function submit() {
 		// A second tap can come before the button is disabled.
 		if (!quote || !choice || moved.length || sending.current) return;
+		if (passed) {
+			basket.resetContact();
+			reloadStore();
+			home();
+			return;
+		}
+		if (store?.test && !quote.test) {
+			refuse(new BuyerError(409, "TEST_ENDED"));
+			return;
+		}
 		sending.current = true;
 		setBusy(true);
 		setError(undefined);
@@ -260,7 +289,8 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 				pricing_revision: quote.pricing_revision,
 			});
 			if (quote.test) {
-				await testOrder(slug, body);
+				practiceKey.current ??= crypto.randomUUID();
+				await testOrder(slug, body, practiceKey.current);
 				haptic.success();
 				setPassed(true);
 				return;
@@ -446,13 +476,23 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 				button: repeat,
 				act: again,
 			};
+		if (error.code === "TEST_ENDED")
+			return {
+				title: ru ? "Проверка завершена" : "Sinov rejimi tugagan",
+				text: problemText(error, ru),
+				button: ru ? "В магазин" : "Do‘konga qaytish",
+				act: () => {
+					basket.resetContact();
+					reloadStore();
+					home();
+				},
+			};
 		if (
 			[
 				"PRICE_CHANGED",
 				"SALES_TERMS_CHANGED",
 				"PAYMENT_METHOD_UNAVAILABLE",
 				"TEST_MODE",
-				"TEST_ENDED",
 			].includes(error.code)
 		)
 			return {
@@ -463,8 +503,19 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 			};
 		if (error.code === "ORDER_UNAVAILABLE")
 			return {
-				title: ru ? "Оставьте запрос" : "So‘rov qoldiring",
-				text: problemText(error, ru),
+				title: store?.inquiries
+					? ru
+						? "Напишите магазину"
+						: "Do‘konga yozing"
+					: ru
+						? "Заказ сейчас не принять"
+						: "Buyurtma hozir qabul qilinmaydi",
+				text: problemText(
+					store?.inquiries
+						? error
+						: { code: "ORDER_AND_CHAT_UNAVAILABLE", status: 409 },
+					ru,
+				),
 				button: repeat,
 				act: again,
 			};
@@ -489,6 +540,23 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 				button: ru ? "Открыть корзину" : "Savatchani ochish",
 				act: () => go("/cart"),
 			};
+		if (unpriced(error))
+			return {
+				title: ru ? "Нет стоимости доставки" : "Yetkazish narxi yo‘q",
+				text:
+					(ru
+						? "Стоимость доставки в эту зону ещё не указана. "
+						: "Bu hududga yetkazish narxi hali yo‘q. ") +
+					(store?.inquiries
+						? ru
+							? "Выберите другой способ или напишите магазину."
+							: "Boshqa usulni tanlang yoki do‘konga yozing."
+						: ru
+							? "Выберите другой способ."
+							: "Boshqa usulni tanlang."),
+				button: ru ? "Выбрать другой способ" : "Boshqa usulni tanlash",
+				act: () => go("/checkout"),
+			};
 		if (error.code === "INVALID_FIELD")
 			return {
 				title: ru ? "Проверьте данные" : "Ma’lumotni tekshiring",
@@ -500,8 +568,8 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 			title:
 				error.status === 0
 					? ru
-						? "Нет подключения к интернету"
-						: "Internetga ulanib bo‘lmadi"
+						? "Нет ответа"
+						: "Javob kelmadi"
 					: ru
 						? "Заказ не отправлен"
 						: "Buyurtma yuborilmadi",
@@ -517,15 +585,29 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 		};
 	}
 	const alert = alertOf();
+	const asks =
+		asked ||
+		(error?.code === "ORDER_UNAVAILABLE" &&
+			(store?.inquiries || basket.question.stopped));
 	const retry = error && !alert?.act && error.status !== 401;
 	const goods = quote ? BigInt(quote.merchandise_minor) : total(lines);
 	const fee = quote
 		? BigInt(quote.delivery_minor)
 		: deliveryFee(form, lines, store);
+	const unknown = error ? "—" : ru ? "Уточняется" : "Aniqlanmoqda";
 	const zone = wayOf(store, "delivery")?.zones.length ? form.zone : "";
+	const people = (name: string, phone: string) =>
+		[name.trim(), phone.trim()].filter(Boolean).join(", ");
 	const person: [string, string][] = [
-		[ru ? "Имя" : "Ism", form.other ? form.recipient : form.name],
-		[ru ? "Телефон" : "Telefon", form.other ? form.recipientPhone : form.phone],
+		[ru ? "Вы" : "Siz", people(form.name, form.phone)],
+		[
+			ru ? "Получатель" : "Qabul qiluvchi",
+			form.other
+				? people(form.recipient, form.recipientPhone)
+				: ru
+					? "Вы"
+					: "O‘zingiz",
+		],
 		delivery
 			? [
 					ru ? "Адрес" : "Manzil",
@@ -606,11 +688,16 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 					)}
 				</div>
 			)}
-			{(asked || error?.code === "ORDER_UNAVAILABLE") && (
+			{asks && !store?.test && (
 				<ChatInquiry
+					industry={store?.industry}
+					askDate={store?.ask_date}
 					slug={slug}
 					ru={ru}
 					lines={lines}
+					question={basket.question}
+					available={!!store?.inquiries}
+					onStoreChange={reloadStore}
 					primary
 					onSent={(id) => {
 						setAsked(true);
@@ -618,7 +705,7 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 					}}
 				/>
 			)}
-			{quote?.test && !alert && (
+			{quote?.test && !alert && (passed || !store?.test) && (
 				<output className="grid gap-1 rounded-lg bg-warning-soft p-4 text-warning">
 					<strong className="font-bold">
 						{passed
@@ -643,10 +730,12 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 			<LineList lines={lines} images={basket.images} ru={ru} />
 			<section className={panel + " gap-2.5"}>
 				<div className="flex items-center justify-between gap-4">
-					<h2 className={heading}>{ru ? "Получатель" : "Qabul qiluvchi"}</h2>
+					<h2 className={heading}>
+						{ru ? "Контакты и получение" : "Kontakt va qabul qilish"}
+					</h2>
 					<button
 						type="button"
-						className="-my-2.5 -mr-2 min-h-(--size-tap) cursor-pointer px-2 font-semibold underline underline-offset-3"
+						className="-my-2.5 -mr-2 min-h-(--size-tap) shrink-0 cursor-pointer px-2 font-semibold underline underline-offset-3"
 						onClick={() => go("/checkout")}
 					>
 						{ru ? "Изменить" : "O‘zgartirish"}
@@ -675,9 +764,7 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 								? "Самовывоз"
 								: "Olib ketish"
 							: fee === null
-								? ru
-									? "Стоимость не определена"
-									: "Narxi aniqlanmagan"
+								? unknown
 								: fee > 0n
 									? money(fee, ru)
 									: ru
@@ -695,9 +782,7 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 						{quote
 							? money(BigInt(quote.total_minor), ru)
 							: fee === null
-								? ru
-									? "Уточняется"
-									: "Aniqlanmoqda"
+								? unknown
 								: money(goods + fee, ru)}
 					</span>
 				</div>

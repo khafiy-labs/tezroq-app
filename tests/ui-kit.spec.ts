@@ -1,18 +1,18 @@
 import { expect, test } from "@playwright/test";
 import {
+	durationName,
+	formatDuration,
 	formatMoney,
 	formatQuantity,
 	formatSize,
 	groupMoney,
+	joinDuration,
 	parseMoney,
 	parseQuantity,
+	splitDuration,
 } from "../packages/ui/format";
 import { stepQuantity } from "../packages/ui/inputs";
-import {
-	repeatedSkus,
-	skuCodes,
-	variantRows,
-} from "../packages/ui/product-variants";
+import { repeatedSkus, variantRows } from "../packages/ui/product-variants";
 import { contrast, storeTheme } from "../packages/ui/store-theme";
 
 const NBSP = "\u00a0";
@@ -57,6 +57,36 @@ test("typed money and quantities become API text", () => {
 		expect(parseQuantity(wrong), wrong).toBeUndefined();
 });
 
+test("a time limit uses the largest unit that gives a whole number", () => {
+	const table: [number, string, string][] = [
+		[1, "1 daqiqa", "1 минута"],
+		[15, "15 daqiqa", "15 минут"],
+		[22, "22 daqiqa", "22 минуты"],
+		[60, "1 soat", "1 час"],
+		[90, "90 daqiqa", "90 минут"],
+		[120, "2 soat", "2 часа"],
+		[300, "5 soat", "5 часов"],
+		[1440, "1 kun", "1 день"],
+		[1500, "25 soat", "25 часов"],
+		[2880, "2 kun", "2 дня"],
+		[4320, "3 kun", "3 дня"],
+		[7200, "5 kun", "5 дней"],
+		[15840, "11 kun", "11 дней"],
+		[30240, "21 kun", "21 день"],
+		[525600, "365 kun", "365 дней"],
+	];
+	for (const [minutes, uz, ru] of table) {
+		expect(formatDuration(minutes)).toBe(uz.replace(" ", NBSP));
+		expect(formatDuration(minutes, "ru")).toBe(ru.replace(" ", NBSP));
+	}
+	// The form keeps each number of minutes.
+	for (let minutes = 1; minutes <= 10_000; minutes++) {
+		const { value, unit } = splitDuration(minutes);
+		expect(joinDuration(value, unit)).toBe(minutes);
+	}
+	expect(durationName(0, "day", "ru")).toBe("дней");
+});
+
 test("file sizes round up", () => {
 	expect(formatSize(2.1 * 1024 * 1024)).toBe(`2,1${NBSP}MB`);
 	expect(formatSize(14 * 1024 * 1024, "ru")).toBe(`14${NBSP}МБ`);
@@ -64,55 +94,34 @@ test("file sizes round up", () => {
 	expect(formatSize(1)).toBe(`1${NBSP}KB`);
 });
 
-test("SKU codes stay short and never repeat", () => {
-	expect(skuCodes(["Qora", "Oq", "Ko‘k"])).toEqual(["QOR", "OQ", "KOK"]);
-	expect(skuCodes(["S", "M", "L", "XL"])).toEqual(["S", "M", "L", "XL"]);
-	expect(skuCodes(["XXXL", "XXXXL"])).toEqual(["XXX", "XXXX"]);
-	expect(skuCodes(["Qora", "Qoramtir", "QORA"])).toEqual([
-		"QOR",
-		"QORA",
-		"QORA2",
-	]);
-	expect(skuCodes(["Чёрный", "Белый"])).toEqual(["CHY", "BEL"]);
-	expect(skuCodes(["1000 ml", "1500 ml", "№"])).toEqual([
-		"1000ML",
-		"1500ML",
-		"3",
-	]);
-});
-
 test("variant rows for one, two and three attributes", () => {
 	const color = { key: "a", name: "Rang", values: ["Qora", "Oq"] };
 	const size = { key: "b", name: " O‘lcham ", values: ["S", "M", "L"] };
 	const sleeve = { key: "c", name: "Yeng", values: ["Kalta", "Uzun"] };
-	const rows = (attributes: (typeof color)[], edits = {}, sku = "KOY-014") =>
-		variantRows({ on: true, attributes, edits }, sku, "189 000");
+	const rows = (attributes: (typeof color)[], edits = {}) =>
+		variantRows({ on: true, attributes, edits }, "189 000");
 	expect(rows([])).toEqual([]);
 	expect(rows([size]).map(({ name }) => name)).toEqual(["S", "M", "L"]);
 	const two = rows([color, size]);
 	expect(two).toHaveLength(6);
 	expect(two[4]).toMatchObject({
 		name: "Oq M",
-		sku: "KOY-014-OQ-M",
+		sku: "",
 		price: "189 000",
 		options: { Rang: "Oq", "O‘lcham": "M" },
 	});
 	const three = rows([color, size, sleeve]);
 	expect(three).toHaveLength(12);
-	expect(three[0]).toMatchObject({
-		name: "Qora, S, Kalta",
-		sku: "KOY-014-QOR-S-KAL",
-	});
+	expect(three[0].name).toBe("Qora, S, Kalta");
 	// An attribute without values changes nothing.
 	expect(rows([color, { ...size, values: [] }])).toHaveLength(2);
-	const edits = { [two[0].key]: { sku: "KOY-014-OQ-M ", price: "1" } };
-	const edited = rows([color, size], edits, "NEW");
-	expect(edited[0]).toMatchObject({ sku: "KOY-014-OQ-M ", price: "1" });
-	expect(edited[1].sku).toBe("NEW-QOR-M");
+	const edits = { [two[0].key]: { sku: "KOY-014 ", price: "1" } };
+	const edited = rows([color, size], edits);
+	expect(edited[0]).toMatchObject({ sku: "KOY-014 ", price: "1" });
+	// The empty codes are not a repetition. The server gives them.
 	expect([...repeatedSkus(edited)]).toEqual([]);
-	expect([...repeatedSkus(rows([color, size], edits))]).toEqual([
-		"KOY-014-OQ-M",
-	]);
+	const same = { ...edits, [two[1].key]: { sku: "KOY-014" } };
+	expect([...repeatedSkus(rows([color, size], same))]).toEqual(["KOY-014"]);
 });
 
 test("store colours stay readable in both schemes", () => {
@@ -297,7 +306,7 @@ test("form schema mirrors field constraints", async () => {
 	).toEqual({
 		title: "Минимум 2 символов",
 		count: "Не больше 4",
-		price: "Неверный формат",
+		price: "Введено неверно, исправьте",
 	});
 	expect(
 		issues({ title: "Atlas", count: "2", price: "125000,25", agree: true }),

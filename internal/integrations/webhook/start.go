@@ -186,9 +186,9 @@ func trialAnswer(language string, accepted bool) (text, button string) {
 	russian := strings.HasPrefix(language, "ru")
 	switch {
 	case accepted && russian:
-		return "Тестовый режим включён на 24 часа. Откройте магазин и оформите заказ, как покупатель. Настоящий заказ не создаётся, деньги и остатки не меняются.", "Открыть магазин"
+		return "Тестовый режим включён на 24 часа. Откройте магазин и оформите заказ, как клиент. Настоящий заказ не создаётся, деньги и остатки не меняются.", "Открыть магазин"
 	case accepted:
-		return "Sinov rejimi 24 soatga yoqildi. Do‘konni oching va xaridor kabi buyurtma bering. Haqiqiy buyurtma yaratilmaydi, pul va qoldiq o‘zgarmaydi.", "Do‘konni ochish"
+		return "Sinov rejimi 24 soatga yoqildi. Do‘konni oching va mijoz kabi buyurtma bering. Haqiqiy buyurtma yaratilmaydi, pul va qoldiq o‘zgarmaydi.", "Do‘konni ochish"
 	case russian:
 		return "Ссылка для теста уже использована или устарела. Создайте новую в панели магазина.", ""
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"image/jpeg"
 	"io"
 	"mime/multipart"
 	"net"
@@ -119,12 +120,48 @@ func (b Bot) Webhook(ctx context.Context) (string, error) {
 
 // HasPhoto reports whether the user or the bot with this ID has a photo. It
 // also returns true with an error, because the photo is then unknown.
-func (b Bot) HasPhoto(ctx context.Context, id int64) (bool, error) {
+type ProfilePicture struct {
+	Has              bool
+	FileID, UniqueID string
+}
+
+func (b Bot) ProfilePhoto(ctx context.Context, id int64) (ProfilePicture, error) {
 	var out struct {
-		Total int `json:"total_count"`
+		Total  int `json:"total_count"`
+		Photos [][]struct {
+			FileID   string `json:"file_id"`
+			UniqueID string `json:"file_unique_id"`
+			Width    int    `json:"width"`
+			Height   int    `json:"height"`
+			Size     int64  `json:"file_size"`
+		} `json:"photos"`
 	}
 	err := b.call(ctx, "getUserProfilePhotos", map[string]any{"user_id": id, "limit": 1}, &out)
-	return err != nil || out.Total > 0, err
+	result := ProfilePicture{Has: err != nil || out.Total > 0}
+	if err == nil && len(out.Photos) > 0 {
+		for _, p := range out.Photos[0] {
+			if p.Width > 0 && p.Height > 0 && p.Width <= 512 && p.Height <= 512 && p.Size <= 256<<10 && p.FileID != "" {
+				result.FileID, result.UniqueID = p.FileID, p.UniqueID
+				break
+			}
+		}
+	}
+	return result, err
+}
+func (b Bot) HasPhoto(ctx context.Context, id int64) (bool, error) {
+	p, err := b.ProfilePhoto(ctx, id)
+	return p.Has, err
+}
+func (b Bot) Thumbnail(ctx context.Context, id string) ([]byte, error) {
+	raw, err := b.file(ctx, id, 256<<10)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(raw))
+	if err != nil || cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 512 || cfg.Height > 512 {
+		return nil, &BotError{Kind: BotRejected}
+	}
+	return raw, nil
 }
 
 func (b Bot) SetWebhook(ctx context.Context, url, secret string, drop bool) error {
@@ -230,7 +267,8 @@ func (b Bot) SendPhoto(ctx context.Context, chat int64, photo []byte, caption st
 var filePath = regexp.MustCompile(`^[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*$`)
 
 // File downloads a file that a user sent. It refuses a file above MaxFile.
-func (b Bot) File(ctx context.Context, id string) ([]byte, error) {
+func (b Bot) File(ctx context.Context, id string) ([]byte, error) { return b.file(ctx, id, MaxFile) }
+func (b Bot) file(ctx context.Context, id string, limit int64) ([]byte, error) {
 	var info struct {
 		Path string `json:"file_path"`
 		Size int64  `json:"file_size"`
@@ -238,7 +276,7 @@ func (b Bot) File(ctx context.Context, id string) ([]byte, error) {
 	if err := b.call(ctx, "getFile", map[string]any{"file_id": id}, &info); err != nil {
 		return nil, err
 	}
-	if info.Size > MaxFile || !filePath.MatchString(info.Path) {
+	if info.Size > limit || !filePath.MatchString(info.Path) {
 		return nil, &BotError{Kind: BotRejected}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.telegram.org/file/bot"+b.Token+"/"+info.Path, nil)
@@ -255,11 +293,11 @@ func (b Bot) File(ctx context.Context, id string) ([]byte, error) {
 		// The path of a file can expire, so the caller may ask for it again.
 		return nil, &BotError{Kind: BotUnavailable}
 	}
-	data, err := io.ReadAll(io.LimitReader(res.Body, MaxFile+1))
+	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil {
 		return nil, &BotError{Kind: BotUnavailable}
 	}
-	if len(data) > MaxFile {
+	if int64(len(data)) > limit {
 		return nil, &BotError{Kind: BotRejected}
 	}
 	return data, nil

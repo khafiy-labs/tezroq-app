@@ -33,12 +33,14 @@ test.beforeEach(async ({ page }) => {
 					orders: [
 						{
 							order_id: "abc",
+							order_number: 1001,
 							currency: "UZS",
 							total_minor: "24500000",
 							status: "draft",
 						},
 						{
 							order_id: "xyz",
+							order_number: 1002,
 							currency: "UZS",
 							total_minor: "350000",
 							status: "completed",
@@ -47,7 +49,7 @@ test.beforeEach(async ({ page }) => {
 						(row) =>
 							(!searchParams.has("status") ||
 								row.status === searchParams.get("status")) &&
-							row.order_id.includes(searchParams.get("q") ?? ""),
+							String(row.order_number).includes(searchParams.get("q") ?? ""),
 					),
 				},
 			});
@@ -71,7 +73,7 @@ test.beforeEach(async ({ page }) => {
 		if (pathname.endsWith("/plan")) return route.fulfill({ json: storePlan() });
 		if (pathname.endsWith("/plan/requests"))
 			return route.fulfill({ json: { requests: [] } });
-		if (pathname.endsWith("/sales-state"))
+		if (pathname.endsWith("/sales-state/v2"))
 			return route.fulfill({ json: salesState() });
 		if (pathname.endsWith("/settings"))
 			return route.fulfill({ json: { layers: {} } });
@@ -113,8 +115,13 @@ for (const width of [360, 768, 1440]) {
 		const paths = await nav
 			.locator("a")
 			.evaluateAll((links) => links.map((a) => a.getAttribute("href") ?? "/"));
-		expect(paths).toHaveLength(13);
+		expect(paths).toHaveLength(9);
 		const hidden = [
+			"/inventory",
+			"/reservations",
+			"/delivery",
+			"/reports",
+			"/categories",
 			"/staff",
 			"/design",
 			"/bot",
@@ -171,15 +178,19 @@ test("the journal names each operation and account", async ({ page }) => {
 	const rows = page.locator("tbody tr");
 	// The simple list has a sign and no accounts.
 	await expect(rows.nth(0)).toContainText(/Kirim.*\+2\s000\s000/);
-	await expect(rows.nth(2)).toContainText(/Qaytarildi.*−2\s000\s000/);
+	await expect(rows.nth(2)).toContainText(/Pul qaytarish.*−2\s000\s000/);
 	await expect(page.getByText("Debet")).toHaveCount(0);
 	await page.getByRole("button", { name: "Buxgalteriya" }).click();
-	await expect(rows.nth(0)).toContainText(/To‘lov.*Naqd.*Avans/);
+	await expect(rows.nth(0)).toContainText(
+		/To‘lov.*Naqd.*Oldindan to‘langan pul/,
+	);
 	await expect(rows.nth(1)).toContainText(/Topshirish.*Mijoz qarzi.*Savdo/);
-	await expect(rows.nth(2)).toContainText(/Pul qaytarish.*Qaytarishlar.*Bank/);
+	await expect(rows.nth(2)).toContainText(
+		/Pul qaytarish.*Savdodan qaytarilgan.*Bank/,
+	);
 	await expect(rows.nth(3)).toContainText(/Amalni bekor qilish.*Naqd.*Xarajat/);
 	// The search uses the shown names.
-	await page.getByPlaceholder("Sahifada qidirish").fill("avans");
+	await page.getByPlaceholder("Sahifada qidirish").fill("oldindan");
 	await expect(rows).toHaveCount(1);
 	await page.getByPlaceholder("Sahifada qidirish").fill("");
 	await page.getByRole("button", { name: "Русский" }).click();
@@ -189,12 +200,12 @@ test("the journal names each operation and account", async ({ page }) => {
 test("filter orders and page through customers", async ({ page }) => {
 	await page.goto(origin + "/orders");
 	await expect(page.locator("tbody")).toContainText(/245\s000\sso‘m/);
-	await page.getByText("#abc").click();
+	await page.getByText("№1001").click();
 	await expect(page.getByRole("dialog")).toContainText("Atlas");
 	await page.keyboard.press("Escape");
 	await page.getByRole("button", { name: /Yakunlangan/ }).click();
 	await expect(page.locator("tbody tr")).toHaveCount(1);
-	await page.getByRole("searchbox").fill("abc");
+	await page.getByRole("searchbox").fill("1001");
 	await expect(page.getByText("Natija topilmadi")).toBeVisible();
 	await page.goto(origin + "/customers");
 	await page.getByText("Keyingi").click();
@@ -237,3 +248,41 @@ for (const width of [360, 768, 1440])
 			await page.evaluate(() => document.documentElement.scrollWidth),
 		).toBe(width);
 	});
+
+test("related work stays in seven seller sections with compatible deep routes", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1440, height: 800 });
+	await page.goto(origin);
+	const sidebar = page.getByRole("navigation").first();
+	await expect(sidebar.getByRole("link", { name: "Moliya" })).toHaveAttribute(
+		"href",
+		"/transactions",
+	);
+	await expect(sidebar.getByRole("link", { name: "Ombor" })).toHaveCount(0);
+	await page.goto(origin + "/products");
+	const products = page.getByRole("navigation", {
+		name: "Mahsulotlar",
+		exact: true,
+	});
+	await expect(products.getByRole("link", { name: "Ombor" })).toHaveAttribute(
+		"href",
+		"/inventory",
+	);
+	await products.getByRole("link", { name: "Ombor" }).click();
+	await expect(page).toHaveURL(origin + "/inventory");
+	await products.getByRole("link", { name: "Band qilingan" }).click();
+	await expect(page).toHaveURL(origin + "/reservations");
+	await page.goto(origin + "/orders");
+	await page
+		.getByRole("navigation", { name: "Buyurtmalar", exact: true })
+		.getByRole("link", { name: "Yetkazish vazifalari" })
+		.click();
+	await expect(page).toHaveURL(origin + "/delivery");
+	await page.goto(origin + "/transactions");
+	await page
+		.getByRole("navigation", { name: "Moliya", exact: true })
+		.getByRole("link", { name: "Hisobotlar" })
+		.click();
+	await expect(page).toHaveURL(origin + "/reports");
+});

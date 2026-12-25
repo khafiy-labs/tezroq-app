@@ -161,6 +161,18 @@ async function open(
 		}
 		if (request.method() === "GET" && action === "/test")
 			return route.fulfill({ json: state.trial });
+		if (request.method() === "POST" && action?.startsWith("/test/orders/")) {
+			const body = request.postDataJSON();
+			state.calls.push({ call: "POST " + action, body });
+			state.trial.orders = state.trial.orders.map((row) => ({
+				...row,
+				status: body.status,
+			}));
+			return route.fulfill({
+				json: { id: action.split("/").at(-1), status: body.status },
+			});
+		}
+
 		if (action !== undefined && !["GET", "PATCH"].includes(request.method())) {
 			state.calls.push({
 				call: `${request.method()} ${action}`.trim(),
@@ -224,15 +236,19 @@ for (const size of [390, 1440])
 		const save = button(page, "Saqlash");
 		await expect(save).toBeDisabled();
 		await page.getByLabel("Bot nomi (o‘zbekcha)").fill("  Atlas kiyim ");
-		await expect(page.getByLabel("/start xabari (o‘zbekcha)")).toHaveAttribute(
+		await expect(
+			page.getByLabel("Salomlashish xabari (o‘zbekcha)"),
+		).toHaveAttribute(
 			"placeholder",
 			"Assalomu alaykum! Atlas do‘koniga xush kelibsiz.",
 		);
-		await expect(page.getByLabel("/start xabari (ruscha)")).toHaveAttribute(
+		await expect(
+			page.getByLabel("Salomlashish xabari (ruscha)"),
+		).toHaveAttribute(
 			"placeholder",
 			"Здравствуйте! Добро пожаловать в магазин «Atlas».",
 		);
-		await page.getByLabel("/start xabari (ruscha)").fill("Привет 👋");
+		await page.getByLabel("Salomlashish xabari (ruscha)").fill("Привет 👋");
 		await expect(page.getByText("8/1000")).toBeVisible();
 		await save.click();
 		await expect(page.getByText("Saqlandi")).toBeVisible();
@@ -285,12 +301,12 @@ test("the limits count characters and stop the save", async ({ page }) => {
 	const { bodies } = await open(page);
 	const save = button(page, "Saqlash");
 	const name = page.getByLabel("Bot nomi (o‘zbekcha)");
-	const menu = page.getByLabel("Menyu tugmasi matni");
+	const menu = page.getByLabel("Do‘konni ochadigan tugma matni");
 	for (const [input, limit] of [
 		[name, 64],
 		[page.getByLabel("Qisqa tavsif (ruscha)"), 120],
 		[page.locator("[name=description_uz]"), 512],
-		[page.getByLabel("/start xabari (o‘zbekcha)"), 1000],
+		[page.getByLabel("Salomlashish xabari (o‘zbekcha)"), 1000],
 		[menu, 32],
 	] as const) {
 		// An emoji has two UTF-16 units, and the server counts it as one character.
@@ -304,13 +320,13 @@ test("the limits count characters and stop the save", async ({ page }) => {
 		// The long text stays for the employee to shorten.
 		await expect(input).toHaveValue("я".repeat(limit + 1));
 		await expect(save).toBeDisabled();
-		await button(page, "Bekor qilish").click();
+		await button(page, "Yopish").click();
 	}
 	for (const input of [name, menu]) {
 		await input.fill("  ");
 		await expect(page.getByText("Maydonni to‘ldiring")).toBeVisible();
 		await expect(save).toBeDisabled();
-		await button(page, "Bekor qilish").click();
+		await button(page, "Yopish").click();
 	}
 	expect(bodies).toEqual([]);
 });
@@ -362,13 +378,15 @@ test("a partial failure names the items and sends them again", async ({
 	await expect(button(page, "Saqlash")).toBeEnabled();
 });
 
-test("a revoked token sends the seller to Selgo", async ({ page }) => {
+test("a revoked key tells the employee who replaces it", async ({ page }) => {
 	await open(page, {
 		bot: { ...saved, sync_error: "BOT_TOKEN_REVOKED", pending: ["menu"] },
 	});
 	const alert = page.getByRole("alert");
-	await expect(alert).toContainText("Bot tokeni ishlamayapti");
-	await expect(alert.getByRole("listitem")).toHaveText(["Menyu tugmasi"]);
+	await expect(alert).toContainText("Bot kaliti ishlamayapti");
+	await expect(alert.getByRole("listitem")).toHaveText([
+		"Do‘konni ochadigan tugma",
+	]);
 	await expect(button(page, "Qayta yuborish")).toHaveCount(0);
 });
 
@@ -391,7 +409,9 @@ test("a stale version keeps the text and offers the new data", async ({
 	await alert.getByRole("button", { name: "Yangilash" }).click();
 	await expect(alert).toHaveCount(0);
 	await expect(name).toHaveValue("Mening nomim");
-	await expect(page.getByLabel("Menyu tugmasi matni")).toHaveValue("Ochish");
+	await expect(page.getByLabel("Do‘konni ochadigan tugma matni")).toHaveValue(
+		"Ochish",
+	);
 	await button(page, "Saqlash").click();
 	await expect(page.getByText("Saqlandi")).toBeVisible();
 	expect(bodies.at(-1)).toEqual({
@@ -410,7 +430,9 @@ test("a refused field is marked", async ({ page }) => {
 	const short = page.getByLabel("Qisqa tavsif (ruscha)");
 	await short.fill("Одежда");
 	await button(page, "Saqlash").click();
-	await expect(page.getByText("Bu qiymat mos emas")).toBeVisible();
+	await expect(
+		page.getByText("Telegram bu matnni qabul qilmaydi"),
+	).toBeVisible();
 	await expect(short).toHaveAttribute("aria-invalid", "true");
 	await expect(short).toHaveValue("Одежда");
 	await short.fill("Обувь");
@@ -453,7 +475,9 @@ test("the page is in Russian too", async ({ page }) => {
 	await expect(alert.getByRole("listitem")).toHaveText([
 		"Краткое описание (на русском)",
 	]);
-	await expect(page.getByLabel("Имя бота (на узбекском)")).toHaveValue("Atlas");
+	await expect(page.getByLabel("Название бота (на узбекском)")).toHaveValue(
+		"Atlas",
+	);
 	await expect(button(page, "Отправить ещё раз")).toBeVisible();
 });
 
@@ -544,7 +568,7 @@ test("a comparison without a difference or an answer", async ({ page }) => {
 	});
 	await button(page, "Telegram bilan solishtirish").click();
 	await expect(page.getByRole("alert")).toContainText(
-		"Bot tokeni ishlamayapti",
+		"Bot kaliti ishlamayapti",
 	);
 });
 
@@ -562,8 +586,8 @@ for (const { name, bot, link } of cases) {
 			path: "/settings",
 			...(typeof bot === "number" ? { status: bot } : { bot }),
 		});
-		const manual = page.getByLabel("Mini ilova havolasi");
-		const own = page.getByLabel("Do‘kon havolasi");
+		const manual = page.getByLabel("Telegramdagi do‘kon havolasi");
+		const own = page.getByLabel("Do‘kon havolasi", { exact: true });
 		const href = link ? `${link}atlas` : oldLink;
 		await expect(link ? own : manual).toHaveValue(href);
 		await expect(link ? manual : own).toHaveCount(0);
@@ -633,7 +657,7 @@ for (const size of [390, 1440])
 			enabled: true,
 		});
 		const main = page.locator("main");
-		const field = page.getByLabel("Bot tokeni");
+		const field = page.getByLabel("Bot kaliti");
 		const shot = async (name: string) => {
 			expect(await width(page)).toBe(size);
 			await page.screenshot({
@@ -680,10 +704,10 @@ for (const size of [390, 1440])
 			},
 			{ json: { bot: saved, enabled: true } },
 		);
-		await button(page, "Tokenni almashtirish").click();
+		await button(page, "Bot kalitini almashtirish").click();
 		await field.fill(token);
 		await button(page, "Botni tekshirish").click();
-		await expect(button(page, "Tokenni almashtirish")).toBeVisible();
+		await expect(button(page, "Bot kalitini almashtirish")).toBeVisible();
 
 		const dialog = page.getByRole("alertdialog");
 		await button(page, "Botni uzish").click();
@@ -694,7 +718,7 @@ for (const size of [390, 1440])
 		await dialog.getByRole("button", { name: "Uzish" }).click();
 		await expect(dialog).toBeHidden();
 		await expect(page.getByRole("alert")).toContainText(
-			"Telegram tozalashni tasdiqlamadi",
+			"Telegram buni tasdiqlamadi",
 		);
 		await expect(field).toBeVisible();
 		const choice = { token, texts: false, photo: false };
@@ -729,7 +753,7 @@ test("only the owner sees the connection, and only when the API can do it", asyn
 	] as const) {
 		await open(page, { bot: null, permissions: [...permissions], enabled });
 		await expect(page.locator("main")).toContainText(text);
-		await expect(page.getByLabel("Bot tokeni")).toHaveCount(0);
+		await expect(page.getByLabel("Bot kaliti")).toHaveCount(0);
 		await page.unrouteAll();
 	}
 	await open(page, { permissions: admin, enabled: true });
@@ -748,11 +772,11 @@ test("only the owner takes the webhook back", async ({ page }) => {
 	const live = { current: {}, differs: ["webhook"] };
 	await open(page, { bot: lost, live, permissions: admin, enabled: true });
 	const alert = page.getByRole("alert");
-	await expect(alert).toContainText("faqat do‘kon egasi qaytaradi");
+	await expect(alert).toContainText("faqat do‘kon egasi qaytara oladi");
 	await expect(alert.getByRole("button")).toHaveCount(0);
 	await button(page, "Telegram bilan solishtirish").click();
 	await expect(page.locator("main")).toContainText(
-		"/start javobini faqat do‘kon egasi qaytaradi",
+		"Bot xabarlarini shu yerga faqat do‘kon egasi qaytara oladi",
 	);
 	await expect(button(page, "Telegram’da qo‘llash")).toHaveCount(0);
 	await page.unrouteAll();
@@ -763,7 +787,7 @@ test("only the owner takes the webhook back", async ({ page }) => {
 		settle: () => ({ sync_error: "", foreign_webhook: false, pending: [] }),
 	});
 	await expect(alert).toContainText("o‘sha xizmat xabar olmay qoladi");
-	await button(page, "Webhook’ni qaytarish").click();
+	await button(page, "Bot xabarlarini shu yerga qaytarish").click();
 	await expect(alert).toHaveCount(0);
 	expect(bodies).toEqual([{ expected_version: 3, apply: ["webhook"] }]);
 });
@@ -802,6 +826,8 @@ for (const [size, ru] of [
 			testers: [{ name: "Ali Valiyev", expires_at: "2026-12-25T10:00:00Z" }],
 			orders: [
 				{
+					id: "practice-1",
+					status: "pending",
 					total_minor: "26400000",
 					currency: "UZS",
 					delivery: true,
@@ -811,6 +837,31 @@ for (const [size, ru] of [
 		};
 		await expect(main).toContainText("Ali Valiyev", { timeout: 10_000 });
 		await expect(main).toContainText(/264\s000/);
+		const stages = [
+			["pending", "confirmed", ru ? "Подтвердить" : "Tasdiqlash"],
+			[
+				"confirmed",
+				"processing",
+				ru ? "Начать подготовку" : "Tayyorlashni boshlash",
+			],
+			["processing", "ready", ru ? "Готов" : "Tayyor"],
+			["ready", "completed", ru ? "Завершить" : "Yakunlash"],
+		];
+		for (const [expected, status, action] of stages) {
+			await button(page, action).click();
+			await expect
+				.poll(() =>
+					state.calls.some(
+						(c) =>
+							c.call === "POST /test/orders/practice-1" &&
+							JSON.stringify(c.body) ===
+								JSON.stringify({ expected_status: expected, status }),
+					),
+				)
+				.toBe(true);
+		}
+		await expect(main).toContainText(ru ? "Завершён" : "Yakunlangan");
+
 		expect(await width(page)).toBe(size);
 		await page.screenshot({
 			path: info.outputPath("trial.png"),
@@ -824,6 +875,7 @@ for (const [size, ru] of [
 		expect(state.calls.map((x) => x.call)).toEqual([
 			"POST /test",
 			"POST /test",
+			...Array(4).fill("POST /test/orders/practice-1"),
 			"DELETE /test",
 		]);
 	});
@@ -846,17 +898,21 @@ for (const [size, ru] of [
 			managedEnabled: true,
 		});
 		const t = (uz: string, russian: string) => (ru ? russian : uz);
-		await expect(page.getByLabel(t("Bot nomi", "Имя бота"))).toHaveValue(
+		await expect(page.getByLabel(t("Bot nomi", "Название бота"))).toHaveValue(
 			"Atlas",
 		);
-		await page.getByLabel("Username").fill("atlas");
+		await page
+			.getByLabel(t("Bot foydalanuvchi nomi", "Имя пользователя бота"))
+			.fill("atlas");
 		await expect(
 			button(
 				page,
 				t("Telegram’da yaratishni boshlash", "Начать создание в Telegram"),
 			),
 		).toBeDisabled();
-		await page.getByLabel("Username").fill("atlas_bot");
+		await page
+			.getByLabel(t("Bot foydalanuvchi nomi", "Имя пользователя бота"))
+			.fill("atlas_bot");
 		const awaiting: ManagedMock = {
 			id: "request-1",
 			state: "awaiting",
@@ -945,7 +1001,7 @@ test("managed creation can be cancelled and manual token connection remains", as
 		enabled: true,
 		managedEnabled: true,
 	});
-	await page.getByLabel("Username").fill("atlas_bot");
+	await page.getByLabel("Bot foydalanuvchi nomi").fill("atlas_bot");
 	state.answers.push({
 		status: 201,
 		json: {
@@ -966,9 +1022,9 @@ test("managed creation can be cancelled and manual token connection remains", as
 	).toBeVisible();
 	state.answers.push({ status: 200, json: { enabled: true, request: null } });
 	await button(page, "So‘rovni bekor qilish").click();
-	await expect(page.getByLabel("Username")).toBeVisible();
+	await expect(page.getByLabel("Bot foydalanuvchi nomi")).toBeVisible();
 	await button(page, "Mavjud botni ulash").click();
-	await expect(page.getByLabel("Bot tokeni")).toHaveAttribute(
+	await expect(page.getByLabel("Bot kaliti")).toHaveAttribute(
 		"type",
 		"password",
 	);

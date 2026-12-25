@@ -17,9 +17,11 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [name, open, require_name, require_phone, currency, sales_path, consultation, fulfillment_options, color, description, layout, comment, logo_url]
+                required: [name, open, require_name, require_phone, currency, sales_path, consultation, inquiries, fulfillment_options, color, description, layout, comment, logo_url]
                 properties:
                   name: {type: string, example: Atlas Chilonzor}
+                  industry: {type: string, enum: [clothing, confectionery, cosmetics, flowers, furniture, other]}
+                  ask_date: {type: boolean, description: Whether to show the optional requested receiving day}
                   open: {type: boolean, description: A closed store refuses new orders with STORE_CLOSED}
                   state: {type: string, enum: [draft, inquiries_only, live, paused], description: Sales state. Only a live store is open}
                   require_name: {type: boolean}
@@ -32,6 +34,11 @@ paths:
                   logo_url: {type: string, description: Valid for five minutes. Empty without a logo}
                   sales_path: {type: string, enum: [direct, quote], description: A quote store refuses a direct order with QUOTE_REQUIRED}
                   consultation: {type: boolean, description: The store answers questions before an order}
+                  inquiries:
+                    type: boolean
+                    description: >
+                      The store takes a new question now. It is the same fact as questions of the sales state. When it is
+                      false, show no button for a question. A question about an order does not need it
                   fulfillment_options:
                     type: array
                     description: Ways to receive an order. A way that the store does not offer now is absent
@@ -130,12 +137,14 @@ paths:
                       type: object
                       properties:
                         order_id: {type: string, format: uuid}
+                        order_number: {type: integer, example: 1001, description: Number of the order in this store. The first order has 1001}
                         status: {$ref: '#/components/schemas/Status'}
                         currency: {type: string}
                         total_minor: {type: string}
                         created_at: {type: string, format: date-time}
                         lines: {$ref: '#/components/schemas/Lines'}
                         payment: {$ref: '#/components/schemas/PaymentSummary'}
+                        handed_over_at: {type: [string, 'null'], format: date-time, description: Time when the buyer received the order. The status stays ready until the completion}
                   next_cursor: {type: [string, 'null']}
         default: {$ref: '#/components/responses/Error'}
   /shop/{slug}/me/orders/{id}:
@@ -154,6 +163,10 @@ paths:
                 type: object
                 properties:
                   order_id: {type: string, format: uuid}
+                  order_number: {type: integer, example: 1001, description: Number of the order in this store. The first order has 1001}
+                  orderer: {$ref: '#/components/schemas/Person'}
+                  recipient: {$ref: '#/components/schemas/Person'}
+                  other_recipient: {type: boolean, description: True when another person receives the order. Otherwise recipient is the orderer}
                   status: {$ref: '#/components/schemas/Status'}
                   currency: {type: string}
                   total_minor: {type: string}
@@ -194,6 +207,8 @@ paths:
                       overdue_at: {type: [string, 'null'], format: date-time}
                       handed_at: {type: [string, 'null'], format: date-time}
                       cancelled_at: {type: [string, 'null'], format: date-time}
+                  handed_over_at: {type: [string, 'null'], format: date-time, description: Time when the buyer received the order. The status stays ready until the completion}
+                  quick_ready: {type: boolean, description: 'True when each line is ready stock, so the order needs no preparation stage'}
                   hold_time_zone: {type: string, description: Store IANA time zone for displaying the deadline}
                   comment: {type: [string, 'null']}
                   history:
@@ -256,6 +271,18 @@ paths:
                   url: {type: string, format: uri}
                   preview_url: {type: string, format: uri}
         default: {$ref: '#/components/responses/Error'}
+  /shop/{slug}/me/test-mode:
+    parameters:
+      - {$ref: '#/components/parameters/Slug'}
+      - {$ref: '#/components/parameters/TelegramUser'}
+    get:
+      operationId: buyerTestMode
+      summary: Current verified buyer's practice mode for this store only
+      responses:
+        '200':
+          description: Private practice status, never a public catalog field
+          content: {application/json: {schema: {type: object, required: [test], properties: {test: {type: boolean}}}}}
+        default: {$ref: '#/components/responses/Error'}
   /shop/{slug}/me/profile:
     parameters:
       - {$ref: '#/components/parameters/Slug'}
@@ -310,7 +337,9 @@ components:
         ORDER_UNAVAILABLE (the store takes no new order now, so offer an inquiry), ORDER_CLOSED, NOTHING_DUE,
         RECEIPT_ALREADY_SENT, ATTEMPT_CLOSED, AMOUNT_CHANGED,
         IDEMPOTENCY_KEY_REUSED or REQUEST_IN_PROGRESS (409), INVALID_FIELD, INVALID_IMAGE or
-        INVALID_REQUEST (422), TOO_MANY_ORDERS, UPLOAD_LIMIT or RATE_LIMITED (429), MEDIA_UNAVAILABLE (503)
+        INVALID_REQUEST (422), TOO_MANY_ORDERS, UPLOAD_LIMIT or RATE_LIMITED (429), MEDIA_UNAVAILABLE (503).
+        The path in fields names the field of INVALID_FIELD, for example phone or recipient.phone. A phone needs the full
+        format, and a number with only zeros is refused
       content:
         application/json:
           schema:
@@ -526,6 +555,12 @@ components:
               address: {type: string, description: Empty when the person only had pickup orders}
               zone: {type: string}
               location: {$ref: '#/components/schemas/SavedLocation'}
+    Person:
+      type: object
+      required: [name, phone]
+      properties:
+        name: {type: string, description: Empty when nobody typed a name}
+        phone: {type: string, description: Empty when nobody typed a phone, example: '+998901234567'}
     OrderID: {type: object, required: [order_id], properties: {order_id: {type: string, format: uuid}}}
     Lines:
       type: array

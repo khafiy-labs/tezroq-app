@@ -1,5 +1,5 @@
 // Buyer session and order requests. Only a Mini App opened by Telegram has them.
-import { webApp } from "@tezroq/ui/telegram";
+import { onReturn, webApp } from "@tezroq/ui/telegram";
 import { useCallback, useEffect, useState } from "react";
 
 const launch = new URLSearchParams(webApp()?.initData ?? "");
@@ -48,6 +48,8 @@ export class BuyerError extends Error {
 		readonly status: number,
 		readonly code = "",
 		readonly fields: {
+			/** The refused field of the request, for example "recipient.phone". */
+			path?: string;
 			variant_id?: string;
 			available?: string;
 			/** An older server sends none. */
@@ -235,6 +237,9 @@ export type FulfillmentOption = Option & {
 	pickup_point?: PickupPoint | null;
 };
 export type Shop = {
+	industry?: string;
+	ask_date?: boolean;
+	test?: boolean;
 	open: boolean;
 	/** Only a live store is open. An older API does not send it. */
 	state?: "draft" | "inquiries_only" | "live" | "paused";
@@ -243,6 +248,8 @@ export type Shop = {
 	/** A store that sells by a quote takes no direct order. */
 	sales_path: "direct" | "quote";
 	consultation: boolean;
+	/** The store takes a new question now. Without it there is no form. */
+	inquiries?: boolean;
 	/** Only the ways that the store offers now. */
 	fulfillment_options: FulfillmentOption[];
 	name?: string;
@@ -260,7 +267,26 @@ export type Shop = {
 export function useShop(slug: string) {
 	const [shop, setShop] = useState<Shop | null>();
 	const [reads, setReads] = useState(0);
+	const [testing, setTesting] = useState<boolean>();
 	const reload = useCallback(() => setReads((n) => n + 1), []);
+	useEffect(() => onReturn(reload), [reload]);
+	// Tester status is private; the public catalog never tells other visitors.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: returning to the app reads the status again
+	useEffect(() => {
+		if (!slug || !canOrder) return;
+		let live = true;
+		void buyerRequest<{ test: boolean }>("shop/" + slug + "/me/test-mode")
+			.then((answer) => {
+				if (live && typeof answer?.test === "boolean") setTesting(answer.test);
+			})
+			.catch(() => {
+				/* keep the last confirmed mode */
+			});
+		return () => {
+			live = false;
+		};
+	}, [slug, reads]);
+
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a new number reads the settings again
 	useEffect(() => {
 		if (!slug) return;
@@ -282,7 +308,10 @@ export function useShop(slug: string) {
 			live = false;
 		};
 	}, [slug, reads]);
-	return [shop, reload] as const;
+	return [
+		shop && testing !== undefined ? { ...shop, test: testing } : shop,
+		reload,
+	] as const;
 }
 
 // One durable identifier for a basket, including across a changed form,
@@ -346,10 +375,10 @@ export async function placeOrder(slug: string, body: string) {
 }
 
 /** Runs the checkout of a tester. The server creates no order. */
-export const testOrder = (slug: string, body: string) =>
+export const testOrder = (slug: string, body: string, key: string) =>
 	buyerRequest<{ total_minor: string }>("shop/" + slug + "/checkout/test", {
 		body,
-		key: crypto.randomUUID(),
+		key,
 	});
 
 /** Where a transfer goes. */

@@ -28,13 +28,28 @@ VALUES (@organization_id,@store_id,@version,@state,@actor_id) ON CONFLICT DO NOT
 -- What the store already has. In a draft only a tester can write, so a
 -- message to the current bot shows that the path of a question works.
 -- name: GetLaunchFacts :one
-SELECT EXISTS (SELECT FROM tezroq.store_setups u WHERE u.organization_id=s.organization_id AND u.store_id=s.id)::bool AS guided,
+SELECT (s.suspended_at IS NOT NULL)::bool AS suspended,
+ EXISTS (SELECT FROM tezroq.store_setups u WHERE u.organization_id=s.organization_id AND u.store_id=s.id)::bool AS guided,
+ EXISTS (SELECT FROM tezroq.store_setups u WHERE u.organization_id=s.organization_id AND u.store_id=s.id AND u.launched_at IS NULL)::bool AS opening,
+ EXISTS (SELECT FROM tezroq.store_setups u WHERE u.organization_id=s.organization_id AND u.store_id=s.id AND u.completed_at IS NOT NULL)::bool AS setup_ready,
+ EXISTS (SELECT FROM tezroq.store_onboarding o WHERE o.organization_id=s.organization_id AND o.store_id=s.id AND o.address_at IS NOT NULL)::bool AS address_set,
  EXISTS (SELECT FROM tezroq.products p WHERE p.organization_id=s.organization_id AND p.store_id=s.id)::bool AS any_product,
- (b.bot_id IS NOT NULL)::bool AS has_bot,(b.synced_at IS NOT NULL AND NOT 'webhook'=ANY(b.pending))::bool AS bot_connected,
+ (b.bot_id IS NOT NULL)::bool AS has_bot,(b.synced_at IS NOT NULL AND NOT 'webhook'=ANY(b.pending)
+  AND (NOT EXISTS (SELECT FROM tezroq.store_setups u WHERE u.organization_id=s.organization_id AND u.store_id=s.id AND u.launched_at IS NULL)
+       OR (b.sync_error='' AND NOT 'menu'=ANY(b.pending))))::bool AS bot_connected,
  coalesce(b.sync_error,'')::text AS bot_error,
  EXISTS (SELECT FROM tezroq.bot_test_orders t WHERE t.organization_id=s.organization_id AND t.store_id=s.id)::bool AS order_tested,
  EXISTS (SELECT FROM tezroq.chat_messages m WHERE m.organization_id=s.organization_id AND m.store_id=s.id AND m.bot_id=b.bot_id AND m.direction='in')::bool AS question_received,
  EXISTS (SELECT FROM tezroq.chat_messages m WHERE m.organization_id=s.organization_id AND m.store_id=s.id AND m.bot_id=b.bot_id AND m.direction='out' AND m.status='sent')::bool AS answer_sent
+FROM tezroq.stores s LEFT JOIN tezroq.store_bots b ON (b.organization_id,b.store_id)=(s.organization_id,s.id)
+WHERE s.organization_id= @organization_id AND s.id= @store_id;
+
+-- What a new question needs from the store. Messages only require the webhook; opening also requires a working menu.
+-- name: GetQuestionFacts :one
+SELECT (s.suspended_at IS NOT NULL)::bool AS suspended,
+ EXISTS (SELECT FROM tezroq.store_setups u WHERE u.organization_id=s.organization_id AND u.store_id=s.id)::bool AS guided,
+ (b.bot_id IS NOT NULL)::bool AS has_bot,(b.synced_at IS NOT NULL AND NOT 'webhook'=ANY(b.pending))::bool AS bot_connected,
+ coalesce(b.sync_error,'')::text AS bot_error
 FROM tezroq.stores s LEFT JOIN tezroq.store_bots b ON (b.organization_id,b.store_id)=(s.organization_id,s.id)
 WHERE s.organization_id= @organization_id AND s.id= @store_id;
 

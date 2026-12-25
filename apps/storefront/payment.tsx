@@ -44,8 +44,8 @@ const states: Record<
 	OrderPayment["status"],
 	[tone: "warning" | "success" | "danger" | "muted", uz: string, ru: string]
 > = {
-	unpaid: ["warning", "To‘lov kutilmoqda", "Ожидает оплаты"],
-	pending_review: ["warning", "To‘lov tekshirilmoqda", "Платёж проверяется"],
+	unpaid: ["warning", "To‘lanmagan", "Не оплачен"],
+	pending_review: ["warning", "Chek tekshirilmoqda", "Чек проверяется"],
 	partial: ["warning", "Qisman to‘langan", "Оплачен частично"],
 	paid: ["success", "To‘langan", "Оплачен"],
 	rejected: ["danger", "Chek qabul qilinmadi", "Чек не принят"],
@@ -146,8 +146,8 @@ export function MethodPicker({
 								: "Buyurtmadan keyin o‘tkazasiz"
 							: due > 0n
 								? ru
-									? "Аванс"
-									: "Avans"
+									? "Предоплата"
+									: "Oldindan to‘lov"
 								: ru
 									? "К оплате при получении"
 									: "Olganda to‘laysiz"}
@@ -155,7 +155,7 @@ export function MethodPicker({
 					</div>
 					{due > 0n && due < total && (
 						<div className={row + " text-muted"}>
-							{ru ? "Останется" : "Keyin qoladi"}
+							{ru ? "К оплате позже" : "Keyin to‘lanadi"}
 							<span className={amount}>{money(total - due, ru)}</span>
 						</div>
 					)}
@@ -236,8 +236,8 @@ function Fact({
 								: "Nusxalandi"
 							: state === "failed"
 								? ru
-									? "Не удалось"
-									: "Bo‘lmadi"
+									? "Не скопировано"
+									: "Nusxalanmadi"
 								: ru
 									? "Копировать"
 									: "Nusxalash"}
@@ -498,7 +498,7 @@ export function TransferPayment({
 						<span>
 							{ru
 								? "Магазин должен проверить поступление денег и разрешить повторную отправку. Не переводите повторно."
-								: "Do‘kon tushumni tekshirib, qayta yuborishga ruxsat berishi kerak. Pulni qayta o‘tkazmang."}
+								: "Do‘kon pul kelganini tekshirib, qayta yuborishga ruxsat berishi kerak. Pulni qayta o‘tkazmang."}
 						</span>
 					</div>
 				)}
@@ -616,8 +616,8 @@ export function TransferPayment({
 					name={
 						due < rest
 							? ru
-								? "Сумма аванса"
-								: "Avans summasi"
+								? "Сумма предоплаты"
+								: "Oldindan to‘lov summasi"
 							: paid > 0n
 								? ru
 									? "Остаток к оплате"
@@ -645,7 +645,7 @@ export function TransferPayment({
 						)}
 						{due < rest && (
 							<div className={row}>
-								{ru ? "Останется после аванса" : "Avansdan keyin qoladi"}
+								{ru ? "К оплате позже" : "Keyin to‘lanadi"}
 								<span className={amount}>{money(rest - due, ru)}</span>
 							</div>
 						)}

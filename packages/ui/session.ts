@@ -5,7 +5,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
 export type Language = "uz-Latn" | "ru";
 export type Store = {
@@ -20,6 +20,8 @@ export type Store = {
 	suspended_reason?: string;
 	/** State of the first questions. An older store has none. */
 	setup?: "pending" | "done";
+	/** The store opened at least one time. Only a new store that never opened gives false. */
+	launched?: boolean;
 	/** Sections that the owner hid in the menu. */
 	hidden_sections?: string[];
 	/** Set only for the store that a platform admin opened for a limited time. */
@@ -85,16 +87,40 @@ export function rememberPage() {
 		/* The login then opens the home page. */
 	}
 }
-export function takePage() {
+/** Gives the page back only if it is a page of this panel on this origin. */
+function ownPage(page: string) {
 	const base = import.meta.env.BASE_URL;
+	// A browser reads a backslash as "/" and drops control characters.
+	if (!page.startsWith(base) || /[\\\s\p{Cc}]/u.test(page)) return;
+	const { origin, pathname, search, hash } = new URL(page, location.origin);
+	const path = decodeURIComponent(pathname);
+	if (
+		origin !== location.origin ||
+		!pathname.startsWith(base) ||
+		/\/\/|[\\\p{Cc}]/u.test(path) ||
+		path === `${base}sign-in`
+	)
+		return;
+	return pathname + search + hash;
+}
+export function takePage() {
 	try {
 		const page = sessionStorage.getItem(returnKey);
 		sessionStorage.removeItem(returnKey);
-		if (page?.startsWith(base) && !page.startsWith("//")) return page;
+		const own = page && ownPage(page);
+		if (own) return own;
 	} catch {
 		/* Open the home page. */
 	}
-	return base;
+	return import.meta.env.BASE_URL;
+}
+/** The public page starts a new visit, so an older page must not open after the login. */
+export function forgetPage() {
+	try {
+		sessionStorage.removeItem(returnKey);
+	} catch {
+		/* There is no page without the storage. */
+	}
 }
 const storeKey = "tezroq:store";
 /** The store that this browser selected last. A new session opens it again. */
@@ -261,6 +287,29 @@ export function signOut(everywhere: boolean) {
 	});
 }
 
+/**
+ * Finds a login of another tab, for example from the link in the email. It asks
+ * when the window gets the focus, or when the caller starts the check.
+ */
+export function useSessionCheck(enabled: boolean, onReady: () => void) {
+	async function check() {
+		const ready = await request("stores").then(
+			() => true,
+			() => false,
+		);
+		if (ready) onReady();
+		return ready;
+	}
+	const latest = useRef(check);
+	latest.current = check;
+	useEffect(() => {
+		if (!enabled) return;
+		const focus = () => void latest.current();
+		window.addEventListener("focus", focus);
+		return () => window.removeEventListener("focus", focus);
+	}, [enabled]);
+	return check;
+}
 export function useStores(enabled = true) {
 	return useQuery({
 		queryKey: ["my-stores"],

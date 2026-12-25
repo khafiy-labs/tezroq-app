@@ -12,13 +12,13 @@ import (
 
 const GetWorkQueue = `-- name: GetWorkQueue :many
 WITH visible AS (
- SELECT o.organization_id, o.store_id, o.id, o.actor_id, o.request_key, o.request_hash, o.reservation_id, o.contact, o.media_ids, o.currency, o.total, o.status, o.source, o.policy_version, o.pricing_revision, o.branch_id, o.stock_review_at, o.recipient_phone, o.delivery_zone, o.delivery_minor, o.required_advance, o.recipient_name, o.buyer_comment, o.payment_method, o.payment_snapshot, o.pickup_point, o.hold_expires_at FROM tezroq.orders o WHERE o.organization_id= $1::uuid AND o.store_id= $2::uuid AND $3::bool
+ SELECT o.organization_id, o.store_id, o.id, o.actor_id, o.request_key, o.request_hash, o.reservation_id, o.contact, o.media_ids, o.currency, o.total, o.status, o.source, o.policy_version, o.pricing_revision, o.branch_id, o.stock_review_at, o.recipient_phone, o.delivery_zone, o.delivery_minor, o.required_advance, o.recipient_name, o.buyer_comment, o.payment_method, o.payment_snapshot, o.pickup_point, o.hold_expires_at, o.number FROM tezroq.orders o WHERE o.organization_id= $1::uuid AND o.store_id= $2::uuid AND $3::bool
  AND ($4::uuid[] IS NULL OR o.branch_id=ANY($4::uuid[]))
 ), balances AS (
  SELECT p.order_id,sum(p.amount_minor-coalesce((SELECT sum(CASE d.kind WHEN 'refund' THEN d.amount_minor ELSE -d.amount_minor END) FROM tezroq.disbursements d WHERE (d.organization_id,d.store_id,d.payment_id)=(p.organization_id,p.store_id,p.id)),0)) AS net
  FROM tezroq.payments p JOIN visible o ON (p.organization_id,p.store_id,p.order_id)=(o.organization_id,o.store_id,o.id) GROUP BY p.order_id
 ), facts AS (
- SELECT o.organization_id, o.store_id, o.id, o.actor_id, o.request_key, o.request_hash, o.reservation_id, o.contact, o.media_ids, o.currency, o.total, o.status, o.source, o.policy_version, o.pricing_revision, o.branch_id, o.stock_review_at, o.recipient_phone, o.delivery_zone, o.delivery_minor, o.required_advance, o.recipient_name, o.buyer_comment, o.payment_method, o.payment_snapshot, o.pickup_point, o.hold_expires_at,coalesce(b.net,0) AS net,
+ SELECT o.organization_id, o.store_id, o.id, o.actor_id, o.request_key, o.request_hash, o.reservation_id, o.contact, o.media_ids, o.currency, o.total, o.status, o.source, o.policy_version, o.pricing_revision, o.branch_id, o.stock_review_at, o.recipient_phone, o.delivery_zone, o.delivery_minor, o.required_advance, o.recipient_name, o.buyer_comment, o.payment_method, o.payment_snapshot, o.pickup_point, o.hold_expires_at, o.number,coalesce(b.net,0) AS net,
  coalesce((SELECT sum(r.amount_minor) FROM tezroq.order_returns r WHERE (r.organization_id,r.store_id,r.order_id)=(o.organization_id,o.store_id,o.id)),0) AS returned,
  a.status AS attempt_status,a.review_due_at,a.id AS attempt_id,g.deadline AS retry_deadline,coalesce(rv.no_money_confirmed,false) AS no_money_confirmed,
  p.due_at AS pickup_due,p.handed_at AS pickup_handed,p.cancelled_at AS pickup_cancelled,f.status AS courier_status,
@@ -59,7 +59,8 @@ WITH visible AS (
 ), ranked AS (
  SELECT kind,id,order_id,due,count(*) OVER(PARTITION BY kind) AS count,row_number() OVER(PARTITION BY kind ORDER BY due,id) AS rank FROM unique_work
 )
-SELECT kind::text,id::text,coalesce(order_id::text,'')::text AS order_id,due::timestamptz,count::bigint FROM ranked WHERE rank<=10 ORDER BY kind,due,id
+SELECT r.kind::text AS kind,r.id::text AS id,coalesce(r.order_id::text,'')::text AS order_id,o.number AS order_number,r.due::timestamptz AS due,r.count::bigint AS count
+FROM ranked r LEFT JOIN tezroq.orders o ON (o.organization_id,o.store_id,o.id)=($1::uuid,$2::uuid,r.order_id) WHERE r.rank<=10 ORDER BY r.kind,r.due,r.id
 `
 
 type GetWorkQueueParams struct {
@@ -76,11 +77,12 @@ type GetWorkQueueParams struct {
 }
 
 type GetWorkQueueRow struct {
-	Kind    string    `json:"kind"`
-	ID      string    `json:"id"`
-	OrderID string    `json:"order_id"`
-	Due     time.Time `json:"due"`
-	Count   int64     `json:"count"`
+	Kind        string    `json:"kind"`
+	ID          string    `json:"id"`
+	OrderID     string    `json:"order_id"`
+	OrderNumber *int64    `json:"order_number"`
+	Due         time.Time `json:"due"`
+	Count       int64     `json:"count"`
 }
 
 // The queue is independent of whether new sales are open or menu items hidden.
@@ -110,6 +112,7 @@ func (q *Queries) GetWorkQueue(ctx context.Context, arg GetWorkQueueParams) ([]G
 			&i.Kind,
 			&i.ID,
 			&i.OrderID,
+			&i.OrderNumber,
 			&i.Due,
 			&i.Count,
 		); err != nil {

@@ -59,6 +59,9 @@ func (h Handler) poll(ctx context.Context, cookie, storeID string, st *stream) (
 		if err != nil {
 			return err
 		}
+		if err := requireOpened(ctx, tx, s, m); err != nil {
+			return err
+		}
 		st.user = user
 		q := dbsql.New(tx)
 		if st.sent == nil {

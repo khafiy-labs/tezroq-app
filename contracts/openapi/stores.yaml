@@ -126,7 +126,7 @@ components:
       description: UNAUTHORIZED (active seller session required)
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
     Forbidden:
-      description: FORBIDDEN (the member's role lacks the permission; see migration 007). Every change also returns STORE_SUSPENDED while the active store is suspended
+      description: FORBIDDEN (the member's role lacks the permission; see migration 007). Every change also returns STORE_SUSPENDED while the active store is suspended. An owner of a never launched store gets STORE_OPENING_REQUIRED for operations outside setup.
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
     NotSelected:
       description: STORE_NOT_SELECTED (no active store or membership removed)
@@ -162,6 +162,7 @@ paths:
                         permissions: {type: array, items: {type: string}, description: Actions of the role. The API still checks every request., example: [store.read]}
                         suspended_reason: {type: string, description: Present while the store is suspended. Changes then return 403 STORE_SUSPENDED}
                         setup: {type: string, enum: [pending, done], description: State of the first questions. Absent for a store that is older than them. See setup.yaml}
+                        launched: {type: boolean, description: False until the first opening of a store that has a setup. A paused store and a store that is older than the setup are launched. A temporary access of a platform admin is always true}
                         hidden_sections: {type: array, items: {type: string}, description: Sections that the menu does not show. Absent when there are none. See policy.yaml}
                         support_until: {type: string, format: date-time, description: End of the temporary access of a platform admin}
                   platform_path: {type: string, description: Path of the platform panel. Only a platform admin gets it, example: /platform/}
@@ -372,6 +373,7 @@ paths:
                 properties:
                   currency: {type: string, example: UZS}
                   orders: {type: boolean}
+                  has_orders: {type: boolean, description: Whether any real order exists; omitted without store-wide order.read}
                   finance: {type: boolean}
                   stock: {type: boolean}
                   trend:
@@ -416,6 +418,7 @@ paths:
                         kind: {type: string, enum: [receipt, retry, confirm, hold_overdue, prepare, production_review, pickup, pickup_overdue, delivery, finish, uncertain, refund, return_stock, cash_settle, inquiry, chat, courier]}
                         id: {type: string}
                         order_id: {type: string, description: "Authorized order reference, empty for a conversation or courier-only task"}
+                        order_number: {type: [integer, 'null'], example: 1001, description: Number of this order in the store. Null without an order}
                         due: {type: string, format: date-time, description: "Deadline when known, otherwise the task time"}
                         count: {type: integer, description: Full count of this kind within the authorized scope}
                   actions:
@@ -440,6 +443,7 @@ paths:
                         Value: {type: string, description: 'Minor units for handover, receipt and due; 1 for new; the order status for tasks; the available quantity for low'}
                         Day: {type: integer, minimum: 0, maximum: 1, description: 0 is today and 1 is yesterday in the store time zone}
                         OrderID: {type: string, description: 'The order of the row. Empty for low'}
+                        OrderNumber: {type: integer, description: 'The number of this order in the store. 0 without an order'}
                         ProductID: {type: string, description: 'The product of a low row. Empty for the others'}
                         Name: {type: string, description: 'Product name and variant options of a low row. Empty for the others'}
                         Unit: {type: string, description: 'Product unit of a low row. Empty for the others'}
@@ -460,7 +464,9 @@ paths:
         record of this store only: `id` is the event id, `event` its kind and
         `data` a JSON object. Order events need store-wide order.read, payment
         and refund events finance.read, stock and inventory events
-        inventory.read, chat events chat.read. Access is checked again on every poll (about once a
+        inventory.read, chat events chat.read. `order.updated.v1` says that the
+        status, the handover, the delivery or the pickup time of an order
+        changed. Access is checked again on every poll (about once a
         second); when the session expires or the membership or permission is
         gone, the server sends `event: closed` with `{"code": ...}` and ends
         the stream. A comment line keeps an idle stream alive every 15 seconds.
@@ -478,7 +484,7 @@ paths:
                 event: order.created.v1
                 data: {"id":"00000000-0000-4000-8000-000000000001","kind":"order.created.v1","order_id":"00000000-0000-4000-8000-000000000002","created_at":"2026-12-20T10:00:00Z"}
         '401': {description: No active seller session}
-        '403': {description: "The store is not the active store, or store.read is missing"}
+        '403': {description: "The store is not the active store, store.read is missing, or first opening is required (STORE_OPENING_REQUIRED)"}
         '409': {description: No active store selected}
   /stores/{store_id}/reports/sales:
     parameters: *storeParams

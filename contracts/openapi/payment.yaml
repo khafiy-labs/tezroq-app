@@ -244,6 +244,11 @@ components:
             properties:
               items: {type: array, items: {$ref: '#/components/schemas/Entry'}}
               next_cursor: {type: [string, 'null']}
+              order_numbers:
+                type: object
+                description: Numbers of the orders of this page by order ID. An entry of an order has its ID in order_id
+                additionalProperties: {type: integer}
+                example: {00000000-0000-4000-8000-000000000001: 1001}
     Error:
       description: 401 authentication, 403 permission, 404 scope, 409 conflict, 422 invalid input, 429 busy
       content:
@@ -334,6 +339,7 @@ components:
       properties:
         attempt_id: {type: string, format: uuid}
         order_id: {type: string, format: uuid}
+        order_number: {type: integer, example: 1001, description: Number of the order in this store. The first order has 1001}
         customer: {type: string, description: Empty without customer read permission}
         amount_minor: {type: string}
         currency: {type: string}

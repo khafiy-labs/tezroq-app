@@ -237,7 +237,8 @@ func TestPlanMigrationCycle(t *testing.T) {
 func TestPlanModel(t *testing.T) {
 	provider, super, open := planDatabase(t)
 	ctx := t.Context()
-	if _, err := provider.UpTo(ctx, 106); err != nil {
+	// The signup runs the current code, so it needs the current schema.
+	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
 	planFixture(t, super)

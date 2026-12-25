@@ -1,14 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import { Menu, Overview, type Snapshot } from "./admin";
-import { Button } from "./button";
+import { Link } from "@tanstack/react-router";
+import { canOpen, Menu, Overview, type Snapshot } from "./admin";
+import { buttonVariants } from "./button";
 import { cn } from "./cn";
 import { Select } from "./components";
 
 import { NavIcon } from "./icons";
-import { OnboardingGate } from "./onboarding";
 import { mayLeave } from "./leave";
 import { useLoading } from "./loader";
+import { isOwn } from "./opening/state";
 import { NextStep } from "./sales-state";
 import {
 	ApiError,
@@ -18,17 +18,36 @@ import {
 	useStores,
 	type useSwitchStore,
 } from "./session";
-import { canEditStore } from "./settings";
+import { canEditStore, LinkActions } from "./settings";
+import { useOnboarding } from "./onboarding";
+import { useSalesState } from "./sales-state";
 import { ErrorState } from "./states";
-import { StoreSetup } from "./store-setup";
 
 export const errors: Record<number, [string, string]> = {
-	401: ["Qayta kiring", "Войдите снова"],
-	403: ["Ruxsat yo‘q", "Нет доступа"],
-	409: ["Ma’lumot o‘zgardi. Yangilang", "Данные изменились. Обновите страницу"],
-	422: ["Kiritilgan qiymatlarni tekshiring", "Проверьте введённые данные"],
-	429: ["So‘rovlar ko‘p. Biroz kuting", "Слишком много запросов. Подождите"],
-	0: ["Tarmoq ulanishini tekshiring", "Проверьте соединение"],
+	401: [
+		"Kirish vaqti tugadi. Qayta kiring.",
+		"Время входа истекло. Войдите снова.",
+	],
+	403: [
+		"Ruxsat yo‘q. Do‘kon egasidan so‘rang.",
+		"Нет доступа. Обратитесь к владельцу магазина.",
+	],
+	409: [
+		"Ma’lumot o‘zgardi. Sahifani yangilab, qayta urining.",
+		"Данные изменились. Обновите страницу и повторите.",
+	],
+	422: [
+		"Ma’lumot saqlanmadi. Yozganlaringizni tekshirib, tuzating.",
+		"Данные не сохранены. Проверьте и исправьте введённое.",
+	],
+	429: [
+		"Juda ko‘p urinish bo‘ldi. Biroz kutib, qayta urining.",
+		"Слишком много попыток. Подождите немного и повторите.",
+	],
+	0: [
+		"Javob kelmadi. Internetni tekshirib, qayta urining.",
+		"Нет ответа. Проверьте интернет и повторите.",
+	],
 };
 export function Failure({
 	error,
@@ -43,9 +62,15 @@ export function Failure({
 	return (
 		<div className="mt-4 rounded-md border border-divider bg-panel">
 			<ErrorState
-				title={
+				title={ru ? "Данные не загрузились" : "Ma’lumot yuklanmadi"}
+				text={
+					(error instanceof ApiError &&
+						error.code === "STORE_OPENING_REQUIRED" &&
+						(ru
+							? "Сначала откройте магазин."
+							: "Avval do‘konni ishga tushiring.")) ||
 					(error instanceof ApiError && errors[error.status]?.[ru ? 1 : 0]) ||
-					(ru ? "Ошибка загрузки" : "Yuklashda xato")
+					(ru ? "Повторите чуть позже." : "Birozdan keyin qayta urining.")
 				}
 				retry={ru ? "Повторить" : "Qayta urinish"}
 				onRetry={retry}
@@ -145,9 +170,8 @@ export function StorePanel({
 		);
 	if (list.isPending) return null;
 	const { stores } = list.data;
-	if (!stores.length) return <StoreSetup ru={lang === "ru"} />;
 	const store = stores.find((s) => s.active);
-	if (switching) return null;
+	if (switching || !stores.length) return null;
 	if (!store)
 		return (
 			<p className="text-muted">
@@ -157,15 +181,11 @@ export function StorePanel({
 			</p>
 		);
 	const editable = canEditStore(store.permissions);
-	if (store.setup === "pending" && editable && !create)
-		return <StoreSetup key={store.store_id} ru={lang === "ru"} store={store} />;
 	return (
-		<OnboardingGate key={store.store_id} store={store} ru={lang === "ru"}>
-			<section key={store.store_id}>
-				{editable && !create && <NextStep store={store} ru={lang === "ru"} />}
-				<Dashboard store={store} lang={lang} t={t} create={create} />
-			</section>
-		</OnboardingGate>
+		<section key={store.store_id}>
+			{editable && !create && <NextStep store={store} ru={lang === "ru"} />}
+			<Dashboard store={store} lang={lang} t={t} create={create} />
+		</section>
 	);
 }
 
@@ -177,22 +197,19 @@ export function OwnStore({
 	stores: Store[];
 	lang: Language;
 }) {
-	const [open, setOpen] = useState(false);
-	// The temporary access of a platform admin is not an own store.
-	const owner = stores.some((s) => s.role === "owner" && !s.support_until);
 	const employee = stores.some((s) => s.role && s.role !== "owner");
-	if (owner || !employee) return null;
+	if (stores.some(isOwn) || !employee) return null;
 	return (
-		<div className="mb-4">
-			{open ? (
-				<StoreSetup ru={lang === "ru"} employee />
-			) : (
-				<Button variant="secondary" size="block" onClick={() => setOpen(true)}>
-					<NavIcon name="store" />
-					{lang === "ru" ? "Открыть свой магазин" : "O‘z do‘konimni ochish"}
-				</Button>
+		<Link
+			to="/open"
+			className={cn(
+				buttonVariants({ variant: "secondary", size: "block" }),
+				"mb-4 no-underline",
 			)}
-		</div>
+		>
+			<NavIcon name="store" />
+			{lang === "ru" ? "Открыть свой магазин" : "O‘z do‘konimni ochish"}
+		</Link>
 	);
 }
 function Dashboard({
@@ -247,5 +264,98 @@ function Dashboard({
 				/>
 			</>
 		);
-	return <Overview create={create} ru={ru} data={query.data} store={store} />;
+	return (
+		<>
+			{!create &&
+				store.role === "owner" &&
+				!store.support_until &&
+				store.setup === "done" &&
+				store.launched &&
+				query.data.has_orders === false && <FirstSale store={store} ru={ru} />}
+			<Overview create={create} ru={ru} data={query.data} store={store} />
+		</>
+	);
+}
+
+function FirstSale({ store, ru }: { store: Store; ru: boolean }) {
+	const sales = useSalesState(store);
+	const state = useOnboarding(store);
+	if (sales.data?.state !== "live" || state.isPending || state.error)
+		return null;
+	const link = state.data?.public_url;
+	return (
+		<section className="my-4 grid gap-3 rounded-md border border-divider bg-panel p-4">
+			<h2 className="m-0 type-heading">
+				{ru ? "До первого заказа" : "Birinchi buyurtmagacha"}
+			</h2>
+			<p className="m-0 type-small text-muted">
+				{ru
+					? "Магазин открыт. Поделитесь ссылкой с клиентами и добавьте другие товары."
+					: "Do‘kon ochiq. Havolani mijozlarga ulashing va boshqa mahsulotlarni qo‘shing."}
+			</p>
+			{link ? (
+				<div className="grid gap-2">
+					<span className="break-all type-small text-muted">{link}</span>
+					<div className="flex flex-wrap gap-2">
+						<LinkActions
+							href={link}
+							ru={ru}
+							open={ru ? "Открыть магазин" : "Do‘konni ochish"}
+						/>
+						<a
+							className={cn(
+								buttonVariants({ variant: "secondary" }),
+								"no-underline",
+							)}
+							href={`https://t.me/share/url?url=${encodeURIComponent(link)}`}
+							target="_blank"
+							rel="noreferrer"
+						>
+							{ru ? "Поделиться" : "Telegramda ulashish"}
+						</a>
+					</div>
+				</div>
+			) : (
+				<Link to="/bot" className="text-link type-small">
+					{ru ? "Проверить бота" : "Botni tekshirish"}
+				</Link>
+			)}
+			<div className="flex flex-wrap gap-2">
+				{store.permissions?.includes("catalog.write") && (
+					<Link
+						to="/products/new"
+						className={cn(
+							buttonVariants({ variant: "secondary" }),
+							"no-underline",
+						)}
+					>
+						{ru ? "Добавить товар" : "Mahsulot qo‘shish"}
+					</Link>
+				)}
+				{canOpen("orders", store.permissions) && (
+					<Link
+						to="/orders"
+						className={cn(
+							buttonVariants({ variant: "secondary" }),
+							"no-underline",
+						)}
+					>
+						{ru ? "К заказам" : "Buyurtmalarga o‘tish"}
+					</Link>
+				)}
+				{sales.data.accepts.inquiries &&
+					canOpen("messages", store.permissions) && (
+						<Link
+							to="/messages"
+							className={cn(
+								buttonVariants({ variant: "secondary" }),
+								"no-underline",
+							)}
+						>
+							{ru ? "К сообщениям" : "Xabarlarga o‘tish"}
+						</Link>
+					)}
+			</div>
+		</section>
+	);
 }

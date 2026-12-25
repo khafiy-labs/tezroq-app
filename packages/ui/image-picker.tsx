@@ -6,11 +6,18 @@ import { ImageCrop } from "./image-crop";
 import { canRetry, ImageQueue } from "./image-queue";
 import { imageError } from "./product-images";
 
-/** The upload of a form that has one image. */
-export function useOneImage(store: string) {
-	const [queue] = useState(() => new ImageQueue(store));
+/** The upload of a form that has one image. `restored` is an upload of an earlier visit. */
+export function useOneImage(store: string, restored?: string) {
+	const [queue] = useState(() => {
+		const images = new ImageQueue(store);
+		if (restored) images.load([restored]);
+		return images;
+	});
 	const [picture] = useSyncExternalStore(queue.subscribe, queue.snapshot);
-	useEffect(() => () => queue.clear(), [queue]);
+	useEffect(() => {
+		queue.loadPreviews(queue.items.flatMap(({ media }) => media ?? []));
+		return () => queue.clear();
+	}, [queue]);
 	const uploading =
 		picture?.state === "queued" || picture?.state === "uploading";
 	return { queue, picture, uploading };

@@ -15,14 +15,13 @@ export type StockRow = {
 	variant_id: string;
 	product_name?: string;
 	unit?: string;
-	sku?: string;
 	/** Option names and values in pairs. */
 	combination?: string[];
 	on_hand?: string;
 	reserved?: string;
 	available?: string;
 };
-/** The product, then what tells its variants apart: "Qora M · SKU". */
+/** The product, then what tells its variants apart: "Qora M". */
 export function stockName(row: StockRow) {
 	const options = savedOptions({ combination: row.combination ?? [] });
 	const values = attributesInOrder(Object.keys(options)).map(
@@ -30,7 +29,7 @@ export function stockName(row: StockRow) {
 	);
 	return {
 		name: row.product_name ?? row.variant_id,
-		details: [values.join(" "), row.sku].filter(Boolean).join(" · "),
+		details: values.join(" "),
 	};
 }
 export function stockQuantity(value: string, unit = "", ru = false) {
@@ -41,9 +40,9 @@ export function stockQuantity(value: string, unit = "", ru = false) {
 type Kind = "receipt" | "issue" | "count";
 const uz = {
 	title: "Qoldiqni o‘zgartirish",
-	onHand: "Omborda",
-	reserved: "Bron",
-	available: "Sotuvga mavjud",
+	onHand: "Omborda bor",
+	reserved: "Band qilingan",
+	available: "Sotish mumkin",
 	kind: "Amal",
 	receipt: "Kirim",
 	issue: "Chiqim",
@@ -55,17 +54,19 @@ const uz = {
 	wrong: "Miqdorni kiriting, masalan, 10",
 	zero: "Miqdor noldan katta bo‘lsin",
 	whole: "Butun son kiriting",
-	tooMany: (free: string) => `Erkin qoldiqdan ko‘p. Ko‘pi bilan ${free}`,
-	tooFew: (held: string) => `Bron qilingandan kam. Kamida ${held}`,
+	tooMany: (free: string) =>
+		`Sotish mumkin bo‘lganidan ko‘p. Ko‘pi bilan ${free}`,
+	tooFew: (held: string) => `Band qilinganidan kam. Kamida ${held}`,
 	save: "Saqlash",
 	saving: "Saqlanmoqda…",
-	cancel: "Bekor qilish",
+	cancel: "Yopish",
 	changed: "Qoldiq shu orada o‘zgardi. Yangi miqdorga qarab, qayta urining",
 	pending: "Oldingi so‘rov hali bajarilmoqda. Birozdan keyin qayta urining",
-	forbidden: "Bu omborni o‘zgartirishga ruxsatingiz yo‘q",
-	gone: "Mahsulot yoki ombor topilmadi",
-	invalid: "Server miqdorni qabul qilmadi. Tekshirib, qayta urining",
-	lost: "Serverdan javob kelmadi. Qayta bosing, o‘zgarish ikki marta yozilmaydi",
+	forbidden:
+		"Bu omborni o‘zgartirishga ruxsatingiz yo‘q. Do‘kon egasidan so‘rang",
+	gone: "Mahsulot yoki ombor topilmadi. Sahifani yangilang",
+	invalid: "Miqdor saqlanmadi. Uni tekshirib, tuzating",
+	lost: "Javob kelmadi. Internetni tekshirib, qayta bosing. O‘zgarish ikki marta yozilmaydi",
 	history: "Oxirgi o‘zgarishlar",
 	noHistory: "Hali o‘zgarish yo‘q",
 	historyFailed: "O‘zgarishlar tarixi yuklanmadi",
@@ -75,17 +76,17 @@ const uz = {
 		issue: "Chiqim",
 		count: "Sanoq",
 		transfer: "Ko‘chirish",
-		reserve: "Bron",
-		release: "Bron bekor qilindi",
+		reserve: "Band qilindi",
+		release: "Sotuvga qaytdi",
 		handover: "Topshirildi",
 		return: "Qaytarildi",
 	} as Record<string, string>,
 };
 const ru: typeof uz = {
 	title: "Изменить остаток",
-	onHand: "В наличии",
-	reserved: "Бронь",
-	available: "Доступно к продаже",
+	onHand: "Есть на складе",
+	reserved: "Забронировано",
+	available: "Можно продать",
 	kind: "Операция",
 	receipt: "Приход",
 	issue: "Расход",
@@ -97,17 +98,18 @@ const ru: typeof uz = {
 	wrong: "Введите количество, например 10",
 	zero: "Количество должно быть больше нуля",
 	whole: "Введите целое число",
-	tooMany: (free) => `Больше доступного остатка. Максимум ${free}`,
+	tooMany: (free) => `Больше, чем можно продать. Максимум ${free}`,
 	tooFew: (held) => `Меньше, чем забронировано. Минимум ${held}`,
 	save: "Сохранить",
 	saving: "Сохранение…",
-	cancel: "Отмена",
+	cancel: "Закрыть",
 	changed: "Остаток за это время изменился. Проверьте количество и повторите",
 	pending: "Предыдущий запрос ещё выполняется. Повторите чуть позже",
-	forbidden: "У вас нет права изменять этот склад",
-	gone: "Товар или склад не найден",
-	invalid: "Сервер не принял количество. Проверьте и повторите",
-	lost: "Сервер не ответил. Повторите, изменение не запишется дважды",
+	forbidden:
+		"У вас нет права изменять этот склад. Обратитесь к владельцу магазина",
+	gone: "Товар или склад не найден. Обновите страницу",
+	invalid: "Количество не сохранено. Проверьте и исправьте его",
+	lost: "Нет ответа. Проверьте интернет и повторите. Изменение не запишется дважды",
 	history: "Последние изменения",
 	noHistory: "Изменений пока нет",
 	historyFailed: "Не удалось загрузить историю",
@@ -117,8 +119,8 @@ const ru: typeof uz = {
 		issue: "Расход",
 		count: "Пересчёт",
 		transfer: "Перемещение",
-		reserve: "Бронь",
-		release: "Бронь снята",
+		reserve: "Забронировано",
+		release: "Вернулось в продажу",
 		handover: "Выдано",
 		return: "Возврат",
 	},

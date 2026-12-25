@@ -1,4 +1,10 @@
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import {
+	type BrowserContext,
+	expect,
+	type Locator,
+	type Page,
+	test,
+} from "@playwright/test";
 import {
 	cash,
 	delivery as deliver,
@@ -71,15 +77,24 @@ async function shop(
 		orders: [] as { key: string; body: Record<string, unknown> }[],
 		tests: [] as { key: string; body: Record<string, unknown> }[],
 		status: "pending",
+		/** Who placed the order and who receives it. */
+		people: undefined as object | undefined,
 		payment: undefined as object | undefined,
 		deliveryStatus: undefined as string | undefined,
 		open: true,
+		testing: false,
 		state: undefined as string | undefined,
 		comment: false,
 		consultation: false,
 		salesPath: "direct",
+		industry: undefined as string | undefined,
+		askDate: undefined as boolean | undefined,
 		inquiries: [] as { key: string; body: Record<string, unknown> }[],
 		inquiryLost: false,
+		/** The store takes no question, whatever its terms say. */
+		silent: false,
+		/** Refuses the next questions with this code. */
+		inquiryRefused: undefined as string | undefined,
 		quoteOffer: undefined as any,
 		quoteAccepts: [] as number[],
 		quoteStaleOnce: false,
@@ -162,6 +177,13 @@ async function shop(
 					...sells(...(ways ?? (delivery ? [pickup, zoned] : [pickup]))),
 					consultation: state.consultation,
 					sales_path: state.salesPath,
+					industry: state.industry,
+					ask_date: state.askDate,
+					inquiries:
+						!state.silent &&
+						(state.consultation ||
+							state.salesPath === "quote" ||
+							state.state === "inquiries_only"),
 				},
 			});
 		expect(request.headers()["x-telegram-user"]).toBe(String(user));
@@ -170,11 +192,18 @@ async function shop(
 				status: 401,
 				json: { error: { code: "UNAUTHORIZED", fields: [] } },
 			});
+		if (path.endsWith("/me/test-mode"))
+			return route.fulfill({ json: { test: state.testing } });
 		if (path.endsWith("/me/chat/inquiries")) {
 			state.inquiries.push({
 				key: request.headers()["idempotency-key"] ?? "",
 				body: request.postDataJSON(),
 			});
+			if (state.inquiryRefused)
+				return route.fulfill({
+					status: 409,
+					json: { error: { code: state.inquiryRefused, fields: [] } },
+				});
 			if (state.inquiryLost) {
 				state.inquiryLost = false;
 				return route.abort();
@@ -257,6 +286,7 @@ async function shop(
 		}
 		const order = {
 			order_id: orderID,
+			order_number: 1001,
 			status: state.status,
 			total_minor: "26500000",
 			lines: [line],
@@ -271,6 +301,7 @@ async function shop(
 		return route.fulfill({
 			json: {
 				...order,
+				...state.people,
 				payment: state.payment,
 				delivery: !state.pickup,
 				delivery_status: state.deliveryStatus,
@@ -540,7 +571,7 @@ for (const [state, text] of [
 			await page.getByText("Savatchaga qo‘shish").click();
 			await page.getByText("Savatchani ochish").click();
 			await expect(
-				page.getByRole("button", { name: "So‘rov yuborish" }),
+				page.getByRole("button", { name: "Savolni yuborish" }),
 			).toBeVisible();
 			await expect(
 				page.getByRole("button", { name: "Rasmiylashtirish" }),
@@ -559,6 +590,7 @@ for (const [state, text] of [
 test("a draft store opens only for its tester", async ({ page }) => {
 	const store = await shop(page);
 	store.open = false;
+	store.testing = true;
 	store.state = "draft";
 	store.admits = "7002";
 	await page.goto(`${origin}/?startapp=atlas`);
@@ -571,7 +603,8 @@ test("a draft store opens only for its tester", async ({ page }) => {
 	]);
 	store.admits = "7001";
 	await page.reload();
-	await expect(page.getByText("hali ochilmagan")).toBeVisible();
+	await expect(page.getByText("Sinov rejimi", { exact: true })).toBeVisible();
+	await expect(page.getByText("hali ochilmagan")).toHaveCount(0);
 	await expect(page.getByText("Havola mavjud emas")).toHaveCount(0);
 });
 
@@ -620,10 +653,11 @@ for (const [code, title, next] of [
 		"Boshqa usulni tanlash",
 	],
 	["QUOTE_REQUIRED", "Narx kelishiladi", "Qayta tekshirish"],
-	["ORDER_UNAVAILABLE", "So‘rov qoldiring", "Qayta tekshirish"],
+	["ORDER_UNAVAILABLE", "Do‘konga yozing", "Qayta tekshirish"],
 ])
 	test(`${code} tells the buyer what to do`, async ({ page }) => {
 		const state = await shop(page);
+		state.consultation = true;
 		state.replies.push({
 			status: 409,
 			json: { error: { code, fields: [] } },
@@ -637,10 +671,42 @@ for (const [code, title, next] of [
 		expect(state.orders).toHaveLength(1);
 	});
 
+for (const [questions, text] of [
+	[false, "Bu hududga yetkazish narxi hali yo‘q. Boshqa usulni tanlang."],
+	[
+		true,
+		"Bu hududga yetkazish narxi hali yo‘q. Boshqa usulni tanlang yoki do‘konga yozing.",
+	],
+] as const)
+	test(`a zone without a price says what to do, questions ${questions ? "open" : "closed"}`, async ({
+		page,
+	}) => {
+		const state = await shop(page);
+		state.consultation = questions;
+		state.replies.push({
+			status: 422,
+			json: {
+				error: { code: "INVALID_FIELD", fields: [{ path: "delivery" }] },
+			},
+		});
+		await review(page);
+		await send(page).click();
+		const alert = page.getByRole("alert");
+		await expect(alert).toContainText("Yetkazish narxi yo‘q");
+		await expect(alert).toContainText(text);
+		await expect(send(page)).toBeDisabled();
+		await alert.getByRole("button", { name: "Boshqa usulni tanlash" }).click();
+		await expect(page).toHaveURL(`${origin}/checkout`);
+		await expect(page.getByLabel("Yetkazish manzili")).toHaveValue(
+			"Chilonzor 9",
+		);
+	});
+
 test("a store without a place for an order takes an inquiry", async ({
 	page,
 }) => {
 	const state = await shop(page);
+	state.consultation = true;
 	const inquiries: Record<string, unknown>[] = [];
 	await page.route("**/me/chat/inquiries", (route) => {
 		inquiries.push(route.request().postDataJSON());
@@ -657,9 +723,9 @@ test("a store without a place for an order takes an inquiry", async ({
 	// The buyer learns nothing about the plan of the store.
 	await expect(page.locator("body")).not.toContainText(/tarif|limit|kvota/i);
 	await page
-		.getByRole("button", { name: "So‘rov yuborish", exact: true })
+		.getByRole("button", { name: "Savolni yuborish", exact: true })
 		.click();
-	await expect(page.getByText("So‘rov yuborildi.")).toBeVisible();
+	await expect(page.getByText("Savol yuborildi.")).toBeVisible();
 	expect(inquiries).toHaveLength(1);
 	expect(inquiries[0].lines).toMatchObject([{ quantity: "2" }]);
 	expect(state.orders).toHaveLength(1);
@@ -704,6 +770,7 @@ test("the seller confirms and cancels an order", async ({ page }) => {
 			});
 		const row = {
 			order_id: orderID,
+			order_number: 1001,
 			currency: "UZS",
 			total_minor: "26500000",
 			paid_minor: "0",
@@ -718,19 +785,22 @@ test("the seller confirms and cancels an order", async ({ page }) => {
 					lines: [{ sku: "a", name: "Atlas", quantity: "2", unit: "dona" }],
 					contact: "Ali, +998901234567",
 					recipient_name: "Vali",
+					orderer: { name: "Ali", phone: "+998901234567" },
+					recipient: { name: "Vali", phone: "+998907654321" },
+					other_recipient: true,
 					address: "Chilonzor 9",
 				},
 			});
 		return route.fulfill({ json: { items: [] } });
 	});
 	await page.goto("https://admin.test/orders");
-	await page.getByText("#55555555").click();
+	await page.getByText("№1001").click();
 	const dialog = page.getByRole("dialog");
 	await expect(dialog).toContainText("Ali, +998901234567");
 	await expect(dialog).toContainText("Vali");
-	await dialog.getByRole("button", { name: "Tasdiqlash" }).click();
+	await dialog.getByRole("button", { name: "Buyurtmani tasdiqlash" }).click();
 	await expect(dialog.getByRole("alert")).toContainText("Bajarilmadi");
-	await dialog.getByRole("button", { name: "Tasdiqlash" }).click();
+	await dialog.getByRole("button", { name: "Buyurtmani tasdiqlash" }).click();
 	await expect(
 		dialog.getByRole("button", { name: "Tayyorlashni boshlash" }),
 	).toBeVisible();
@@ -740,12 +810,12 @@ test("the seller confirms and cancels an order", async ({ page }) => {
 		reason: "Admin panel",
 	});
 	expect(moves[1]).toEqual(moves[0]);
-	await dialog.getByRole("button", { name: "Bekor qilish" }).click();
+	await dialog.getByRole("button", { name: "Buyurtmani bekor qilish" }).click();
 	await dialog.getByLabel("Bekor qilish sababi").fill("Xaridor so‘radi");
 	await dialog.getByRole("button", { name: "Buyurtmani bekor qilish" }).click();
 	await expect(dialog.getByRole("button", { name: "Yopish" })).toBeVisible();
 	await expect(
-		dialog.getByRole("button", { name: "Bekor qilish" }),
+		dialog.getByRole("button", { name: "Buyurtmani bekor qilish" }),
 	).toHaveCount(0);
 	expect(moves[2].body).toMatchObject({
 		expected_version: 2,
@@ -799,6 +869,7 @@ test("the seller records payments and hands over an order", async ({
 			});
 		const row = {
 			order_id: orderID,
+			order_number: 1001,
 			currency: "UZS",
 			total_minor: "26500000",
 			status: order.status,
@@ -813,17 +884,19 @@ test("the seller records payments and hands over an order", async ({
 		return route.fulfill({ json: { items: [] } });
 	});
 	const dialog = page.getByRole("dialog");
-	const accept = dialog.getByRole("button", { name: "To‘lov qabul qilish" });
+	const accept = dialog.getByRole("button", { name: "To‘lovni qabul qilish" });
 	const save = dialog.getByRole("button", { name: "To‘lovni saqlash" });
-	const handOver = dialog.getByRole("button", { name: "Topshirildi" });
+	const handOver = dialog.getByRole("button", {
+		name: "Topshirilganini belgilash",
+	});
 	await page.goto("https://admin.test/orders");
-	await page.getByText("#55555555").click();
+	await page.getByText("№1001").click();
 	await expect(handOver).toBeDisabled();
 	await expect(accept).toHaveCount(0);
 
 	permissions = [...permissions, "finance.record"];
 	await page.reload();
-	await page.getByText("#55555555").click();
+	await page.getByText("№1001").click();
 	await accept.click();
 	const amount = dialog.getByLabel("Summa");
 	await expect(amount).toHaveValue(/^265\s000$/);
@@ -837,7 +910,7 @@ test("the seller records payments and hands over an order", async ({
 	await save.click();
 	await expect(dialog.getByRole("alert")).toContainText("Qayta urining");
 	await save.click();
-	await expect(dialog).toContainText(/Qoldi165\s000/);
+	await expect(dialog).toContainText(/Hali to‘lanmagan165\s000/);
 	expect(payments).toHaveLength(2);
 	expect(payments[1]).toEqual(payments[0]);
 	await expect(handOver).toBeDisabled();
@@ -846,10 +919,10 @@ test("the seller records payments and hands over an order", async ({
 	await dialog.getByLabel("Usul").selectOption("bank");
 	await save.click();
 	await expect(dialog.getByRole("alert")).toContainText(
-		"Bank tranzaksiya raqamini",
+		"Bank o‘tkazmasi raqamini",
 	);
 	expect(payments).toHaveLength(2);
-	await dialog.getByLabel("Bank tranzaksiya raqami").fill("QR-17");
+	await dialog.getByLabel("Bank o‘tkazmasi raqami").fill("QR-17");
 	await save.click();
 	await expect(handOver).toBeEnabled();
 	await expect(accept).toHaveCount(0);
@@ -1021,6 +1094,10 @@ test("a tester checks the order, and no order appears", async ({
 	await page.setViewportSize({ width: 390, height: 800 });
 	const state = await shop(page);
 	state.open = false;
+	state.testing = true;
+	await page.goto(origin + "/?startapp=atlas");
+	await expect(page.getByText("Sinov rejimi", { exact: true })).toBeVisible();
+	await expect(page.getByText("Do‘kon hozir yopiq")).toHaveCount(0);
 	const priced = {
 		pricing_revision: "rev",
 		merchandise_minor: "25000000",
@@ -1042,29 +1119,36 @@ test("a tester checks the order, and no order appears", async ({
 		390,
 	);
 	await page.getByRole("button", { name: "Yana sinash" }).click();
+	await expect(page).toHaveURL(origin + "/");
+	await expect(page.getByText("Sinov rejimi", { exact: true })).toBeVisible();
+	await page
+		.getByRole("navigation")
+		.getByRole("link", { name: "Savatcha" })
+		.click();
+	await expect(page.getByText("Sinov rejimi", { exact: true })).toBeVisible();
+	await contact(page);
+	await submit.click();
 	await expect.poll(() => state.tests.length).toBe(2);
 	expect(state.tests[0].key).not.toBe(state.tests[1].key);
 	expect(state.tests[0].body).toMatchObject({ pricing_revision: "rev" });
 	expect(state.orders).toEqual([]);
-	await expect(page).toHaveURL(`${origin}/confirm`);
-	await expect(page.getByText("XL × 2")).toBeVisible();
-
-	// The owner ended the test. The buyer sees it before a real order.
+	await page.getByRole("button", { name: "Yana sinash" }).click();
+	await page
+		.getByRole("navigation")
+		.getByRole("link", { name: "Savatcha" })
+		.click();
+	await contact(page);
+	await expect(submit).toBeEnabled();
 	state.replies = [
 		{ status: 409, json: { error: { code: "TEST_ENDED", fields: [] } } },
 	];
-	await page.getByRole("button", { name: "Yana sinash" }).click();
-	await expect(page.getByRole("alert")).toContainText("Sinov rejimi tugagan");
+	state.testing = false;
+	state.open = true;
 	state.preview = { status: 200, json: { ...priced, test: false } };
-	await page.getByRole("button", { name: "Qayta tekshirish" }).click();
-	await expect(send(page)).toBeEnabled();
-	await expect(page.getByText("Sinov rejimi", { exact: true })).toHaveCount(0);
-	// A test that starts after the check never sends a real order.
-	state.replies = [
-		{ status: 409, json: { error: { code: "TEST_MODE", fields: [] } } },
-	];
-	await send(page).click();
-	await expect(page.getByRole("alert")).toContainText("sinov rejimi yoqilgan");
+	await submit.click();
+	await expect(page.getByText(/Sinov rejimi tugagan/).first()).toBeVisible();
+	await expect(send(page)).toHaveCount(0);
+	expect(state.orders).toEqual([]);
 	expect(state.tests).toHaveLength(3);
 });
 
@@ -1106,11 +1190,11 @@ for (const width of [360, 390, 1440])
 				.getByRole("button", { name: "Savol berish", exact: true })
 				.click();
 			await page.getByLabel("Savolingiz").fill("Qachon tayyor?");
-			await page.getByRole("button", { name: "So‘rov yuborish" }).click();
+			await page.getByRole("button", { name: "Savolni yuborish" }).click();
 			await expect(page.getByRole("alert")).toBeVisible();
-			await page.getByRole("button", { name: "So‘rov yuborish" }).click();
+			await page.getByRole("button", { name: "Savolni yuborish" }).click();
 			await expect(
-				page.getByRole("status").filter({ hasText: "So‘rov yuborildi" }),
+				page.getByRole("status").filter({ hasText: "Savol yuborildi" }),
 			).toBeVisible();
 			expect(state.inquiries.length).toBe(2);
 			expect(state.inquiries[0]).toEqual(state.inquiries[1]);
@@ -1138,7 +1222,7 @@ test("quote and inquiries-only do not show checkout action", async ({
 	await page.getByText("Savatchaga qo‘shish").click();
 	await page.getByText("Savatchani ochish").click();
 	await expect(
-		page.getByRole("button", { name: "So‘rov yuborish" }),
+		page.getByRole("button", { name: "Savolni yuborish" }),
 	).toBeVisible();
 	await expect(
 		page.getByRole("button", { name: "Rasmiylashtirish" }),
@@ -1154,7 +1238,7 @@ test("quote and inquiries-only do not show checkout action", async ({
 	state.open = false;
 	await page.reload();
 	await expect(
-		page.getByRole("button", { name: "So‘rov yuborish" }),
+		page.getByRole("button", { name: "Savolni yuborish" }),
 	).toBeVisible();
 	await expect(page.getByText("Narxni kelishish", { exact: true })).toHaveCount(
 		0,
@@ -1162,6 +1246,166 @@ test("quote and inquiries-only do not show checkout action", async ({
 	await expect(
 		page.getByRole("button", { name: "Rasmiylashtirish" }),
 	).toHaveCount(0);
+});
+
+const ask = (page: Page) =>
+	page.getByRole("button", { name: "Savol berish", exact: true });
+/** The control is on the screen and no other element is over its middle. */
+const uncovered = (control: Locator) =>
+	control.evaluate((element) => {
+		const { x, y, width, height } = element.getBoundingClientRect();
+		const top = document.elementFromPoint(x + width / 2, y + height / 2);
+		return !!top && element.contains(top);
+	});
+async function fillCart(page: Page) {
+	await page.goto(`${origin}/?tgWebAppStartParam=atlas_${id}`);
+	await page.getByText("XL").click();
+	await page.getByText("Savatchaga qo‘shish").click();
+	await page.getByText("Savatchani ochish").click();
+}
+
+test("a store that takes no questions has no button for them", async ({
+	page,
+}) => {
+	const state = await shop(page, { delivery: false });
+	state.consultation = true;
+	await page.goto(`${origin}/?tgWebAppStartParam=atlas`);
+	await expect(ask(page)).toBeVisible();
+	state.silent = true;
+	await fillCart(page);
+	await expect(
+		page.getByRole("button", { name: "Rasmiylashtirish" }),
+	).toBeVisible();
+	await expect(ask(page)).toHaveCount(0);
+	await page.goto(`${origin}/?tgWebAppStartParam=atlas`);
+	await expect(page.getByRole("searchbox")).toBeVisible();
+	await expect(ask(page)).toHaveCount(0);
+
+	// A store that sells only by an answer explains it and offers no form.
+	state.state = "inquiries_only";
+	state.open = false;
+	await page.reload();
+	await expect(
+		page.getByText("Do‘kon hozir buyurtma va savol qabul qilmayapti."),
+	).toBeVisible();
+	await expect(ask(page)).toHaveCount(0);
+	await page.getByRole("link", { name: "Savatcha" }).click();
+	await expect(
+		page.getByText("Do‘kon hozir savol qabul qilmayapti."),
+	).toBeVisible();
+	await expect(page.getByLabel("Savolingiz")).toHaveCount(0);
+	expect(state.inquiries).toHaveLength(0);
+});
+
+for (const code of ["STORE_CLOSED", "CHAT_DISABLED"])
+	test(`the text of an open question stays after ${code}`, async ({ page }) => {
+		const state = await shop(page, { delivery: false });
+		state.consultation = true;
+		await page.goto(`${origin}/?tgWebAppStartParam=atlas`);
+		await ask(page).click();
+		const text = page.getByLabel("Savolingiz");
+		await text.fill("Shanbaga ulguradimi?");
+		state.silent = true;
+		state.inquiryRefused = code;
+		await page.getByRole("button", { name: "Savolni yuborish" }).click();
+		await expect(page.getByRole("alert")).toContainText(
+			"Do‘kon hozir savol qabul qilmayapti. Matningiz o‘chmadi",
+		);
+		await expect(text).toHaveValue("Shanbaga ulguradimi?");
+		// The other pages have no button, and the text waits in the catalog.
+		await page.getByRole("button", { name: "Yopish" }).waitFor();
+		await page.evaluate(() => history.pushState({}, "", "/history"));
+		await page.evaluate(() => dispatchEvent(new PopStateEvent("popstate")));
+		await expect(text).toHaveCount(0);
+		await page.goBack();
+		await expect(text).toHaveValue("Shanbaga ulguradimi?");
+		// The same question goes out once the service works.
+		state.silent = false;
+		state.inquiryRefused = undefined;
+		await page.getByRole("button", { name: "Qayta yuborish" }).click();
+		await expect(
+			page.getByRole("status").filter({ hasText: "Savol yuborildi" }),
+		).toBeVisible();
+		expect(state.inquiries).toHaveLength(2);
+		expect(state.inquiries[0]).toEqual(state.inquiries[1]);
+	});
+
+for (const [width, height] of [
+	[320, 420],
+	[360, 400],
+	[1440, 900],
+])
+	test(`nothing covers an open question ${width}x${height}`, async ({
+		page,
+	}, info) => {
+		await page.setViewportSize({ width, height: 800 });
+		const state = await shop(page, { delivery: false });
+		state.consultation = true;
+		await fillCart(page);
+		const order = page.getByRole("button", { name: "Rasmiylashtirish" });
+		const menu = page.getByRole("navigation");
+		await expect(order).toBeVisible();
+		await ask(page).click();
+		const text = page.getByLabel("Savolingiz");
+		await expect(text).toBeFocused();
+		await expect(order).toBeHidden();
+		await expect(menu).toBeHidden();
+		// The keyboard of the phone takes the lower part of the screen.
+		await page.setViewportSize({ width, height });
+		await expect.poll(() => uncovered(text)).toBe(true);
+		const send = page.getByRole("button", { name: "Savolni yuborish" });
+		await text.fill("Yetkazib berasizmi?");
+		await expect.poll(() => uncovered(send)).toBe(true);
+		await page.screenshot({ path: info.outputPath("question.png") });
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth),
+		).toBe(width);
+		await page.getByRole("button", { name: "Yopish" }).click();
+		await expect(order).toBeVisible();
+		await expect(menu).toBeVisible();
+	});
+
+test("the form of a quote store hides the menu only during the input", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 360, height: 800 });
+	const state = await shop(page, { delivery: false });
+	state.salesPath = "quote";
+	await fillCart(page);
+	const text = page.getByLabel("Savolingiz");
+	const menu = page.getByRole("navigation");
+	await expect(menu).toBeVisible();
+	await text.focus();
+	await page.setViewportSize({ width: 360, height: 400 });
+	await expect(menu).toBeHidden();
+	await expect.poll(() => uncovered(text)).toBe(true);
+	await expect
+		.poll(() =>
+			uncovered(page.getByRole("button", { name: "Savolni yuborish" })),
+		)
+		.toBe(true);
+	await text.blur();
+	await expect(menu).toBeVisible();
+});
+
+test("a failed order without questions does not ask for a request", async ({
+	page,
+}) => {
+	const state = await shop(page, { delivery: false });
+	state.preview = {
+		status: 409,
+		json: { error: { code: "ORDER_UNAVAILABLE", fields: [] } },
+	};
+	await fillCart(page);
+	await contact(page, false);
+	await expect(page.getByRole("alert")).toContainText(
+		"Buyurtma hozir qabul qilinmaydi",
+	);
+	await expect(page.getByLabel("Savolingiz")).toHaveCount(0);
+	state.consultation = true;
+	await page.getByRole("button", { name: "Qayta tekshirish" }).click();
+	await expect(page.getByRole("alert")).toContainText("Do‘konga yozing");
+	await expect(page.getByLabel("Savolingiz")).toBeVisible();
 });
 
 for (const width of [360, 390, 1440])
@@ -1217,20 +1461,20 @@ for (const width of [360, 390, 1440])
 				await expect(page).toHaveURL(`${origin}/history`);
 				await expect(
 					page.getByRole("region", {
-						name: say("Takliflarim", "Мои предложения"),
+						name: say("Narx takliflari", "Предложения цены"),
 					}),
 				).toBeVisible();
 				await expect(
 					page
 						.getByRole("region", {
-							name: say("Takliflarim", "Мои предложения"),
+							name: say("Narx takliflari", "Предложения цены"),
 						})
 						.getByText("Atlas × 2", { exact: true }),
 				).toBeVisible();
 				await expect(
 					page
 						.getByRole("region", {
-							name: say("Takliflarim", "Мои предложения"),
+							name: say("Narx takliflari", "Предложения цены"),
 						})
 						.getByText(/Navoiy 1/),
 				).toBeVisible();
@@ -1240,16 +1484,16 @@ for (const width of [360, 390, 1440])
 				await expect(
 					page.getByText(
 						say(
-							"Siz so‘ragan sana: 06.01.2027",
-							"Ваша желаемая дата: 06.01.2027",
+							"Siz tanlagan kun: 06.01.2027",
+							"Выбранный вами день: 06.01.2027",
 						),
 					),
 				).toBeVisible();
 				await expect(
 					page.getByText(
 						ru
-							? /автоматической брони в календаре нет/
-							: /kalendar orqali avtomatik band qilinmagan/,
+							? /место в календаре не занято/
+							: /kalendarda joy band qilinmagan/,
 					),
 				).toBeVisible();
 				await page
@@ -1261,10 +1505,12 @@ for (const width of [360, 390, 1440])
 					say("Shartlar o‘zgardi", "Условия изменились"),
 				);
 				await expect(
-					page.getByText(say("Taklifdagi mahsulotlar", "Товары в предложении")),
+					page.getByText(say("Mahsulotlar", "Товары"), { exact: true }),
 				).toBeVisible();
 				await expect(
-					page.getByText(say("Taklif narxi", "Цена предложения")),
+					page.getByText(say("Narx taklifi", "Предложение цены"), {
+						exact: true,
+					}),
 				).toBeVisible();
 				await expect(
 					page.getByText(say("Yetkazish", "Доставка"), { exact: true }),
@@ -1323,15 +1569,17 @@ test("buyer request dates are wishes and survive lost-response retries on mobile
 	const requestDate = new Date(Date.now() + 5 * 86400000)
 		.toISOString()
 		.slice(0, 10);
-	await page.getByLabel("Xohlagan sana (ixtiyoriy)").fill(requestDate);
+	await page
+		.getByLabel("Buyurtma qaysi kunga kerak? (ixtiyoriy)")
+		.fill(requestDate);
 	await page.getByLabel("Savolingiz").fill("Shu sanaga tayyor bo‘ladimi?");
 	await expect(
-		page.getByText("Do‘kon muddatni taklifda alohida tasdiqlaydi."),
+		page.getByText("Do‘kon kunni narx taklifida tasdiqlaydi."),
 	).toBeVisible();
-	await page.getByRole("button", { name: "So‘rov yuborish" }).click();
+	await page.getByRole("button", { name: "Savolni yuborish" }).click();
 	await expect(page.getByRole("alert")).toBeVisible();
-	await page.getByRole("button", { name: "So‘rov yuborish" }).click();
-	await expect(page.getByRole("status")).toContainText("So‘rov yuborildi");
+	await page.getByRole("button", { name: "Savolni yuborish" }).click();
+	await expect(page.getByRole("status")).toContainText("Savol yuborildi");
 	expect(state.inquiries[0]).toEqual(state.inquiries[1]);
 	expect(state.inquiries[0].body.requested_date).toBe(requestDate);
 	expect(state.orders).toHaveLength(0);
@@ -1340,6 +1588,32 @@ test("buyer request dates are wishes and survive lost-response retries on mobile
 	);
 });
 
+for (const [industry, label, askDate] of [
+	["confectionery", "Tort qaysi kunga kerak?", true],
+	["flowers", "Gullar qaysi kunga kerak?", true],
+	["furniture", "Mebelni qaysi kunga yetkazish kerak?", true],
+	["clothing", "Buyurtma qaysi kunga kerak?", false],
+] as const) {
+	test("buyer contextual date question: " + industry, async ({ page }) => {
+		await page.setViewportSize({ width: 360, height: 800 });
+		const state = await shop(page, { delivery: false });
+		state.salesPath = "quote";
+		state.consultation = true;
+		state.industry = industry;
+		state.askDate = askDate;
+		await page.goto(`${origin}/?tgWebAppStartParam=atlas_${id}`);
+		await page.getByText("XL").click();
+		await page.getByText("Savatchaga qo‘shish").click();
+		await page.getByText("Savatchani ochish").click();
+		await expect(page.getByLabel(label + " (ixtiyoriy)")).toHaveCount(
+			askDate ? 1 : 0,
+		);
+		await page.getByLabel("Savolingiz").fill("Savolim bor");
+		await page.getByRole("button", { name: "Savolni yuborish" }).click();
+		await expect(page.getByRole("status")).toContainText("Savol yuborildi");
+		expect(state.inquiries[0].body.requested_date).toBeUndefined();
+	});
+}
 for (const width of [390, 1440])
 	test(
 		"seller production review and rework are explicit " + width,
@@ -1401,6 +1675,7 @@ for (const width of [390, 1440])
 					});
 				const row = {
 					order_id: orderID,
+					order_number: 1001,
 					currency: "UZS",
 					total_minor: "32000000",
 					paid_minor: "9600000",
@@ -1432,13 +1707,16 @@ for (const width of [390, 1440])
 				return route.fulfill({ json: { items: [] } });
 			});
 			await page.goto("https://admin.test/orders");
-			await page.getByText("#55555555").click();
+			await page.getByText("№1001").click();
 			const dialog = page.getByRole("dialog");
 			await expect(dialog).toContainText("Individual tort");
-			await expect(dialog).toContainText("Mijoz so‘ragan sana");
-			await expect(dialog).toContainText("Kelishilgan muddat");
+			await expect(dialog).toContainText("Mijozga kerak bo‘lgan kun");
+			await expect(dialog).toContainText("Kelishilgan kun va vaqt");
 			await expect(
-				dialog.getByRole("button", { name: "Tayyor", exact: true }),
+				dialog.getByRole("button", {
+					name: "Tayyor deb belgilash",
+					exact: true,
+				}),
 			).toBeDisabled();
 			await dialog.getByRole("button", { name: "Ishni boshlash" }).click();
 			await dialog
@@ -1461,7 +1739,10 @@ for (const width of [390, 1440])
 				.click();
 			await dialog.getByRole("button", { name: "Tekshiruvdan o‘tdi" }).click();
 			await expect(
-				dialog.getByRole("button", { name: "Tayyor", exact: true }),
+				dialog.getByRole("button", {
+					name: "Tayyor deb belgilash",
+					exact: true,
+				}),
 			).toBeEnabled();
 			await dialog.getByText("Tayyorlash tarixi", { exact: true }).click();
 			await expect(dialog).toContainText("O‘lchamni tekshiring");
@@ -1600,8 +1881,8 @@ for (const width of [360, 390, 1440]) {
 			await expect(
 				page.getByText(
 					ru
-						? "В номере телефона должно быть 9 цифр."
-						: "Telefon raqami 9 ta raqamdan iborat bo‘lishi kerak.",
+						? "Введите номер полностью, например +998 90 123 45 67."
+						: "Raqamni to‘liq yozing, masalan +998 90 123 45 67.",
 				),
 			).toBeVisible();
 			expect(
@@ -1677,3 +1958,223 @@ test("buyer sees unresolved CLICK payment and does not pay again", async ({
 	);
 	await page.screenshot({ path: info.outputPath("click-buyer-pending.png") });
 });
+
+for (const { ru, width } of [
+	{ ru: false, width: 320 },
+	{ ru: true, width: 360 },
+	{ ru: false, width: 1440 },
+])
+	test(`the buyer orders for another person with checked phones ${ru ? "ru" : "uz"} ${width}`, async ({
+		page,
+	}, info) => {
+		await page.setViewportSize({ width, height: 800 });
+		const say = (uz: string, rus: string) => (ru ? rus : uz);
+		const state = await shop(page);
+		await page.addInitScript(
+			(lang) => sessionStorage.setItem("tezroq:lang", lang),
+			ru ? "ru" : "uz-Latn",
+		);
+		await page.goto(`${origin}/?tgWebAppStartParam=atlas_${id}`);
+		await page.getByText("XL").click();
+		await page
+			.getByText(say("Savatchaga qo‘shish", "Добавить в корзину"))
+			.click();
+		await page
+			.getByText(say("Savatchani ochish", "Открыть"), { exact: true })
+			.click();
+		await page
+			.getByRole("button", {
+				name: say("Rasmiylashtirish", "Перейти к оформлению"),
+			})
+			.click();
+		const phone = page.locator("#phone");
+		const theirs = page.locator("#recipientPhone");
+		const next = page.getByRole("button", {
+			name: say("Davom etish", "Продолжить"),
+		});
+		await page.locator("#name").fill("Ali");
+		await page
+			.getByText(
+				say("Boshqa odam qabul qiladi", "Заказ получит другой человек"),
+			)
+			.click();
+		await page.locator("#recipient").fill("Vali");
+		await next.click();
+		const under = (field: string) => page.locator(`#${field}-error`);
+		await expect(under("phone")).toHaveText(
+			say("Telefon raqamini yozing.", "Введите номер телефона."),
+		);
+		const zeros = say(
+			"Raqam faqat nollardan iborat bo‘lmaydi.",
+			"Номер не может состоять из одних нулей.",
+		);
+		for (const text of ["000000000", "+998 00 000 00 00", "00 000 00 00"]) {
+			await phone.fill(text);
+			await expect(under("phone")).toHaveText(zeros);
+		}
+		for (const text of ["90 123", "abc", "+998 01 234 56 78", "0"])
+			for (const input of [phone, theirs]) {
+				await input.fill(text);
+				await expect(input).toHaveAttribute("aria-invalid", "true");
+			}
+		await expect(under("recipientPhone")).toHaveText(zeros);
+		await phone.fill("+998 01 234 56 78");
+		await expect(under("phone")).toHaveText(
+			say(
+				"Raqamni to‘liq yozing, masalan +998 90 123 45 67.",
+				"Введите номер полностью, например +998 90 123 45 67.",
+			),
+		);
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth),
+		).toBe(width);
+		await page.screenshot({ path: info.outputPath("phones.png") });
+		await phone.fill("90 123-45-67");
+		await theirs.fill("+998 90 765 43 21");
+		await expect(under("phone")).toHaveCount(0);
+
+		// The server has the last word, and its answer appears under the field.
+		state.preview = {
+			status: 422,
+			json: {
+				error: { code: "INVALID_FIELD", fields: [{ path: "recipient.phone" }] },
+			},
+		};
+		await next.click();
+		await page
+			.getByRole("button", {
+				name: say("Ma’lumotni o‘zgartirish", "Изменить данные"),
+			})
+			.click();
+		await expect(theirs).toHaveAttribute("aria-invalid", "true");
+		await expect(under("recipientPhone")).toBeVisible();
+		await expect(phone).toHaveAttribute("aria-invalid", "false");
+		state.preview = undefined;
+		await theirs.fill("+998 90 765 43 22");
+		await next.click();
+
+		// Both people are on the last step and in the order.
+		const main = page.getByRole("main");
+		await expect(main).toContainText("Ali, 90 123-45-67");
+		await expect(main).toContainText("Vali, +998 90 765 43 22");
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth),
+		).toBe(width);
+		await page.screenshot({
+			path: info.outputPath("confirm.png"),
+			fullPage: true,
+		});
+		state.people = {
+			orderer: { name: "Ali", phone: "+998901234567" },
+			recipient: { name: "Vali", phone: "+998907654322" },
+			other_recipient: true,
+		};
+		await page
+			.getByRole("button", { name: say("Buyurtma berish", "Оформить заказ") })
+			.click();
+		await expect(page).toHaveURL(`${origin}/status`);
+		expect(state.orders[0].body).toMatchObject({
+			name: "Ali",
+			phone: "90 123-45-67",
+			recipient: { name: "Vali", phone: "+998 90 765 43 22" },
+		});
+		await expect(main).toContainText(say("Buyurtma №1001", "Заказ №1001"));
+		await expect(main).toContainText(
+			say(
+				"SizAli, +998901234567Qabul qiluvchiVali, +998907654322",
+				"ВыAli, +998901234567ПолучательVali, +998907654322",
+			),
+		);
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth),
+		).toBe(width);
+		await page.screenshot({
+			path: info.outputPath("order.png"),
+			fullPage: true,
+		});
+		await back(page);
+		await expect(page.getByRole("button", { name: /№1001/ })).toBeVisible();
+		await page.screenshot({ path: info.outputPath("orders.png") });
+	});
+
+for (const width of [360, 1440])
+	test(`the seller sees the number and both people at ${width}`, async ({
+		page,
+	}, info) => {
+		await page.setViewportSize({ width, height: 900 });
+		const asked: string[] = [];
+		const row = {
+			order_id: orderID,
+			order_number: 1001,
+			status: "completed",
+			currency: "UZS",
+			total_minor: "26500000",
+			paid_minor: "0",
+			version: 1,
+			created_at: "2026-12-24T10:00:00Z",
+			customer_name: "Ali",
+			recipient_name: "Vali",
+		};
+		await page.route("**/*", (route) => {
+			const { pathname, searchParams } = new URL(route.request().url());
+			if (!pathname.startsWith("/api/"))
+				return route.fulfill({
+					path:
+						"apps/admin/dist" +
+						(pathname.startsWith("/assets/") ? pathname : "/index.html"),
+				});
+			if (pathname === "/api/v1/stores")
+				return route.fulfill({
+					json: {
+						stores: [
+							{
+								store_id: "shop",
+								name: "Test",
+								active: true,
+								permissions: ["order.read", "customer.read"],
+							},
+						],
+					},
+				});
+			if (pathname.endsWith("/orders")) {
+				asked.push(searchParams.get("q") ?? "");
+				return route.fulfill({ json: { orders: [row] } });
+			}
+			if (pathname.endsWith("/orders/" + orderID))
+				return route.fulfill({
+					json: {
+						...row,
+						lines: [],
+						delivery: true,
+						address: "Chilonzor 9",
+						customer_name: "Telegramdagi nom",
+						contact: "Ali, +998901234567",
+						recipient_phone: "+998907654321",
+						orderer: { name: "Ali", phone: "+998901234567" },
+						recipient: { name: "Vali", phone: "+998907654321" },
+						other_recipient: true,
+					},
+				});
+			return route.fulfill({ json: { items: [] } });
+		});
+		await page.goto("https://admin.test/orders");
+		await page.getByRole("searchbox").fill("№1001");
+		await expect.poll(() => asked.at(-1)).toBe("№1001");
+		const item = page.getByRole("row").filter({ hasText: "№1001" });
+		await expect(item).toContainText("Ali");
+		await expect(item).toContainText("Qabul qiluvchi: Vali");
+		await page.screenshot({ path: info.outputPath("list.png") });
+		await item.getByRole("button", { name: "№1001", exact: true }).click();
+		const dialog = page.getByRole("dialog");
+		await expect(
+			dialog.getByRole("heading", { name: "Buyurtma №1001" }),
+		).toBeVisible();
+		await expect(dialog.locator("dl").last()).toContainText(
+			"MijozAli, +998901234567Mijoz profiliTelegramdagi nomQabul qiluvchiVali, +998907654321",
+		);
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth),
+		).toBe(width);
+		await dialog.locator("dl").last().scrollIntoViewIfNeeded();
+		await page.screenshot({ path: info.outputPath("detail.png") });
+	});

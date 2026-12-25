@@ -45,14 +45,15 @@ AND (SELECT s.granted FROM tezroq.consents s WHERE s.organization_id=c.organizat
 ORDER BY c.id LIMIT @page_size;
 
 -- name: ListCustomerOrders :many
-SELECT o.id::text AS id,o.status,o.currency,o.total::text AS amount_minor,h.created_at
+SELECT o.id::text AS id,o.number AS order_number,o.status,o.currency,o.total::text AS amount_minor,h.created_at
 FROM tezroq.customer_orders h JOIN tezroq.orders o ON (o.organization_id,o.store_id,o.id)=(h.organization_id,h.store_id,h.order_id)
 WHERE h.organization_id= @organization_id AND h.store_id= @store_id AND h.customer_id= @customer_id AND o.id> @cursor::uuid
 AND (@branches::uuid[] IS NULL OR o.branch_id=ANY(@branches::uuid[]))
 ORDER BY o.id LIMIT @page_size;
 
 -- name: ListDeliveries :many
-SELECT o.id::text AS id,coalesce(f.status,o.status)::text AS status,made.created_at,CASE WHEN f.status IS NULL OR f.status IN ('assigned','on_road') THEN coalesce(h.address,'') ELSE '' END::text AS address,CASE WHEN f.status IS NULL OR f.status IN ('assigned','on_road') THEN coalesce(o.recipient_name,'') ELSE '' END::text AS name,
+SELECT o.id::text AS id,o.number AS order_number,coalesce(f.status,o.status)::text AS status,made.created_at,CASE WHEN f.status IS NULL OR f.status IN ('assigned','on_road') THEN coalesce(h.address,'') ELSE '' END::text AS address,CASE WHEN f.status IS NULL OR f.status IN ('assigned','on_road') THEN coalesce(o.recipient_name,'') ELSE '' END::text AS name,
+ CASE WHEN f.status IS NULL OR f.status IN ('assigned','on_road') THEN o.contact ELSE '' END::text AS contact,coalesce(o.recipient_phone,'')::text AS recipient_phone,
  coalesce(nullif(u.name,''),u.email,'')::text AS courier,(h.assignee IS NOT DISTINCT FROM @user_id::uuid)::bool AS mine
 FROM tezroq.orders o
 JOIN LATERAL (SELECT x.assignee,x.address FROM tezroq.order_history x WHERE x.organization_id=o.organization_id AND x.store_id=o.store_id AND x.order_id=o.id ORDER BY x.version DESC LIMIT 1) h ON true

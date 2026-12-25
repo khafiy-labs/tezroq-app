@@ -135,6 +135,7 @@ type facts struct {
 	delivers, point bool
 	// unpriced means that buyers see a product without a price.
 	unpriced bool
+	rate     deliveryRate
 }
 
 // issues compares the terms with what the store can do now. The order of a

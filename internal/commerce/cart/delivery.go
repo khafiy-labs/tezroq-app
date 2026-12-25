@@ -73,7 +73,7 @@ func (s Service) QuoteCheckout(r CheckoutRequest, now time.Time) (pricing.Estima
 			return pricing.Estimate{}, ErrDelivery
 		}
 		if _, err := customer.NormalizePhone(d.Phone); err != nil {
-			return pricing.Estimate{}, ErrDelivery
+			return pricing.Estimate{}, err
 		}
 		q, err := s.Book.CalculateDiscounted(terms.Lines, nil, now)
 		if err != nil {
@@ -111,5 +111,6 @@ func (s Service) AssignedContact(ctx context.Context, t pgx.Tx, actor, id string
 	if !m.Can(access.DeliveryRead, access.Target{BranchID: row.BranchID, AssigneeID: actor}) {
 		return CourierContact{}, pgx.ErrNoRows
 	}
-	return CourierContact{Phone: row.RecipientPhone, Address: row.Address, Name: row.RecipientName, Location: row.Location}, nil
+	receiver := customer.PeopleOf(row.Contact, row.RecipientName, row.RecipientPhone).Recipient
+	return CourierContact{Phone: row.RecipientPhone, Address: row.Address, Name: receiver.Name, Location: row.Location}, nil
 }

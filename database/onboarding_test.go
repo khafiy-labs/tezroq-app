@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	urlpkg "net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -63,6 +64,11 @@ func checkOnboarding(t *testing.T, p *pgxpool.Pool, url string) {
 	}
 	path := func(who string) string { return "stores/" + ids[who] + "/onboarding" }
 	call("alpha", "GET", path("alpha"), "", 200, `"suggested":"ozbek-atlas"`)
+	call("alpha", "GET", path("alpha")+"?name="+urlpkg.QueryEscape("Новый магазин"), "", 200, `"suggested":"novyy-magazin"`)
+	call("alpha", "GET", path("alpha")+"?name="+strings.Repeat("a", 121), "", 422, "INVALID_SETTING")
+	call("alpha", "GET", path("alpha")+"?name="+urlpkg.QueryEscape("Новый магазин")+"&slug=admin", "", 200, `"alternatives":["novyy-magazin"`)
+	call("alpha", "GET", path("alpha"), "", 200, `"suggested":"ozbek-atlas"`)
+
 	call("alpha", "GET", path("beta"), "", 404, "STORE_NOT_FOUND")
 	call("alpha", "POST", path("alpha"), `{"action":"claim","slug":"admin"}`, 422, "ADDRESS_INVALID")
 	call("alpha", "POST", path("alpha"), `{"action":"claim","slug":"ўзбек"}`, 422, "ADDRESS_INVALID")

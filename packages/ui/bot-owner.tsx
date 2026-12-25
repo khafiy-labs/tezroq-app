@@ -1,6 +1,7 @@
 // What only the owner of the store does with its bot: connect, replace, disconnect and test.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
+import type { DraftOf } from "./opening/draft";
 import {
 	type BotPreview,
 	NewBotSteps,
@@ -43,6 +44,7 @@ export function Token({
 	store: Store;
 	ru: boolean;
 	submit: string;
+	requireConsent?: boolean;
 	onDone?: () => void;
 	onCancel?: () => void;
 }) {
@@ -75,20 +77,30 @@ export function ConnectBot({
 	cleaned,
 	ru,
 	managed = false,
+	typed,
 }: {
 	store: Store;
 	cleaned?: boolean;
 	ru: boolean;
 	managed?: boolean;
+	/** The opening flow keeps the choice and the names. It never gets the token. */
+	typed?: DraftOf<"telegram">;
 }) {
 	const t = translate(ru);
-	const [manual, setManual] = useState(!managed);
+	const mode = typed?.value.mode;
+	const [manual, setManual] = useState(
+		mode ? mode === "existing" : !managed && !typed,
+	);
+	const choose = (mode: "new" | "existing") => {
+		setManual(mode === "existing");
+		typed?.set({ mode });
+	};
 	return (
 		<Card
 			title={t("Botingizni ulang", "Подключите своего бота")}
 			hint={t(
-				"Xaridorlar do‘koningizni shu bot orqali ochadi. Do‘kon va mahsulotlar botsiz ham saqlanadi.",
-				"Покупатели откроют магазин через этого бота. Магазин и товары сохраняются и без бота.",
+				"Mijozlar do‘koningizni shu bot orqali ochadi. Do‘kon va mahsulotlar botsiz ham saqlanadi.",
+				"Клиенты откроют магазин через этого бота. Магазин и товары сохраняются и без бота.",
 			)}
 		>
 			<div className="grid gap-3">
@@ -96,44 +108,149 @@ export function ConnectBot({
 					<Notice
 						tone="warning"
 						title={t(
-							"Bot uzildi, lekin Telegram tozalashni tasdiqlamadi",
-							"Бот отключён, но Telegram не подтвердил очистку",
+							"Bot uzildi, lekin Telegram buni tasdiqlamadi",
+							"Бот отключён, но Telegram это не подтвердил",
 						)}
 					>
 						<span>
 							{t(
-								"Botda eski menyu tugmasi qolgan bo‘lishi mumkin. Uni BotFather’da o‘chiring.",
-								"В боте могла остаться старая кнопка меню. Удалите её в BotFather.",
+								"Botda do‘konni ochadigan eski tugma qolgan bo‘lishi mumkin. Uni BotFather’da o‘chiring.",
+								"В боте могла остаться старая кнопка магазина. Удалите её в BotFather.",
 							)}
 						</span>
 					</Notice>
 				)}
-				{managed && (
+				{(managed || typed) && (
 					<div className="flex flex-wrap gap-2">
 						<Button
 							variant={manual ? "secondary" : "primary"}
-							onClick={() => setManual(false)}
+							onClick={() => choose("new")}
 						>
 							{t("Yangi bot yaratish", "Создать нового бота")}
 						</Button>
 						<Button
 							variant={manual ? "primary" : "secondary"}
-							onClick={() => setManual(true)}
+							onClick={() => choose("existing")}
 						>
 							{t("Mavjud botni ulash", "Подключить существующего")}
 						</Button>
 					</div>
 				)}
 				{managed && !manual ? (
-					<ManagedCreate store={store} ru={ru} />
+					<ManagedCreate store={store} ru={ru} typed={typed} />
 				) : (
 					<>
-						<NewBotSteps ru={ru} />
-						<Token store={store} ru={ru} submit={t("Ulash", "Подключить")} />
+						{!manual || !typed ? (
+							<>
+								{typed && (
+									<ManualIdentity store={store} ru={ru} typed={typed} />
+								)}
+								<NewBotSteps ru={ru} />
+							</>
+						) : (
+							<p className="m-0 type-small text-muted">
+								{t(
+									"BotFather’dan mavjud bot kalitini nusxalang.",
+									"Скопируйте ключ существующего бота из BotFather.",
+								)}
+							</p>
+						)}
+						<Token
+							store={store}
+							ru={ru}
+							requireConsent={!!typed}
+							submit={t("Ulash", "Подключить")}
+						/>
 					</>
 				)}
 			</div>
 		</Card>
+	);
+}
+
+function CopyIdentity({
+	value,
+	label,
+	ru,
+}: {
+	value: string;
+	label: string;
+	ru: boolean;
+}) {
+	const [copiedValue, setCopiedValue] = useState("");
+	return (
+		<Button
+			variant="secondary"
+			size="sm"
+			disabled={!value.trim()}
+			onClick={() =>
+				void navigator.clipboard
+					.writeText(value)
+					.then(() => setCopiedValue(value))
+					.catch(() => setCopiedValue(""))
+			}
+		>
+			{copiedValue && copiedValue === value
+				? ru
+					? "Скопировано"
+					: "Nusxalandi"
+				: label}
+		</Button>
+	);
+}
+function ManualIdentity({
+	store,
+	ru,
+	typed,
+}: {
+	store: Store;
+	ru: boolean;
+	typed: DraftOf<"telegram">;
+}) {
+	const t = translate(ru);
+	const name = typed.value.name ?? store.name.slice(0, 64);
+	const username =
+		typed.value.username ??
+		((store.slug ?? "shop").replace(/[^a-zA-Z0-9_]/g, "_").slice(0, 24) ||
+			"shop") + "_bot";
+	return (
+		<div className="grid gap-3">
+			<FormField label={t("Bot nomi", "Название бота")}>
+				{(props) => (
+					<input
+						{...props}
+						className={controlClass}
+						maxLength={64}
+						value={name}
+						onChange={(e) => typed.set({ name: e.target.value })}
+					/>
+				)}
+			</FormField>
+			<CopyIdentity
+				value={name}
+				label={t("Nomni nusxalash", "Скопировать название")}
+				ru={ru}
+			/>
+			<FormField label={t("Bot foydalanuvchi nomi", "Имя пользователя бота")}>
+				{(props) => (
+					<input
+						{...props}
+						className={controlClass}
+						maxLength={33}
+						value={username}
+						onChange={(e) => typed.set({ username: e.target.value })}
+					/>
+				)}
+			</FormField>
+			<CopyIdentity
+				value={username}
+				label={t(
+					"Bot foydalanuvchi nomini nusxalash",
+					"Скопировать имя пользователя",
+				)}
+				ru={ru}
+			/>
+		</div>
 	);
 }
 
@@ -155,14 +272,25 @@ type ManagedRequest = {
 };
 type ManagedAnswer = { enabled: boolean; request: ManagedRequest | null };
 
-export function ManagedCreate({ store, ru }: { store: Store; ru: boolean }) {
+export function ManagedCreate({
+	store,
+	ru,
+	typed,
+}: {
+	store: Store;
+	ru: boolean;
+	typed?: DraftOf<"telegram">;
+}) {
 	const t = translate(ru);
 	const client = useQueryClient();
 	const path = `${botPath(store)}/managed`;
 	const queryKey = ["managed-bot", store.store_id];
-	const [name, setName] = useState(store.name.slice(0, 64));
+	const [name, setName] = useState(
+		typed?.value.name ?? store.name.slice(0, 64),
+	);
 	const [username, setUsername] = useState(
 		() =>
+			typed?.value.username ??
 			(store.slug ?? store.name)
 				.toLowerCase()
 				.replace(/[^a-z0-9_]/g, "_")
@@ -198,29 +326,29 @@ export function ManagedCreate({ store, ru }: { store: Store; ru: boolean }) {
 			switch (err.code) {
 				case "MANAGED_PENDING":
 					return t(
-						"Avvalgi so‘rov hali faol. Uni tekshiring yoki bekor qiling.",
-						"Предыдущий запрос ещё активен. Проверьте или отмените его.",
+						"Avvalgi so‘rov hali tugamagan. Uni davom ettiring yoki bekor qiling.",
+						"Предыдущий запрос ещё не завершён. Продолжите или отмените его.",
 					);
 				case "MANAGED_EXPIRED":
 					return t(
-						"So‘rov eskirgan yoki bot mos kelmadi. Yangi so‘rov boshlang.",
-						"Запрос устарел или бот не совпал. Создайте новый запрос.",
+						"So‘rov vaqti tugagan yoki boshqa bot yaratilgan. Qaytadan boshlang.",
+						"Время запроса истекло или создан другой бот. Начните заново.",
 					);
 				case "MANAGED_UNAVAILABLE":
 					return t(
-						"Avtomatik yaratish hozir mavjud emas. Mavjud botni token orqali ulang.",
-						"Автоматическое создание недоступно. Подключите существующего бота по токену.",
+						"Botni shu yerdan yaratib bo‘lmaydi. BotFather’da bot yarating va uni kaliti bilan ulang.",
+						"Создать бота отсюда сейчас нельзя. Создайте бота в BotFather и подключите его по ключу.",
 					);
 				case "BOT_IN_USE":
 					return t(
-						"Bot yoki do‘kon sozlamasi o‘zgargan. Mavjud ulanish almashtirilmadi.",
-						"Настройки бота или магазина изменились. Существующее подключение не заменено.",
+						"Bot yoki do‘kon sozlamasi shu orada o‘zgardi, bot ulanmadi. Holatni tekshirib, qayta urining.",
+						"Настройки бота или магазина за это время изменились, бот не подключён. Проверьте состояние и повторите.",
 					);
 			}
 		}
 		return t(
-			"Amal bajarilmadi. Holatni yangilang va qayta urining.",
-			"Действие не выполнено. Обновите состояние и повторите попытку.",
+			"Amal bajarilmadi. Internetni tekshirib, qayta urining.",
+			"Действие не выполнено. Проверьте интернет и повторите.",
 		);
 	};
 	async function action(kind: "start" | "cancel" | "confirm") {
@@ -273,8 +401,8 @@ export function ManagedCreate({ store, ru }: { store: Store; ru: boolean }) {
 		return (
 			<p className="m-0 type-small text-muted">
 				{t(
-					"Avtomatik yaratish hozir mavjud emas. Mavjud botni token orqali ulang.",
-					"Автоматическое создание недоступно. Подключите существующего бота по токену.",
+					"Botni shu yerdan yaratib bo‘lmaydi. BotFather’da bot yarating va uni kaliti bilan ulang.",
+					"Создать бота отсюда сейчас нельзя. Создайте бота в BotFather и подключите его по ключу.",
 				)}
 			</p>
 		);
@@ -284,22 +412,31 @@ export function ManagedCreate({ store, ru }: { store: Store; ru: boolean }) {
 				<>
 					<p className="m-0 type-small text-muted">
 						{t(
-							"Botni Telegram’da yaratasiz. Tokenni nusxalash shart emas.",
-							"Создайте бота в Telegram. Копировать токен не нужно.",
+							"Botni Telegram’da yaratasiz. Bot kalitini nusxalash shart emas.",
+							"Создайте бота в Telegram. Копировать ключ бота не нужно.",
 						)}
 					</p>
-					<FormField label={t("Bot nomi", "Имя бота")}>
+					<FormField label={t("Bot nomi", "Название бота")}>
 						{(props) => (
 							<input
 								{...props}
 								className={controlClass}
 								value={name}
 								maxLength={64}
-								onChange={(e) => setName(e.target.value)}
+								onChange={(e) => {
+									setName(e.target.value);
+									typed?.set({ name: e.target.value });
+								}}
 							/>
 						)}
 					</FormField>
-					<FormField label="Username">
+					<FormField
+						label={t("Bot foydalanuvchi nomi", "Имя пользователя бота")}
+						hint={t(
+							"Lotin harflari, raqam yoki _ belgisi. Oxiri «bot» bilan tugasin.",
+							"Латинские буквы, цифры или _. В конце должно быть «bot».",
+						)}
+					>
 						{(props) => (
 							<input
 								{...props}
@@ -307,16 +444,28 @@ export function ManagedCreate({ store, ru }: { store: Store; ru: boolean }) {
 								value={username}
 								maxLength={33}
 								placeholder="atlas_bot"
-								onChange={(e) => setUsername(e.target.value)}
+								onChange={(e) => {
+									setUsername(e.target.value);
+									typed?.set({ username: e.target.value });
+								}}
 							/>
 						)}
 					</FormField>
-					<p className="m-0 type-small text-muted">
-						{t(
-							"Username lotin harflari, raqam yoki _ bilan yozilib, bot bilan tugasin.",
-							"Username: латинские буквы, цифры или _, в конце bot.",
-						)}
-					</p>
+					<div className="flex flex-wrap gap-2">
+						<CopyIdentity
+							value={name}
+							label={t("Nomni nusxalash", "Скопировать название")}
+							ru={ru}
+						/>
+						<CopyIdentity
+							value={username}
+							label={t(
+								"Bot foydalanuvchi nomini nusxalash",
+								"Скопировать имя пользователя",
+							)}
+							ru={ru}
+						/>
+					</div>
 					<Button
 						disabled={
 							busy ||
@@ -372,7 +521,7 @@ export function ManagedCreate({ store, ru }: { store: Store; ru: boolean }) {
 							) : (
 								<p className="m-0 type-small text-muted">
 									{t(
-										"Bir martalik kod shu sahifada avval berilgan. Kod yo‘q bo‘lsa, so‘rovni bekor qilib yangisini yarating.",
+										"Bir martalik kod avval ko‘rsatilgan. Kod sizda yo‘q bo‘lsa, so‘rovni bekor qilib, yangisini yarating.",
 										"Одноразовый код уже был показан. Если его нет, отмените запрос и создайте новый.",
 									)}
 								</p>
@@ -382,8 +531,8 @@ export function ManagedCreate({ store, ru }: { store: Store; ru: boolean }) {
 					{current.state === "ready" && (
 						<p className="m-0 type-small text-muted">
 							{t(
-								"Telegram’da yaratish tugmasini bosing. Username aynan yuqoridagidek bo‘lsin.",
-								"Нажмите кнопку создания в Telegram. Username должен совпадать с указанным выше.",
+								"Telegram’da yaratish tugmasini bosing. Bot foydalanuvchi nomi aynan yuqoridagidek bo‘lsin.",
+								"Нажмите кнопку создания в Telegram. Имя пользователя бота должно совпадать с указанным выше.",
 							)}
 						</p>
 					)}
@@ -398,8 +547,8 @@ export function ManagedCreate({ store, ru }: { store: Store; ru: boolean }) {
 							<p className="m-0 font-semibold">@{current.candidate_username}</p>
 							<p className="m-0 type-small text-muted">
 								{t(
-									"Do‘kon nomi, tavsifi va rasmi qo‘llanadi. Savdo avtomatik ochilmaydi.",
-									"Будут применены имя, описание и фото магазина. Продажи автоматически не откроются.",
+									"Bot do‘kon nomi, tavsifi va rasmini oladi. Savdo avtomatik ochilmaydi.",
+									"Бот получит название, описание и фото магазина. Продажи автоматически не откроются.",
 								)}
 							</p>
 							<Button disabled={busy} onClick={() => void action("confirm")}>
@@ -437,11 +586,13 @@ export function ManageBot({
 	bot,
 	onRemoved,
 	ru,
+	practice = true,
 }: {
 	store: Store;
 	bot: Bot;
 	onRemoved: (answer: Answer) => void;
 	ru: boolean;
+	practice?: boolean;
 }) {
 	const t = translate(ru);
 	const [replacing, setReplacing] = useState(false);
@@ -452,12 +603,12 @@ export function ManageBot({
 	});
 	return (
 		<>
-			<Trial store={store} ru={ru} />
+			{practice && <Trial store={store} ru={ru} />}
 			<Card
 				title={t("Botni almashtirish yoki uzish", "Замена и отключение бота")}
 				hint={t(
-					"Token oshkor bo‘lsa, BotFather’da yangisini oling va shu yerda almashtiring.",
-					"Если токен утёк, получите новый в BotFather и замените его здесь.",
+					"Bot kaliti begona odamga tushgan bo‘lsa, BotFather’da yangisini oling va shu yerda almashtiring.",
+					"Если ключ бота попал к посторонним, получите новый в BotFather и замените его здесь.",
 				)}
 			>
 				{replacing ? (
@@ -471,7 +622,7 @@ export function ManageBot({
 				) : (
 					<div className="flex flex-wrap gap-2">
 						<Button variant="secondary" onClick={() => setReplacing(true)}>
-							{t("Tokenni almashtirish", "Заменить токен")}
+							{t("Bot kalitini almashtirish", "Заменить ключ бота")}
 						</Button>
 						<Button
 							variant="danger-soft"
@@ -489,11 +640,11 @@ export function ManageBot({
 				<ConfirmDialog
 					title={t("Bot uzilsinmi?", "Отключить бота?")}
 					text={t(
-						`Xaridorlar @${bot.username} orqali do‘konni ocholmaydi. Do‘kon, mahsulotlar va buyurtmalar saqlanadi. Botning shu sahifadagi matn va rasmi o‘chadi.`,
-						`Покупатели не смогут открыть магазин через @${bot.username}. Магазин, товары и заказы сохранятся. Тексты и фото бота на этой странице удалятся.`,
+						`Mijozlar @${bot.username} orqali do‘konni ocholmaydi. Do‘kon, mahsulotlar va buyurtmalar saqlanadi. Botning shu sahifadagi matn va rasmi o‘chadi.`,
+						`Клиенты не смогут открыть магазин через @${bot.username}. Магазин, товары и заказы сохранятся. Тексты и фото бота на этой странице удалятся.`,
 					)}
 					tone="danger"
-					cancel={t("Bekor qilish", "Отмена")}
+					cancel={t("Yopish", "Закрыть")}
 					confirm={t("Uzish", "Отключить")}
 					busy={remove.isPending}
 					error={remove.error ? refusalText(remove.error, ru) : undefined}
@@ -509,6 +660,8 @@ type TrialState = {
 	testers: { name: string; expires_at: string }[];
 	/** The last passed tests. */
 	orders: {
+		id?: string;
+		status?: "pending" | "confirmed" | "processing" | "ready" | "completed";
 		total_minor: string;
 		delivery: boolean;
 		created_at: string;
@@ -537,13 +690,52 @@ function Trial({ store, ru }: { store: Store; ru: boolean }) {
 			return client.invalidateQueries({ queryKey });
 		},
 	});
+	const advance = useMutation({
+		mutationFn: ({
+			id,
+			expected,
+			status,
+		}: {
+			id: string;
+			expected: string;
+			status: string;
+		}) =>
+			send(`${path}/orders/${id}`, "POST", {
+				expected_status: expected,
+				status,
+			}),
+		onSettled: () => client.invalidateQueries({ queryKey }),
+	});
+	const stages = {
+		pending: {
+			label: t("Kutilmoqda", "Ожидает"),
+			next: "confirmed",
+			action: t("Tasdiqlash", "Подтвердить"),
+		},
+		confirmed: {
+			label: t("Tasdiqlangan", "Подтверждён"),
+			next: "processing",
+			action: t("Tayyorlashni boshlash", "Начать подготовку"),
+		},
+		processing: {
+			label: t("Tayyorlanmoqda", "Готовится"),
+			next: "ready",
+			action: t("Tayyor", "Готов"),
+		},
+		ready: {
+			label: t("Tayyor", "Готов"),
+			next: "completed",
+			action: t("Yakunlash", "Завершить"),
+		},
+		completed: { label: t("Yakunlangan", "Завершён"), next: "", action: "" },
+	};
 	const { testers = [], orders = [] } = query.data ?? {};
 	const time = (value: string) =>
 		new Date(value).toLocaleString(ru ? "ru" : "uz", {
 			dateStyle: "short",
 			timeStyle: "short",
 		});
-	const error = link.error ?? end.error ?? query.error;
+	const error = link.error ?? end.error ?? advance.error ?? query.error;
 	const list = (title: string, items: ReactNode[]) =>
 		items.length > 0 && (
 			<div className="grid gap-1">
@@ -555,7 +747,7 @@ function Trial({ store, ru }: { store: Store; ru: boolean }) {
 		);
 	return (
 		<Card
-			title={t("Xaridor sifatida sinash", "Проверка в роли покупателя")}
+			title={t("Mijoz sifatida sinash", "Проверка в роли клиента")}
 			hint={t(
 				"Sinov yopiq do‘konda ham ishlaydi. Haqiqiy buyurtma yaratilmaydi, pul, qoldiq va hisobotlar o‘zgarmaydi.",
 				"Проверка работает и в закрытом магазине. Настоящий заказ не создаётся, деньги, остатки и отчёты не меняются.",
@@ -600,16 +792,44 @@ function Trial({ store, ru }: { store: Store; ru: boolean }) {
 				{list(
 					t("Oxirgi muvaffaqiyatli sinovlar", "Последние успешные проверки"),
 					orders.map((x) => (
-						<li key={x.created_at}>
-							{time(x.created_at)} ·{" "}
-							{formatMoney(
-								{ amount_minor: x.total_minor, currency: "UZS" },
-								ru ? "ru" : "uz",
-							)}{" "}
-							·{" "}
-							{x.delivery
-								? t("yetkazish", "доставка")
-								: t("olib ketish", "самовывоз")}
+						<li
+							key={x.id ?? x.created_at}
+							className="grid gap-2 rounded-sm bg-panel-sunken p-3"
+						>
+							<div>
+								{time(x.created_at)} ·{" "}
+								{formatMoney(
+									{ amount_minor: x.total_minor, currency: "UZS" },
+									ru ? "ru" : "uz",
+								)}{" "}
+								·{" "}
+								{x.delivery
+									? t("yetkazish", "доставка")
+									: t("olib ketish", "самовывоз")}
+							</div>
+							{x.id && x.status && stages[x.status] && (
+								<div className="flex flex-wrap items-center justify-between gap-2">
+									<span className="font-medium text-ink">
+										{stages[x.status].label}
+									</span>
+									{stages[x.status].next && (
+										<Button
+											size="sm"
+											variant="secondary"
+											disabled={advance.isPending}
+											onClick={() =>
+												advance.mutate({
+													id: x.id!,
+													expected: x.status!,
+													status: stages[x.status!].next,
+												})
+											}
+										>
+											{stages[x.status].action}
+										</Button>
+									)}
+								</div>
+							)}
 						</li>
 					)),
 				)}

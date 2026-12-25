@@ -78,15 +78,16 @@ for (const width of [360, 390, 768, 1440]) {
 for (const [status, message] of [
 	[403, "Ruxsat yo‘q"],
 	[409, "Ma’lumot o‘zgardi"],
-	[422, "Kiritilgan"],
-	[429, "So‘rovlar ko‘p"],
-	[0, "Tarmoq"],
+	[422, "Yozganlaringizni tekshirib"],
+	[429, "Juda ko‘p urinish"],
+	[0, "Internetni tekshirib"],
 ] as const) {
 	test("store error " + status, async ({ page }) => {
 		await page.route("**/dashboard", (route) =>
 			status ? route.fulfill({ status }) : route.abort(),
 		);
 		await page.goto(origin);
+		await expect(page.getByRole("alert")).toContainText("Ma’lumot yuklanmadi");
 		await expect(page.getByRole("alert")).toContainText(message);
 	});
 }
@@ -154,6 +155,7 @@ test("dashboard separates handovers, advances and yesterday", async ({
 						Kind: "handover",
 						ID: "sale",
 						OrderID: "order-00000001",
+						OrderNumber: 1001,
 						Value: "90000000",
 						Day: 0,
 					},
@@ -161,6 +163,7 @@ test("dashboard separates handovers, advances and yesterday", async ({
 						Kind: "receipt",
 						ID: "advance",
 						OrderID: "order-00000002",
+						OrderNumber: 1002,
 						Value: "20050",
 						Day: 0,
 					},
@@ -174,9 +177,9 @@ test("dashboard separates handovers, advances and yesterday", async ({
 	await expect(sales).toContainText("900 000");
 	await expect(sales).toContainText("400 so‘m");
 	await sales.click();
-	await expect(page.locator("li")).toHaveText("Buyurtma #00000001900 000 so‘m");
-	await page.getByRole("button", { name: /Tushum/ }).click();
-	await expect(page.locator("li")).toHaveText("Buyurtma #00000002200,50 so‘m");
+	await expect(page.locator("li")).toHaveText("Buyurtma №1001900 000 so‘m");
+	await page.getByRole("button", { name: /Qabul qilingan to‘lovlar/ }).click();
+	await expect(page.locator("li")).toHaveText("Buyurtma №1002200,50 so‘m");
 	await expect(page.getByText(/Kam qoldiq/)).toHaveCount(0);
 });
 
@@ -202,7 +205,14 @@ test("dashboard rows name the product and open it or the order", async ({
 		actions: { "catalog.read": "store" } as Record<string, string>,
 		items: [
 			low,
-			{ Kind: "tasks", ID: order, OrderID: order, Value: "pending", Day: 0 },
+			{
+				Kind: "tasks",
+				ID: order,
+				OrderID: order,
+				OrderNumber: 1001,
+				Value: "pending",
+				Day: 0,
+			},
 		],
 	};
 	await page.route("**/dashboard", (route) => route.fulfill({ json: data }));
@@ -223,10 +233,10 @@ test("dashboard rows name the product and open it or the order", async ({
 	// Both lists are on the first screen without a click.
 	const items = page.getByRole("main").locator("li");
 	await expect(items).toHaveText([
-		"Buyurtma #4a7b66acKutilmoqda",
+		"Buyurtma №1001Kutilmoqda",
 		"Ko‘ylak · XL1 dona",
 	]);
-	await page.getByRole("button", { name: "#4a7b66ac" }).click();
+	await page.getByRole("button", { name: "№1001" }).click();
 	await expect(page.getByRole("dialog")).toContainText("Jami · 10");
 	await page.getByRole("button", { name: "Yopish" }).click();
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
@@ -342,7 +352,7 @@ test("dashboard trend ranges, exact amounts and day selection", async ({
 	await expect(date.locator("option")).toHaveCount(30);
 	await graph
 		.getByRole("group", { name: "Grafik ko‘rsatkichi" })
-		.getByRole("button", { name: "Tushum" })
+		.getByRole("button", { name: "Qabul qilingan to‘lovlar" })
 		.click();
 	await date.selectOption("2026-12-27");
 	await expect(graph.locator("[aria-live=polite]")).toHaveText("2 500 so‘m");
@@ -375,20 +385,53 @@ test("dashboard chart never exposes finance to an orders-only member", async ({
 				currency: "UZS",
 				actions: {},
 				items: [],
-				trend: [{ day: "2026-12-24", orders: "0" }],
+				trend: [{ day: "2026-12-24", orders: "2" }],
 			},
 		}),
 	);
 	await page.goto(origin);
 	const graph = page.getByRole("figure", { name: "Do‘kon dinamikasi" });
-	await expect(graph).toContainText("Bu davrda harakat bo‘lmagan");
+	await expect(graph).toBeVisible();
 	await expect(
 		graph.getByRole("button", { name: "Savdo", exact: true }),
 	).toHaveCount(0);
 	await expect(
-		graph.getByRole("button", { name: "Tushum", exact: true }),
+		graph.getByRole("button", {
+			name: "Qabul qilingan to‘lovlar",
+			exact: true,
+		}),
 	).toHaveCount(0);
 	await expect(
 		graph.getByRole("button", { name: "Buyurtmalar", exact: true }),
 	).toHaveAttribute("aria-pressed", "true");
+});
+
+test("dashboard with no activity omits the empty chart", async ({ page }) => {
+	await page.route("**/dashboard", (route) =>
+		route.fulfill({
+			json: {
+				orders: true,
+				finance: true,
+				stock: false,
+				currency: "UZS",
+				actions: {},
+				items: [],
+				trend: [
+					{
+						day: "2026-12-24",
+						orders: "0",
+						sales_minor: "0",
+						receipts_minor: "0",
+					},
+				],
+			},
+		}),
+	);
+	await page.goto(origin);
+	await expect(
+		page.getByRole("figure", { name: "Do‘kon dinamikasi" }),
+	).toHaveCount(0);
+	await expect(
+		page.getByRole("button", { name: /Yangi buyurtmalar/ }),
+	).toBeVisible();
 });

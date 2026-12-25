@@ -11,6 +11,7 @@ import {
 import {
 	type ReactNode,
 	useCallback,
+	useContext,
 	useEffect,
 	useRef,
 	useState,
@@ -33,6 +34,7 @@ import { ImageQueue } from "./image-queue";
 import { useLeaveQuestion } from "./leave";
 import { useLoading } from "./loader";
 import { ProductActions, useReopen } from "./product-actions";
+import { codeNames, ExtraSettings, ProductCodes } from "./product-codes";
 import { ProductImages, readyImages, uploadNote } from "./product-images";
 import {
 	combinationKey,
@@ -43,6 +45,7 @@ import {
 	ProductSave,
 	type SaveStep,
 	savedOptions,
+	stockRecorded,
 	versionConflict,
 } from "./product-save";
 import { ProductShare } from "./product-share";
@@ -54,11 +57,14 @@ import {
 	type Extra,
 	empty,
 	filledCharacteristics,
+	fromDraft,
 	mergeValues,
 	rowsOf,
 	sameValues,
+	toDraft,
 	toValues,
 	type Values,
+	withSavedCodes,
 } from "./product-values";
 import {
 	attributeNames,
@@ -74,9 +80,10 @@ import {
 import { ProductBadge, type ProductStatus } from "./products";
 import { useSalesPolicy } from "./sales-policy";
 import { ApiError, request, type Store, useOnline } from "./session";
+import { suggestedAttributes } from "./opening/answers";
+import { StepProduct, StepSaved, useSetup } from "./opening/state";
 import { useProductLink } from "./settings";
 import { LockedNotice, Notice, OfflineBanner } from "./states";
-import { useSetup } from "./store-setup";
 import { useClosingConfirmation } from "./telegram";
 
 export const uz = {
@@ -96,12 +103,6 @@ export const uz = {
 	loadFailed: "Yuklab bo‘lmadi",
 	retry: "Qayta urinish",
 	unit: "Birlik",
-	skuHint: "Do‘konda takrorlanmaydi",
-	skuStart: "SKU boshlanishi",
-	skuStartHint: "Har bir variantga uning qiymatlari qo‘shiladi",
-	skuStartNew: "Faqat yangi variantlarning SKU matni shundan boshlanadi",
-	barcode: "Shtrix-kod",
-	barcodeExample: "Skanerlang yoki yozing",
 	prices: "Narx va qoldiq",
 	pricesOnly: "Narx",
 	price: "Sotuv narxi",
@@ -116,11 +117,13 @@ export const uz = {
 	stockHint: (warehouse: string) => `Ixtiyoriy. Ombor: ${warehouse}`,
 	stockSent: "Omborga yozilgan",
 	stockUnknown: "Javob kelmadi. Shu qoldiq qayta yuboriladi",
+	stockRecorded:
+		"Qoldiq avvalroq omborga yozilgan. Uni keyin «Qoldiq» bo‘limida o‘zgartirasiz. Mahsulotni qayta saqlang",
 	noWarehouse: "Qoldiq yozish uchun ombor yo‘q",
 	warehouse: "Ombor",
 	pickWarehouse: "Omborni tanlang",
 	about: "Tavsif va xususiyatlar",
-	aboutHint: "Ixtiyoriy. Xaridor mahsulot sahifasida ko‘radi",
+	aboutHint: "Ixtiyoriy. Mijoz mahsulot sahifasida ko‘radi",
 	description: "Tavsif",
 	descriptionExample: "Mahsulot haqida qisqacha yozing",
 	characteristics: "Xususiyatlar",
@@ -132,7 +135,7 @@ export const uz = {
 	removeCharacteristic: (name: string) =>
 		`Xususiyat qatorini o‘chirish: ${name}`,
 	extras: "Qo‘shimchalar",
-	extrasHint: "Xaridor pul to‘lab qo‘shadigan narsa, masalan, sovg‘a qutisi",
+	extrasHint: "Mijoz pul to‘lab qo‘shadigan narsa, masalan, sovg‘a qutisi",
 	addExtra: "Qo‘shimcha qo‘shish",
 	add: "Qo‘shish",
 	extraName: "Qo‘shimcha nomi",
@@ -141,29 +144,29 @@ export const uz = {
 	perUnit: "Har birlikka",
 	perLine: "Satrga bir marta",
 	removeExtra: (name: string) => `Qo‘shimchani olib tashlash: ${name}`,
-	needed: "E’lon uchun kerak",
+	needed: "Sotuvga chiqarish uchun kerak",
 	done: "Tayyor",
 	missing: "Kiritilmagan",
 	readyNote:
-		"Hammasi tayyor. E’lon qilingach, mahsulot vitrinada ko‘rinadi va qoralamaga qaytmaydi.",
+		"Hammasi tayyor. Sotuvga chiqarilgach, mahsulot vitrinada ko‘rinadi va qoralamaga qaytmaydi.",
 	missingNote:
-		"Qoralamani hozir ham saqlash mumkin. E’lon qilish uchun yetishmaganini kiriting.",
+		"Qoralamani hozir ham saqlash mumkin. Sotuvga chiqarish uchun yetishmaganini kiriting.",
 	saveDraft: "Qoralama saqlash",
-	publish: "E’lon qilish",
+	publish: "Sotuvga chiqarish",
 	saveChanges: "O‘zgarishlarni saqlash",
 	saving: "Saqlanmoqda…",
 	steps: {
 		product: "Sahifani yopmang: mahsulot yozilmoqda",
 		price: "Sahifani yopmang: narxlar yozilmoqda",
 		stock: "Sahifani yopmang: qoldiq yozilmoqda",
-		publish: "Sahifani yopmang: mahsulot e’lon qilinmoqda",
+		publish: "Sahifani yopmang: mahsulot sotuvga chiqarilmoqda",
 	},
 	unsaved: "Saqlanmagan o‘zgarishlar bor",
-	draftSaved: "Qoralama saqlandi. Xaridorlarga ko‘rinmaydi",
+	draftSaved: "Qoralama saqlandi. Mijozlarga ko‘rinmaydi",
 	noChanges: "O‘zgarish yo‘q",
 	liveNote: "Saqlangach, vitrinada darhol yangilanadi",
 	changesSaved: "O‘zgarishlar saqlandi",
-	published: "Mahsulot e’lon qilindi",
+	published: "Mahsulot sotuvga chiqarildi",
 	openShop: "Vitrinada ochish",
 	required: "Majburiy maydon",
 	wrongMoney: "Narxni raqam bilan yozing, masalan, 189 000",
@@ -171,14 +174,14 @@ export const uz = {
 	wholeQuantity: "Dona butun son bo‘ladi",
 	keptPrice: "Saqlangan narxni bo‘sh qoldirib bo‘lmaydi",
 	sameExtra: "Bu nomli qo‘shimcha bor",
-	skuTaken: "Bu SKU do‘konda bor. Boshqasini yozing",
-	skuRepeated: "Bu SKU formada takrorlangan",
+	skuTaken: "Bu kod do‘konda ishlatilgan. Boshqasini yozing",
+	skuRepeated: "Bu kod formada takrorlangan",
 	variants: "Variantlar",
-	needValue: "Kamida bitta qiymat qo‘shing",
-	needVariant: "Kamida bitta variantni yoqing",
+	needValue: "Kamida bitta variant kiriting",
+	needVariant: "Qaysi rang va o‘lcham sotuvda ekanini belgilang.",
 	sameAttribute: "Bu nomli xususiyat bor",
-	needPrice: "Narxni kiriting. Narxi yo‘q mahsulot e’longa chiqmaydi",
-	agreedPrice: "Ixtiyoriy. Narxni xaridor bilan kelishasiz",
+	needPrice: "Narxni kiriting. Narxi yo‘q mahsulot sotuvga chiqmaydi",
+	agreedPrice: "Ixtiyoriy. Narxni mijoz bilan kelishasiz",
 	noPriceYet: "Narx kelishiladigan bo‘lsa, mahsulot qoralama bo‘lib turadi.",
 	openTerms: "Savdo shartlarini ochish",
 	fix: (count: number) => `${count} ta maydonni tuzating`,
@@ -189,7 +192,7 @@ export const uz = {
 	priceText: (names: string) =>
 		names ? `${names} narxi yozilmay qoldi.` : "Narx yozilmay qoldi.",
 	stillDraft: "Mahsulot qoralamada turibdi.",
-	allPrices: "E’lon qilish uchun hamma variantda narx bo‘lsin",
+	allPrices: "Sotuvga chiqarish uchun hamma variantda narx bo‘lsin",
 	stockWaits: "Qoldiq ham narxlardan keyin yoziladi.",
 	retryPrices: "Narxlarni qayta saqlash",
 	limit: "Mahsulot limiti tugagan",
@@ -211,18 +214,18 @@ export const uz = {
 	refreshedText:
 		"Siz yozganlar formada qoldi. Farqlarni ko‘rib, qayta saqlang.",
 	noDifferences: "Siz yozganlardan farq topilmadi. Qayta saqlang.",
-	onServer: "Serverda",
+	onServer: "Saqlangani",
 	inForm: "Formada",
 	nothing: "yo‘q",
 	gone: "Mahsulot topilmadi. U o‘chirilgan bo‘lishi mumkin",
 	unusual:
 		"Bu mahsulotning variantlarida xususiyatlar har xil. Uni bu formada o‘zgartirib bo‘lmaydi.",
 	noInternet:
-		"Internet yo‘q. Yozganlaringiz shu sahifada turibdi, ulangach saqlang",
-	offline: "Internet aloqasi uzildi. Qayta saqlang",
-	invalid: "Server ma’lumotni qabul qilmadi. Maydonlarni tekshiring",
+		"Internet yo‘q. Yozganlaringiz shu sahifada turibdi, ulangach qayta saqlang.",
+	offline: "Javob kelmadi. Internetni tekshirib, qayta saqlang",
+	invalid: "Ma’lumot saqlanmadi. Maydonlarni tekshirib, tuzating",
 	failed: "Saqlanmadi. Qayta urining",
-	cancel: "Bekor qilish",
+	cancel: "Yopish",
 };
 export const ru: typeof uz = {
 	back: "Товары",
@@ -240,12 +243,6 @@ export const ru: typeof uz = {
 	loadFailed: "Не удалось загрузить",
 	retry: "Повторить",
 	unit: "Единица измерения",
-	skuHint: "Не повторяется в магазине",
-	skuStart: "Начало SKU",
-	skuStartHint: "К каждому варианту добавляются его значения",
-	skuStartNew: "С этого начинается SKU только новых вариантов",
-	barcode: "Штрихкод",
-	barcodeExample: "Введите или отсканируйте",
 	prices: "Цена и остаток",
 	pricesOnly: "Цена",
 	price: "Цена продажи",
@@ -259,11 +256,13 @@ export const ru: typeof uz = {
 	stockHint: (warehouse) => `Необязательно. Склад: ${warehouse}`,
 	stockSent: "Записано на склад",
 	stockUnknown: "Ответ не получен. Этот остаток будет отправлен ещё раз",
+	stockRecorded:
+		"Остаток уже записан на склад. Изменить его можно позже в разделе «Остатки». Сохраните товар ещё раз",
 	noWarehouse: "Нет склада, на который можно записать остаток",
 	warehouse: "Склад",
 	pickWarehouse: "Выберите склад",
 	about: "Описание и характеристики",
-	aboutHint: "Необязательно. Покупатель видит их на странице товара",
+	aboutHint: "Необязательно. Клиент видит их на странице товара",
 	description: "Описание",
 	descriptionExample: "Коротко расскажите о товаре",
 	characteristics: "Характеристики",
@@ -283,29 +282,29 @@ export const ru: typeof uz = {
 	perUnit: "За каждую единицу",
 	perLine: "Один раз за строку",
 	removeExtra: (name) => `Удалить дополнение: ${name}`,
-	needed: "Нужно для публикации",
+	needed: "Нужно, чтобы выставить на продажу",
 	done: "Готово",
 	missing: "Не заполнено",
 	readyNote:
-		"Всё готово. После публикации товар появится на витрине и не вернётся в черновики.",
+		"Всё готово. После выставления на продажу товар появится на витрине и не вернётся в черновики.",
 	missingNote:
-		"Черновик можно сохранить уже сейчас. Для публикации заполните недостающее.",
+		"Черновик можно сохранить уже сейчас. Для выставления на продажу заполните недостающее.",
 	saveDraft: "Сохранить черновик",
-	publish: "Опубликовать",
+	publish: "Выставить на продажу",
 	saveChanges: "Сохранить изменения",
 	saving: "Сохранение…",
 	steps: {
 		product: "Не закрывайте страницу: сохраняется товар",
 		price: "Не закрывайте страницу: сохраняются цены",
 		stock: "Не закрывайте страницу: сохраняется остаток",
-		publish: "Не закрывайте страницу: товар публикуется",
+		publish: "Не закрывайте страницу: товар выставляется на продажу",
 	},
 	unsaved: "Есть несохранённые изменения",
-	draftSaved: "Черновик сохранён. Покупатели его не видят",
+	draftSaved: "Черновик сохранён. Клиенты его не видят",
 	noChanges: "Нет изменений",
 	liveNote: "После сохранения витрина сразу обновится",
 	changesSaved: "Изменения сохранены",
-	published: "Товар опубликован",
+	published: "Товар выставлен на продажу",
 	openShop: "Открыть на витрине",
 	required: "Обязательное поле",
 	wrongMoney: "Введите цену цифрами, например 189 000",
@@ -313,14 +312,14 @@ export const ru: typeof uz = {
 	wholeQuantity: "Штуки указываются целым числом",
 	keptPrice: "Сохранённую цену нельзя оставить пустой",
 	sameExtra: "Дополнение с таким названием уже есть",
-	skuTaken: "Такой SKU уже есть в магазине. Введите другой",
-	skuRepeated: "Этот SKU повторяется в форме",
+	skuTaken: "Этот код уже использован в магазине. Введите другой",
+	skuRepeated: "Этот код повторяется в форме",
 	variants: "Варианты",
-	needValue: "Добавьте хотя бы одно значение",
-	needVariant: "Включите хотя бы один вариант",
+	needValue: "Добавьте хотя бы один вариант",
+	needVariant: "Отметьте, какие цвета и размеры есть в продаже.",
 	sameAttribute: "Свойство с таким названием уже есть",
 	needPrice: "Укажите цену. Без цены товар не попадёт на витрину",
-	agreedPrice: "Необязательно. Цену вы согласуете с покупателем",
+	agreedPrice: "Необязательно. Цену вы согласуете с клиентом",
 	noPriceYet: "Если цена договорная, товар останется черновиком.",
 	openTerms: "Открыть условия продажи",
 	fix: (count) => `Исправьте поля: ${count}`,
@@ -330,7 +329,7 @@ export const ru: typeof uz = {
 	priceText: (names) =>
 		names ? `Не записана цена: ${names}.` : "Цена не записана.",
 	stillDraft: "Товар остаётся в черновиках.",
-	allPrices: "Для публикации нужна цена у каждого варианта",
+	allPrices: "Для выставления на продажу нужна цена у каждого варианта",
 	stockWaits: "Остаток тоже запишется после цен.",
 	retryPrices: "Сохранить цены ещё раз",
 	limit: "Лимит товаров исчерпан",
@@ -352,18 +351,18 @@ export const ru: typeof uz = {
 	refreshedText:
 		"Введённое вами осталось в форме. Проверьте различия и сохраните ещё раз.",
 	noDifferences: "Различий с вашими данными нет. Сохраните ещё раз.",
-	onServer: "На сервере",
+	onServer: "Сохранено",
 	inForm: "В форме",
 	nothing: "нет",
 	gone: "Товар не найден. Возможно, его удалили",
 	unusual:
 		"У вариантов этого товара разные свойства. В этой форме их нельзя изменить.",
 	noInternet:
-		"Нет интернета. Введённые данные остались на странице, сохраните их после подключения",
-	offline: "Нет связи с интернетом. Сохраните ещё раз",
-	invalid: "Сервер не принял данные. Проверьте поля",
+		"Нет интернета. Введённые данные остались на странице, сохраните их после подключения.",
+	offline: "Нет ответа. Проверьте интернет и сохраните ещё раз",
+	invalid: "Данные не сохранены. Проверьте и исправьте поля",
 	failed: "Не удалось сохранить. Повторите",
-	cancel: "Отмена",
+	cancel: "Закрыть",
 };
 type Copy = typeof uz;
 
@@ -400,8 +399,6 @@ function check(
 	t: Copy,
 	save: ProductSave,
 	canStock: boolean,
-	/** Each variant of a saved product has its SKU, so the start can be empty. */
-	startNeeded: boolean,
 ) {
 	const errors: Record<string, string> = {};
 	const { priced } = save;
@@ -418,12 +415,11 @@ function check(
 	};
 	for (const key of ["name", "category", "unit"] as const)
 		if (!draft[key]) errors[key] = t.required;
-	if (startNeeded && !values.sku.trim()) errors.sku = t.required;
 
 	/** Adds one variant. `at` gives the error keys of its fields. */
 	function add(
 		row: Pick<VariantRow, "options" | "sku" | "barcode" | "price" | "stock">,
-		at: { sku: string; price: string; stock: string },
+		at: { price: string; stock: string },
 	) {
 		const { options } = row;
 		const variant: ProductDraft["variants"][number] = {
@@ -432,7 +428,6 @@ function check(
 			barcode: row.barcode.trim(),
 		};
 		draft.variants.push(variant);
-		if (!variant.sku) errors[at.sku] = t.required;
 		if (row.price.trim()) {
 			variant.price = parseMoney(row.price);
 			if (variant.price === undefined) errors[at.price] = t.wrongMoney;
@@ -453,8 +448,13 @@ function check(
 	if (values.variants.on) {
 		const { attributes } = values.variants;
 		const used = usedAttributes(attributes);
-		if (!used.length && attributes.length)
-			errors[`values:${attributes[0].key}`] = t.needValue;
+		for (const attribute of attributes) {
+			if (!attribute.values.some((value) => value.trim()))
+				errors[`values:${attribute.key}`] = attribute.name.trim()
+					? attribute.name.trim() + ": " + t.needValue
+					: t.needValue;
+		}
+		if (!attributes.length) errors.variants = t.needVariant;
 		const attributeNames = new Set<string>();
 		for (const { key, name } of used) {
 			if (!name.trim()) errors[`attribute:${key}`] = t.required;
@@ -466,15 +466,10 @@ function check(
 		if (used.length && !live.length) errors.variants = t.needVariant;
 		for (const row of live)
 			add(row, {
-				sku: rowError.sku(row.key),
 				price: rowError.price(row.key),
 				stock: rowError.stock(row.key),
 			});
-	} else
-		add(
-			{ ...values, options: {} },
-			{ sku: "sku", price: "price", stock: "stock" },
-		);
+	} else add({ ...values, options: {} }, { price: "price", stock: "stock" });
 	for (const { key, name, value } of filledCharacteristics(values)) {
 		if (!name) errors["characteristic:" + key] = t.required;
 		if (!value) errors["characteristicValue:" + key] = t.required;
@@ -506,6 +501,7 @@ export function failure(error: unknown, t: Copy) {
 	if (error.status === 0) return t.offline;
 	if (error.plan) return limitText(error.plan, t === ru);
 	if (error.code === "SKU_TAKEN") return t.skuTaken;
+	if (error.code === stockRecorded) return t.stockRecorded;
 	if (error.status === 404) return t.gone;
 	if (error.code === "PRICE_REQUIRED") return t.needPrice;
 	if (error.code === "UNUSUAL_VARIANTS") return t.unusual;
@@ -517,7 +513,7 @@ export function failure(error: unknown, t: Copy) {
 }
 
 export const card =
-	"grid gap-4 rounded-md border border-divider bg-panel p-4 shadow-card md:p-5";
+	"grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 rounded-md border border-divider bg-panel p-4 shadow-card md:p-5";
 const tap = "min-h-(--size-tap)";
 const control = cn(controlClass, tap);
 // The sticky panels must not cover a field that gets the keyboard focus.
@@ -562,6 +558,7 @@ export function LoadFailed({ t, retry }: { t: Copy; retry: () => void }) {
 }
 
 export function BackLink({ t }: { t: Copy }) {
+	if (useContext(StepSaved)) return null;
 	return (
 		<Link
 			to="/products"
@@ -609,7 +606,9 @@ export function ProductHeading({
 }
 /** Stays below the header while the page scrolls. */
 export function NoInternet({ t }: { t: Copy }) {
-	if (useOnline()) return null;
+	const online = useOnline();
+	// The opening flow has its own state of the connection.
+	if (useContext(StepProduct) || online) return null;
 	return (
 		<div className="sticky top-(--bar) z-20 -mx-4 -mt-4 mb-4 md:-mx-6 md:-mt-6 xl:-mx-8 xl:-mt-8">
 			<OfflineBanner>{t.noInternet}</OfflineBanner>
@@ -621,14 +620,24 @@ export function NewProduct({ store, ru }: { store: Store; ru: boolean }) {
 	const asked = store.setup === "done";
 	const setup = useSetup(store.store_id, asked);
 	useLoading(asked && setup.isPending);
-	const [key] = useState(() => crypto.randomUUID());
+	const [keys] = useState(() => [crypto.randomUUID(), crypto.randomUUID()]);
 	if (asked && setup.isPending) return null;
 	const on = !!setup.data?.answers.variants;
+	const industry = setup.data?.answers.industry;
+	const names = industry && suggestedAttributes[industry];
 	const blank = {
 		...empty,
 		variants: {
 			on,
-			attributes: on ? [{ key, name: attributeNames(ru)[0], values: [] }] : [],
+			attributes: on
+				? names
+					? names.map((name, at) => ({
+							key: keys[at],
+							name: name[ru ? 1 : 0],
+							values: [],
+						}))
+					: [{ key: keys[0], name: attributeNames(ru)[0], values: [] }]
+				: [],
 			edits: {},
 		},
 	};
@@ -655,29 +664,61 @@ export function ProductForm({
 	const t = russian ? ru : uz;
 	const root = `stores/${encodeURIComponent(store.store_id)}/`;
 	const canWrite = !!store.permissions?.includes("catalog.write");
-	// The warehouse page changes the stock of a saved product.
+	const flow = useContext(StepProduct);
+	const openingSetup = useSetup(store.store_id, !!flow);
+	const madeOnly =
+		!!flow &&
+		openingSetup.data?.answers.preparation === "made" &&
+		openingSetup.data?.answers.purchase === "quote";
+	/** What the owner typed in an earlier visit of the opening flow. */
+	const [restored] = useState(() =>
+		flow?.value.name === undefined ? undefined : flow.value,
+	);
+	const [stockWaited] = useState(
+		() =>
+			!!restored &&
+			(!!restored.stock ||
+				Object.values(restored.variants?.edits ?? {}).some(
+					({ stock }) => stock,
+				)),
+	);
+	// The warehouse page changes the stock of a saved product. A visit that ended
+	// between the product and its stock continues here.
+	const onHand = useStock(store, product?.id);
+	const stockRepair =
+		!!flow &&
+		!!product &&
+		!!onHand.places?.length &&
+		onHand.places.every(({ quantity }) => parseQuantity(quantity) === "0");
 	const canStock =
-		!product && !!store.permissions?.includes("inventory.adjust");
+		(!product || stockWaited || stockRepair) &&
+		(!madeOnly || stockWaited) &&
+		!!store.permissions?.includes("inventory.adjust");
 	const canUpload = !!store.permissions?.includes("media.write");
 	const client = useQueryClient();
+	const stepSaved = useContext(StepSaved);
 	const [addCategory, setAddCategory] = useState(false);
 	const categoryCreated = useRef(false);
-	const categories = useCategories(store, canWrite);
+	const categories = useCategories(store, canWrite, russian ? "ru" : "uz-Latn");
 	const warehouses = useWarehouses(store, canWrite && canStock);
-	const onHand = useStock(store, product?.id);
 	const policy = useSalesPolicy(store, canWrite);
 	/** The seller and the buyer agree the price later. An older server has no policy. */
 	const agreed = policy.data?.active?.terms.path === "quote";
 	const online = useOnline();
-	const [typed, setTyped] = useState<Values>(initial ?? blank);
-	const [save] = useState(() => new ProductSave(store.store_id, product));
+	const [typed, setTyped] = useState<Values>(() =>
+		restored ? fromDraft(initial ?? blank, restored) : (initial ?? blank),
+	);
+	const [save] = useState(
+		() => new ProductSave(store.store_id, product, flow?.request),
+	);
 	const shopLink = useProductLink(
 		store,
 		save.status === "published" ? (save.id ?? "") : "",
 	);
 	const [queue] = useState(() => {
 		const images = new ImageQueue(store.store_id);
-		if (product) images.load(mediaOf(product));
+		if (restored?.images) images.load(restored.images);
+		else if (product) images.load(mediaOf(product));
 		return images;
 	});
 	const images = useSyncExternalStore(queue.subscribe, queue.snapshot);
@@ -685,6 +726,7 @@ export function ProductForm({
 		product ? mediaOf(product) : [],
 	);
 	const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+	const [settings, setSettings] = useState(false);
 	const [step, setStep] = useState<SaveStep>();
 	const [saved, setSaved] = useState(initial);
 	const [done, setDone] = useState<"saved" | "published">();
@@ -722,18 +764,11 @@ export function ProductForm({
 	const saving = step !== undefined;
 	const withVariants = typed.variants.on;
 	const rows = rowsOf(typed);
-	const { draft, errors } = check(
-		values,
-		rows,
-		t,
-		save,
-		canStock,
-		!product || !withVariants,
-	);
+	const { draft, errors } = check(values, rows, t, save, canStock);
 	draft.keepExtras =
 		!!saved &&
 		extrasKey(draft.extras) ===
-			extrasKey(check(saved, [], t, save, false, false).draft.extras);
+			extrasKey(check(saved, [], t, save, false).draft.extras);
 	draft.images = readyImages(images);
 	const uploading = uploadNote(images, russian);
 	if (withVariants) {
@@ -746,6 +781,7 @@ export function ProductForm({
 				errors[rowError.sku(row.key)] = t.skuTaken;
 		}
 	} else if (takenSku && typed.sku.trim() === takenSku) errors.sku = t.skuTaken;
+	const names = codeNames(russian);
 	const savedKeys = new Map(
 		save.variants.map((variant) => [
 			combinationKey(savedOptions(variant)),
@@ -765,7 +801,7 @@ export function ProductForm({
 				errors[withVariants ? rowError.price(live[at].key) : "price"] ??=
 					t.needPrice;
 	}
-	// A repeated or a taken SKU shows at once, the other errors after a save.
+	// A repeated or a taken code shows at once, the other errors after a save.
 	const error = (key: string) =>
 		showErrors || errors[key] === t.skuRepeated || errors[key] === t.skuTaken
 			? errors[key]
@@ -775,7 +811,7 @@ export function ProductForm({
 		[...draft.images].sort().join() !== [...savedImages].sort().join();
 	/** Leaving loses something. An upload is not a part of the product yet. */
 	const unsaved = dirty || !!uploading;
-	const guarded = unsaved || saving;
+	const guarded = (flow ? !!uploading : unsaved) || saving;
 	const blocker = useBlocker({
 		shouldBlockFn: ({ current, next }) =>
 			guarded && current.pathname !== next.pathname,
@@ -809,7 +845,6 @@ export function ProductForm({
 		[t.name, !!draft.name],
 		[t.category, !!draft.category],
 		[t.unit, !!draft.unit],
-		["SKU", !!typed.sku.trim() || (!!product && withVariants)],
 		...(withVariants
 			? [[t.variants, draft.variants.length > 0] as [string, boolean]]
 			: []),
@@ -844,10 +879,32 @@ export function ProductForm({
 		}));
 	}
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the restored images of the first render.
 	useEffect(() => {
-		if (canUpload) queue.loadPreviews();
+		if (canUpload)
+			queue.loadPreviews(
+				restored?.images?.filter((id) => !savedImages.includes(id)),
+			);
 		return () => queue.clear();
 	}, [queue, canUpload]);
+	const typedImages = draft.images.join();
+	// biome-ignore lint/correctness/useExhaustiveDependencies: only a change of the form goes to the draft.
+	useEffect(() => {
+		if (!flow || saving) return;
+		if (dirty) flow.keep(toDraft(typed, draft.images));
+		else if (flow.value.name !== undefined) flow.clear();
+	}, [typed, typedImages, dirty, saving]);
+	// A change of the business type can delete the category of the draft.
+	const lostCategory =
+		!!flow &&
+		!!typed.category &&
+		typed.category === restored?.category &&
+		categories.isSuccess &&
+		!categories.isFetching &&
+		categories.data.every(({ id }) => id !== typed.category);
+	useEffect(() => {
+		if (lostCategory) setTyped((now) => ({ ...now, category: "" }));
+	}, [lostCategory]);
 	// Nothing is unsaved after the save, so the employee can go.
 	useEffect(() => {
 		if (leaving && !guarded) leaving.proceed();
@@ -874,6 +931,9 @@ export function ProductForm({
 		focusError.current = true;
 		setFailures((count) => count + 1);
 	}
+	const codeKeys = withVariants
+		? rows.map(({ key }) => rowError.sku(key))
+		: ["sku"];
 	/** True when everything is saved. */
 	async function submit(publish: boolean) {
 		// The ref also stops the second click of a double click.
@@ -883,6 +943,7 @@ export function ProductForm({
 		if (Object.keys(errors).length) {
 			setShowErrors(true);
 			openRows((row) => rowErrors(row.key).some((key) => errors[key]));
+			if (codeKeys.some((key) => errors[key])) setSettings(true);
 			showFailure();
 			return false;
 		}
@@ -891,12 +952,17 @@ export function ProductForm({
 		setTakenSku("");
 		const wasDraft = !isLive;
 		try {
+			// The key of the product must be on the server before the product.
+			if (flow && !(await flow.flush())) return false;
 			await save.run(draft, publish, setStep);
-			setSaved(typed);
+			const complete = withSavedCodes(typed, save.variants);
+			setTyped(complete);
+			setSaved(complete);
 			setSavedImages(draft.images);
 			setRefreshed(undefined);
 			setDone(publish && wasDraft ? "published" : "saved");
 			requestAnimationFrame(() => message.current?.focus());
+			stepSaved?.();
 			return true;
 		} catch (e) {
 			if (e instanceof ApiError && e.code === versionConflict) {
@@ -909,9 +975,9 @@ export function ProductForm({
 						draft.variants[0].sku)
 					: "";
 			// The error belongs to the field with this SKU, when the form has one.
-			if (draft.variants.some(({ sku }) => sku === taken)) {
+			if (taken && draft.variants.some(({ sku }) => sku === taken)) {
 				setTakenSku(taken);
-				openRows((row) => row.sku.trim() === taken);
+				setSettings(true);
 			} else setProblem(e);
 			if (e instanceof PriceError)
 				openRows(({ options }) => e.keys.has(combinationKey(options)));
@@ -958,7 +1024,7 @@ export function ProductForm({
 				{shopLink && (
 					<ProductShare href={shopLink} ru={russian} name={saved?.name ?? ""} />
 				)}
-				{canWrite && save.base && (
+				{canWrite && save.base && !stepSaved && (
 					<ProductActions
 						store={store}
 						product={save.base}
@@ -985,7 +1051,6 @@ export function ProductForm({
 		["name", t.name],
 		["category", t.category],
 		["unit", t.unit],
-		["sku", withVariants ? t.skuStart : "SKU"],
 		["price", t.price],
 		["stock", t.stock],
 		...typed.variants.attributes.flatMap(({ key, name }) => [
@@ -995,7 +1060,6 @@ export function ProductForm({
 		["variants", t.variants],
 		["warehouse", t.warehouse],
 		...rows.flatMap(({ key, name }) => [
-			[rowError.sku(key), `${name} SKU`],
 			[rowError.price(key), `${name} ${t.price.toLowerCase()}`],
 			[rowError.stock(key), `${name} ${t.stock.toLowerCase()}`],
 		]),
@@ -1007,13 +1071,19 @@ export function ProductForm({
 			["name:" + key, t.extraName],
 			["price:" + key, t.extraPrice],
 		]),
+		...(withVariants
+			? rows.map(({ key, name }) => [
+					rowError.sku(key),
+					`${name} ${names.code.toLowerCase()}`,
+				])
+			: [["sku", names.code]]),
 	].filter(([key]) => error(key));
 	const priceError = problem instanceof PriceError ? problem : undefined;
 	const unsavedRows = rows.filter(
 		({ on, options }) => on && priceError?.keys.has(combinationKey(options)),
 	);
 	function noticeOf() {
-		// A repeated SKU alone is still being typed, so it does not move the page.
+		// A repeated code alone is still being typed, so it does not move the page.
 		if (
 			invalid.length &&
 			(showErrors || invalid.some(([key]) => errors[key] === t.skuTaken))
@@ -1108,6 +1178,7 @@ export function ProductForm({
 			{
 				category: (id) => paths.find((item) => item.id === id)?.label ?? id,
 				locale: russian ? "ru" : "uz",
+				codes: settings ? names : undefined,
 			},
 		);
 		return (
@@ -1135,15 +1206,16 @@ export function ProductForm({
 		);
 	}
 	const paths = categoryPaths(categories.data ?? []);
+	const suggested = (categories.data ?? [])
+		.filter((item) => item.display_name !== undefined)
+		.slice(0, 8);
 	const plain = onSale({});
 	const hasTable = !!product && savedKeys.size > 0 && !plain;
-	const removed = !product
-		? []
-		: plain
-			? [plain.sku]
-			: rows
-					.filter(({ on, options }) => !on && onSale(options))
-					.map(({ name }) => name);
+	const removed = product
+		? rows
+				.filter(({ on, options }) => !on && onSale(options))
+				.map(({ name }) => name)
+		: [];
 	const missing = needed.filter(([, ok]) => !ok).map(([label]) => label);
 	const note = saving
 		? t.steps[step]
@@ -1152,9 +1224,11 @@ export function ProductForm({
 			: priceError && !isLive
 				? t.allPrices
 				: dirty && (saved || ready)
-					? isLive && product && save.status === "published"
-						? t.liveNote
-						: t.unsaved
+					? flow
+						? ""
+						: isLive && product && save.status === "published"
+							? t.liveNote
+							: t.unsaved
 					: saved
 						? isLive || !done
 							? t.noChanges
@@ -1228,13 +1302,13 @@ export function ProductForm({
 				{shown && <div className="mb-4">{shown}</div>}
 				<div
 					className={cn(
-						"grid items-start gap-4",
-						!isLive && "xl:grid-cols-[minmax(0,1fr)_18rem] xl:gap-6",
+						"grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4",
+						!isLive && !flow && "xl:grid-cols-[minmax(0,1fr)_18rem] xl:gap-6",
 					)}
 				>
 					<fieldset
 						disabled={saving}
-						className="m-0 grid min-w-0 gap-4 border-0 p-0"
+						className="m-0 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 border-0 p-0"
 					>
 						{(canUpload || images.length > 0) && (
 							<Card
@@ -1267,6 +1341,33 @@ export function ProductForm({
 							</FormField>
 							<div className="grid items-start gap-4 md:grid-cols-2">
 								<div className="grid gap-2">
+									{flow && suggested.length > 0 && (
+										<fieldset
+											aria-label={
+												russian
+													? "Рекомендуемые категории"
+													: "Tavsiya kategoriyalari"
+											}
+											className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0"
+										>
+											{suggested.map((item) => (
+												<Button
+													key={item.id}
+													variant="secondary"
+													aria-pressed={typed.category === item.id}
+													className={cn(
+														tap,
+														"type-small shadow-none",
+														typed.category === item.id &&
+															"border-accent bg-accent-soft text-link",
+													)}
+													onClick={() => set({ category: item.id })}
+												>
+													{item.display_name ?? item.name}
+												</Button>
+											))}
+										</fieldset>
+									)}
 									<FormField
 										label={t.category}
 										required
@@ -1368,53 +1469,6 @@ export function ProductForm({
 										})}
 									</div>
 								</div>
-								<FormField
-									label={withVariants ? t.skuStart : "SKU"}
-									required={!product || !withVariants}
-									hint={
-										!withVariants
-											? t.skuHint
-											: product
-												? t.skuStartNew
-												: t.skuStartHint
-									}
-									error={error("sku")}
-								>
-									{(props) => (
-										<input
-											{...props}
-											required={!product || !withVariants}
-											autoCapitalize="off"
-											autoComplete="off"
-											spellCheck={false}
-											className={cn(control, "font-mono")}
-											value={typed.sku}
-											onChange={(e) => set({ sku: e.target.value })}
-										/>
-									)}
-								</FormField>
-								{!withVariants && (
-									<FormField label={t.barcode}>
-										{(props) => (
-											<input
-												{...props}
-												inputMode="numeric"
-												autoComplete="off"
-												className={cn(
-													control,
-													"font-mono placeholder:font-sans",
-												)}
-												placeholder={t.barcodeExample}
-												value={typed.barcode}
-												onChange={(e) => set({ barcode: e.target.value })}
-												onKeyDown={(e) => {
-													// A barcode scanner types Enter after the code.
-													if (e.key === "Enter") e.preventDefault();
-												}}
-											/>
-										)}
-									</FormField>
-								)}
 							</div>
 						</Card>
 
@@ -1498,7 +1552,7 @@ export function ProductForm({
 							{!isLive && !agreed && !priced.every(Boolean) && (
 								<p className="m-0 type-small text-muted">
 									{t.noPriceYet}
-									{canOpen("terms", store.permissions) && (
+									{!stepSaved && canOpen("terms", store.permissions) && (
 										<>
 											{" "}
 											<Link to="/terms" className="text-link">
@@ -1534,6 +1588,7 @@ export function ProductForm({
 									: undefined
 							}
 							removed={removed}
+							plainRemoved={!!product && !!plain}
 							unsaved={new Set(unsavedRows.map(({ key }) => key))}
 							onHand={
 								product && onHand.enabled
@@ -1575,12 +1630,15 @@ export function ProductForm({
 							}
 						/>
 
-						<Card title={t.about} hint={t.aboutHint}>
+						<Card
+							title={flow ? t.description : t.about}
+							hint={flow ? t.optional : t.aboutHint}
+						>
 							<FormField label={t.description}>
 								{(props) => (
 									<textarea
 										{...props}
-										rows={5}
+										rows={flow ? 2 : 5}
 										maxLength={5000}
 										className={cn(controlClass, "resize-y")}
 										placeholder={t.descriptionExample}
@@ -1593,217 +1651,289 @@ export function ProductForm({
 									/>
 								)}
 							</FormField>
-							<div className="flex items-center justify-between gap-3">
-								<h3 className="m-0 type-small font-semibold text-ink">
-									{t.characteristics}
-								</h3>
-								<Button
-									ref={addCharacteristic}
-									variant="secondary"
-									className={cn(tap, "shrink-0")}
-									disabled={typed.characteristics.length >= 30}
-									onClick={() => {
-										const key = crypto.randomUUID();
-										newCharacteristic.current = key;
-										set({
-											characteristics: [
-												...typed.characteristics,
-												{ key, name: "", value: "" },
-											],
-										});
-									}}
-								>
-									<Plus aria-hidden="true" size={18} />
-									{t.addCharacteristic}
-								</Button>
-							</div>
-							{typed.characteristics.map((item) => (
-								<div
-									key={item.key}
-									className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-t border-divider pt-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto]"
-								>
-									<FormField
-										label={t.characteristic}
-										error={error("characteristic:" + item.key)}
-									>
-										{(props) => (
-											<input
-												{...props}
-												maxLength={100}
-												className={control}
-												placeholder={t.characteristicExample}
-												ref={(input) => {
-													if (!input || newCharacteristic.current !== item.key)
-														return;
-													newCharacteristic.current = "";
-													input.focus();
+							{(!flow || typed.characteristics.length > 0) && (
+								<>
+									<div className="flex flex-wrap items-center justify-between gap-3">
+										<h3 className="m-0 type-small font-semibold text-ink">
+											{t.characteristics}
+										</h3>
+										<Button
+											ref={addCharacteristic}
+											variant="secondary"
+											className={cn(
+												tap,
+												"min-w-0 max-w-full whitespace-normal text-wrap",
+											)}
+											disabled={typed.characteristics.length >= 30}
+											onClick={() => {
+												const key = crypto.randomUUID();
+												newCharacteristic.current = key;
+												set({
+													characteristics: [
+														...typed.characteristics,
+														{ key, name: "", value: "" },
+													],
+												});
+											}}
+										>
+											<Plus aria-hidden="true" size={18} />
+											{t.addCharacteristic}
+										</Button>
+									</div>
+									{typed.characteristics.map((item) => (
+										<div
+											key={item.key}
+											className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-t border-divider pt-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto]"
+										>
+											<FormField
+												label={t.characteristic}
+												error={error("characteristic:" + item.key)}
+											>
+												{(props) => (
+													<input
+														{...props}
+														maxLength={100}
+														className={control}
+														placeholder={t.characteristicExample}
+														ref={(input) => {
+															if (
+																!input ||
+																newCharacteristic.current !== item.key
+															)
+																return;
+															newCharacteristic.current = "";
+															input.focus();
+														}}
+														value={item.name}
+														onChange={(e) =>
+															setCharacteristic(item.key, {
+																name: e.target.value,
+															})
+														}
+													/>
+												)}
+											</FormField>
+											<div className="max-md:col-span-2 max-md:row-start-2">
+												<FormField
+													label={t.characteristicValue}
+													error={error("characteristicValue:" + item.key)}
+												>
+													{(props) => (
+														<input
+															{...props}
+															maxLength={500}
+															className={control}
+															placeholder={t.characteristicValueExample}
+															value={item.value}
+															onChange={(e) =>
+																setCharacteristic(item.key, {
+																	value: e.target.value,
+																})
+															}
+														/>
+													)}
+												</FormField>
+											</div>
+											<Button
+												variant="ghost"
+												className="mt-6.5 size-(--size-tap) p-0"
+												aria-label={t.removeCharacteristic(item.name.trim())}
+												onClick={() => {
+													set({
+														characteristics: typed.characteristics.filter(
+															({ key }) => key !== item.key,
+														),
+													});
+													addCharacteristic.current?.focus();
 												}}
-												value={item.name}
-												onChange={(e) =>
-													setCharacteristic(item.key, { name: e.target.value })
-												}
-											/>
-										)}
-									</FormField>
-									<div className="max-md:col-span-2 max-md:row-start-2">
+											>
+												<Trash2
+													aria-hidden="true"
+													size={20}
+													strokeWidth={1.8}
+												/>
+											</Button>
+										</div>
+									))}
+								</>
+							)}
+						</Card>
+
+						{(!flow || typed.extras.length > 0) && (
+							<Card
+								title={t.extras}
+								hint={t.extrasHint}
+								aside={
+									<button
+										ref={addButton}
+										type="button"
+										aria-label={t.addExtra}
+										className={buttonVariants({
+											variant: "secondary",
+											className: cn(tap, "shrink-0"),
+										})}
+										onClick={() => {
+											const key = crypto.randomUUID();
+											newExtra.current = key;
+											set({
+												extras: [
+													...typed.extras,
+													{ key, name: "", price: "", perLine: false },
+												],
+											});
+										}}
+									>
+										<Plus aria-hidden="true" size={18} />
+										<span className="md:hidden">{t.add}</span>
+										<span className="max-md:hidden">{t.addExtra}</span>
+									</button>
+								}
+							>
+								{typed.extras.map((extra) => (
+									<div
+										key={extra.key}
+										className="grid items-start gap-3 border-t border-divider pt-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1.5fr)_auto]"
+									>
 										<FormField
-											label={t.characteristicValue}
-											error={error("characteristicValue:" + item.key)}
+											label={t.extraName}
+											required
+											error={error("name:" + extra.key)}
 										>
 											{(props) => (
 												<input
 													{...props}
-													maxLength={500}
+													required
 													className={control}
-													placeholder={t.characteristicValueExample}
-													value={item.value}
+													ref={(input) => {
+														if (!input || newExtra.current !== extra.key)
+															return;
+														newExtra.current = "";
+														input.focus();
+													}}
+													value={extra.name}
 													onChange={(e) =>
-														setCharacteristic(item.key, {
-															value: e.target.value,
-														})
+														setExtra(extra.key, { name: e.target.value })
 													}
 												/>
 											)}
 										</FormField>
+										<FormField
+											label={t.extraPrice}
+											required
+											error={error("price:" + extra.key)}
+										>
+											{(props) => (
+												<MoneyInput
+													{...props}
+													required
+													affix={t.som}
+													pattern={undefined}
+													placeholder="0"
+													className={tap}
+													value={extra.price}
+													onChange={(e) =>
+														setExtra(extra.key, { price: e.target.value })
+													}
+													onBlur={(e) => {
+														const price = groupMoney(e.target.value);
+														if (price !== extra.price)
+															setExtra(extra.key, { price });
+													}}
+												/>
+											)}
+										</FormField>
+										<FormField label={t.extraKind}>
+											{(props) => (
+												<Select
+													{...props}
+													className={cn(tap, "mt-1.5")}
+													value={extra.perLine ? "line" : "unit"}
+													onChange={(e) =>
+														setExtra(extra.key, {
+															perLine: e.target.value === "line",
+														})
+													}
+												>
+													<option value="unit">{t.perUnit}</option>
+													<option value="line">{t.perLine}</option>
+												</Select>
+											)}
+										</FormField>
+										<Button
+											variant="ghost"
+											className="size-(--size-tap) p-0 max-md:justify-self-end md:mt-6.5"
+											aria-label={t.removeExtra(extra.name.trim())}
+											onClick={() => {
+												set({
+													extras: typed.extras.filter(
+														(item) => item.key !== extra.key,
+													),
+												});
+												addButton.current?.focus();
+											}}
+										>
+											<Trash2 aria-hidden="true" size={20} strokeWidth={1.8} />
+										</Button>
 									</div>
-									<Button
-										variant="ghost"
-										className="mt-6.5 size-(--size-tap) p-0"
-										aria-label={t.removeCharacteristic(item.name.trim())}
-										onClick={() => {
-											set({
-												characteristics: typed.characteristics.filter(
-													({ key }) => key !== item.key,
-												),
-											});
-											addCharacteristic.current?.focus();
-										}}
-									>
-										<Trash2 aria-hidden="true" size={20} strokeWidth={1.8} />
-									</Button>
-								</div>
-							))}
-						</Card>
+								))}
+							</Card>
+						)}
 
-						<Card
-							title={t.extras}
-							hint={t.extrasHint}
-							aside={
-								<button
-									ref={addButton}
-									type="button"
-									aria-label={t.addExtra}
-									className={buttonVariants({
-										variant: "secondary",
-										className: cn(tap, "shrink-0"),
-									})}
-									onClick={() => {
-										const key = crypto.randomUUID();
-										newExtra.current = key;
-										set({
-											extras: [
-												...typed.extras,
-												{ key, name: "", price: "", perLine: false },
-											],
-										});
-									}}
-								>
-									<Plus aria-hidden="true" size={18} />
-									<span className="md:hidden">{t.add}</span>
-									<span className="max-md:hidden">{t.addExtra}</span>
-								</button>
-							}
-						>
-							{typed.extras.map((extra) => (
-								<div
-									key={extra.key}
-									className="grid items-start gap-3 border-t border-divider pt-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1.5fr)_auto]"
-								>
-									<FormField
-										label={t.extraName}
-										required
-										error={error("name:" + extra.key)}
-									>
-										{(props) => (
-											<input
-												{...props}
-												required
-												className={control}
-												ref={(input) => {
-													if (!input || newExtra.current !== extra.key) return;
-													newExtra.current = "";
-													input.focus();
-												}}
-												value={extra.name}
-												onChange={(e) =>
-													setExtra(extra.key, { name: e.target.value })
-												}
-											/>
-										)}
-									</FormField>
-									<FormField
-										label={t.extraPrice}
-										required
-										error={error("price:" + extra.key)}
-									>
-										{(props) => (
-											<MoneyInput
-												{...props}
-												required
-												affix={t.som}
-												pattern={undefined}
-												placeholder="0"
-												className={tap}
-												value={extra.price}
-												onChange={(e) =>
-													setExtra(extra.key, { price: e.target.value })
-												}
-												onBlur={(e) => {
-													const price = groupMoney(e.target.value);
-													if (price !== extra.price)
-														setExtra(extra.key, { price });
-												}}
-											/>
-										)}
-									</FormField>
-									<FormField label={t.extraKind}>
-										{(props) => (
-											<Select
-												{...props}
-												className={cn(tap, "mt-1.5")}
-												value={extra.perLine ? "line" : "unit"}
-												onChange={(e) =>
-													setExtra(extra.key, {
-														perLine: e.target.value === "line",
-													})
-												}
-											>
-												<option value="unit">{t.perUnit}</option>
-												<option value="line">{t.perLine}</option>
-											</Select>
-										)}
-									</FormField>
-									<Button
-										variant="ghost"
-										className="size-(--size-tap) p-0 max-md:justify-self-end md:mt-6.5"
-										aria-label={t.removeExtra(extra.name.trim())}
-										onClick={() => {
-											set({
-												extras: typed.extras.filter(
-													(item) => item.key !== extra.key,
-												),
-											});
-											addButton.current?.focus();
-										}}
-									>
-										<Trash2 aria-hidden="true" size={20} strokeWidth={1.8} />
-									</Button>
-								</div>
-							))}
-						</Card>
+						{(!flow || settings || codeKeys.some((key) => error(key))) && (
+							<ExtraSettings
+								ru={russian}
+								open={settings}
+								wrong={codeKeys.some((key) => error(key))}
+								onOpen={setSettings}
+							>
+								<ProductCodes
+									ru={russian}
+									rows={
+										withVariants
+											? rows
+													.filter(({ on }) => on)
+													.map((row) => ({
+														...row,
+														saved: savedKeys.get(combinationKey(row.options))
+															?.sku,
+														error: error(rowError.sku(row.key)),
+													}))
+											: [
+													{
+														key: "",
+														name: "",
+														sku: typed.sku,
+														barcode: typed.barcode,
+														saved: plain?.sku,
+														error: error("sku"),
+													},
+												]
+									}
+									onChange={(key, change) =>
+										setTyped((now) =>
+											key
+												? {
+														...now,
+														variants: {
+															...now.variants,
+															edits: {
+																...now.variants.edits,
+																[key]: {
+																	...now.variants.edits[key],
+																	...change,
+																},
+															},
+														},
+													}
+												: { ...now, ...change },
+										)
+									}
+								/>
+							</ExtraSettings>
+						)}
 					</fieldset>
 
-					{!isLive && (
+					{!isLive && !flow && (
 						<aside
 							className={cn(
 								card,
@@ -1839,7 +1969,12 @@ export function ProductForm({
 					)}
 				</div>
 
-				<div className="sticky bottom-0 z-10 -mx-4 mt-4 -mb-4 md:-mx-6 md:-mb-6 xl:-mx-8 xl:-mb-8">
+				<div
+					className={cn(
+						"sticky bottom-0 z-10 -mx-4 mt-4 -mb-4",
+						flow ? "md:-mx-5 md:-mb-5" : "md:-mx-6 md:-mb-6 xl:-mx-8 xl:-mb-8",
+					)}
+				>
 					<div ref={message} tabIndex={-1} className="outline-none">
 						{isLive && done && !dirty && !shown && !saving && (
 							<output className="mx-4 mb-3 flex flex-wrap items-center gap-3 rounded-md border border-divider bg-panel-raised px-4 py-2 text-ink shadow-pop md:ms-auto md:me-6 md:w-fit xl:me-8">

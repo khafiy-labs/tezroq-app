@@ -146,13 +146,15 @@ for (const width of [390, 1440]) {
 				fullPage: true,
 			});
 		};
-		const field = card.getByLabel("Bot tokeni");
+		const field = card.getByLabel("Bot kaliti");
 		const check = card.getByRole("button", { name: "Botni tekshirish" });
 		const connect = card.getByRole("button", { name: "Ulash", exact: true });
 		await expect(card.getByText("/newbot")).toBeVisible();
-		const warning = card.getByText(/xabar yetkazish sozlamasini/);
+		const warning = card.getByText(/bot xabarlarini olmay qoladi/);
 		await expect(warning).toBeVisible();
-		await expect(warning).toContainText("u xizmat xabar olmay qoladi");
+		await expect(warning).toContainText(
+			"u xizmat bot xabarlarini olmay qoladi",
+		);
 		await expect(field).toHaveAttribute("type", "password");
 		await expect(field).toHaveAttribute("autocomplete", "off");
 		await expect(check).toBeDisabled();
@@ -304,11 +306,14 @@ test("each refusal has its own message and the token is gone", async ({
 	page,
 }) => {
 	const { server, card } = await open(page, null);
-	const field = card.getByLabel("Bot tokeni");
+	const field = card.getByLabel("Bot kaliti");
 	const messages = new Set<string>();
 	for (const [answer, text] of [
-		[refuse(422, "BOT_TOKEN_INVALID"), "bu tokenni tanimadi"],
-		[refuse(409, "BOT_TAKEN", { store: "Navro‘z" }), "Bu bot band"],
+		[refuse(422, "BOT_TOKEN_INVALID"), "Kalit noto‘g‘ri yoki eskirgan"],
+		[
+			refuse(409, "BOT_TAKEN", { store: "Navro‘z" }),
+			"Bu bot boshqa do‘konga ulangan",
+		],
 		[refuse(503, "BOTS_DISABLED"), "do‘kon botlari yoqilmagan"],
 		[refuse(503, "BOT_UNAVAILABLE"), "Telegram javob bermadi"],
 		[refuse(429, "BOT_RATE_LIMITED"), "vaqtincha chekladi"],
@@ -320,6 +325,10 @@ test("each refusal has its own message and the token is gone", async ({
 		await expect(alert).toContainText(text);
 		await expect(card.getByText(text)).toHaveCount(1);
 		await expect(field).toHaveValue("");
+		// The key of a passing problem is correct, so the person pastes it again.
+		await expect(
+			alert.getByText("Kalit saqlanmadi, uni qayta qo‘ying."),
+		).toHaveCount(answer.status === 429 || text.includes("javob") ? 1 : 0);
 		messages.add(await alert.innerText());
 	}
 	expect(messages.size).toBe(5);
@@ -346,7 +355,7 @@ test("a new token of the same bot needs no choice", async ({ page }) => {
 		{ status: 200, json: { ...preview, connected: true, in_use: true } },
 		{ json: { bot } },
 	);
-	await card.getByLabel("Bot tokeni").fill(token);
+	await card.getByLabel("Bot kaliti").fill(token);
 	await card.getByRole("button", { name: "Botni tekshirish" }).click();
 	await expect(
 		card.getByRole("button", { name: "Qayta tekshirish" }),
@@ -361,7 +370,7 @@ test("a refused or cancelled connection asks for the token again", async ({
 	page,
 }) => {
 	const { server, card } = await open(page, null);
-	const field = card.getByLabel("Bot tokeni");
+	const field = card.getByLabel("Bot kaliti");
 	const check = card.getByRole("button", { name: "Botni tekshirish" });
 	for (const cancel of [true, false]) {
 		server.answers.push({ status: 200, json: preview });
@@ -389,7 +398,7 @@ test("a bot that another admin removed returns the connect form", async ({
 	server.bot = null;
 	server.answers.push(refuse(404, "BOT_NOT_FOUND"));
 	await check.click();
-	await expect(card.getByLabel("Bot tokeni")).toBeVisible();
+	await expect(card.getByLabel("Bot kaliti")).toBeVisible();
 });
 
 test("the card is in Russian too", async ({ page }) => {
@@ -433,7 +442,7 @@ test("a new token does not replace a foreign webhook without a confirmation", as
 			revision: "r1",
 		},
 	});
-	await card.getByLabel("Bot tokeni").fill(token);
+	await card.getByLabel("Bot kaliti").fill(token);
 	await card.getByRole("button", { name: "Botni tekshirish" }).click();
 	await expect(card.getByText(/old\.example\.org/)).toBeVisible();
 	await expect(card.getByLabel(/Nom va tavsiflarni/)).toHaveCount(0);

@@ -74,6 +74,11 @@ export function formatSize(bytes: number, locale: Locale = "uz") {
 	return `${formatQuantity(`${Math.floor(tenths / 10)}.${tenths % 10}`)}${NBSP}${names[1]}`;
 }
 
+/** An order as people name it. orders.Label on the server writes the same text. */
+export const orderNumber = (number: number | null | undefined, id: string) =>
+	// The end of the ID appears only when the number is unknown.
+	number ? `№${number}` : `#${id.slice(-8)}`;
+
 /** The first letters of at most two words, for a store without a logo. */
 export const initials = (name: string) =>
 	name
@@ -83,3 +88,39 @@ export const initials = (name: string) =>
 		.slice(0, 2)
 		.map((word) => [...word][0].toUpperCase())
 		.join("") || "?";
+
+const durationMinutes = { day: 1440, hour: 60, minute: 1 } as const;
+export type DurationUnit = keyof typeof durationMinutes;
+export const durationUnits = Object.keys(durationMinutes) as DurationUnit[];
+const uzDurations = { day: "kun", hour: "soat", minute: "daqiqa" };
+const ruDurations = {
+	day: { one: "день", few: "дня", many: "дней" },
+	hour: { one: "час", few: "часа", many: "часов" },
+	minute: { one: "минута", few: "минуты", many: "минут" },
+};
+const ruPlural = new Intl.PluralRules("ru");
+
+/** The largest unit that gives a whole number: 4320 → 3 days, 90 → 90 minutes. */
+export function splitDuration(minutes: number) {
+	const unit =
+		durationUnits.find((u) => minutes > 0 && !(minutes % durationMinutes[u])) ??
+		"minute";
+	return { value: minutes / durationMinutes[unit], unit };
+}
+export const joinDuration = (value: number, unit: DurationUnit) =>
+	value * durationMinutes[unit];
+/** The unit in the form that follows the number: 1 день, 2 дня, 5 дней. */
+export function durationName(
+	value: number,
+	unit: DurationUnit,
+	locale: Locale = "uz",
+) {
+	if (locale === "uz") return uzDurations[unit];
+	const form = ruPlural.select(value);
+	return ruDurations[unit][form === "one" || form === "few" ? form : "many"];
+}
+/** Formats whole minutes of the API: 2880 → "2 kun". */
+export function formatDuration(minutes: number, locale: Locale = "uz") {
+	const { value, unit } = splitDuration(minutes);
+	return `${value}${NBSP}${durationName(value, unit, locale)}`;
+}

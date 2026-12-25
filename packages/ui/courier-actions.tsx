@@ -18,6 +18,44 @@ export type CourierCash = {
 	settled: boolean;
 };
 
+type Text = [uz: string, ru: string];
+/** The button, the question before the action, and what the history of the order keeps. */
+const moves: Record<string, { button: Text; question: Text; done: Text }> = {
+	dispatch: {
+		button: ["Kuryerga berildi deb belgilash", "Отметить передачу курьеру"],
+		question: [
+			"Mahsulotni kuryerga berdingizmi? U ombordan bir marta chiqadi.",
+			"Вы передали товар курьеру? Он спишется со склада один раз.",
+		],
+		done: ["Kuryerga berildi", "Передано курьеру"],
+	},
+	deliver: {
+		button: ["Yetkazilganini belgilash", "Отметить доставку"],
+		question: ["Mijoz buyurtmani oldimi?", "Клиент получил заказ?"],
+		done: ["Mijozga topshirildi", "Вручено клиенту"],
+	},
+	returning: {
+		button: ["Do‘konga qaytishini belgilash", "Отметить возврат в магазин"],
+		question: [
+			"Mahsulot do‘konga qaytyaptimi?",
+			"Товар возвращается в магазин?",
+		],
+		done: ["Do‘konga qaytmoqda", "Возвращается в магазин"],
+	},
+	collect_cash: {
+		button: ["Olingan naqd pulni yozish", "Записать полученные наличные"],
+		question: [
+			"Mijozdan qancha naqd pul oldingiz?",
+			"Сколько наличных вы получили от клиента?",
+		],
+		done: ["Naqd pul olindi", "Получены наличные"],
+	},
+};
+const failLabel: Text = [
+	"Yetkazilmaganini belgilash",
+	"Отметить, что не доставлен",
+];
+
 export function useCourierAction(
 	path: string,
 	version: number,
@@ -129,18 +167,8 @@ export function CourierPanel({
 				: task?.status === "failed"
 					? "returning"
 					: "";
-	const label =
-		action === "dispatch"
-			? ru
-				? "Передано курьеру"
-				: "Kuryerga berildi"
-			: action === "deliver"
-				? ru
-					? "Вручено клиенту"
-					: "Mijozga topshirildi"
-				: ru
-					? "Возвращается"
-					: "Qaytmoqda";
+	const i = ru ? 1 : 0;
+	const move = moves[action];
 	const name = options?.find((o) => o.id === task?.assignee)?.name;
 	if (!task && !canAssign && !cash?.length) return null;
 	return (
@@ -219,11 +247,11 @@ export function CourierPanel({
 							<p className="m-0 type-small text-muted">
 								{canFinance
 									? ru
-										? "Разрешение обязательно, если заказ не оплачен."
-										: "Naqd qoldiq uchun pul olish ruxsati zarur."
+										? "Заказ ещё не оплачен, поэтому это разрешение обязательно."
+										: "Buyurtma hali to‘lanmagan, shuning uchun bu ruxsat kerak."
 									: ru
-										? "Попросите администратора с правом учёта денег назначить курьера."
-										: "Naqd qoldiq bor. Kuryerni to‘lov vakolatli administrator biriktirishi kerak."}
+										? "Заказ ещё не оплачен. Курьера назначит сотрудник, который ведёт учёт денег."
+										: "Buyurtma hali to‘lanmagan. Kuryerni pul hisobini yuritadigan xodim biriktiradi."}
 							</p>
 						)}
 						<div className="flex flex-wrap gap-2">
@@ -242,7 +270,7 @@ export function CourierPanel({
 								variant="secondary"
 								onClick={() => setSelect(false)}
 							>
-								{ru ? "Отмена" : "Bekor qilish"}
+								{ru ? "Закрыть" : "Yopish"}
 							</Button>
 						</div>
 					</form>
@@ -263,18 +291,12 @@ export function CourierPanel({
 				!failure &&
 				(confirm === action ? (
 					<div className="grid gap-2">
-						<p className="m-0 type-small">
-							{action === "dispatch"
-								? ru
-									? "Подтвердите фактическую передачу. Товар спишется один раз."
-									: "Mahsulotni haqiqatan kuryerga berdingizmi? Ombordan bir marta chiqadi."
-								: label + "?"}
-						</p>
+						<p className="m-0 type-small">{move.question[i]}</p>
 						<div className="flex flex-wrap gap-2">
 							<Button
 								disabled={busy}
 								onClick={async () => {
-									if (await act(action, label)) setConfirm(undefined);
+									if (await act(action, move.done[i])) setConfirm(undefined);
 								}}
 							>
 								{ru ? "Подтвердить" : "Tasdiqlash"}
@@ -287,11 +309,11 @@ export function CourierPanel({
 				) : (
 					<div className="flex flex-wrap gap-2">
 						<Button disabled={busy} onClick={() => setConfirm(action)}>
-							{label}
+							{move.button[i]}
 						</Button>
 						{task.status === "on_road" && (
 							<Button variant="secondary" onClick={() => setFailure(true)}>
-								{ru ? "Не доставлено" : "Yetkazilmadi"}
+								{failLabel[i]}
 							</Button>
 						)}
 					</div>
@@ -330,7 +352,7 @@ export function CourierPanel({
 				<p className="m-0 type-small text-muted">
 					{ru
 						? "Товар вернётся в остаток только после фактического приёма и проверки на складе."
-						: "Tovar omborda qabul qilinib tekshirilgachgina sotuvga qaytadi."}
+						: "Mahsulot omborda qabul qilinib tekshirilgach sotuvga qaytadi."}
 				</p>
 			)}
 			{!!cash?.length && (
@@ -355,8 +377,8 @@ export function CourierPanel({
 								<div className="grid gap-2">
 									<p className="m-0 type-small">
 										{ru
-											? "Подтвердите фактический приём наличных. Повторного дохода не будет."
-											: "Pul kassaga haqiqatan tushdimi? Takroriy kirim yozilmaydi."}
+											? "Вы получили эти деньги от курьера? Второе поступление не запишется."
+											: "Bu pulni kuryerdan oldingizmi? Kirim ikkinchi marta yozilmaydi."}
 									</p>
 									<Button
 										disabled={busy}
@@ -432,18 +454,8 @@ export function CourierSelfActions({
 						Number.isSafeInteger(money)
 					? "collect_cash"
 					: "";
-	const label =
-		action === "deliver"
-			? ru
-				? "Вручено клиенту"
-				: "Mijozga topshirildi"
-			: action === "returning"
-				? ru
-					? "Возвращаю товар"
-					: "Tovar qaytmoqda"
-				: ru
-					? "Получены наличные"
-					: "Naqd pul olindi";
+	const i = ru ? 1 : 0;
+	const move = moves[action];
 	return (
 		<div className="grid gap-3">
 			<StatusBadge tone={task.status === "delivered" ? "success" : "neutral"}>
@@ -462,8 +474,8 @@ export function CourierSelfActions({
 			{task.status === "assigned" && (
 				<p className="m-0 type-small text-muted">
 					{ru
-						? "Ожидайте передачи товара продавцом."
-						: "Sotuvchi mahsulotni topshirishini kuting."}
+						? "Магазин ещё не передал вам товар."
+						: "Do‘kon mahsulotni hali sizga bermadi."}
 				</p>
 			)}
 			{action && !failure && (
@@ -471,11 +483,13 @@ export function CourierSelfActions({
 					{confirm === action ? (
 						<>
 							<p className="m-0 type-small">
-								{label}
-								{action === "collect_cash"
-									? " · " + display(due, "amount_minor", currency, ru)
-									: ""}
-								?
+								{move.question[i]}
+								{action === "collect_cash" && (
+									<strong className="block">
+										{ru ? "Нужно получить: " : "Olish kerak: "}
+										{display(due, "amount_minor", currency, ru)}
+									</strong>
+								)}
 							</p>
 							{action === "collect_cash" && (
 								<label className="grid gap-1 type-small">
@@ -491,8 +505,8 @@ export function CourierSelfActions({
 									{!valid && (
 										<span className="text-danger">
 											{ru
-												? "Введите сумму не больше остатка."
-												: "Qoldiqdan oshmagan summani kiriting."}
+												? "Введите сумму не больше той, что нужно получить."
+												: "Olish kerak bo‘lgan summadan oshirmang."}
 										</span>
 									)}
 								</label>
@@ -502,7 +516,7 @@ export function CourierSelfActions({
 								onClick={() =>
 									void act(
 										action,
-										label,
+										move.done[i],
 										action === "collect_cash" ? { amount_minor: minor } : {},
 									)
 								}
@@ -516,14 +530,14 @@ export function CourierSelfActions({
 					) : (
 						<>
 							<Button onClick={() => setConfirm(action)} disabled={busy}>
-								{label}
+								{move.button[i]}
 								{action === "collect_cash"
 									? " · " + display(due, "amount_minor", currency, ru)
 									: ""}
 							</Button>
 							{task.status === "on_road" && (
 								<Button variant="secondary" onClick={() => setFailure(true)}>
-									{ru ? "Не доставлено" : "Yetkazilmadi"}
+									{failLabel[i]}
 								</Button>
 							)}
 						</>

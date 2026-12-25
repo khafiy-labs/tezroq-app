@@ -38,7 +38,6 @@ for (const width of [1440, 360])
 		await page.goto(`${origin}/products/new`);
 		await page.getByLabel("Nomi").fill("Paxta ko‘ylak");
 		await page.getByLabel("Kategoriya").selectOption("cat-1");
-		await page.getByLabel("SKU").fill("KOY-014");
 		await description(page).fill(` ${text}\n`);
 		for (const [at, item] of [cotton, brand].entries()) {
 			await button(page, "Xususiyat qo‘shish").click();
@@ -109,8 +108,8 @@ test("a conflict keeps the typed description and takes the new list", async ({
 		.getByRole("list", { name: "Yangi versiya olindi" })
 		.getByRole("listitem");
 	await expect(differences).toHaveCount(2);
-	await expect(differences.nth(0)).toContainText("Serverda: Uning matni");
-	await expect(differences.nth(1)).toContainText("Serverda: Brend: Atlas");
+	await expect(differences.nth(0)).toContainText("Saqlangani: Uning matni");
+	await expect(differences.nth(1)).toContainText("Saqlangani: Brend: Atlas");
 });
 
 test("an employee without the write permission reads the text", async ({

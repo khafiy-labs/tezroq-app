@@ -29,6 +29,7 @@ import (
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/organization"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/plan"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
 )
@@ -242,7 +243,7 @@ func registerBuyer(router chi.Router, h store.Handler) {
 		var out result
 		var shop store.Shop
 		err := transaction.WithinRetryableTx(r.Context(), h.DB, func(tx pgx.Tx) (err error) {
-			out, shop, err = shopInfo(r, tx, chi.URLParam(r, "slug"))
+			out, shop, err = shopInfo(r, tx, h, chi.URLParam(r, "slug"))
 			return err
 		})
 		if err != nil {
@@ -253,7 +254,7 @@ func registerBuyer(router chi.Router, h store.Handler) {
 	}))
 	slots := api.NewLimiter(64)
 	for _, route := range []string{"POST checkout/preview", "POST checkout", "POST checkout/test", "GET me/orders", "GET me/orders/{id}", "POST me/orders/{id}/payment-attempts",
-		"GET me/profile", "DELETE me/profile", "POST me/contact"} {
+		"GET me/profile", "DELETE me/profile", "POST me/contact", "GET me/test-mode"} {
 		method, path, _ := strings.Cut(route, " ")
 		router.MethodFunc(method, "/api/v1/shop/{slug}/"+path, limited(slots, func(r *http.Request) (any, error) {
 			var b buyerOrder
@@ -305,6 +306,23 @@ func buyerRequest(r *http.Request, h store.Handler, route string, b buyerOrder) 
 	var out any
 	err := withBuyer(r, h, func(tx pgx.Tx, s Service, shop store.Shop, session login.Buyer) (err error) {
 		telegram := session.Telegram
+		if route == "GET me/test-mode" || route == "GET me/profile" || route == "DELETE me/profile" || route == "POST me/contact" {
+			testing, err := bot.IsTester(ctx, tx, shop.OrganizationID, shop.StoreID, telegram)
+			if err != nil {
+				return err
+			}
+			if route == "GET me/test-mode" {
+				out = result{"test": testing}
+				return nil
+			}
+			if testing {
+				if route == "GET me/profile" {
+					out = result{"saved": false, "name": "", "phone": "", "phone_verified": false, "username": "", "telegram_phone": "", "can_request_contact": false, "addresses": []any{}, "recipients": []any{}}
+					return nil
+				}
+				return buyerError{status: 409, code: "TEST_MODE"}
+			}
+		}
 		switch route {
 		case "GET me/orders":
 			out, err = s.buyerOrders(r, tx, telegram)
@@ -330,7 +348,7 @@ func buyerRequest(r *http.Request, h store.Handler, route string, b buyerOrder) 
 
 // shopInfo is what the Mini App needs before checkout. Everything in it is
 // public after the first opening of the store.
-func shopInfo(r *http.Request, t pgx.Tx, slug string) (result, store.Shop, error) {
+func shopInfo(r *http.Request, t pgx.Tx, h store.Handler, slug string) (result, store.Shop, error) {
 	ctx := r.Context()
 	shop, err := store.OpenShop(ctx, t, slug)
 	if err == nil {
@@ -343,9 +361,32 @@ func shopInfo(r *http.Request, t pgx.Tx, slug string) (result, store.Shop, error
 	if err != nil {
 		return nil, shop, err
 	}
-	return result{"name": shop.Name, "open": shop.Open, "state": shop.State, "require_name": shop.RequireName, "require_phone": shop.RequirePhone, "currency": shop.Currency,
-		"sales_path": current.path(), "consultation": current.policy.Terms.Consultation, "fulfillment_options": current.fulfillments(),
-		"color": shop.Color, "description": shop.Description, "layout": shop.Layout, "comment": shop.Comment}, shop, nil
+	questions, err := policy.LoadQuestions(ctx, t, shop.OrganizationID, shop.StoreID, shop.Sales, h.Chat, h.Bot != 0)
+	if err != nil {
+		return nil, shop, err
+	}
+	out := result{"name": shop.Name, "open": shop.Open, "state": shop.State, "require_name": shop.RequireName, "require_phone": shop.RequirePhone, "currency": shop.Currency,
+		"sales_path": current.path(), "consultation": current.policy.Terms.Consultation, "inquiries": questions.Open(), "fulfillment_options": current.fulfillments(),
+		"color": shop.Color, "description": shop.Description, "layout": shop.Layout, "comment": shop.Comment}
+	// Public copy needs only this allowlisted business category/date preference.
+	// Never expose the setup JSON or other private fields.
+	setup, err := dbsql.New(t).GetStoreSetup(ctx, dbsql.GetStoreSetupParams{OrganizationID: shop.OrganizationID, StoreID: shop.StoreID})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, shop, err
+	}
+	if err == nil {
+		var answers organization.Answers
+		if json.Unmarshal(setup.Answers, &answers) == nil {
+			category, date := answers.BuyerPresentation()
+			if category != "" {
+				out["industry"] = category
+			}
+			if date != nil {
+				out["ask_date"] = *date
+			}
+		}
+	}
+	return out, shop, nil
 }
 
 func shopOffer(ctx context.Context, t pgx.Tx, shop store.Shop) (offer, error) {
@@ -585,13 +626,18 @@ func (s Service) buyerOrders(r *http.Request, t pgx.Tx, telegram string) (any, e
 	if err != nil {
 		return nil, err
 	}
+	states, err := s.orderProgress(ctx, t, ids, payments)
+	if err != nil {
+		return nil, err
+	}
 	type item struct {
 		dbsql.ListBuyerOrdersRow
-		Payment any `json:"payment"`
+		Payment      any        `json:"payment"`
+		HandedOverAt *time.Time `json:"handed_over_at"`
 	}
 	items := make([]item, len(rows))
 	for i, row := range rows {
-		items[i] = item{row, payments[row.OrderID]}
+		items[i] = item{row, payments[row.OrderID], states[row.OrderID].handedAt}
 	}
 	return result{"items": items, "next_cursor": next}, nil
 }
@@ -619,6 +665,10 @@ func (s Service) buyerOrder(ctx context.Context, t pgx.Tx, telegram, id string) 
 	if err != nil {
 		return nil, err
 	}
+	state, err := s.orderProgress(ctx, t, []string{id}, nil)
+	if err != nil {
+		return nil, err
+	}
 	var deliveryStatus string
 	if order.Delivery {
 		task, err := getCourierTask(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
@@ -632,12 +682,21 @@ func (s Service) buyerOrder(ctx context.Context, t pgx.Tx, telegram, id string) 
 	work, err := quote.TermsForOrder(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
 	return struct {
 		dbsql.GetBuyerOrderRow
+		customer.People
+		// These three fields hide the raw columns of the row.
+		Contact        *string             `json:"contact,omitempty"`
+		RecipientName  *string             `json:"recipient_name,omitempty"`
+		RecipientPhone *string             `json:"recipient_phone,omitempty"`
 		Location       any                 `json:"location"`
 		Payment        any                 `json:"payment"`
 		Pickup         *dbsql.GetPickupRow `json:"pickup"`
 		Work           *quote.WorkTerms    `json:"work,omitempty"`
 		DeliveryStatus string              `json:"delivery_status,omitempty"`
-	}{order, location.Show(point, order.Delivery), paid, pickup, work, deliveryStatus}, err
+		HandedOverAt   *time.Time          `json:"handed_over_at"`
+		QuickReady     bool                `json:"quick_ready"`
+	}{GetBuyerOrderRow: order, People: customer.PeopleOf(order.Contact, order.RecipientName, order.RecipientPhone),
+		Location: location.Show(point, order.Delivery), Payment: paid, Pickup: pickup, Work: work, DeliveryStatus: deliveryStatus,
+		HandedOverAt: state[order.OrderID].handedAt, QuickReady: state[order.OrderID].readyStock}, err
 }
 
 // buyerAttempt starts the payment of an own order.

@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
+	"github.com/go-chi/chi/v5"
+	"io"
 	"net/http"
 	"slices"
 	"strconv"
@@ -118,4 +121,43 @@ type TestOrder struct {
 func SaveTestOrder(ctx context.Context, tx pgx.Tx, org, shop string, o TestOrder) error {
 	return dbsql.New(tx).SaveBotTestOrder(ctx, dbsql.SaveBotTestOrderParams{OrganizationID: org, StoreID: shop, TelegramID: o.Telegram,
 		RequestKey: o.Key, TotalMinor: o.Total, Currency: o.Currency, Delivery: o.Delivery})
+}
+
+// advanceTrial changes only the isolated practice row, not the order state.
+func (h handler) advanceTrial(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var in struct {
+		Expected string `json:"expected_status"`
+		Next     string `json:"status"`
+	}
+	dec := json.NewDecoder(io.LimitReader(r.Body, 4096))
+	dec.DisallowUnknownFields()
+	stages := map[string]string{"pending": "confirmed", "confirmed": "processing", "processing": "ready", "ready": "completed"}
+	if !uuidPattern.MatchString(id) || dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF || in.Next == "" || stages[in.Expected] != in.Next {
+		store.Fail(w, &api.Error{Status: 400, Code: "INVALID_FIELD"})
+		return
+	}
+	err := h.owner(r, true, func(tx pgx.Tx, _, org, shop string) error {
+		q := dbsql.New(tx)
+		n, err := q.AdvanceBotTestOrder(r.Context(), dbsql.AdvanceBotTestOrderParams{OrganizationID: org, StoreID: shop, ID: id, ExpectedStatus: in.Expected, NextStatus: in.Next})
+		if err != nil || n == 1 {
+			return err
+		}
+		now, err := q.BotTestOrderStatus(r.Context(), dbsql.BotTestOrderStatusParams{OrganizationID: org, StoreID: shop, ID: id})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if now != in.Next {
+			return &api.Error{Status: 409, Code: "STALE_STATE"}
+		}
+		return nil
+	})
+	if err != nil {
+		store.Fail(w, err)
+		return
+	}
+	api.JSON(w, 200, map[string]any{"id": id, "status": in.Next})
 }

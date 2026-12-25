@@ -84,6 +84,8 @@ type Summary struct {
 	// Setup is "pending" until the owner answers the first questions, then
 	// "done". A store that is older than the setup has none.
 	Setup string `json:"setup,omitempty"`
+	// Launched is false until the first opening of a store that has a setup.
+	Launched bool `json:"launched"`
 	// Hidden lists the sections that the menu does not show. They still open.
 	Hidden []string `json:"hidden_sections,omitempty"`
 	// SupportUntil is the end of the temporary access of a platform admin.
@@ -136,6 +138,8 @@ type Handler struct {
 	Origin string
 	// Bot is the shared bot whose webhook this API receives. Zero means none.
 	Bot int64
+	// Chat tells whether buyers can write to the stores through the bots.
+	Chat bool
 	// Invite emails an invitation token. Nil means that email is disabled.
 	Invite func(to, token string) error
 	// EventInterval is how often the dashboard stream polls; zero means 1s.
@@ -220,7 +224,7 @@ func (h Handler) list(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, x := range rows {
 			stores = append(stores, Summary{OrganizationID: x.OrganizationID, StoreID: x.StoreID, Name: x.Name, Slug: x.Slug, Role: x.Role,
-				Active: x.OrganizationID == s.OrganizationID && x.StoreID == s.StoreID, Permissions: x.Permissions, SuspendedReason: x.SuspendedReason, Setup: x.Setup, Hidden: x.HiddenSections})
+				Active: x.OrganizationID == s.OrganizationID && x.StoreID == s.StoreID, Permissions: x.Permissions, SuspendedReason: x.SuspendedReason, Setup: x.Setup, Launched: x.Launched, Hidden: x.HiddenSections})
 		}
 		out := map[string]any{"stores": stores}
 		if platform, err := q.IsPlatformActor(ctx); err != nil || !platform {
@@ -234,7 +238,7 @@ func (h Handler) list(w http.ResponseWriter, r *http.Request) {
 		// A membership has priority over the temporary access.
 		if !slices.ContainsFunc(stores, func(own Summary) bool { return own.StoreID == x.StoreID }) {
 			out["stores"] = append(stores, Summary{OrganizationID: x.OrganizationID, StoreID: x.StoreID, Name: x.Name, Slug: x.Slug, Role: "owner",
-				Active: x.OrganizationID == s.OrganizationID && x.StoreID == s.StoreID, Permissions: x.Permissions, SuspendedReason: x.SuspendedReason, SupportUntil: &x.Until})
+				Active: x.OrganizationID == s.OrganizationID && x.StoreID == s.StoreID, Permissions: x.Permissions, SuspendedReason: x.SuspendedReason, Launched: true, SupportUntil: &x.Until})
 		}
 		return out, err
 	})
@@ -484,7 +488,10 @@ func (h Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 			Kind, ID, Value string
 			Day             int32
 			// The order or the product behind the row. Empty when the row has none.
-			OrderID, ProductID, Name, Unit string
+			OrderID string
+			// OrderNumber is zero when the row has no order.
+			OrderNumber           int64
+			ProductID, Name, Unit string
 			// Warehouse is set only when the store has several.
 			Warehouse string
 			// Only a task has these. The customer needs customer.read.
@@ -527,7 +534,15 @@ func (h Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"currency": settings.Currency, "items": visibleItems, "orders": orders, "finance": finance, "stock": stock, "actions": m.Permissions, "trend": trend, "trend_before": before, "work": work}, nil
+		out := map[string]any{"currency": settings.Currency, "items": visibleItems, "orders": orders, "finance": finance, "stock": stock, "actions": m.Permissions, "trend": trend, "trend_before": before, "work": work}
+		if orders {
+			hasOrders, err := dbsql.New(tx).HasStoreOrders(ctx, dbsql.HasStoreOrdersParams{OrganizationID: s.OrganizationID, StoreID: s.StoreID})
+			if err != nil {
+				return nil, err
+			}
+			out["has_orders"] = hasOrders
+		}
+		return out, nil
 	})
 }
 
@@ -683,6 +698,9 @@ func (h Handler) sellerTx(r *http.Request, write, reserve bool, fn func(pgx.Tx, 
 			if frozen {
 				return errSuspended
 			}
+		}
+		if err := checkOpening(r, tx, userID, s); err != nil {
+			return err
 		}
 		selected := s
 		if write && original != nil {

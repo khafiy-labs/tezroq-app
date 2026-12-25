@@ -58,11 +58,11 @@ func checkOpening(t *testing.T, router http.Handler, owner, shop, slug string, e
 	// The offer of the seller is never ready, because no feature checks it.
 	unchecked := `"unchecked":["seller_terms"]`
 	call(owner, "GET", seat+"/sales-state", "", 200, unchecked, `"version":0`, `"state":"draft"`, `"accepts":{"inquiries":false,"offers":false,"orders":false}`,
-		`"missing":{"inquiries_only":["product","bot","question_test"],"live":["product","sales_policy","bot","order_test"]}`,
+		`"missing":{"inquiries_only":["product","bot"],"live":["product","sales_policy","bot"]}`,
 		`{"key":"messages","hidden":true,"new_work":false,"open":0}`, `{"key":"delivery","hidden":true,"new_work":false,"open":0}`)
 	call(owner, "GET", "shop/"+slug, "", 200, `"state":"draft"`)
 	state("live", 422, "STORE_NOT_READY", `"product"`)
-	state("inquiries_only", 422, "STORE_NOT_READY", `"question_test"`)
+	state("inquiries_only", 422, "STORE_NOT_READY")
 	state("paused", 422, `"state"`)
 
 	// A direct store cannot publish a product without a price. Zero is no price.
@@ -91,17 +91,19 @@ func checkOpening(t *testing.T, router http.Handler, owner, shop, slug string, e
 	settings(false, 200)
 	call(owner, "PUT", seat+"/sales-policy/draft", `{"expected_version":1,"terms":{"path":"direct","pickup":true,"payments":[{"method":"cash","timing":"receipt","fulfillments":["pickup"]}]}}`, 200, `"issues":[]`, `"choices":{"delivery":false,"payments":[{"method":"cash","on_receipt":true,"prepaid":false,"issue":""}`)
 	call(owner, "POST", seat+"/sales-policy/activate", `{"expected_version":2}`, 200)
-	state("live", 422, `[{"path":"bot"},{"path":"order_test"}]`)
+	state("live", 422, "STORE_NOT_READY", `"product"`)
+	// Actual initial stock is a requirement; an artificial order is not.
+	exec(`INSERT INTO tezroq.stock_balances(organization_id,store_id,warehouse_id,variant_id,on_hand)
+ SELECT w.organization_id,w.store_id,w.id,v.id,5 FROM tezroq.warehouses w JOIN tezroq.variants v ON (v.organization_id,v.store_id)=(w.organization_id,w.store_id) WHERE w.store_id=$1 AND w.is_default`)
+	state("live", 422, `[{"path":"bot"}]`)
 	exec(`INSERT INTO tezroq.store_bots(organization_id,store_id,bot_id,username,token_cipher,menu_text,synced_at,sync_error)
  SELECT organization_id,id,9801,'opening_bot','x','Do‘kon',now(),'BOT_TOKEN_REVOKED' FROM tezroq.stores WHERE id=$1`)
-	exec(`INSERT INTO tezroq.bot_test_orders(organization_id,store_id,telegram_id,request_key,total_minor,currency,delivery)
- SELECT organization_id,id,'7801','t',4500000,'UZS',false FROM tezroq.stores WHERE id=$1`)
 	everybody := checkDraft(t, router, "setup-"+owner, slug, product, exec)
 	// A revoked token is not a ready bot.
 	state("live", 422, `[{"path":"bot"}]`)
 	call(owner, "GET", seat+"/sales-state", "", 200, `{"key":"bot","status":"error","issues":[{"code":"BOT_TOKEN_REVOKED","path":"bot"}]`)
 	exec(`UPDATE tezroq.store_bots SET sync_error='' WHERE store_id=$1`)
-	state("live", 200, `"state":"live"`, `"orders":true`, `"missing":{"inquiries_only":["question_test"],"live":[]}`, unchecked)
+	state("live", 200, `"state":"live"`, `"orders":true`, `"missing":{"inquiries_only":[],"live":[]}`, unchecked)
 	revision++
 	call(owner, "GET", "shop/"+slug, "", 200, `"open":true`, `"address":"Navoiy 1"`)
 	everybody("live")

@@ -2,11 +2,13 @@ package bot
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"net/url"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
@@ -17,7 +19,9 @@ import (
 // Live is what Telegram has for a bot now.
 type Live struct {
 	Texts
-	HasPhoto bool `json:"has_photo"`
+	HasPhoto             bool   `json:"has_photo"`
+	PhotoData            string `json:"photo_data,omitempty"`
+	photoID, photoUnique string
 
 	webhook, menu string
 }
@@ -56,7 +60,8 @@ func readLive(ctx context.Context, c integrations.Bot, id int64) (Live, error) {
 	if l.Menu, l.menu, err = c.Menu(ctx); err != nil {
 		return l, err
 	}
-	l.HasPhoto, err = c.HasPhoto(ctx, id)
+	photo, err := c.ProfilePhoto(ctx, id)
+	l.HasPhoto, l.photoID, l.photoUnique = photo.Has, photo.FileID, photo.UniqueID
 	var e *integrations.BotError
 	if errors.As(err, &e) && e.Kind == integrations.BotRejected {
 		// An unknown photo counts as a photo, so nobody loses it without a question.
@@ -69,7 +74,7 @@ func readLive(ctx context.Context, c integrations.Bot, id int64) (Live, error) {
 // foreign webhook, because it can hold a secret.
 func (s *Service) revision(f Found) string {
 	l := f.live
-	return hex.EncodeToString(derive(s.Key, "live", strconv.FormatInt(f.info.ID, 10), l.webhook, l.menu, strconv.FormatBool(l.HasPhoto),
+	return hex.EncodeToString(derive(s.Key, "live", strconv.FormatInt(f.info.ID, 10), l.webhook, l.menu, strconv.FormatBool(l.HasPhoto), l.photoUnique,
 		l.Menu, l.NameUz, l.NameRu, l.ShortUz, l.ShortRu, l.DescriptionUz, l.DescriptionRu))
 }
 
@@ -115,6 +120,20 @@ type Preview struct {
 // Sign adds the address of the logo. Call it after the transaction.
 func (p *Preview) Sign(ctx context.Context, media store.Objects) {
 	p.Defaults.sign(ctx, media, p.org, p.shop)
+}
+
+// PreviewPhoto runs only after the holder and tenant preview transaction succeeds.
+// Never return a Telegram URL or token. A denied/unknown image stays optional.
+func (s *Service) PreviewPhoto(ctx context.Context, f Found, p *Preview) {
+	if f.live.photoID == "" || p == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	raw, err := s.client(f.token).Thumbnail(ctx, f.live.photoID)
+	if err == nil {
+		p.Current.PhotoData = "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(raw)
+	}
 }
 
 func (d *Defaults) sign(ctx context.Context, media store.Objects, org, shop string) {

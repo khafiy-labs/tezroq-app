@@ -51,7 +51,7 @@ func checkSetup(t *testing.T, p *pgxpool.Pool, url string) {
 	router.Use(middleware.RequestID)
 	stores.Register(router)
 	policy.Register(router, stores, true)
-	setup.Register(router, stores)
+	setup.Register(router, stores, false)
 	cart.Register(router, stores)
 	catalog.Register(router, stores)
 	router.Post("/api/v1/organizations", organization.Create(p, platOrigin))
@@ -156,7 +156,7 @@ func checkSetup(t *testing.T, p *pgxpool.Pool, url string) {
 	call("baker", "POST", seat+"/finish", `{"expected_version":2}`, 409, "STALE_SETUP")
 	call("baker", "POST", seat+"/finish", `{"expected_version":3}`, 200, `"completed_at":"`)
 	call("baker/2", "POST", seat+"/finish", `{"expected_version":3}`, 200, `"completed_at":"`)
-	call("baker", "PUT", seat, `{"expected_version":3,"answers":{"industry":"other"}}`, 409, "SETUP_COMPLETED")
+	call("baker", "PUT", seat, `{"expected_version":3,"answers":{"industry":"other"}}`, 422, "SETUP_INCOMPLETE")
 	call("baker", "GET", "stores", "", 200, `"setup":"done"`)
 	if got := path("baker", shop); got != "draft direct" {
 		t.Fatalf("policy of the confectioner: %s", got)

@@ -98,17 +98,23 @@ func (q *Queries) CreateOrganization(ctx context.Context, arg CreateOrganization
 }
 
 const CreateStore = `-- name: CreateStore :exec
-INSERT INTO tezroq.stores(organization_id,id,name) VALUES ($1,$2,$3)
+INSERT INTO tezroq.stores(organization_id,id,name,locale) VALUES ($1,$2,$3,coalesce(nullif($4::text,''),'uz-Latn'))
 `
 
 type CreateStoreParams struct {
 	OrganizationID string `json:"organization_id"`
 	ID             string `json:"id"`
 	Name           string `json:"name"`
+	Locale         string `json:"locale"`
 }
 
 func (q *Queries) CreateStore(ctx context.Context, arg CreateStoreParams) error {
-	_, err := q.db.Exec(ctx, CreateStore, arg.OrganizationID, arg.ID, arg.Name)
+	_, err := q.db.Exec(ctx, CreateStore,
+		arg.OrganizationID,
+		arg.ID,
+		arg.Name,
+		arg.Locale,
+	)
 	return err
 }
 
@@ -133,12 +139,12 @@ func (q *Queries) FindOwnedStore(ctx context.Context, userID string) (FindOwnedS
 const FindStoreCreation = `-- name: FindStoreCreation :one
 SELECT c.organization_id::text AS organization_id,c.store_id::text AS store_id FROM tezroq.store_creations c
 JOIN tezroq.memberships m ON (m.organization_id,m.store_id,m.user_id)=(c.organization_id,c.store_id,c.user_id)
-WHERE c.user_id= $1 AND c.request_digest= $2 AND m.blocked_at IS NULL
+WHERE c.user_id= $1 AND c.request_digest=ANY($2::bytea[]) AND m.blocked_at IS NULL
 `
 
 type FindStoreCreationParams struct {
-	UserID        string `json:"user_id"`
-	RequestDigest []byte `json:"request_digest"`
+	UserID         string   `json:"user_id"`
+	RequestDigests [][]byte `json:"request_digests"`
 }
 
 type FindStoreCreationRow struct {
@@ -148,10 +154,26 @@ type FindStoreCreationRow struct {
 
 // A retry works only while the account can still open the store.
 func (q *Queries) FindStoreCreation(ctx context.Context, arg FindStoreCreationParams) (FindStoreCreationRow, error) {
-	row := q.db.QueryRow(ctx, FindStoreCreation, arg.UserID, arg.RequestDigest)
+	row := q.db.QueryRow(ctx, FindStoreCreation, arg.UserID, arg.RequestDigests)
 	var i FindStoreCreationRow
 	err := row.Scan(&i.OrganizationID, &i.StoreID)
 	return i, err
+}
+
+const IsDraftKey = `-- name: IsDraftKey :one
+SELECT EXISTS (SELECT FROM tezroq.opening_drafts WHERE user_id= $1 AND store_id IS NULL AND creation_key::text= $2::text)::bool AS known
+`
+
+type IsDraftKeyParams struct {
+	UserID string `json:"user_id"`
+	Key    string `json:"key"`
+}
+
+func (q *Queries) IsDraftKey(ctx context.Context, arg IsDraftKeyParams) (bool, error) {
+	row := q.db.QueryRow(ctx, IsDraftKey, arg.UserID, arg.Key)
+	var known bool
+	err := row.Scan(&known)
+	return known, err
 }
 
 const MayOwnStore = `-- name: MayOwnStore :one
@@ -172,6 +194,37 @@ func (q *Queries) MayOwnStore(ctx context.Context, arg MayOwnStoreParams) (bool,
 	var allowed bool
 	err := row.Scan(&allowed)
 	return allowed, err
+}
+
+const MoveOpeningDraft = `-- name: MoveOpeningDraft :exec
+UPDATE tezroq.opening_drafts SET organization_id= $1::uuid,store_id= $2::uuid,updated_at=now(),
+ sections=CASE WHEN sections->'store' IS NULL THEN sections ELSE jsonb_set(sections,'{store}',jsonb_build_object(
+  'version',(sections#>>'{store,version}')::bigint+1,
+  'values',(sections#>'{store,values}')
+   -CASE WHEN btrim(sections#>>'{store,values,name}')= $3::text THEN 'name' ELSE '' END
+   -CASE WHEN sections#>>'{store,values,industry}'= $4::text THEN 'industry' ELSE '' END)) END
+WHERE user_id= $5 AND store_id IS NULL
+`
+
+type MoveOpeningDraftParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+	Name           string `json:"name"`
+	Industry       string `json:"industry"`
+	UserID         string `json:"user_id"`
+}
+
+// The new store has the name and the industry now, so the draft forgets them.
+// Another name stays, because the owner typed it later in another window.
+func (q *Queries) MoveOpeningDraft(ctx context.Context, arg MoveOpeningDraftParams) error {
+	_, err := q.db.Exec(ctx, MoveOpeningDraft,
+		arg.OrganizationID,
+		arg.StoreID,
+		arg.Name,
+		arg.Industry,
+		arg.UserID,
+	)
+	return err
 }
 
 const NewID = `-- name: NewID :one

@@ -48,6 +48,7 @@ const (
 )
 
 var (
+	errClosed     = &api.Error{Status: 409, Code: "STORE_CLOSED"}
 	errDisabled   = &api.Error{Status: 409, Code: "CHAT_DISABLED"}
 	errNotStarted = &api.Error{Status: 409, Code: "CHAT_NOT_STARTED"}
 )
@@ -284,8 +285,9 @@ func (h handler) probe(ctx context.Context, t *target) (string, error) {
 		return "", err
 	}
 	var callErr error
-	if err := h.withBotToken(ctx, t.org, t.shop, t.bot, func(token string) {
+	if err := h.withBotToken(ctx, t.org, t.shop, t.bot, func(token string) error {
 		callErr = h.client(token).Typing(ctx, id)
+		return callErr
 	}); err != nil {
 		return "", err
 	}
@@ -305,9 +307,11 @@ func (h handler) probe(ctx context.Context, t *target) (string, error) {
 
 // withBotToken holds the dedicated bot assignment stable for a bounded call.
 // The transaction is deliberately not retryable: an external send cannot be replayed.
-func (s *Service) withBotToken(ctx context.Context, org, shop string, id int64, call func(string)) error {
+// It returns no error of the call. A refused token is recorded in the bot, so the
+// store takes no new questions until the bot has another token.
+func (s *Service) withBotToken(ctx context.Context, org, shop string, id int64, call func(string) error) error {
 	if id == s.shared() && id != 0 {
-		call(s.Token)
+		_ = call(s.Token)
 		return nil
 	}
 	return pgx.BeginFunc(ctx, s.Bots.DB, func(tx pgx.Tx) error {
@@ -325,7 +329,9 @@ func (s *Service) withBotToken(ctx context.Context, org, shop string, id int64, 
 		if err != nil {
 			return err
 		}
-		call(token)
+		if failure(call(token)) == "BOT_TOKEN_REVOKED" {
+			return bot.MarkRevoked(ctx, tx, b)
+		}
 		return nil
 	})
 }

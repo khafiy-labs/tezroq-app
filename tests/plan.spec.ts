@@ -211,7 +211,7 @@ for (const width of [360, 390, 1440])
 
 		await page.getByRole("button", { name: "Arizani bekor qilish" }).click();
 		await dialog(page)
-			.getByRole("button", { name: "Bekor qilish", exact: true })
+			.getByRole("button", { name: "Arizani bekor qilish", exact: true })
 			.click();
 		await expect(card(page, "Avvalgi arizalar")).toContainText(
 			"Bekor qilingan",
@@ -255,7 +255,7 @@ test("a lost answer keeps the form, and the retry makes no second request", asyn
 	server.refusal = [0, ""];
 	await send(page).click();
 	await expect(dialog(page).getByRole("alert")).toContainText(
-		"Tarmoq ulanishini tekshiring",
+		"Javob kelmadi. Internetni tekshirib, qayta urining.",
 	);
 	await expect(contact(page)).toHaveValue("90 123 45 67");
 	await send(page).click();

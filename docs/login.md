@@ -9,7 +9,7 @@ Never log request bodies or cookies.
 ## Seller session
 
 The admin panel has a separate login page at `ADMIN_PATH` + `sign-in`.
-Without a session, `ADMIN_PATH` shows a public page with links to the login page.
+Without a session, `ADMIN_PATH` shows a public page. See [the main address](#main-address).
 The seller logs in with an email link, Google or Telegram. All three methods open the same type of session.
 The seller requests an email link. The link works one time within ten minutes.
 The token stays in the URL fragment until the seller presses the button on `/login`.
@@ -17,6 +17,52 @@ The session cookie ends after 12 idle hours. The absolute limit is 30 days.
 The admin panel refreshes the cookie at most one time in 30 minutes, after a successful request.
 A Web Lock and a timestamp in `localStorage` coordinate the refresh between tabs.
 When the API answers 401, the admin panel opens the login page. After the login, it returns to the previous page.
+
+## Main address
+
+A person who opens the origin in a browser sees the public page of the panel. The page has two ways:
+
+- **Do‘kon ochish** opens `/open`. Without a session the login comes first, and then the flow continues.
+- **Kirish** opens the login page, and then the home page of the panel. The home page of a draft store is the flow.
+
+The first login creates the account, and the page says so. A person with a session does not see the public page.
+The server finds the step of the flow, so a login in another tab or on another device opens the same step. See
+[the opening of a new store](store-onboarding.md#redirects).
+
+A deployment can have one of two layouts. Both use the same public page.
+
+| Path | Panel at the root (default) | Mini App at the root |
+|---|---|---|
+| `ADMIN_PATH` | `/` | `/admin/` |
+| `STOREFRONT_PATH` | `/app/` | `/` |
+| Build of `apps/admin` | No option | `--base=/admin/` |
+| Build of `apps/storefront` | `--base=/app/ --outDir=dist-app` | No option |
+| `/` in a browser | The panel shows the public page | The Mini App sends the browser to `/admin/` |
+| `/` with a buyer link | The panel sends it to `/app/` | The Mini App opens it |
+
+A buyer link has `bot`, `startapp`, `tgWebAppStartParam` or the launch data of Telegram. Outside Telegram a buyer
+link shows that the store works only in Telegram, and it requests no data of the store.
+
+The proxy must obey these rules:
+
+- Send `/api/*`, `/login` and `/health/*` to the API.
+- Serve `index.html` of each application for the paths below its base that have no file. `/open`, `/sign-in` and
+  `/invite` need this rule.
+- Do not answer `/` with a redirect or a 404 of the proxy. The application must read the launch data of Telegram,
+  and a proxy does not get the fragment of the address.
+
+If the Mini App is at the root and the panel is not at `/admin/`, set `VITE_ADMIN_PATH` to `ADMIN_PATH` for the
+build of `apps/storefront`.
+
+### Return address
+
+The panel keeps the address of the page in `sessionStorage` during a login. The API and the login page read no
+return address from a request. After the login the panel opens the address only if it is a page below `ADMIN_PATH`
+on the same origin. An address with a different origin, a double slash, a backslash or a control character, also in
+an encoded form, opens the home page. The public page deletes an older address.
+
+The link in the email can open in another tab. That tab has no return address, so it opens the home page of the
+panel. The first tab returns to its page when it gets the focus.
 
 ## One store for each account
 
@@ -39,34 +85,27 @@ An account that had more stores before this limit keeps them and can switch betw
 
 ## Store setup
 
-The seller panel asks a new owner three short questions. The first screen creates
-the store. The store is the draft, so each device of the owner continues from it.
-
-| Screen | Answers in `tezroq.store_setups` |
-|---|---|
-| 1 | The name of the store and `industry` |
-| 2 | `preparation`, and the optional `variants` and `date` |
-| 3 | `purchase` |
+The page `/open` of the seller panel opens a new store in four steps. See
+[the opening of a new store](store-onboarding.md) for the steps, the states and the
+redirects. This section has the rules of the answers in `tezroq.store_setups`:
+`industry`, `preparation`, `purchase`, and the optional `variants` and `date`.
 
 - An answer is present only after the owner selects it. The panel shows a
   recommendation for the industry, but it selects nothing.
-- A new industry changes no other answer.
+- A new industry changes no other answer. Before the launch it can change the
+  [starter categories](store-onboarding.md#starter-categories).
 - Each save sends the version of the last answer. A repeated request changes
   nothing. An old version gets 409 `STALE_SETUP`.
 - `POST /api/v1/stores/{store_id}/setup/finish` saves the first sales policy. The
   answer `self` is a direct order, and `both` is a direct order with questions.
   `quote` is a price agreement, and this policy is active at once. An existing
   policy does not change.
-- A new store is a draft. The owner opens it on the page **Savdo holati**.
-  The server first checks that the [store is ready](payments.md#opening-of-a-store).
-- The home page of the panel shows the next step. Its first action follows the industry.
+- The owner can correct complete answers until the launch. A new `purchase` also
+  changes the path of the sales policy.
 - With `variants`, a new product starts with the variants on. The owner can turn
   them off.
-- `GET /api/v1/stores` returns `setup` with `pending` or `done`. A store that is
-  older than migration 077 has no `setup`, and its owner gets no questions.
-
-An employee does not see the questions of the store. An employee without an own
-store can open one from the menu.
+- `GET /api/v1/stores` returns `setup` with `pending` or `done`, and `launched`. A
+  store that is older than migration 077 has no `setup`, and `launched` is true.
 
 To go back, use the previous images and keep migration 077. The previous API
 ignores the table. Down of 077 deletes the answers, but the stores and their
@@ -201,5 +240,5 @@ Deploy the API, admin, buyer, platform, and proxy routing as a coordinated
 release, not one by one. Preserve auth callback URLs and the session cookie's
 origin. On an existing pre-cutover host keep `ADMIN_PATH=/admin/`,
 `STOREFRONT_PATH=/`, and build the admin with `--base=/admin/` and platform
-with `VITE_ADMIN_PATH=/admin/` until all components are ready. Rollback restores
+and storefront with `VITE_ADMIN_PATH=/admin/` until all components are ready. Rollback restores
 the old bundles, path configuration and proxy rules together.

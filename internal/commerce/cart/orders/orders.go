@@ -6,12 +6,52 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
+	"strconv"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/location"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/events/outbox"
 )
+
+// Label is the short name of an order for people. packages/ui/format.ts has the
+// same format for the screens.
+func Label(number int64) string { return "№" + strconv.FormatInt(number, 10) }
+
+var search = regexp.MustCompile(`^(№|#|[Nn])?\s*([0-9]{1,18})$`)
+
+// Search finds an order number in a search text and returns the text for the
+// other columns. A number with a sign is only an order number. Digits without a
+// sign can also be a part of a phone, and eight digits after # can be the end of
+// an ID from an old message.
+func Search(text string) (string, *int64) {
+	match := search.FindStringSubmatch(text)
+	if match == nil {
+		return text, nil
+	}
+	number, err := strconv.ParseInt(match[2], 10, 64)
+	if err != nil {
+		return text, nil
+	}
+	if match[1] != "" && (match[1] != "#" || len(match[2]) < 8) {
+		text = Label(number)
+	}
+	return text, &number
+}
+
+// Numbers returns the number of each order of the store by its ID.
+func Numbers(ctx context.Context, tx pgx.Tx, org, shop string, ids []string) (map[string]int64, error) {
+	out := make(map[string]int64, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := dbsql.New(tx).ListOrderNumbers(ctx, dbsql.ListOrderNumbersParams{OrganizationID: org, StoreID: shop, IDs: ids})
+	for _, row := range rows {
+		out[row.ID] = row.Number
+	}
+	return out, err
+}
 
 // Order is a new pending order. An empty ID is generated.
 type Order struct {

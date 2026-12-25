@@ -93,7 +93,7 @@ const pairs = [
 		fields: ["name_uz", "name_ru"],
 		limit: 64,
 		rows: 0,
-		label: ["Bot nomi", "Имя бота"],
+		label: ["Bot nomi", "Название бота"],
 	},
 	{
 		fields: ["short_uz", "short_ru"],
@@ -108,8 +108,8 @@ const pairs = [
 		rows: 5,
 		label: ["Tavsif", "Описание"],
 		hint: [
-			"Xaridor botni birinchi marta ochganda ko‘radi",
-			"Видно, когда покупатель открывает бота впервые",
+			"Mijoz botni birinchi marta ochganda ko‘radi",
+			"Видно, когда клиент открывает бота впервые",
 		],
 	},
 ] as const;
@@ -117,21 +117,21 @@ const welcome = {
 	fields: ["welcome_uz", "welcome_ru"],
 	limit: 1000,
 	rows: 5,
-	label: ["/start xabari", "Сообщение на /start"],
+	label: ["Salomlashish xabari", "Приветствие"],
 	hint: [
-		"Bo‘sh qoldirsangiz, maydonda ko‘ringan matn yuboriladi",
-		"Если оставить пустым, бот отправит текст, который виден в поле",
+		"Botning birinchi javobi. Bo‘sh qoldirsangiz, maydonda ko‘ringan matn yuboriladi",
+		"Первый ответ бота. Если оставить пустым, бот отправит текст, который виден в поле",
 	],
 } as const;
 type Pair = (typeof pairs)[number] | typeof welcome;
 const maxMenu = 32;
 const required: Text[] = ["name_uz", "menu_text"];
 
-const items: Record<string, [string, string]> = {
-	webhook: ["/start xabariga javob", "Ответ на сообщение /start"],
-	menu: ["Menyu tugmasi", "Кнопка меню"],
-	name_uz: ["Bot nomi (o‘zbekcha)", "Имя бота (на узбекском)"],
-	name_ru: ["Bot nomi (ruscha)", "Имя бота (на русском)"],
+export const items: Record<string, [string, string]> = {
+	webhook: ["Bot xabarlarini qabul qilish", "Приём сообщений бота"],
+	menu: ["Do‘konni ochadigan tugma", "Кнопка, которая открывает магазин"],
+	name_uz: ["Bot nomi (o‘zbekcha)", "Название бота (на узбекском)"],
+	name_ru: ["Bot nomi (ruscha)", "Название бота (на русском)"],
 	short_uz: ["Qisqa tavsif (o‘zbekcha)", "Краткое описание (на узбекском)"],
 	short_ru: ["Qisqa tavsif (ruscha)", "Краткое описание (на русском)"],
 	description_uz: ["Tavsif (o‘zbekcha)", "Описание (на узбекском)"],
@@ -140,20 +140,20 @@ const items: Record<string, [string, string]> = {
 };
 export const reasons: Record<string, [string, string]> = {
 	BOT_TOKEN_REVOKED: [
-		"Bot tokeni ishlamayapti. Uni yangilash uchun Selgo bilan bog‘laning.",
-		"Токен бота не работает. Чтобы обновить его, свяжитесь с Selgo.",
+		"Bot kaliti ishlamayapti, shuning uchun bot javob bermaydi. Do‘kon egasi BotFather’dan yangi kalit olib, uni «Telegram bot» sahifasida almashtirsin.",
+		"Ключ бота не работает, поэтому бот не отвечает. Владелец магазина должен получить новый ключ в BotFather и заменить его на странице «Telegram bot».",
 	],
 	BOT_RATE_LIMITED: [
-		"Telegram tez-tez o‘zgartirishni vaqtincha chekladi.",
-		"Telegram временно ограничил частые изменения.",
+		"Telegram tez-tez o‘zgartirishni vaqtincha chekladi. Biroz kutib, qayta urining.",
+		"Telegram временно ограничил частые изменения. Подождите немного и повторите.",
 	],
 	BOT_REJECTED: [
 		"Telegram bu ma’lumotlarni qabul qilmadi. Ularni o‘zgartirib, qayta saqlang.",
 		"Telegram не принял эти данные. Измените их и сохраните снова.",
 	],
 	BOT_WEBHOOK_FOREIGN: [
-		"Botning webhook’ini boshqa xizmat egallagan, shuning uchun xabarlar bu yerga kelmaydi. Uni faqat do‘kon egasi qaytaradi.",
-		"Webhook бота занял другой сервис, поэтому сообщения сюда не приходят. Вернуть его может только владелец магазина.",
+		"Bot xabarlarini hozir boshqa xizmat olmoqda, ular bu yerga kelmaydi. Ularni faqat do‘kon egasi qaytara oladi.",
+		"Сообщения бота сейчас получает другой сервис, сюда они не приходят. Вернуть их может только владелец магазина.",
 	],
 	BOT_UNAVAILABLE: [
 		"Telegram javob bermadi. Birozdan keyin qayta yuboring.",
@@ -162,12 +162,12 @@ export const reasons: Record<string, [string, string]> = {
 };
 export const ownerReasons: Record<string, [string, string] | undefined> = {
 	BOT_TOKEN_REVOKED: [
-		"Bot tokeni ishlamayapti. BotFather’dan yangisini oling va pastda «Tokenni almashtirish»ni bosing.",
-		"Токен бота не работает. Получите новый в BotFather и нажмите ниже «Заменить токен».",
+		"Bot kaliti ishlamayapti, shuning uchun bot javob bermaydi. BotFather’dan yangisini oling va «Telegram bot» sahifasida «Bot kalitini almashtirish»ni bosing.",
+		"Ключ бота не работает, поэтому бот не отвечает. Получите новый в BotFather и нажмите «Заменить ключ бота» на странице «Telegram bot».",
 	],
 	BOT_WEBHOOK_FOREIGN: [
-		"Botning webhook’ini boshqa xizmat egallagan. Uni qaytarsangiz, o‘sha xizmat xabar olmay qoladi.",
-		"Webhook бота занял другой сервис. Если вернуть его, тот сервис перестанет получать сообщения.",
+		"Bot xabarlarini hozir boshqa xizmat olmoqda, ular bu yerga kelmaydi. Ularni qaytarsangiz, o‘sha xizmat xabar olmay qoladi.",
+		"Сообщения бота сейчас получает другой сервис, сюда они не приходят. Если вернуть их, тот сервис перестанет их получать.",
 	],
 };
 const refusals: Record<string, [string, string]> = {
@@ -178,21 +178,24 @@ const refusals: Record<string, [string, string]> = {
 		"Telegram не ответил. Повторите чуть позже.",
 	],
 	BOT_NOT_FOUND: [
-		"Bot bu do‘kondan uzilgan",
-		"Бот больше не подключён к магазину",
+		"Bot bu do‘kondan uzilgan. Sahifani yangilang.",
+		"Бот больше не подключён к магазину. Обновите страницу.",
 	],
-	STORE_SUSPENDED: ["Do‘kon to‘xtatilgan", "Магазин приостановлен"],
+	STORE_SUSPENDED: [
+		"Do‘kon to‘xtatilgan, amal bajarilmadi. Selgo bilan bog‘laning.",
+		"Магазин приостановлен, действие не выполнено. Свяжитесь с Selgo.",
+	],
 	BOTS_DISABLED: [
-		"Botlar hozircha o‘chirilgan. Keyinroq urinib ko‘ring",
-		"Боты временно отключены. Попробуйте позже",
+		"Botlar hozircha o‘chirilgan. Keyinroq qayta urining.",
+		"Боты временно отключены. Повторите позже.",
 	],
 	BOT_NOT_READY: [
-		"Bot hali Telegramga to‘liq ulanmagan. Avval qolgan ma’lumotlarni qayta yuboring",
-		"Бот ещё не полностью подключён к Telegram. Сначала отправьте оставшиеся данные",
+		"Bot hali Telegramga to‘liq ulanmagan. Avval yuqoridagi ma’lumotlarni qayta yuboring.",
+		"Бот ещё не полностью подключён к Telegram. Сначала отправьте данные выше ещё раз.",
 	],
 	FORBIDDEN: [
-		"Bu amal faqat do‘kon egasiga ruxsat etilgan",
-		"Это действие доступно только владельцу магазина",
+		"Bu amalga ruxsatingiz yo‘q. Uni do‘kon egasi bajaradi.",
+		"У вас нет доступа к этому действию. Его выполняет владелец магазина.",
 	],
 };
 
@@ -201,8 +204,12 @@ export function refusalText(error: Error, ru: boolean) {
 	const known = connectProblems[code] ?? refusals[code];
 	if (known) return known[ru ? 1 : 0];
 	if (error instanceof ApiError && error.status === 0)
-		return ru ? "Проверьте соединение" : "Tarmoq ulanishini tekshiring";
-	return ru ? "Произошла ошибка" : "Xato yuz berdi";
+		return ru
+			? "Нет ответа. Проверьте интернет и повторите."
+			: "Javob kelmadi. Internetni tekshirib, qayta urining.";
+	return ru
+		? "Действие не выполнено. Повторите чуть позже."
+		: "Amal bajarilmadi. Birozdan keyin qayta urining.";
 }
 
 /** A request without new values sends saved items to Telegram again. */
@@ -358,6 +365,12 @@ function Fields({
 	const refusal = save.error instanceof ApiError ? save.error : undefined;
 	const stale = refusal?.code === "STALE_BOT";
 	const failure = (refusal?.code && refusals[refusal.code]?.[i]) || save.error;
+	const resendProblem =
+		typeof failure === "string"
+			? failure
+			: ru
+				? "Не отправлено. Проверьте интернет и повторите."
+				: "Yuborilmadi. Internetni tekshirib, qayta urining.";
 	const troubled = !!bot.sync_error || bot.pending.length > 0;
 	// The save button is at the end of the page, and the notice is at the start.
 	useEffect(() => {
@@ -371,7 +384,9 @@ function Fields({
 		if (value !== undefined && size(value) > limit)
 			return ru ? `Не больше ${limit} знаков` : `Ko‘pi bilan ${limit} ta belgi`;
 		if (refusal?.code === "INVALID_BOT" && refusal.field === field)
-			return ru ? "Это значение не подходит" : "Bu qiymat mos emas";
+			return ru
+				? "Telegram не примет этот текст. Измените его."
+				: "Telegram bu matnni qabul qilmaydi. Uni o‘zgartiring.";
 	}
 	const valid =
 		[...pairs, welcome].every(({ fields, limit }) =>
@@ -548,13 +563,17 @@ function Fields({
 							ref={notice}
 							tone="warning"
 							title={
-								bot.pending.length
+								foreign
 									? ru
-										? "Сохранено, но не всё дошло до Telegram"
-										: "Saqlangan, lekin hammasi Telegramga yetmadi"
-									: ru
-										? "Нет связи бота с Telegram"
-										: "Bot Telegram bilan bog‘lana olmayapti"
+										? "Сообщения бота получает другой сервис"
+										: "Bot xabarlarini boshqa xizmat olmoqda"
+									: bot.pending.length
+										? ru
+											? "Сохранено, но не всё дошло до Telegram"
+											: "Saqlangan, lekin hammasi Telegramga yetmadi"
+										: ru
+											? "Нет связи бота с Telegram"
+											: "Bot Telegram bilan bog‘lana olmayapti"
 							}
 							action={
 								bot.pending.length > 0 &&
@@ -569,8 +588,8 @@ function Fields({
 									>
 										{foreign
 											? ru
-												? "Вернуть webhook"
-												: "Webhook’ni qaytarish"
+												? "Вернуть сообщения бота сюда"
+												: "Bot xabarlarini shu yerga qaytarish"
 											: ru
 												? "Отправить ещё раз"
 												: "Qayta yuborish"}
@@ -578,6 +597,11 @@ function Fields({
 								)
 							}
 						>
+							{foreign && bot.pending.length > 0 && (
+								<span>
+									{ru ? "В Telegram не настроено:" : "Telegramda sozlanmagan:"}
+								</span>
+							)}
 							{bot.pending.length > 0 && (
 								<ul className="m-0 list-disc ps-5">
 									{bot.pending.map((item) => (
@@ -594,13 +618,7 @@ function Fields({
 								</span>
 							)}
 							{resent && save.error && (
-								<span className="text-danger">
-									{typeof failure === "string"
-										? failure
-										: ru
-											? "Не отправлено"
-											: "Yuborilmadi"}
-								</span>
+								<span className="text-danger">{resendProblem}</span>
 							)}
 						</Notice>
 					)
@@ -609,8 +627,8 @@ function Fields({
 					title={ru ? "Ваш бот" : "Botingiz"}
 					hint={
 						ru
-							? "Имя пользователя меняется только в BotFather."
-							: "Username faqat BotFather’da o‘zgaradi."
+							? "Имя пользователя бота начинается с @. Его можно изменить только в BotFather."
+							: "Bot foydalanuvchi nomi @ bilan boshlanadi. Uni faqat BotFather’da o‘zgartirish mumkin."
 					}
 				>
 					<div className="flex flex-wrap items-center justify-between gap-3">
@@ -634,8 +652,12 @@ function Fields({
 											: "Bot ishlamayapti"
 										: troubled
 											? ru
-												? "Синхронизация не завершена"
-												: "Sinxronlash tugamagan"
+												? foreign
+													? "Сообщения получает другой сервис"
+													: "Отправка в Telegram не завершена"
+												: foreign
+													? "Xabarlarni boshqa xizmat olmoqda"
+													: "Telegramga yuborish tugamadi"
 											: live?.differs.length
 												? ru
 													? "В Telegram другие данные"
@@ -645,8 +667,8 @@ function Fields({
 														? "Работает, данные совпадают"
 														: "Ishlayapti, ma’lumotlar mos"
 													: ru
-														? "Ещё не синхронизирован"
-														: "Hali sinxronlanmagan"}
+														? "Ещё не отправлено в Telegram"
+														: "Hali Telegramga yuborilmagan"}
 								</StatusBadge>
 							</span>
 							{bot.synced_at && (
@@ -743,7 +765,7 @@ function Fields({
 					title={ru ? "Что сейчас в Telegram" : "Telegramda hozir nima bor"}
 					hint={
 						ru
-							? "Имя и тексты можно изменить и в BotFather. Сравните их с сохранёнными здесь."
+							? "Название и тексты можно изменить и в BotFather. Сравните их с сохранёнными здесь."
 							: "Nom va matnlarni BotFather’da ham o‘zgartirish mumkin. Ularni shu yerda saqlangani bilan solishtiring."
 					}
 				>
@@ -766,7 +788,9 @@ function Fields({
 							<p role="alert" className="m-0 type-small text-danger">
 								{(compare.error instanceof ApiError &&
 									refusals[compare.error.code ?? ""]?.[i]) ||
-									(ru ? "Не удалось сравнить" : "Solishtirib bo‘lmadi")}
+									(ru
+										? "Не удалось сравнить. Проверьте интернет и повторите."
+										: "Solishtirib bo‘lmadi. Internetni tekshirib, qayta urining.")}
 							</p>
 						)}
 						{live && !live.differs.length && (
@@ -810,8 +834,8 @@ function Fields({
 												? " Другой сервис, который сейчас принимает сообщения бота, перестанет их получать."
 												: " Hozir bot xabarlarini olayotgan boshqa xizmat ularni olmay qoladi."
 											: ru
-												? " Ответ на /start может вернуть только владелец магазина."
-												: " /start javobini faqat do‘kon egasi qaytaradi.")}
+												? " Вернуть сообщения бота сюда может только владелец магазина."
+												: " Bot xabarlarini shu yerga faqat do‘kon egasi qaytara oladi.")}
 								</p>
 								{!!applied?.length && (
 									<Button
@@ -823,11 +847,7 @@ function Fields({
 								)}
 								{resent && save.error && !troubled && (
 									<p role="alert" className="m-0 type-small text-danger">
-										{typeof failure === "string"
-											? failure
-											: ru
-												? "Не отправлено"
-												: "Yuborilmadi"}
+										{resendProblem}
 									</p>
 								)}
 							</>
@@ -838,31 +858,40 @@ function Fields({
 									? "Настраивается вручную в BotFather"
 									: "BotFather’da qo‘lda sozlash kerak"}
 							</strong>
-							<span>Username</span>
-							<span className="wrap-anywhere">
-								Main Mini App:{" "}
+							<span>
+								{ru ? "Имя пользователя бота" : "Bot foydalanuvchi nomi"}
+							</span>
+							<span>
+								{ru ? "Магазин в Telegram: " : "Telegramdagi do‘kon: "}
 								{bot.has_main_app
 									? ru
-										? "включён"
-										: "yoqilgan"
+										? "включён, ссылки на товары открываются"
+										: "yoqilgan, mahsulot havolalari ochiladi"
 									: ru
-										? `не включён. Адрес: ${bot.app_url}`
-										: `yoqilmagan. Manzil: ${bot.app_url}`}
+										? "не включён, ссылки на товары не открываются. В BotFather отправьте /mybots, выберите бота, откройте Bot Settings и «Configure Mini App», включите его и вставьте адрес ниже. Кнопка, которая открывает магазин, работает и без этого."
+										: "yoqilmagan, mahsulot havolalari ochilmaydi. BotFather’da /mybots yuboring, botni tanlang, Bot Settings va «Configure Mini App»ni oching, uni yoqib, quyidagi manzilni qo‘ying. Do‘konni ochadigan tugma busiz ham ishlaydi."}
 							</span>
+							{!bot.has_main_app && (
+								<code className="type-code wrap-anywhere">{bot.app_url}</code>
+							)}
 						</div>
 					</div>
 				</Card>
-				<Card title={ru ? "Имя и описание" : "Nomi va tavsifi"}>
+				<Card title={ru ? "Название и описание" : "Nomi va tavsifi"}>
 					{pairs.map(both)}
 				</Card>
 				<Card title={ru ? "Сообщение и кнопка" : "Xabar va tugma"}>
 					{both(welcome)}
 					{control(
 						"menu_text",
-						ru ? "Текст кнопки меню" : "Menyu tugmasi matni",
+						ru
+							? "Текст кнопки, которая открывает магазин"
+							: "Do‘konni ochadigan tugma matni",
 						maxMenu,
 						0,
-						ru ? "Одинаковый для всех языков" : "Hamma tillar uchun bir xil",
+						ru
+							? "Кнопка рядом с полем сообщения. Текст одинаковый для всех языков"
+							: "Tugma xabar yoziladigan maydon yonida turadi. Matni hamma tillar uchun bir xil",
 					)}
 				</Card>
 				<SaveBar

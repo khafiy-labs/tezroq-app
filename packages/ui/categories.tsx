@@ -29,6 +29,7 @@ import { EmptyState, ErrorState } from "./states";
 export type Category = {
 	id: string;
 	name: string;
+	display_name?: string;
 	parent_id: string | null;
 	version?: string;
 	media_id?: string | null;
@@ -39,12 +40,19 @@ export type Category = {
 const categoriesKey = (store: Store) => ["categories", store.store_id];
 const categoriesPath = (store: Store) =>
 	`stores/${encodeURIComponent(store.store_id)}/categories`;
-export function useCategories(store: Store, enabled = true) {
+export function useCategories(
+	store: Store,
+	enabled = true,
+	locale?: "ru" | "uz-Latn",
+) {
 	return useQuery({
-		queryKey: categoriesKey(store),
+		queryKey: [...categoriesKey(store), locale ?? ""],
 		enabled,
 		queryFn: ({ signal }) =>
-			requestAll<Category>(categoriesPath(store), signal),
+			requestAll<Category>(
+				categoriesPath(store) + (locale ? "?locale=" + locale : ""),
+				signal,
+			),
 	});
 }
 
@@ -57,7 +65,7 @@ export function categoryPaths(items: Category[]) {
 			let at = byId.get(id);
 			// The database rejects cycles. The bound protects the page from bad data.
 			while (at && names.length < 20) {
-				names.unshift(at.name);
+				names.unshift(at.display_name ?? at.name);
 				at = byId.get(at.parent_id ?? "");
 			}
 			return { id, label: names.join(" › ") };
@@ -70,7 +78,9 @@ type Node = { category: Category; depth: number };
 function tree(items: Category[], parent = "", depth = 0): Node[] {
 	return items
 		.filter(({ parent_id }) => (parent_id ?? "") === parent)
-		.sort((a, b) => a.name.localeCompare(b.name))
+		.sort((a, b) =>
+			(a.display_name ?? a.name).localeCompare(b.display_name ?? b.name),
+		)
 		.flatMap((category) => [
 			{ category, depth },
 			...tree(items, category.id, depth + 1),
@@ -92,19 +102,21 @@ const uz = {
 	uploading: "Rasm yuklanmoqda",
 	save: "Saqlash",
 	saving: "Saqlanmoqda…",
-	cancel: "Bekor qilish",
+	cancel: "Yopish",
 	required: "Majburiy maydon",
-	exists: "Bu yerda shunday nomli kategoriya bor",
-	offline: "Internet aloqasi uzildi. Qayta urining",
-	gone: "Kategoriya topilmadi. Uni boshqa xodim o‘chirgan bo‘lishi mumkin",
-	forbidden: "Kategoriyalarni o‘zgartirishga ruxsatingiz yo‘q",
+	exists: "Bu yerda shunday nomli kategoriya bor. Boshqa nom yozing",
+	offline:
+		"Javob kelmadi. Yozganlaringiz shu oynada turibdi. Internetni tekshirib, qayta urining",
+	gone: "Kategoriya topilmadi. Uni boshqa xodim o‘chirgan bo‘lishi mumkin. Sahifani yangilang",
+	forbidden:
+		"Kategoriyalarni o‘zgartirishga ruxsatingiz yo‘q. Do‘kon egasidan so‘rang",
 	changed: "Kategoriya shu orada o‘zgardi. Tekshirib, qayta urining",
-	invalid: "Server ma’lumotni qabul qilmadi. Maydonlarni tekshiring",
+	invalid: "Ma’lumot saqlanmadi. Maydonlarni tekshirib, tuzating",
 	failed: "Bajarilmadi. Qayta urining",
 	empty: "Hali kategoriya yo‘q",
 	emptyText:
 		"Mahsulotlarni guruhlash uchun kategoriya yarating, masalan, Ko‘ylaklar.",
-	loadFailed: "Ma’lumotlarni yuklab bo‘lmadi",
+	loadFailed: "Ma’lumot yuklanmadi",
 	denied: "Ruxsat yo‘q",
 	retry: "Qayta urinish",
 	addInside: (name: string) => `${name}: ichiga qo‘shish`,
@@ -134,19 +146,21 @@ const ru: typeof uz = {
 	uploading: "Фото загружается",
 	save: "Сохранить",
 	saving: "Сохранение…",
-	cancel: "Отмена",
+	cancel: "Закрыть",
 	required: "Обязательное поле",
-	exists: "Здесь уже есть категория с таким названием",
-	offline: "Нет связи с интернетом. Повторите",
-	gone: "Категория не найдена. Возможно, её удалил другой сотрудник",
-	forbidden: "У вас нет права изменять категории",
+	exists: "Здесь уже есть категория с таким названием. Введите другое",
+	offline:
+		"Нет ответа. Введённое осталось в этом окне. Проверьте интернет и повторите",
+	gone: "Категория не найдена. Возможно, её удалил другой сотрудник. Обновите страницу",
+	forbidden:
+		"У вас нет права изменять категории. Обратитесь к владельцу магазина",
 	changed: "Категория за это время изменилась. Проверьте и повторите",
-	invalid: "Сервер не принял данные. Проверьте поля",
+	invalid: "Данные не сохранены. Проверьте и исправьте поля",
 	failed: "Не удалось выполнить. Повторите",
 	empty: "Категорий пока нет",
 	emptyText:
 		"Создайте категорию, чтобы сгруппировать товары, например Рубашки.",
-	loadFailed: "Не удалось загрузить данные",
+	loadFailed: "Данные не загрузились",
 	denied: "Нет доступа",
 	retry: "Повторить",
 	addInside: (name) => `${name}: добавить внутрь`,
@@ -491,7 +505,7 @@ function RemoveCategory({
 	return (
 		<ConfirmDialog
 			tone="danger"
-			title={t.removeTitle(category.name)}
+			title={t.removeTitle(category.display_name ?? category.name)}
 			text={parent ? t.hasChildren : t.removeText}
 			error={error}
 			busy={busy || !online}
@@ -510,12 +524,14 @@ function RemoveCategory({
 export function CatalogBar({
 	ru,
 	permissions,
+	hidden,
 	busy,
 	onRefresh,
 	children,
 }: {
 	ru: boolean;
 	permissions?: string[];
+	hidden?: string[];
 	busy: boolean;
 	onRefresh: () => void;
 	/** The create button. */
@@ -528,6 +544,7 @@ export function CatalogBar({
 				className="mb-0 max-md:w-full"
 				ru={ru}
 				permissions={permissions}
+				hidden={hidden}
 				waiting={false}
 			/>
 			<div className="ms-auto flex items-center gap-2 md:gap-3">
@@ -560,12 +577,14 @@ type Open =
 export function Categories({
 	store,
 	ru: russian,
+	compact = false,
 }: {
 	store: Store;
 	ru: boolean;
+	compact?: boolean;
 }) {
 	const t = russian ? ru : uz;
-	const categories = useCategories(store);
+	const categories = useCategories(store, true, russian ? "ru" : "uz-Latn");
 	useLoading(categories.isPending);
 	const [open, setOpen] = useState<Open>();
 	const add = useRef<HTMLButtonElement>(null);
@@ -579,24 +598,43 @@ export function Categories({
 	const icon = "size-(--size-tap) p-0";
 	return (
 		<div className="grid min-w-0 gap-4">
-			<CatalogBar
-				ru={russian}
-				permissions={store.permissions}
-				busy={categories.isFetching}
-				onRefresh={() => void categories.refetch()}
-			>
-				{canWrite && (
-					<Button
-						ref={add}
-						className="min-h-(--size-tap) max-md:px-3"
-						disabled={!categories.data}
-						onClick={() => setOpen({ action: "create", parent: "" })}
-					>
-						<Plus aria-hidden="true" size={18} className="max-md:hidden" />
-						{t.add}
-					</Button>
-				)}
-			</CatalogBar>
+			{compact ? (
+				<div className="flex justify-end">
+					{canWrite && (
+						<Button
+							ref={add}
+							size="sm"
+							variant="secondary"
+							disabled={!categories.data}
+							onClick={() => setOpen({ action: "create", parent: "" })}
+						>
+							<Plus aria-hidden="true" size={16} />
+							{t.add}
+						</Button>
+					)}
+				</div>
+			) : (
+				<CatalogBar
+					hidden={store.hidden_sections}
+					ru={russian}
+					permissions={store.permissions}
+					busy={categories.isFetching}
+					onRefresh={() => void categories.refetch()}
+				>
+					{canWrite && (
+						<Button
+							ref={add}
+							className="min-h-(--size-tap) max-md:px-3"
+							disabled={!categories.data}
+							onClick={() => setOpen({ action: "create", parent: "" })}
+						>
+							<Plus aria-hidden="true" size={18} className="max-md:hidden" />
+							{t.add}
+						</Button>
+					)}
+				</CatalogBar>
+			)}
+
 			{categories.isError ? (
 				<ErrorState
 					title={
@@ -627,14 +665,16 @@ export function Categories({
 						>
 							<Picture url={category.image_url} className="size-11" />
 							<span className="min-w-0 flex-1 font-semibold wrap-anywhere">
-								{category.name}
+								{category.display_name ?? category.name}
 							</span>
 							{canWrite && (
 								<span className="flex shrink-0">
 									<Button
 										variant="ghost"
 										className={icon}
-										aria-label={t.addInside(category.name)}
+										aria-label={t.addInside(
+											category.display_name ?? category.name,
+										)}
 										onClick={() =>
 											setOpen({ action: "create", parent: category.id })
 										}
@@ -644,7 +684,9 @@ export function Categories({
 									<Button
 										variant="ghost"
 										className={icon}
-										aria-label={t.editOne(category.name)}
+										aria-label={t.editOne(
+											category.display_name ?? category.name,
+										)}
 										onClick={() => setOpen({ action: "edit", id: category.id })}
 									>
 										<Pencil aria-hidden="true" size={17} />
@@ -652,7 +694,9 @@ export function Categories({
 									<Button
 										variant="ghost"
 										className={cn(icon, "text-danger")}
-										aria-label={t.removeOne(category.name)}
+										aria-label={t.removeOne(
+											category.display_name ?? category.name,
+										)}
 										onClick={() =>
 											setOpen({ action: "remove", id: category.id })
 										}

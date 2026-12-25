@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
 )
 
@@ -60,7 +61,22 @@ func (s *Service) QueueNextNotice(ctx context.Context) (bool, error) {
 		}
 		outcome := "skipped"
 		if valid {
-			text := eventNoticeText(title, order, quote, version, kind)
+			if kind == "handover" {
+				paid, err := payment.OrderSummary(ctx, tx, org, shop, order)
+				if err != nil {
+					return err
+				}
+				if paid.Remaining > 0 {
+					kind = "handover_unpaid"
+				}
+			}
+			var facts orderFacts
+			if quote == "" {
+				if facts, err = loadFacts(ctx, tx, org, shop, order); err != nil {
+					return err
+				}
+			}
+			text := eventNoticeText(title, facts, quote, version, kind)
 			queued, err := s.queueNotice(ctx, tx, org, shop, actor, telegram, order, noticeKey+key, text)
 			if errors.Is(err, errNoticeQueueFull) {
 				_, err = tx.Exec(ctx, `UPDATE tezroq.buyer_notice_events SET next_attempt_at=clock_timestamp()+interval '30 seconds' WHERE organization_id=$1 AND store_id=$2 AND id=$3 AND handled_at IS NULL`, org, shop, id)
@@ -79,20 +95,24 @@ func (s *Service) QueueNextNotice(ctx context.Context) (bool, error) {
 	return worked, err
 }
 
-func eventNoticeText(shop, order, quote string, version int, kind string) string {
+func eventNoticeText(shop string, o orderFacts, quote string, version int, kind string) string {
 	if kind == "offer" {
-		uz, ru := "Taklifingiz tayyor.", "Предложение готово."
+		uz, ru := "Do‘kon sizga narx taklifi yubordi.", "Магазин отправил вам предложение цены."
 		if version > 1 {
-			uz, ru = "Taklifingiz yangilandi.", "Предложение обновлено."
+			uz, ru = "Do‘kon narx taklifini yangiladi.", "Магазин обновил предложение цены."
 		}
-		return shop + "\n#" + quote[max(0, len(quote)-8):] + " · " + uz + " Narx va shartlarni Mini App’da ko‘ring.\n" + ru + " Цена и условия в мини-приложении."
+		return shop + "\n#" + quote[max(0, len(quote)-8):] + " · " + uz + " Narx va shartlarni ko‘rish uchun do‘konni oching.\n" + ru + " Откройте магазин, чтобы увидеть цену и условия."
 	}
-	number := "#" + order[max(0, len(order)-8):]
 	words := map[string][2]string{
-		"created":          {"Buyurtmangiz yaratildi. Keyingi qadamni Mini App’da ko‘ring.", "Заказ создан. Следующий шаг в мини-приложении."},
-		"payment":          {"Tasdiqlangan to‘lov qayd etildi. Qoldiqni Mini App’da tekshiring.", "Подтверждённый платёж записан. Остаток в мини-приложении."},
-		"receipt_rejected": {"Chek tasdiqlanmadi. Buyurtma holatini tekshiring.", "Чек не подтверждён. Проверьте статус заказа."},
-		"handover":         {"Buyurtma topshirildi. Hisob-kitob holatini Mini App’da ko‘ring.", "Заказ передан. Проверьте расчёт в мини-приложении."},
+		"created":          {"Buyurtmangiz yaratildi. Keyingi qadamni ko‘rish uchun do‘konni oching.", "Ваш заказ создан. Откройте магазин, чтобы увидеть следующий шаг."},
+		"payment":          {"Do‘kon to‘lovingizni qabul qildi. Buyurtma holatini ko‘rish uchun do‘konni oching.", "Магазин принял вашу оплату. Откройте магазин, чтобы увидеть статус заказа."},
+		"receipt_rejected": {"Chek qabul qilinmadi. Nima qilish kerakligini ko‘rish uchun do‘konni oching.", "Чек не принят. Откройте магазин, чтобы увидеть, что делать дальше."},
+		"handover":         {"Buyurtma topshirildi. Xaridingiz uchun rahmat.", "Заказ выдан. Спасибо за покупку."},
+		"handover_unpaid":  {"Buyurtma topshirildi. To‘lov kutilmoqda.", "Заказ выдан. Ожидает оплаты."},
 	}[kind]
-	return shop + "\n" + number + " · " + words[0] + "\n" + words[1]
+	text := shop + "\n" + o.label + " · " + words[0] + "\n" + words[1]
+	if kind == "created" || kind == "handover" || kind == "handover_unpaid" {
+		text += o.people
+	}
+	return text
 }

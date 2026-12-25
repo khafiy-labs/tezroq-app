@@ -1,8 +1,11 @@
 package integrations
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image"
+	"image/jpeg"
 	"io"
 	"net"
 	"net/http"
@@ -106,5 +109,45 @@ func TestBotFile(t *testing.T) {
 		if tc.kind == "" && (err != nil || len(data) != tc.size) || tc.kind != "" && (!errors.As(err, &e) || e.Kind != tc.kind) {
 			t.Errorf("%s: %d bytes, %v", tc.info, len(data), err)
 		}
+	}
+}
+
+func TestBotProfileThumbnail(t *testing.T) {
+	var valid bytes.Buffer
+	if err := jpeg.Encode(&valid, image.NewRGBA(image.Rect(0, 0, 64, 64)), nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, info     string
+		data           []byte
+		good, download bool
+	}{
+		{"valid", `{"file_path":"photos/p.jpg"}`, valid.Bytes(), true, true},
+		{"too-large-metadata", `{"file_path":"photos/p.jpg","file_size":300000}`, nil, false, false},
+		{"too-large-body", `{"file_path":"photos/p.jpg"}`, bytes.Repeat([]byte("x"), 262145), false, true},
+		{"not-jpeg", `{"file_path":"photos/p.jpg"}`, []byte("<svg/>"), false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			downloaded := false
+			b := Bot{Token: "42:secret", Transport: botTransport(func(r *http.Request) (*http.Response, error) {
+				body := []byte(`{"ok":true,"result":` + tc.info + `}`)
+				if r.URL.Path == "/bot42:secret/getUserProfilePhotos" {
+					body = []byte(`{"ok":true,"result":{"total_count":1,"photos":[[{"file_id":"large","width":640,"height":640},{"file_id":"small","file_unique_id":"stable","width":64,"height":64}]]}}`)
+				}
+				if r.URL.Path == "/file/bot42:secret/photos/p.jpg" {
+					downloaded = true
+					body = tc.data
+				}
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(body))}, nil
+			})}
+			p, err := b.ProfilePhoto(t.Context(), 42)
+			if err != nil || !p.Has || p.FileID != "small" || p.UniqueID != "stable" {
+				t.Fatalf("bad photo: %+v %v", p, err)
+			}
+			raw, err := b.Thumbnail(t.Context(), p.FileID)
+			if (err == nil) != tc.good || downloaded != tc.download || (tc.good && !bytes.Equal(raw, valid.Bytes())) || (err != nil && strings.Contains(err.Error(), "secret")) {
+				t.Fatalf("bad thumbnail: %d %v %v", len(raw), err, downloaded)
+			}
+		})
 	}
 }

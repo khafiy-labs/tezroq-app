@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/khafiy-labs/tezroq-app/database/transaction"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart/orders"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/chat"
 	"github.com/khafiy-labs/tezroq-app/internal/integrations"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
@@ -92,8 +93,8 @@ func (v conversation) serve(w http.ResponseWriter, r *http.Request, u update) er
 	if u.Member == nil {
 		if ok, first := v.flood.admit(v.number, id, time.Now()); !ok {
 			if first && u.Message != nil {
-				respond(w, id, map[string]any{"text": say(ru, "Xabarlar juda ko‘p. Bir daqiqa kuting: undan oldingi xabarlar sotuvchiga yuborilmaydi.",
-					"Слишком много сообщений. Подождите минуту: до этого сообщения не отправляются продавцу.")})
+				respond(w, id, map[string]any{"text": say(ru, "Xabarlar juda ko‘p. Bir daqiqa kuting: undan oldingi xabarlar do‘konga yuborilmaydi.",
+					"Слишком много сообщений. Подождите минуту: до этого сообщения не отправляются магазину.")})
 			}
 			return nil
 		}
@@ -124,7 +125,7 @@ func (v conversation) serve(w http.ResponseWriter, r *http.Request, u update) er
 			if err != nil {
 				return err
 			}
-			text := say(ru, "Bu tugma endi ishlamaydi.", "Эта кнопка больше не работает.")
+			text := say(ru, "Bu tugma endi ishlamaydi. Qayta tanlash uchun: /menu", "Эта кнопка больше не работает. Выбрать снова: /menu")
 			if p != nil {
 				text = say(ru, "Tanlandi: ", "Выбрано: ") + label(*p, ru)
 			}
@@ -209,6 +210,11 @@ func (v conversation) message(ctx context.Context, tx pgx.Tx, c chat.Sender, u u
 	if err != nil {
 		return nil, err
 	}
+	if route.Place != nil && menu.MatchString(text) {
+		// The menu is empty, so no store of the sender takes a message now.
+		return v.reply(c, say(ru, "Do‘kon hozir yangi savol qabul qilmayapti. Keyinroq yozib ko‘ring.",
+			"Магазин сейчас не принимает новые вопросы. Напишите позже."), ru), nil
+	}
 	if !starts {
 		// An answer to a message of a seller goes to that seller.
 		p, err := chat.Answered(ctx, tx, c, in.Reply)
@@ -222,9 +228,9 @@ func (v conversation) message(ctx context.Context, tx pgx.Tx, c chat.Sender, u u
 	known := route.Place != nil || len(route.Choices) > 0
 	switch {
 	case known && !starts && len(u.Message.Photo) > 0 && (in.File == "" || !v.chats.Photos()):
-		return v.reply(c, say(ru, "Rasm sotuvchiga yuborilmadi. Hozir faqat matn yozing.", "Фото не отправлено продавцу. Пока можно писать только текст."), ru), nil
+		return v.reply(c, say(ru, "Rasm do‘konga yuborilmadi. Hozir faqat matn yozing.", "Фото не отправлено магазину. Пока можно писать только текст."), ru), nil
 	case known && !starts && in.File == "" && strings.TrimSpace(in.Text) == "":
-		return v.reply(c, say(ru, "Bu xabar sotuvchiga yuborilmadi. Faqat matn va rasm yuborish mumkin.", "Это сообщение не отправлено продавцу. Можно отправлять только текст и фото."), ru), nil
+		return v.reply(c, say(ru, "Bu xabar do‘konga yuborilmadi. Faqat matn va rasm yuborish mumkin.", "Это сообщение не отправлено магазину. Можно отправлять только текст и фото."), ru), nil
 	case len(route.Choices) > 0:
 		return v.choose(c, say(ru, "Savolingiz qaysi do‘kon yoki buyurtma haqida? Tanlang va xabarni qayta yuboring.",
 			"О каком магазине или заказе ваш вопрос? Выберите и отправьте сообщение ещё раз."), route.Choices, ru), nil
@@ -244,7 +250,7 @@ func (v conversation) message(ctx context.Context, tx pgx.Tx, c chat.Sender, u u
 		return nil, err
 	}
 	// The message is in the inbox of the store. That does not mean that a person read it.
-	return v.reply(c, say(ru, "Xabar sotuvchiga yuborildi: ", "Сообщение отправлено продавцу: ")+label(*route.Place, ru)+hint(ru), ru), nil
+	return v.reply(c, say(ru, "Xabar do‘konga yuborildi: ", "Сообщение отправлено магазину: ")+label(*route.Place, ru)+hint(ru), ru), nil
 }
 
 // hint tells how to write about something else.
@@ -285,8 +291,7 @@ func label(p chat.Place, ru bool) string {
 	if p.Order == "" {
 		return p.Name + say(ru, " · umumiy savol", " · общий вопрос")
 	}
-	// Both apps show an order by the end of its ID.
-	return p.Name + say(ru, " · buyurtma #", " · заказ #") + p.Order[max(0, len(p.Order)-8):]
+	return p.Name + say(ru, " · buyurtma ", " · заказ ") + orders.Label(p.Number)
 }
 
 // clip shortens text to the limit of Telegram.

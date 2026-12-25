@@ -18,6 +18,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/location"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
@@ -75,6 +76,10 @@ func failure(r *http.Request, status int, err error) error {
 		return problem(r, 409, "SALES_TERMS_CHANGED")
 	case errors.Is(err, ErrConfig), errors.Is(err, ErrConflict), errors.Is(err, inventory.ErrConflict), errors.Is(err, inventory.ErrCapacity), errors.Is(err, inventory.ErrStock), errors.Is(err, pricing.ErrPriceChanged):
 		status = 409
+	case errors.Is(err, customer.ErrPhone):
+		p := problem(r, 422, "")
+		p.Fields = []any{result{"path": "delivery.phone"}}
+		return p
 	case errors.Is(err, ErrScope), errors.Is(err, inventory.ErrInvalid), errors.Is(err, ErrDelivery), errors.As(err, &db) && strings.HasPrefix(db.Code, "22"):
 		status = 422
 	default:
@@ -89,6 +94,9 @@ type StatusHook func(ctx context.Context, tx pgx.Tx, org, shop, user, order, sta
 func Register(router chi.Router, h store.Handler, changed ...StatusHook) {
 	registerBuyer(router, h)
 	slots := api.NewLimiter(64)
+	router.Post("/api/v1/stores/{store_id}/orders/{id}/payments/completion", slots.Wrap("cart", "", func(w http.ResponseWriter, r *http.Request) {
+		Service{Changed: changed}.settle(w, r, h)
+	}))
 	for _, route := range append(customerRoutes, "POST carts", "GET carts/{id}", "PUT carts/{id}/items/{line_id}", "POST checkout/preview", "POST checkout", "POST orders", "GET orders", "GET orders/{id}", "POST orders/{id}/transitions", "PATCH orders/{id}/address", "PATCH orders/{id}/deadline", "PATCH orders/{id}/pickup-time", "POST orders/{id}/returns", "POST orders/{id}/returns/{return_id}/receive", "POST deliveries/{id}/actions") {
 		method, path, _ := strings.Cut(route, " ")
 		router.MethodFunc(method, "/api/v1/stores/{store_id}/"+path, slots.Wrap("cart", "", func(w http.ResponseWriter, r *http.Request) {
@@ -341,6 +349,9 @@ func (s Service) basket(r *http.Request, t pgx.Tx, user, route string, b basket)
 	req := CheckoutRequest{Draft: draft, Warehouse: b.Warehouse, Contact: b.Contact, Address: b.Address, Delivery: b.Delivery, PricingRevision: b.Revision, SettingsVersion: b.Settings, Media: b.Media, PaymentOption: b.PaymentOption, FulfillmentOption: b.FulfillmentOption, httpHash: &hash}
 	if !sale {
 		quote, err := s.QuoteCheckout(req, time.Now())
+		if errors.Is(err, customer.ErrPhone) {
+			return nil, err
+		}
 		if err != nil {
 			return nil, ErrScope
 		}
@@ -386,7 +397,11 @@ func (s Service) loadFacts(ctx context.Context, t pgx.Tx, id string) (OrderFacts
 	if err != nil {
 		return OrderFacts{}, err
 	}
-	f := OrderFacts{RequiredAdvance: order.RequiredAdvance, Fulfillment: "picked_up", Quick: order.QuickReady}
+	state, err := s.orderProgress(ctx, t, []string{id}, nil)
+	if err != nil {
+		return OrderFacts{}, err
+	}
+	f := OrderFacts{RequiredAdvance: order.RequiredAdvance, Fulfillment: "picked_up", Quick: state[id].readyStock}
 	if order.Delivery {
 		f.Fulfillment = "delivered"
 	}
@@ -412,7 +427,7 @@ func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id strin
 	if !m.Can(access.OrderRead, access.Target{BranchID: o.BranchID, AssigneeID: o.Assignee}) {
 		return nil, pgx.ErrNoRows
 	}
-	item := result{"order_id": o.ID, "status": o.Status, "currency": o.Currency, "total_minor": o.Total, "version": o.Version, "delivery_minor": o.DeliveryMinor, "required_advance_minor": o.RequiredAdvance}
+	item := result{"order_id": o.ID, "order_number": o.OrderNumber, "status": o.Status, "currency": o.Currency, "total_minor": o.Total, "version": o.Version, "delivery_minor": o.DeliveryMinor, "required_advance_minor": o.RequiredAdvance}
 	if m.Can(access.OrderRead, access.Target{BranchID: o.BranchID}) {
 		item["courier"], err = getCourierTask(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
 		if err != nil {
@@ -449,14 +464,24 @@ func (s Service) readOrders(r *http.Request, t pgx.Tx, m access.Member, id strin
 	}
 	if m.Allows(access.CustomerRead) {
 		item["contact"], item["recipient_name"], item["recipient_phone"], item["comment"] = o.Contact, o.RecipientName, o.RecipientPhone, o.BuyerComment
+		people := customer.PeopleOf(o.Contact, o.RecipientName, o.RecipientPhone)
+		item["orderer"], item["recipient"], item["other_recipient"] = people.Orderer, people.Recipient, people.Other
 	}
 	paid, err := q.GetPaidTotal(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	if item["payment"], err = payment.OrderSummary(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id); err != nil {
+	summary, err := payment.OrderSummary(ctx, t, s.Scope.OrganizationID, s.Scope.StoreID, id)
+	if err != nil {
 		return nil, err
 	}
+	state, err := s.orderProgress(ctx, t, []string{o.ID}, map[string]payment.Summary{o.ID: summary})
+	if err != nil {
+		return nil, err
+	}
+	item["payment"], item["quick_ready"] = summary, state[o.ID].readyStock
+	item["handed_over_at"], item["next_actions"] = state[o.ID].handedAt, state[o.ID].next(m)
+	item["payment_action"] = state[o.ID].payment(m, summary)
 	item["paid_minor"] = strconv.FormatInt(paid, 10)
 	item["can_confirm_no_money"] = m.Can(access.FinanceRecord, access.Target{BranchID: o.BranchID})
 	item["can_refund_returns"] = m.Can(access.OrderRefund, access.Target{BranchID: o.BranchID})

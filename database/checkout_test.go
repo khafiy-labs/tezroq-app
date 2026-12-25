@@ -202,7 +202,7 @@ func checkCheckout(t *testing.T, dsn string) {
 		_, err = tx.Exec(ctx, "ANALYZE tezroq.orders; ANALYZE tezroq.order_history; SET LOCAL ROLE tezroq_api")
 		must(err)
 		must(store.Scope(ctx, tx, seedMulti, seedAtlas, seedChil))
-		rows, err := tx.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+dbsql.ListOrders, true, seedAtlas, seedChil, nil, "", "", "", nil, 26)
+		rows, err := tx.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+dbsql.ListOrders, true, seedAtlas, seedChil, nil, "", "", nil, "", nil, 26)
 		must(err)
 		plan, err := pgx.CollectRows(rows, pgx.RowTo[string])
 		must(err)
@@ -582,6 +582,13 @@ func checkCheckout(t *testing.T, dsn string) {
 	plain(`{"update_id":5,"message":{"text":"/start"}}`, 200)
 	plain(`{"update_id":6,"callback_query":{"id":"cb6","from":{"id":9},"data":"other"}}`, 200)
 	send("fixture", 200, "ulanmagan")
+	russian := httptest.NewRequest("POST", "/42", strings.NewReader(`{"update_id":7,"callback_query":{"id":"cb7","from":{"id":9,"language_code":"ru"},"data":"process:`+first+`:4"}}`))
+	russian.Header.Set("X-Telegram-Bot-Api-Secret-Token", "fixture")
+	answered := httptest.NewRecorder()
+	router.ServeHTTP(answered, russian)
+	if answered.Code != 200 || !strings.Contains(answered.Body.String(), "не привязан к вашему магазину") {
+		t.Fatalf("telegram Russian answer %d %s", answered.Code, answered.Body)
+	}
 	var linked string
 	must(admin.QueryRow(ctx, `INSERT INTO tezroq.users(email) VALUES('callback@example.invalid') RETURNING id`).Scan(&linked))
 	_, err = admin.Exec(ctx, `INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role) VALUES($1,$2,$3,'finance')`, seedAtlas, seedChil, linked)
@@ -597,7 +604,7 @@ func checkCheckout(t *testing.T, dsn string) {
 	must(execOK(admin.Exec(ctx, `UPDATE tezroq.stores SET suspended_at=now(),suspended_reason='test' WHERE id=$1`, seedChil)))
 	send("fixture", 200, "to‘xtatilgan")
 	must(execOK(admin.Exec(ctx, `UPDATE tezroq.stores SET suspended_at=NULL,suspended_reason=NULL WHERE id=$1`, seedChil)))
-	send("fixture", 200, "jarayonga")
+	send("fixture", 200, "jarayonda")
 	_, err = admin.Exec(ctx, `UPDATE tezroq.memberships SET blocked_at=now() WHERE user_id=$1`, linked)
 	must(err)
 	send("fixture", 200, "")
@@ -1180,6 +1187,20 @@ func checkCheckout(t *testing.T, dsn string) {
 			w := call("GET", "journal?order=desc&kind=expense,reversal&limit=2", "", "")
 			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil || len(out.Items) != 2 || out.Items[i]["kind"] != want || out.Items[i]["reason"] == nil {
 				t.Fatal(w.Code, w.Body)
+			}
+		}
+		var receipts struct {
+			Items []struct {
+				OrderID string `json:"order_id"`
+			}
+			Numbers map[string]int64 `json:"order_numbers"`
+		}
+		if w := call("GET", "journal?kind=receipt", "", ""); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &receipts) != nil || len(receipts.Items) == 0 {
+			t.Fatal(w.Code, w.Body)
+		}
+		for _, item := range receipts.Items {
+			if receipts.Numbers[item.OrderID] < 1001 {
+				t.Fatalf("the journal has no number for the order %q: %v", item.OrderID, receipts.Numbers)
 			}
 		}
 		checkMoney("GET", "journal?kind=wrong", "", "", 422)

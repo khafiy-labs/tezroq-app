@@ -1,10 +1,13 @@
 package database
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -253,13 +256,25 @@ func checkBotOwner(t *testing.T, dsn string) {
 		t.Fatalf("%d calls to Telegram without a right", n)
 	}
 
+	// A guided opening must confirm the current preview even for a fresh bot.
+	exec(`INSERT INTO tezroq.store_setups(organization_id,store_id,answers) VALUES ($1,$2,'{}')`, org, shop)
+	call("bot-owner", "PUT", path, body, 409, "BOT_IN_USE")
+	if calls("setWebhook")+calls("setMyName")+calls("setChatMenuButton") != 0 {
+		t.Fatal("unconfirmed opening changed the bot")
+	}
+	exec(`DELETE FROM tezroq.store_setups WHERE organization_id=$1 AND store_id=$2`, org, shop)
+
 	// B10: the webhook of another service stays until the owner confirms it.
 	setHook(foreign)
-	telegram.profile = map[string]string{"getMyName": `{"name":"Eski bot"}`}
-	revision := preview("bot-owner", path, token, `"foreign_webhook":true`, `"webhook_host":"old.example.org"`, `"in_use":true`, `"connected":false`, "Eski bot")
+	var thumb bytes.Buffer
+	must(jpeg.Encode(&thumb, image.NewRGBA(image.Rect(0, 0, 16, 16)), nil))
+	telegram.thumbnail = thumb.Bytes()
+	profile := `{"total_count":1,"photos":[[{"file_id":"photo","file_unique_id":"stable","width":16,"height":16}]]}`
+	telegram.profile = map[string]string{"getMyName": `{"name":"Eski bot"}`, "getUserProfilePhotos": profile, "getFile": `{"file_path":"photos/p.jpg"}`}
+	revision := preview("bot-owner", path, token, `"foreign_webhook":true`, `"webhook_host":"old.example.org"`, `"in_use":true`, `"connected":false`, "Eski bot", "data:image/jpeg;base64,")
 	call("bot-owner", "PUT", path, body, 409, "BOT_IN_USE")
 	call("bot-owner", "PUT", path, `{"token":"`+token+`","confirm":true}`, 400)
-	telegram.profile = map[string]string{"getMyName": `{"name":"Boshqa nom"}`}
+	telegram.profile["getMyName"] = `{"name":"Boshqa nom"}`
 	call("bot-owner", "PUT", path, with(token, revision, ""), 409, "BOT_IN_USE")
 	if hook() != foreign || calls("setWebhook")+calls("setMyName")+calls("setChatMenuButton") != 0 {
 		t.Fatal("an unconfirmed connection changed the bot")
@@ -283,11 +298,18 @@ func checkBotOwner(t *testing.T, dsn string) {
 	}
 
 	// Another owner learns only that the bot is busy.
+	downloads := calls("downloadPhoto")
 	for _, x := range [][2]string{{"POST", other + "/preview"}, {"PUT", other}} {
 		if got := call("bot-other", x[0], x[1], body, 409, "BOT_TAKEN", `"store":""`); strings.Contains(got, "do‘koni") {
 			t.Fatal("the name of another store leaked")
 		}
 	}
+
+	if calls("downloadPhoto") != downloads {
+		t.Fatal("a taken bot's photo was requested")
+	}
+	delete(telegram.profile, "getUserProfilePhotos")
+	delete(telegram.profile, "getFile")
 
 	// The same rule holds for a new token of the connected bot.
 	setHook(foreign)
@@ -356,7 +378,12 @@ func checkBotOwner(t *testing.T, dsn string) {
 	check(live("POST", "checkout/preview", "", order("1", "")), 409, "STORE_CLOSED")
 	check(live("POST", "checkout/test", "t", order("1", "")), 409, "TEST_ENDED")
 	quote := price(trial("POST", "checkout/preview", "", order("1", "")), `"test":true`, `"total_minor":"26400000"`)
+	check(trial("GET", "me/test-mode", "", ""), 200, `"test":true`)
+	check(live("GET", "me/test-mode", "", ""), 200, `"test":false`)
 	before := state("bot_test_orders")
+	check(trial("GET", "me/profile", "", ""), 200, `"saved":false`, `"phone":""`, `"can_request_contact":false`)
+	check(trial("POST", "me/contact", "", "{}"), 409, "TEST_MODE")
+	check(trial("DELETE", "me/profile", "", ""), 409, "TEST_MODE")
 	check(trial("POST", "checkout", "t", order("1", quote)), 409, "TEST_MODE")
 	check(trial("POST", "checkout/test", "", order("1", quote)), 422)
 	check(trial("POST", "checkout/test", "t", order("1", "old")), 409, "PRICE_CHANGED")
@@ -372,12 +399,27 @@ func checkBotOwner(t *testing.T, dsn string) {
 		t.Fatalf("%d results of one test", tests)
 	}
 	call("bot-owner", "GET", path+"/test", "", 200, `"total_minor":"26400000"`)
+	var testID string
+	must(admin.QueryRow(ctx, `SELECT id::text FROM tezroq.bot_test_orders WHERE store_id=$1`, shop).Scan(&testID))
+	progress := path + "/test/orders/" + testID
+	call("bot-other", "POST", progress, `{"expected_status":"pending","status":"confirmed"}`, 404)
+	call("bot-owner", "POST", path+"/test/orders/00000000-0000-4000-8000-000000000001", `{"expected_status":"pending","status":"confirmed"}`, 404)
+	call("bot-owner", "POST", progress, `{"expected_status":"pending","status":"completed"}`, 400)
+	for _, step := range [][2]string{{"pending", "confirmed"}, {"confirmed", "processing"}, {"processing", "ready"}, {"ready", "completed"}} {
+		body := fmt.Sprintf(`{"expected_status":%q,"status":%q}`, step[0], step[1])
+		call("bot-owner", "POST", progress, body, 200, `"status":"`+step[1]+`"`)
+		call("bot-owner", "POST", progress, body, 200, `"status":"`+step[1]+`"`)
+	}
+	call("bot-owner", "POST", progress, `{"expected_status":"pending","status":"confirmed"}`, 409, "STALE_STATE")
+	same("practice status transitions", before, state("bot_test_orders"))
+
 	exec(`UPDATE tezroq.stores SET suspended_at=now(),suspended_reason='test' WHERE id=$1`, shop)
 	check(trial("POST", "checkout/preview", "", order("1", "")), 409, "STORE_CLOSED")
 	exec(`UPDATE tezroq.stores SET suspended_at=NULL,suspended_reason=NULL WHERE id=$1`, shop)
 
 	// The same account is a normal buyer after the test, and its order is real.
 	call("bot-owner", "DELETE", path+"/test", "", 200, `"testers":[]`)
+	check(trial("GET", "me/test-mode", "", ""), 200, `"test":false`)
 	check(trial("POST", "checkout/preview", "", order("1", "")), 409, "STORE_CLOSED")
 	settings(2, true)
 	quote = price(trial("POST", "checkout/preview", "", order("1", "")), `"test":false`)

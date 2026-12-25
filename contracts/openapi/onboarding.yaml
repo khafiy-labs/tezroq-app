@@ -26,6 +26,26 @@ components:
         bot_username: {type: string}
         bot_ready: {type: boolean, description: Stored menu and message delivery settings synchronized}
         main_app: {type: boolean, description: Telegram reports Main Mini App availability; does not establish end-to-end product link readiness}
+    OnboardingV2:
+      type: object
+      additionalProperties: false
+      required: [enabled, required, domain, slug, suggested, address_set, complete, skipped, alternatives, bot_ready, main_app]
+      properties:
+        enabled: {type: boolean, description: Whether a base domain has been configured}
+        required: {type: boolean, description: Whether the store has an onboarding record}
+        domain: {type: string}
+        slug: {type: string}
+        suggested: {type: string}
+        address_set: {type: boolean}
+        complete: {type: boolean, description: Whether the Telegram step was completed or skipped}
+        skipped: {type: boolean}
+        available: {type: boolean, description: Only present when a candidate is checked}
+        availability: {type: string, enum: [invalid, taken, available]}
+        alternatives: {type: array, maxItems: 3, items: {type: string}}
+        bot_username: {type: string}
+        bot_ready: {type: boolean, description: Stored menu and message delivery settings synchronized}
+        main_app: {type: boolean, description: Telegram reports Main Mini App availability; does not establish end-to-end product link readiness}
+        public_url: {type: string, format: uri, description: Own live store link; omitted when it cannot be opened}
     Error:
       type: object
       required: [error]
@@ -52,6 +72,11 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Onboarding'}
+    StateV2:
+      description: Current address and Telegram onboarding state
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/OnboardingV2'}
     Error:
       description: Request rejected without partially claiming an address
       content:
@@ -69,12 +94,17 @@ paths:
         - in: query
           name: slug
           schema: {type: string, maxLength: 63}
+        - in: query
+          name: name
+          description: Unsaved store name used for a read-only address suggestion
+          schema: {type: string, maxLength: 120}
       responses:
         '200': {$ref: '#/components/responses/State'}
         '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
         '429': {$ref: '#/components/responses/Error'}
     post:
       operationId: updateStoreOnboarding
@@ -101,6 +131,62 @@ paths:
                     action: {enum: [skip, finish]}
       responses:
         '200': {$ref: '#/components/responses/State'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/onboarding/v2:
+    parameters:
+      - $ref: '#/components/parameters/Store'
+    get:
+      operationId: getStoreOnboardingV2
+      summary: Read onboarding and check availability
+      security: [{seller: []}]
+      parameters:
+        - in: query
+          name: slug
+          schema: {type: string, maxLength: 63}
+        - in: query
+          name: name
+          description: Unsaved store name used for a read-only address suggestion
+          schema: {type: string, maxLength: 120}
+      responses:
+        '200': {$ref: '#/components/responses/StateV2'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+    post:
+      operationId: updateStoreOnboardingV2
+      summary: Claim a permanent address or finish the Telegram step
+      security: [{seller: []}]
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [action, slug]
+                  properties:
+                    action: {const: claim}
+                    slug: {type: string, minLength: 3, maxLength: 63}
+                - type: object
+                  additionalProperties: false
+                  required: [action]
+                  properties:
+                    action: {enum: [skip, finish]}
+      responses:
+        '200': {$ref: '#/components/responses/StateV2'}
         '400': {$ref: '#/components/responses/Error'}
         '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}

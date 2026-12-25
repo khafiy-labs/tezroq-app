@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { StatusBadge, toneOf } from "./components";
+import { orderNumber } from "./format";
 import {
 	dateTime,
 	ListPanel,
@@ -15,24 +16,39 @@ import {
 	useSettled,
 } from "./list";
 import { useLoading } from "./loader";
-import { OrderDrawer, PaymentBadge, steps } from "./order-detail";
+import {
+	nextStep,
+	OrderDrawer,
+	PaymentBadge,
+	shown,
+	StaleNote,
+} from "./order-detail";
+import { type PaymentAction, paymentName } from "./order-payment";
+import { handedOverAt, orderStage } from "./order-state";
 import { ApiError, request, type Store } from "./session";
 import { EmptyState, ErrorState } from "./states";
+import { orderEvents, useStoreEvents } from "./store-events";
 import { display, localized } from "./workspace";
 
 type Row = {
 	order_id: string;
+	order_number?: number;
 	status: string;
 	currency: string;
 	total_minor: string;
 	delivery?: boolean;
 	created_at?: string;
 	customer_name?: string | null;
+	/** Present only when another person receives the order. */
+	recipient_name?: string;
 	item_name?: string | null;
 	item_count?: number;
 	pickup_handed_at?: string | null;
 	pickup_overdue_at?: string | null;
-	payment?: { status: string };
+	handed_over_at?: string | null;
+	next_actions?: string[];
+	payment_action?: PaymentAction | null;
+	payment?: { status: string; remaining_minor?: string; due_minor?: string };
 };
 type Page = {
 	orders: Row[];
@@ -82,6 +98,20 @@ export function ListError({
 		/>
 	);
 }
+/** The name of the main action. It is empty when this member has none. */
+function rowStep(row: Row, ru: boolean) {
+	const { payment, payment_action: action } = row;
+	if (action && payment?.due_minor)
+		return paymentName(payment.due_minor, payment.status === "partial", ru);
+	if (orderStage(row) === "handed_over_unpaid")
+		// Another member takes the money, or a receipt waits for its review.
+		return action === undefined
+			? ru
+				? "Принять оплату"
+				: "To‘lovni qabul qilish"
+			: "";
+	return nextStep(row)?.[ru ? 2 : 1] ?? "";
+}
 export function Orders({
 	store,
 	ru,
@@ -114,6 +144,9 @@ export function Orders({
 		gcTime: 0,
 		placeholderData: (old, last) =>
 			last?.queryKey[1] === id ? old : undefined,
+		// The events cover the return to the page. A member of one branch gets none.
+		refetchOnWindowFocus: false,
+		refetchInterval: 30_000,
 		queryFn: ({ signal }) => {
 			if (!store) throw new ApiError(409);
 			const params = new URLSearchParams();
@@ -125,6 +158,11 @@ export function Orders({
 			});
 		},
 	});
+	useStoreEvents(
+		waiting ? undefined : store?.store_id,
+		orderEvents,
+		() => void orders.refetch(),
+	);
 	useLoading(waiting || orders.isPending);
 	// Only the first page has the counts, so the other pages keep them.
 	const [counted, setCounted] = useState<{
@@ -138,7 +176,8 @@ export function Orders({
 	const counts = counted?.key.startsWith(id + "\n")
 		? counted.counts
 		: undefined;
-	const rows = orders.data?.orders ?? [];
+	const page = shown(orders);
+	const rows = page?.orders ?? [];
 	const next = orders.data?.next_cursor ?? "";
 	const editable = !!store?.permissions?.includes("order.update");
 	const show = (row: Row) => {
@@ -179,7 +218,12 @@ export function Orders({
 					/>
 				</span>
 			</Toolbar>
-			{orders.isError ? (
+			{orders.isError && page && (
+				<div className="p-3">
+					<StaleNote ru={ru} retry={() => void orders.refetch()} />
+				</div>
+			)}
+			{orders.isError && !page ? (
 				<ListError
 					error={orders.error}
 					ru={ru}
@@ -240,12 +284,8 @@ export function Orders({
 					</thead>
 					<tbody>
 						{rows.map((row) => {
-							const step =
-								row.status === "ready" && row.pickup_handed_at
-									? row.payment?.status === "paid"
-										? ["completed", "Yakunlash", "Завершить"]
-										: ["payment", "Pulni tasdiqlash", "Подтвердить оплату"]
-									: steps[row.status];
+							const stage = orderStage(row);
+							const step = rowStep(row, ru);
 							const more = (row.item_count ?? 0) - 1;
 							const date = dateTime(row.created_at);
 							return (
@@ -260,7 +300,7 @@ export function Orders({
 											className="cursor-pointer font-semibold text-link underline-offset-4 hover:underline"
 											onClick={() => show(row)}
 										>
-											#{row.order_id.slice(-8)}
+											{orderNumber(row.order_number, row.order_id)}
 										</button>
 										{row.item_name && (
 											<span className="block type-small text-muted [overflow-wrap:anywhere]">
@@ -276,6 +316,12 @@ export function Orders({
 										)}
 									>
 										{row.customer_name || "—"}
+										{row.recipient_name && (
+											<span className="block type-small text-muted">
+												{ru ? "Получатель" : "Qabul qiluvchi"}:{" "}
+												{row.recipient_name}
+											</span>
+										)}
 										<span className="block type-small text-muted tabular-nums xl:hidden">
 											{row.created_at && date}
 										</span>
@@ -288,13 +334,22 @@ export function Orders({
 									>
 										{date}
 									</td>
-									<td className={cn(cell, "max-md:order-2 max-md:text-end")}>
-										<StatusBadge tone={toneOf(row.status)}>
-											{localized(row.status, ru)}
+									<td
+										className={cn(
+											cell,
+											"max-md:order-2",
+											// The long state takes its own line on a phone.
+											stage === "handed_over_unpaid"
+												? "max-md:col-span-2"
+												: "max-md:text-end",
+										)}
+									>
+										<StatusBadge tone={toneOf(stage)}>
+											{localized(stage, ru)}
 										</StatusBadge>
 										{row.status === "ready" &&
 											row.pickup_overdue_at &&
-											!row.pickup_handed_at && (
+											!handedOverAt(row) && (
 												<span className="block type-small text-warning">
 													{ru ? "Срок прошёл" : "Muddat o‘tdi"}
 												</span>
@@ -328,11 +383,11 @@ export function Orders({
 												<Button
 													variant="secondary"
 													size="sm"
-													className="max-md:min-h-(--size-tap) max-md:w-full"
-													aria-label={`#${row.order_id.slice(-8)}: ${step[ru ? 2 : 1]}`}
+													className="py-1 whitespace-normal max-md:min-h-(--size-tap) max-md:w-full"
+													aria-label={`${orderNumber(row.order_number, row.order_id)}: ${step}`}
 													onClick={() => show(row)}
 												>
-													{step[ru ? 2 : 1]}
+													{step}
 												</Button>
 											) : (
 												"—"
@@ -358,6 +413,7 @@ export function Orders({
 				<OrderDrawer
 					key={opened.order_id}
 					id={opened.order_id}
+					number={opened.order_number}
 					path={path}
 					ru={ru}
 					status={opened.status}

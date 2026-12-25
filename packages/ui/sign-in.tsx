@@ -7,64 +7,66 @@ import { Button } from "./button";
 import { cn } from "./cn";
 import { controlClass, fieldLabel } from "./components";
 import { ProviderButtons, useProviders } from "./providers";
-import { request, takePage } from "./session";
+import { takePage, useSessionCheck } from "./session";
 
 const failures: Record<number, [string, string]> = {
-	422: ["Email manzilini tekshiring", "Проверьте адрес почты"],
-	429: ["So‘rovlar ko‘p. Biroz kuting", "Слишком много запросов. Подождите"],
-	0: ["Tarmoq ulanishini tekshiring", "Проверьте соединение"],
+	422: [
+		"Email manzilini tekshiring. U ism@example.com ko‘rinishida bo‘ladi.",
+		"Проверьте адрес почты. Он выглядит так: name@example.com.",
+	],
+	429: [
+		"Juda ko‘p urinish bo‘ldi. Biroz kutib, qayta urining.",
+		"Слишком много попыток. Подождите немного и повторите.",
+	],
+	0: [
+		"Javob kelmadi. Internetni tekshirib, qayta urining.",
+		"Нет ответа. Проверьте интернет и повторите.",
+	],
 };
 
 /** The API adds one of these codes to the URL when a provider login fails. */
 const providerFailures: Record<string, [string, string]> = {
-	cancelled: ["Kirish bekor qilindi", "Вход отменён"],
-	expired: [
-		"Kirish vaqti tugadi. Qayta urinib ko‘ring",
-		"Время входа истекло. Повторите попытку",
+	cancelled: [
+		"Kirish to‘xtatildi. Qayta urinib ko‘ring.",
+		"Вход прерван. Повторите попытку.",
 	],
-	limit: ["So‘rovlar ko‘p. Biroz kuting", "Слишком много запросов. Подождите"],
+	expired: [
+		"Kirish vaqti tugadi. Qayta urinib ko‘ring.",
+		"Время входа истекло. Повторите попытку.",
+	],
+	limit: [
+		"Juda ko‘p urinish bo‘ldi. Biroz kutib, qayta urining.",
+		"Слишком много попыток. Подождите немного и повторите.",
+	],
 	taken: [
-		"Bu hisob boshqa foydalanuvchiga ulangan",
-		"Этот аккаунт привязан к другому пользователю",
+		"Bu hisob boshqa foydalanuvchiga ulangan. Boshqa hisobni tanlang.",
+		"Этот аккаунт привязан к другому пользователю. Выберите другой.",
 	],
 	email: [
-		"Google bu emailni tasdiqlamadi. Email havolasi bilan kiring, keyin Google’ni hisob oynasida ulang",
-		"Google не подтвердил эту почту. Войдите по ссылке из письма, затем подключите Google в окне аккаунта",
+		"Google bu emailni tasdiqlamadi. Email havolasi bilan kiring, keyin Google’ni hisob oynasida ulang.",
+		"Google не подтвердил эту почту. Войдите по ссылке из письма, затем подключите Google в окне аккаунта.",
 	],
 	failed: [
-		"Kirib bo‘lmadi. Qayta urinib ko‘ring",
-		"Не удалось войти. Повторите попытку",
+		"Kirib bo‘lmadi. Qayta urinib ko‘ring.",
+		"Не удалось войти. Повторите попытку.",
 	],
 };
 
-/**
- * Email login. The link opens the API page /login, which sets the session
- * cookie, so this screen checks the session again when its window gets focus.
- */
-function EmailSignIn({ ru, onReady }: { ru: boolean; onReady: () => void }) {
+/** Email login. The link opens the API page /login, which sets the session cookie. */
+function EmailSignIn({
+	ru,
+	check,
+}: {
+	ru: boolean;
+	/** False means that there is no session yet. */
+	check: () => Promise<boolean>;
+}) {
 	const [email, setEmail] = useState("");
 	const [sent, setSent] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [failure, setFailure] = useState<number>();
 	const [waiting, setWaiting] = useState(false);
 	const i = ru ? 1 : 0;
-
-	async function check() {
-		const ready = await request("stores").then(
-			() => true,
-			() => false,
-		);
-		if (ready) onReady();
-		return ready;
-	}
-	const latest = useRef(check);
-	latest.current = check;
-	useEffect(() => {
-		if (!sent) return;
-		const focus = () => void latest.current();
-		window.addEventListener("focus", focus);
-		return () => window.removeEventListener("focus", focus);
-	}, [sent]);
 
 	async function send() {
 		setBusy(true);
@@ -156,8 +158,8 @@ function EmailSignIn({ ru, onReady }: { ru: boolean; onReady: () => void }) {
 				<p role="alert" className="m-0 type-small text-danger">
 					{failures[failure]?.[i] ??
 						(ru
-							? "Письмо не отправлено. Попробуйте позже"
-							: "Xat yuborilmadi. Keyinroq urinib ko‘ring")}
+							? "Письмо не отправлено. Повторите чуть позже."
+							: "Xat yuborilmadi. Birozdan keyin qayta urining.")}
 				</p>
 			)}
 			<p className="m-0 type-small text-muted">
@@ -197,6 +199,10 @@ export function SignInPage({
 	useEffect(() => {
 		if (done) latest.current();
 	}, [done]);
+	const check = useSessionCheck(!ready && !checking, () => {
+		setCode(null);
+		onSignedIn();
+	});
 	const items = providers.data ?? [];
 
 	return (
@@ -255,7 +261,9 @@ export function SignInPage({
 						{ready ? (
 							failure && (
 								<Button size="block" onClick={leave}>
-									{ru ? "Вернуться в панель" : "Adminkaga qaytish"}
+									{ru
+										? "Вернуться в панель управления"
+										: "Boshqaruv paneliga qaytish"}
 								</Button>
 							)
 						) : checking || providers.isPending ? (
@@ -274,13 +282,7 @@ export function SignInPage({
 										</div>
 									</>
 								)}
-								<EmailSignIn
-									ru={ru}
-									onReady={() => {
-										setCode(null);
-										onSignedIn();
-									}}
-								/>
+								<EmailSignIn ru={ru} check={check} />
 							</>
 						)}
 					</div>

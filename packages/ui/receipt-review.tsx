@@ -2,12 +2,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Button } from "./button";
 import { controlClass } from "./components";
-import { formatMoney, moneyText, parseMoney } from "./format";
+import { formatMoney, moneyText, orderNumber, parseMoney } from "./format";
 import { ApiError, request } from "./session";
 
 type Row = {
 	attempt_id: string;
 	order_id: string;
+	order_number?: number;
 	customer: string;
 	amount_minor: string;
 	currency: string;
@@ -48,23 +49,23 @@ export function ReceiptQueue({ store, ru }: { store: string; ru: boolean }) {
 			result.stock_review
 				? msg(
 						ru,
-						"To‘lov qayd etildi. Bron holatini tekshiring.",
-						"Оплата записана. Проверьте резерв товара.",
+						"To‘lov yozildi. Mahsulot qoldig‘ini tekshiring.",
+						"Оплата записана. Проверьте остаток товара.",
 					)
 				: result.status === "accepted"
 					? msg(
 							ru,
-							"To‘lov qayd etildi. Buyurtma holatini tekshiring.",
+							"To‘lov yozildi. Buyurtma holatini tekshiring.",
 							"Оплата записана. Проверьте статус заказа.",
 						)
 					: msg(
 							ru,
 							result.retry_until
-								? "Chek rad etildi. Qayta yuborish muddati berildi."
-								: "Chek rad etildi. Yangi yuborish faqat tushum tekshirilgach ochiladi.",
+								? "Chek rad etildi. Mijozga yangi chek yuborish uchun vaqt berildi."
+								: "Chek rad etildi. Mijoz yangi chek yuborishi uchun avval pul kelmaganini tekshirish kerak.",
 							result.retry_until
-								? "Чек отклонён. Разрешена повторная отправка."
-								: "Чек отклонён. Повторная отправка после проверки поступления.",
+								? "Чек отклонён. Клиенту дано время отправить новый чек."
+								: "Чек отклонён. Чтобы клиент отправил новый чек, сначала проверьте, что деньги не поступили.",
 						),
 		);
 		await Promise.all([
@@ -223,8 +224,8 @@ function ReceiptRow({
 				e instanceof ApiError && e.status === 409
 					? msg(
 							ru,
-							"Chek yoki bank raqami takrorlangan, summa yoki holat o‘zgargan. Navbatni yangilang.",
-							"Повтор чека или номера, изменились сумма или статус. Обновите очередь.",
+							"To‘lov yozilmadi. Bu chek yoki o‘tkazma raqami avval yozilgan, yoxud summa yoki buyurtma holati o‘zgargan. Ro‘yxatni yangilang.",
+							"Не записано. Этот чек или номер перевода уже есть, либо изменились сумма или статус заказа. Обновите список.",
 						)
 					: msg(
 							ru,
@@ -247,10 +248,11 @@ function ReceiptRow({
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div className="min-w-0">
 					<strong className="block">
-						{msg(ru, "Buyurtma", "Заказ")} #{row.order_id.slice(-8)}
+						{msg(ru, "Buyurtma", "Заказ")}{" "}
+						{orderNumber(row.order_number, row.order_id)}
 					</strong>
 					<span className="type-small text-muted">
-						{row.customer || msg(ru, "Xaridor", "Покупатель")} ·{" "}
+						{row.customer || msg(ru, "Mijoz", "Клиент")} ·{" "}
 						{new Date(row.submitted_at).toLocaleString(ru ? "ru-RU" : "uz-UZ")}
 					</span>
 				</div>
@@ -292,10 +294,12 @@ function ReceiptRow({
 							{msg(ru, "Jami", "Итого")}: {money(row.total_minor)}
 						</span>
 						<span>
-							{msg(ru, "Avans", "Аванс")}: {money(row.advance_minor)}
+							{msg(ru, "Oldindan to‘lov", "Предоплата")}:{" "}
+							{money(row.advance_minor)}
 						</span>
 						<span>
-							{msg(ru, "Qoldiq", "К оплате")}: {money(row.due_minor)}
+							{msg(ru, "Hozir to‘lanadi", "К оплате сейчас")}:{" "}
+							{money(row.due_minor)}
 						</span>
 					</div>
 					{image && !previewError ? (
@@ -312,7 +316,7 @@ function ReceiptRow({
 									setPreviewError(true);
 									setConfirmed(false);
 								}}
-								alt={msg(ru, "Xaridor yuborgan chek", "Чек покупателя")}
+								alt={msg(ru, "Mijoz yuborgan chek", "Чек клиента")}
 								className="max-h-72 max-w-full rounded-sm border border-divider object-contain"
 							/>
 						</a>
@@ -335,8 +339,8 @@ function ReceiptRow({
 						<p role="alert" className="m-0 text-danger">
 							{msg(
 								ru,
-								"Summa yoki buyurtma holati o‘zgargan. Faqat bankda haqiqatan tushgan pulni qayd eting; yopilgan buyurtma qayta ochilmaydi.",
-								"Сумма или статус изменились. Запишите только фактическое поступление; закрытый заказ не откроется.",
+								"Summa yoki buyurtma holati o‘zgargan. Faqat bankka haqiqatan kelgan pulni yozing. Yopilgan buyurtma qayta ochilmaydi.",
+								"Сумма или статус изменились. Запишите только деньги, которые действительно поступили. Закрытый заказ не откроется.",
 							)}
 						</p>
 					)}
@@ -363,8 +367,8 @@ function ReceiptRow({
 							<label className="grid gap-1 type-small">
 								{msg(
 									ru,
-									"Bank tranzaksiya raqami",
-									"Номер банковской операции",
+									"Bank o‘tkazmasi raqami",
+									"Номер банковского перевода",
 								)}
 								<input
 									className={controlClass}
@@ -381,8 +385,8 @@ function ReceiptRow({
 							<label className="grid gap-1 type-small">
 								{msg(
 									ru,
-									"Bankka haqiqatan tushgan summa (so‘m)",
-									"Фактически поступившая сумма (сум)",
+									"Bankka haqiqatan kelgan summa (so‘m)",
+									"Сумма, которая поступила на счёт (сум)",
 								)}
 								<input
 									className={controlClass}
@@ -400,8 +404,8 @@ function ReceiptRow({
 								<p className="m-0 type-small text-muted">
 									{msg(
 										ru,
-										"Haqiqiy summa hisoblanadi. Kam yoki ortiqcha pul alohida ko‘rsatiladi.",
-										"Будет учтена фактическая сумма. Недоплата или переплата отразится отдельно.",
+										"Siz yozgan summa hisoblanadi. Kam yoki ortiqcha to‘langani alohida ko‘rinadi.",
+										"Будет учтена введённая сумма. Недоплата или переплата будет показана отдельно.",
 									)}
 								</p>
 							)}
@@ -414,8 +418,8 @@ function ReceiptRow({
 								/>
 								{msg(
 									ru,
-									"Bank hisobida aynan shu summa tushganini tekshirdim.",
-									"Проверил поступление именно этой суммы на счёт.",
+									"Bank hisobini tekshirdim: aynan shu summa kelgan.",
+									"Счёт проверен: поступила именно эта сумма.",
 								)}
 							</label>
 						</>
@@ -443,8 +447,8 @@ function ReceiptRow({
 							<span>
 								{msg(
 									ru,
-									"Bank hisobida ushbu chek bo‘yicha pul tushmaganini tekshirdim. Shunda birinchi qayta yuborish uchun vaqt beriladi.",
-									"Я проверил, что деньги по этому чеку не поступили. Тогда будет разрешена первая повторная отправка.",
+									"Bank hisobini tekshirdim: bu chek bo‘yicha pul kelmagan. Chek birinchi marta rad etilsa, mijozga yangi chek yuborish uchun vaqt beriladi.",
+									"Счёт проверен: деньги по этому чеку не поступили. После первого отказа клиент получит время на новый чек.",
 								)}
 							</span>
 						</label>
@@ -469,7 +473,7 @@ function ReceiptRow({
 						onClick={() => void review()}
 					>
 						{decision === "accepted"
-							? msg(ru, "To‘lovni qayd etish", "Записать оплату")
+							? msg(ru, "To‘lovni yozish", "Записать оплату")
 							: msg(ru, "Chekni rad etish", "Отклонить чек")}
 					</Button>
 				</div>

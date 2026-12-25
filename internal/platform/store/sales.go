@@ -126,3 +126,9 @@ func (l *layers) setOpen(open bool) {
 		l.Storefront = &storefront{Color: "#b83a14", Name: true, Phone: true}
 	}
 }
+
+// SaveDeliveryConfiguration updates the store-owned delivery rate. The caller has
+// validated the amount, permission and revision under the sales lock.
+func SaveDeliveryConfiguration(ctx context.Context, tx pgx.Tx, org, shop string, rates []byte) (int64, error) {
+	return dbsql.New(tx).SetDeliveryRate(ctx, dbsql.SetDeliveryRateParams{OrganizationID: org, StoreID: shop, Rates: rates})
+}

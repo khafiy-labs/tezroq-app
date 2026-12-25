@@ -251,6 +251,7 @@ async function shop(
 		return route.fulfill({
 			json: {
 				order_id: id,
+				order_number: 1001,
 				status: "pending",
 				total_minor: "14000000",
 				lines: [],
@@ -1044,6 +1045,7 @@ async function panel(page: Page, permissions: string[], role: string) {
 					items: [
 						{
 							id,
+							order_number: 1001,
 							status: "ready",
 							created_at: "2026-12-24T10:00:00Z",
 							address: state.address,
@@ -1117,6 +1119,7 @@ async function panel(page: Page, permissions: string[], role: string) {
 			return route.fulfill({
 				json: {
 					order_id: id,
+					order_number: 1001,
 					status: state.status,
 					courier: state.courier,
 					external_delivery_state: state.external,
@@ -1138,6 +1141,9 @@ async function panel(page: Page, permissions: string[], role: string) {
 					recipient_phone: "+998901115566",
 					customer_name: "Ali",
 					contact: "Ali, +998901234567",
+					orderer: { name: "Ali", phone: "+998901234567" },
+					recipient: { name: "Ona", phone: "+998901115566" },
+					other_recipient: true,
 					lines: [],
 					history: [],
 					receipts: [],
@@ -1161,7 +1167,7 @@ test("the courier opens the route of the own delivery", async ({
 		"courier",
 	);
 	await page.goto(`${origin}/delivery`);
-	await button(page, /^#55555555/).click();
+	await button(page, /^№1001/).click();
 	const card = sheet(page);
 	await expect(card).toContainText("Nuqta tasdiqlangan");
 	await expect(card.locator("canvas")).toBeVisible();
@@ -1185,7 +1191,7 @@ test("the courier opens the route of the own delivery", async ({
 	await shot(page, "courier-360");
 	await card.getByRole("button", { name: "Yopish" }).click();
 	state.location = { status: "unconfirmed" };
-	await button(page, /^#55555555/).click();
+	await button(page, /^№1001/).click();
 	await expect(card).toContainText("Nuqta tasdiqlanmagan");
 	await expect(card.getByRole("link", { name: /Maps/ })).toHaveCount(0);
 	await expect(
@@ -1211,7 +1217,7 @@ test("the seller corrects the address and its point", async ({
 		"owner",
 	);
 	await page.goto(`${origin}/delivery`);
-	await button(page, /^#55555555/).click();
+	await button(page, /^№1001/).click();
 	const card = page.getByRole("dialog").first();
 	await expect(
 		card.getByRole("link", { name: "Yandex Maps’da ochish" }),
@@ -1275,7 +1281,7 @@ for (const width of [360, 390, 1440])
 		s.status = "ready";
 		s.options = [{ id: "courier-1", name: "Bobur" }];
 		await page.goto(origin + "/delivery");
-		await button(page, /^#55555555/).click();
+		await button(page, /^№1001/).click();
 		const card = page.getByRole("dialog").first();
 		await card.getByRole("button", { name: "Kuryerni biriktirish" }).click();
 		await card
@@ -1287,24 +1293,31 @@ for (const width of [360, 390, 1440])
 			.getByRole("button", { name: "Biriktirish", exact: true })
 			.click();
 		await expect(
-			card.getByRole("button", { name: "Kuryerga berildi" }),
+			card.getByRole("button", { name: "Kuryerga berildi deb belgilash" }),
 		).toBeVisible();
 		await expect(
 			card.getByRole("button", { name: "Topshirildi", exact: true }),
 		).toHaveCount(0);
-		await card.getByRole("button", { name: "Kuryerga berildi" }).click();
-		await expect(card).toContainText("Ombordan bir marta chiqadi");
+		await card
+			.getByRole("button", { name: "Kuryerga berildi deb belgilash" })
+			.click();
+		await expect(card).toContainText("Mahsulotni kuryerga berdingizmi?");
 		await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
 		await expect(
-			card.getByRole("button", { name: "Mijozga topshirildi" }),
+			card.getByRole("button", { name: "Yetkazilganini belgilash" }),
 		).toBeVisible();
-		await card.getByRole("button", { name: "Yetkazilmadi" }).click();
+		await card
+			.getByRole("button", { name: "Yetkazilmaganini belgilash" })
+			.click();
 		await card.getByLabel("Sababi", { exact: true }).fill("Mijoz uyda yo‘q");
 		await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
-		await card.getByRole("button", { name: "Qaytmoqda", exact: true }).click();
+		await card
+			.getByRole("button", { name: "Do‘konga qaytishini belgilash" })
+			.click();
+		await expect(card).toContainText("Mahsulot do‘konga qaytyaptimi?");
 		await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
 		await expect(card).toContainText(
-			"Tovar omborda qabul qilinib tekshirilgachgina sotuvga qaytadi",
+			"Mahsulot omborda qabul qilinib tekshirilgach sotuvga qaytadi",
 		);
 		expect(s.actions.map((x) => x.body.action)).toEqual([
 			"assign",
@@ -1329,12 +1342,12 @@ test("courier collects cash after actual delivery", async ({ page }) => {
 		cash_authorized: true,
 	};
 	await page.goto(origin + "/delivery");
-	await button(page, /^#55555555/).click();
+	await button(page, /^№1001/).click();
 	const card = page.getByRole("dialog");
-	await card.getByRole("button", { name: "Mijozga topshirildi" }).click();
+	await card.getByRole("button", { name: "Yetkazilganini belgilash" }).click();
 	await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
 	await expect(card.getByRole("link", { name: /998901115566/ })).toHaveCount(0);
-	await card.getByRole("button", { name: /Naqd pul olindi/ }).click();
+	await card.getByRole("button", { name: /Olingan naqd pulni yozish/ }).click();
 	await card.getByLabel("Haqiqatan olingan summa, so‘m").fill("150000");
 	await expect(
 		card.getByRole("button", { name: "Tasdiqlash", exact: true }),
@@ -1342,12 +1355,12 @@ test("courier collects cash after actual delivery", async ({ page }) => {
 	await card.getByLabel("Haqiqatan olingan summa, so‘m").fill("40000");
 	await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
 	await expect(
-		card.getByRole("button", { name: /Naqd pul olindi.*100/ }),
+		card.getByRole("button", { name: /Olingan naqd pulni yozish.*100/ }),
 	).toBeVisible();
-	await card.getByRole("button", { name: /Naqd pul olindi/ }).click();
+	await card.getByRole("button", { name: /Olingan naqd pulni yozish/ }).click();
 	await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
 	await expect(
-		card.getByRole("button", { name: /Naqd pul olindi/ }),
+		card.getByRole("button", { name: /Olingan naqd pulni yozish/ }),
 	).toHaveCount(0);
 	expect(s.actions.map((x) => x.body.action)).toEqual([
 		"deliver",
@@ -1388,10 +1401,10 @@ test("cashier settles an existing courier receipt without another buyer collecti
 		},
 	];
 	await page.goto(origin + "/delivery");
-	await button(page, /^#55555555/).click();
+	await button(page, /^№1001/).click();
 	const card = page.getByRole("dialog");
 	await card.getByRole("button", { name: "Kassaga qabul qilish" }).click();
-	await expect(card).toContainText("Takroriy kirim yozilmaydi");
+	await expect(card).toContainText("Kirim ikkinchi marta yozilmaydi");
 	await card.getByRole("button", { name: "Tasdiqlash", exact: true }).click();
 	await expect(card).toContainText("Kassaga qabul qilingan");
 	expect(s.actions.map((x) => x.body.action)).toEqual(["settle_cash"]);
@@ -1423,7 +1436,7 @@ for (const ru of [false, true])
 			route.fulfill({ contentType: "text/html", body: "<p>Mock map only</p>" }),
 		);
 		await page.goto(`${origin}/delivery`);
-		await button(page, /^#55555555/).click();
+		await button(page, /^№1001/).click();
 		const card = page.getByRole("dialog").first();
 		const link = card.getByRole("link", {
 			name: ru ? "Открыть в Яндекс Картах" : "Yandex Maps’da ochish",
@@ -1471,16 +1484,19 @@ test("unresolved external sandbox claim shows clear status instead of duplicate 
 	state.status = "ready";
 	state.external = "uncertain";
 	await page.goto(`${origin}/delivery`);
-	await button(page, /^#55555555/).click();
+	await button(page, /^№1001/).click();
 	const card = page.getByRole("dialog").first();
 	await expect(
 		card.getByText(/Asl so‘rov tekshirilmaguncha boshqa kuryer chaqirmang/),
 	).toBeVisible();
 	await expect(
-		card.getByRole("button", { name: "Topshirildi", exact: true }),
+		card.getByRole("button", {
+			name: "Topshirilganini belgilash",
+			exact: true,
+		}),
 	).toHaveCount(0);
 	await expect(
-		card.getByRole("button", { name: "Bekor qilish", exact: true }),
+		card.getByRole("button", { name: "Buyurtmani bekor qilish", exact: true }),
 	).toHaveCount(0);
 	await expect(
 		card.getByRole("heading", { name: "O‘z kuryerimiz" }),

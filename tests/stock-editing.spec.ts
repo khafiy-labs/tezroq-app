@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { api, main, origin, second, store } from "./product-api";
+import { api, codesOn, main, origin, second, store } from "./product-api";
 
 type Row = {
 	variant_id: string;
@@ -149,12 +149,36 @@ test("the warehouse lists each product with its variant and unit", async ({
 	page,
 }) => {
 	const { asked } = await open(page);
-	await expect(line(page, "Oxford ko‘ylak")).toContainText("Qora M · OX-M");
+	await expect(line(page, "Oxford ko‘ylak")).toContainText("Qora M");
 	await expect(line(page, "Oxford ko‘ylak")).toContainText("10 dona");
 	await expect(line(page, "Oxford ko‘ylak")).toContainText("8 dona");
 	await expect(line(page, "Guruch")).toContainText("0 kg");
 	expect(asked[0].get("all")).toBe("true");
 });
+
+for (const language of ["uz", "ru"])
+	for (const width of [1440, 360])
+		test(`the warehouse shows no codes and finds a product by its code: ${language} ${width}`, async ({
+			page,
+		}) => {
+			await page.addInitScript(
+				(value) => localStorage.setItem("tezroq:lang", value),
+				language,
+			);
+			await page.setViewportSize({ width, height: 844 });
+			const { asked } = await open(page);
+			await expect(line(page, "Oxford ko‘ylak")).toBeVisible();
+			expect(await codesOn(page, ["OX-M"])).toEqual([]);
+			await line(page, "Oxford ko‘ylak").getByRole("button").click();
+			await expect(page.getByRole("dialog").getByRole("textbox")).toBeFocused();
+			await expect(page.getByRole("dialog")).toContainText("Qora M");
+			expect(await codesOn(page, ["OX-M"])).toEqual([]);
+			await page.keyboard.press("Escape");
+			await page.getByRole("searchbox").fill("ox-m");
+			await expect(line(page, "Guruch")).toHaveCount(0);
+			await expect(line(page, "Oxford ko‘ylak")).toBeVisible();
+			expect(asked.at(-1)?.get("q")).toBe("ox-m");
+		});
 
 test("a receipt, an issue and a count change the stock", async ({ page }) => {
 	const { sent } = await open(page);

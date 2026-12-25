@@ -81,6 +81,7 @@ func (h handler) preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.Sign(r.Context(), h.bots.Media)
+	h.bots.PreviewPhoto(r.Context(), found, out)
 	api.JSON(w, http.StatusOK, out)
 }
 

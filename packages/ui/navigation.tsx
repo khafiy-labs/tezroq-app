@@ -1,5 +1,5 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import { groups, inMenu, productPages, settingsPages } from "./admin";
+import { groups, menuName, pageGroup, visibleMenuPage } from "./admin";
 import { cn } from "./cn";
 
 import { NavIcon } from "./icons";
@@ -23,12 +23,18 @@ export function Navigation({
 }) {
 	const path = useLocation().pathname;
 	function item(key: string) {
-		const to = key === "home" ? "/" : "/" + key;
+		const target = visibleMenuPage(key, permissions, hidden) ?? key;
+		const to = key === "home" ? "/" : "/" + target;
+		const label = menuName(
+			key === "orders" && target === "delivery" ? target : key,
+			t,
+			ru,
+		);
 		const classes = cn(
 			"group flex min-w-0 items-center justify-center gap-2 rounded-sm max-md:flex-col max-md:gap-0.5 max-md:py-1.5 type-small font-medium text-muted no-underline hover:bg-panel-sunken hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-link aria-[current=page]:font-semibold max-md:min-h-(--size-nav-bottom) max-md:aria-[current=page]:bg-transparent md:min-h-9 md:flex-row md:justify-start md:gap-2.5 md:px-2.5 md:py-1.5 md:text-start",
 			// Its other tabs have no link here.
-			((key === "settings" && settingsPages.includes(path.slice(1))) ||
-				(key === "products" && productPages.includes(path.slice(1)))) &&
+			key !== "home" &&
+				pageGroup(key).includes(path.split("/")[1]) &&
 				"bg-accent-soft font-semibold text-link",
 			compact && "md:justify-center",
 			waiting && "invisible",
@@ -47,7 +53,7 @@ export function Navigation({
 					)}
 				>
 					<NavIcon
-						name={key}
+						name={key === "orders" && target === "delivery" ? target : key}
 						className="size-[18px] shrink-0 group-aria-[current=page]:stroke-[2.2] max-md:size-6"
 					/>
 				</span>
@@ -57,14 +63,14 @@ export function Navigation({
 						compact && "md:sr-only",
 					)}
 				>
-					{t[key]}
+					{label}
 				</span>
 			</>
 		);
 		return (
 			<Link
 				key={key}
-				title={t[key]}
+				title={label}
 				to={to}
 				activeOptions={{ exact: to === "/", includeSearch: false }}
 				className={classes}
@@ -81,7 +87,7 @@ export function Navigation({
 			return [
 				uz,
 				rus,
-				all.filter((key) => inMenu(key, permissions, hidden)),
+				all.filter((key) => !!visibleMenuPage(key, permissions, hidden)),
 			] as const;
 		})
 		.filter(([, , keys]) => keys.length);

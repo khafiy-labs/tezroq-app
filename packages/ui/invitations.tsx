@@ -259,7 +259,7 @@ export function Invitations({
 								disabled={revoke.isPending}
 								onClick={() => revoke.mutate(item.id)}
 							>
-								{ru ? "Отменить" : "Bekor qilish"}
+								{ru ? "Отозвать приглашение" : "Taklifni qaytarib olish"}
 							</Button>
 						</li>
 					))}

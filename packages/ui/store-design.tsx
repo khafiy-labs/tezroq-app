@@ -30,7 +30,7 @@ const rules = [
 		"require_name",
 		"Ism majburiy",
 		"Имя обязательно",
-		"Xaridor ismini yozmasa, buyurtma yuborilmaydi.",
+		"Mijoz ismini yozmasa, buyurtma yuborilmaydi.",
 		"Без имени заказ не отправится.",
 	],
 	[
@@ -44,8 +44,8 @@ const rules = [
 		"comment",
 		"Izoh maydoni",
 		"Поле для комментария",
-		"Xaridor istagini yozib qoldiradi. To‘ldirish ixtiyoriy.",
-		"Покупатель может написать пожелание. Поле необязательное.",
+		"Mijoz istagini yozib qoldiradi. To‘ldirish ixtiyoriy.",
+		"Клиент может написать пожелание. Поле необязательное.",
 	],
 ] as const;
 const layouts = [
@@ -352,7 +352,7 @@ function Preview({
 		>
 			<div className="flex w-full flex-wrap items-center justify-between gap-3">
 				<h2 className="m-0 type-heading text-ink">
-					{ru ? "Видит покупатель" : "Xaridor ko‘radi"}
+					{ru ? "Видит клиент" : "Mijoz ko‘radi"}
 				</h2>
 				<div className="flex gap-1">
 					{(

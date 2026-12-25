@@ -8,6 +8,7 @@ This folder contains 29 screens for the product form in the admin panel. The scr
 - The files in `ds/` contain older token values. If a color, a font, a radius or a size differs, the repository tokens win.
 - Do not copy the inline styles or the scripts from these files.
 - The names, prices and SKU values in the screens are samples.
+- The screens show the SKU and the barcode in the main form. The product form shows them only in the closed card "Qo‘shimcha sozlamalar". The server gives a code when the seller types none.
 - The HTML files refer to `support.js` and to `/_blob/` images. This folder does not contain them. Values such as `{{x.label}}` come from the script at the end of the same file.
 
 ## Screens

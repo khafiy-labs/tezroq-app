@@ -159,6 +159,8 @@ cannot open or close the store. The page is **Savdo holati** (`/sales`).
   a setup was never a `draft`, so nothing changes for it.
 - In each state the orders that exist continue: payment, receipt, handover and
   refund. An open conversation and a question about an order continue too.
+- A new question also needs a bot that works. The column shows only the decision
+  of the owner. See [who takes a new question](bots.md#who-takes-a-new-question).
 - An offer without an answer cannot be accepted while the store is paused. Its
   time does not get longer. The seller can still reject it.
 - A refused order gets 409 `STORE_CLOSED`. A refused offer gets 409
@@ -288,6 +290,40 @@ Migration 083 creates pickup_fulfillments and narrowly scoped worker privileges 
 - Physical pickup recognizes the sale immediately. Prior receipts are advances; later receipts settle receivables. Completion cannot recognize the same sale twice. Existing completed non-pickup orders retain the legacy handover source. Refund accounting uses genuine physical handover, not solely the order status. Excess amounts remain subject to later reconciliation.
 - Daily/range reports distinguish actual handover sales, receipts, refunds, expenses, created order count/value, price requests, completed order count and immutable payment count. Counts and sums are tenant-local and use the store business day. The journal is reconciled against actual source rows; receipt and sale are not interchangeable.
 - Migration 084 adds the recognized handover view and updates journal/reporting functions; 085 builds pickup and report-period indexes concurrently. The unreleased 083 index was moved to 085 to honor online DDL. Down refuses when physical pickup accounting exists; no rollback may reclassify a recognized handover to a later date.
+
+### Payment and completion in one action (KHA-207)
+
+`payment_action` in the list and in the page of an order tells the client if the money is the next step. The server calculates it together with `next_actions`.
+
+| `payment_action` | Condition | Route |
+|---|---|---|
+| `record` | the money opens the next step, for example the confirmation after an advance | `POST S/orders/{id}/payments` |
+| `complete` | the buyer has the order, and the full payment completes it | `POST S/orders/{id}/payments/completion` |
+| null | another step comes first, nothing is due, a receipt is in review, a provider payment is open, or the member has no `finance.record` | none |
+
+`payments/completion` needs `finance.record` and `order.update`. It works only after the handover: a pickup with `handed_at` or a courier task with `delivered_at`. Before the handover it answers 409 and records nothing. The member must send the amount and `confirmed: true`. The server never records money without this request.
+
+The route has two transactions:
+
+1. The first transaction locks the order and records the receipt. It uses the same rules as `payments`: no amount above the balance, one receipt for one key, one use of a reference.
+2. If nothing remains to pay, the second transaction locks the order again and completes it. It uses the same rules as the button **Buyurtmani yakunlash**.
+
+A failure of the second transaction cannot roll back the receipt. The answer is then 200 with `completed: false` and `remaining_minor: "0"`. The order stays `ready` and paid, and `next_actions` has `completed`.
+
+| Situation | Result |
+|---|---|
+| Double click, or a repeat after a lost answer | The same key returns the same receipt. The order completes one time |
+| Repeat after a failed completion | The same key records no money and only completes the order, also when the order has a new version |
+| Two members pay the full amount at the same time | One receipt. The other request gets 409 |
+| Partial payment | `completed: false` and the balance in `remaining_minor`. The order stays open |
+| Return before the payment | The balance is the total without the approved returns |
+| Cash that the courier took | The courier records it. The seller takes only the rest, or completes a paid order |
+
+Two kinds of `ready` orders have no handover fact: a delivery without an own courier, and a pickup from before migration 083. Their completion is the handover, and it takes the goods from the stock. For these orders `payment_action` is `record`, so the money and the handover stay two actions. The seller first takes the full amount, and then uses **Topshirilganini belgilash**. The route `payments/completion` answers 409, because one request must not move goods that nobody confirmed.
+
+After the full payment the panel offers no ordinary receipt. **Kelgan pulni qo‘lda yozish** stays as a separate exception with its own explanation. It needs `finance.record` and a reason, and it changes no order status.
+
+There is no migration. The previous API does not send `payment_action` and does not have the route. If you roll back the API, roll back the panel too. The panel without `payment_action` uses the separate buttons for the payment and for the completion.
 
 ### Rollback of migration 081
 

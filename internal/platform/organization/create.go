@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/catalog/starter"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/tenant"
@@ -27,7 +28,8 @@ type result struct {
 // Create opens a closed store with an unfinished setup for an account. An
 // account at its limit gets the store that it already owns. A repeated request
 // with the same Idempotency-Key, name and industry gets the store of the first
-// one.
+// one. The key of the opening draft always gives its one store, also with
+// another name.
 func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		fail := func(status int, code string) { (&api.Error{Status: status, Code: code}).WriteError(w) }
@@ -43,6 +45,7 @@ func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 		var input struct {
 			Name     string `json:"name"`
 			Industry string `json:"industry"`
+			Locale   string `json:"locale"`
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		dec.DisallowUnknownFields()
@@ -55,19 +58,23 @@ func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 			fail(422, "INVALID_INDUSTRY")
 			return
 		}
-		var request []byte
-		if key := r.Header.Get("Idempotency-Key"); len(key) > 128 {
+		if !starter.KnownLocale(input.Locale) {
+			fail(422, "INVALID_LOCALE")
+			return
+		}
+		key := r.Header.Get("Idempotency-Key")
+		var request creation
+		if len(key) > 128 {
 			fail(400, "INVALID_IDEMPOTENCY_KEY")
 			return
 		} else if key != "" {
-			// JSON keeps the border between the parts.
+			// JSON keeps the border between the parts. The locale is not a part, so
+			// a retry in another language gets the same store.
 			parts := []string{key, name}
 			if answers != (Answers{}) {
 				parts = append(parts, input.Industry)
 			}
-			raw, _ := json.Marshal(parts)
-			sum := sha256.Sum256(raw)
-			request = sum[:]
+			request = creation{key: key, whole: digest(parts...), draft: digest("draft", key)}
 		}
 		ctx := r.Context()
 		var ids result
@@ -96,7 +103,11 @@ func Create(pool *pgxpool.Pool, origin string) http.HandlerFunc {
 				if !ok {
 					return quota
 				}
-				if err := provision(ctx, tx, user, name, ids, answers); err != nil {
+				if err := provision(ctx, tx, user, name, input.Locale, ids, answers); err != nil {
+					return err
+				}
+				shop := starter.Shop{Organization: ids.Organization, ID: ids.Store, User: user}
+				if err := starter.Apply(ctx, tx, shop, answers.Industry, input.Locale); err != nil {
 					return err
 				}
 			}
@@ -135,16 +146,41 @@ const (
 	existing                // The account is at its limit and already owns the store.
 )
 
+// creation identifies a request with an Idempotency-Key.
+type creation struct {
+	key string
+	// whole covers the key and the body. draft covers only the key, and it
+	// stands for the key that the server gave with the opening draft.
+	whole, draft []byte
+}
+
+func digest(parts ...string) []byte {
+	raw, _ := json.Marshal(parts)
+	sum := sha256.Sum256(raw)
+	return sum[:]
+}
+
 // claim decides which store the request gets.
-func claim(ctx context.Context, tx pgx.Tx, user string, request []byte) (result, outcome, error) {
+func claim(ctx context.Context, tx pgx.Tx, user string, request creation) (result, outcome, error) {
 	q := dbsql.New(tx)
 	if err := lockOwner(ctx, tx, user); err != nil {
 		return result{}, 0, err
 	}
-	if request != nil {
-		prior, err := q.FindStoreCreation(ctx, dbsql.FindStoreCreationParams{UserID: user, RequestDigest: request})
+	used := request.whole
+	if request.key != "" {
+		prior, err := q.FindStoreCreation(ctx, dbsql.FindStoreCreationParams{UserID: user, RequestDigests: [][]byte{request.whole, request.draft}})
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return result{prior.OrganizationID, prior.StoreID}, repeated, err
+		}
+		if err := tenant.Actor(ctx, tx, user); err != nil {
+			return result{}, 0, err
+		}
+		known, err := q.IsDraftKey(ctx, dbsql.IsDraftKeyParams{UserID: user, Key: request.key})
+		if err != nil {
+			return result{}, 0, err
+		}
+		if known {
+			used = request.draft
 		}
 	}
 	org, err := q.NewID(ctx)
@@ -169,11 +205,11 @@ func claim(ctx context.Context, tx pgx.Tx, user string, request []byte) (result,
 		}
 		return result{owned.OrganizationID, owned.StoreID}, existing, err
 	}
-	err = q.ClaimStoreCreation(ctx, dbsql.ClaimStoreCreationParams{UserID: user, OrganizationID: org, StoreID: store, RequestDigest: request})
+	err = q.ClaimStoreCreation(ctx, dbsql.ClaimStoreCreationParams{UserID: user, OrganizationID: org, StoreID: store, RequestDigest: used})
 	return result{org, store}, opened, err
 }
 
-func provision(ctx context.Context, tx pgx.Tx, user, name string, ids result, answers Answers) error {
+func provision(ctx context.Context, tx pgx.Tx, user, name, locale string, ids result, answers Answers) error {
 	q := dbsql.New(tx)
 	branch, err := q.NewID(ctx)
 	if err != nil {
@@ -189,7 +225,7 @@ func provision(ctx context.Context, tx pgx.Tx, user, name string, ids result, an
 	if err = q.CreateOrganization(ctx, dbsql.CreateOrganizationParams{ID: org, Name: name}); err != nil {
 		return err
 	}
-	if err = q.CreateStore(ctx, dbsql.CreateStoreParams{OrganizationID: org, ID: store, Name: name}); err != nil {
+	if err = q.CreateStore(ctx, dbsql.CreateStoreParams{OrganizationID: org, ID: store, Name: name, Locale: locale}); err != nil {
 		return err
 	}
 	if err = q.CreateDefaultBranch(ctx, dbsql.CreateDefaultBranchParams{OrganizationID: org, StoreID: store, ID: branch}); err != nil {
@@ -211,5 +247,8 @@ func provision(ctx context.Context, tx pgx.Tx, user, name string, ids result, an
 	if _, err = q.AddSettingsVersion(ctx, closedSettings(ids, user)); err != nil {
 		return err
 	}
-	return q.CreateMembership(ctx, dbsql.CreateMembershipParams{OrganizationID: org, StoreID: store, UserID: user, Role: "owner"})
+	if err = q.CreateMembership(ctx, dbsql.CreateMembershipParams{OrganizationID: org, StoreID: store, UserID: user, Role: "owner"}); err != nil {
+		return err
+	}
+	return q.MoveOpeningDraft(ctx, dbsql.MoveOpeningDraftParams{UserID: user, OrganizationID: org, StoreID: store, Name: name, Industry: answers.Industry})
 }

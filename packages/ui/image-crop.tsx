@@ -87,8 +87,8 @@ function Step({
 							</Dialog.Title>
 							<Dialog.Description className="m-0 text-muted">
 								{ru
-									? "Покупатель увидит то, что внутри рамки. Двигайте и увеличивайте фото."
-									: "Xaridor ramka ichidagi qismni ko‘radi. Rasmni suring va kattalashtiring."}
+									? "Клиент увидит то, что внутри рамки. Двигайте и увеличивайте фото."
+									: "Mijoz ramka ichidagi qismni ko‘radi. Rasmni suring va kattalashtiring."}
 							</Dialog.Description>
 						</div>
 						<div className="relative h-[min(52dvh,24rem)] overflow-hidden rounded-md bg-black">
@@ -131,7 +131,7 @@ function Step({
 								disabled={busy}
 								onClick={() => queue.remove(key)}
 							>
-								{ru ? "Отмена" : "Bekor qilish"}
+								{ru ? "Закрыть" : "Yopish"}
 							</Button>
 							<Button
 								className="min-h-(--size-tap) flex-[1_1_9rem]"

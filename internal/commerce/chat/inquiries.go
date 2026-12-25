@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/policy"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/events/outbox"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
@@ -92,8 +93,11 @@ func (h handler) inquiry(w http.ResponseWriter, r *http.Request) {
 	digest := sha256.Sum256(raw)
 	var msg, conversation string
 	err = h.buyer(r, func(tx pgx.Tx, shop store.Shop, telegram string, id int64, name string) error {
-		if id == 0 || shop.Suspended {
-			return &api.Error{Status: 409, Code: "STORE_CLOSED"}
+		if shop.Suspended {
+			return errClosed
+		}
+		if id == 0 {
+			return errDisabled
 		}
 		sales, err := store.HoldSales(r.Context(), tx, shop.OrganizationID, shop.StoreID)
 		if err != nil {
@@ -122,8 +126,15 @@ func (h handler) inquiry(w http.ResponseWriter, r *http.Request) {
 		if in.RequestedDate != "" && in.RequestedDate < time.Now().In(time.FixedZone("Tashkent", 5*60*60)).Format("2006-01-02") {
 			return invalid("requested_date")
 		}
-		if !sales.Inquiries() {
-			return &api.Error{Status: 409, Code: "STORE_CLOSED"}
+		questions, err := policy.LoadQuestions(ctx, tx, org, st, sales, h.Enabled(), h.shared() != 0)
+		if err != nil {
+			return err
+		}
+		switch questions.Status {
+		case policy.QuestionsClosed:
+			return errClosed
+		case policy.QuestionsDown:
+			return errDisabled
 		}
 		items := make([]inquiryItem, 0, len(lines))
 		for _, l := range lines {
@@ -143,7 +154,7 @@ func (h handler) inquiry(w http.ResponseWriter, r *http.Request) {
 		}
 		text := in.Text
 		if text == "" {
-			text = "Mahsulotlar haqida so‘rov"
+			text = strings.Join([]string{"Mahsulotlar haqida savol", "Вопрос о товарах"}, "\n")
 		}
 		if err = tx.QueryRow(ctx, `INSERT INTO tezroq.chat_messages(organization_id,store_id,conversation_id,seq,direction,bot_id,telegram_id,body,status,inquiry_key,inquiry_hash,inquiry_cart,inquiry_requested_date) VALUES($1,$2,$3,$4,'in',$5,$6,$7,'received',$8,$9,$10,nullif($11,'')::date) RETURNING id::text`, org, st, conversation, seq, id, telegram, text, key, digest[:], snapshot, in.RequestedDate).Scan(&msg); err != nil {
 			return err

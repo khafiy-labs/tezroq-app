@@ -1,4 +1,3 @@
-import { useOnboarding } from "./onboarding";
 import { Dialog } from "@base-ui/react/dialog";
 import {
 	QueryClient,
@@ -18,7 +17,16 @@ import { messages } from "@tezroq/i18n";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Account } from "./account";
-import { canOpen, extra, Menu, settingsPages } from "./admin";
+import {
+	canOpen,
+	extra,
+	Menu,
+	PageTabs,
+	orderPages,
+	productPages,
+	financePages,
+	settingsPages,
+} from "./admin";
 import { Categories } from "./categories";
 import { Chats } from "./chats";
 import { NavIcon, SidebarIcon } from "./icons";
@@ -26,6 +34,9 @@ import { AcceptInvitation } from "./invitations";
 import { Landing } from "./landing";
 import { useAnyLoading, useLoading, useScreenLoader } from "./loader";
 import { Navigation } from "./navigation";
+import { OpeningFrame } from "./opening/frame";
+import { Opening, openingParents, openingPaths } from "./opening/opening";
+import { redirectOf } from "./opening/state";
 import { ChatAccess } from "./order-chat";
 import { PaymentMethodsPage } from "./payment-methods";
 import { PlanPage } from "./plan";
@@ -35,10 +46,12 @@ import { NoStore, Products } from "./products";
 import { SalesStatePage } from "./sales-state";
 import { SalesTermsPage } from "./sales-terms";
 import {
+	forgetPage,
 	lastStore,
 	openStore,
 	rememberPage,
 	signedIn,
+	useSessionCheck,
 	useSignedOut,
 	useStores,
 	useSwitching,
@@ -96,8 +109,10 @@ export function mount(
 		product?: (search: string, hash: string) => string | undefined;
 	} = {},
 ) {
-	if (app === "admin")
+	if (app === "admin") {
 		for (const key of Object.keys(extra)) pages["/" + key] = key as Page;
+		for (const path of openingPaths) pages[path] = "open";
+	}
 	function Shell() {
 		const { pathname, searchStr, hash } = useLocation();
 		const path = pathname.replace(/\/+$/, "") || "/";
@@ -161,12 +176,17 @@ export function mount(
 				"/status": "/history",
 				"/products/new": "/products",
 				"/categories": "/products",
+				...openingParents,
 			};
 			const to = parent[path] ?? (product ? "/products" : undefined);
 			if (to) void navigate({ to });
 			else home();
 		}
-		useBackButton(telegram && (path !== "/" || !!opened), back);
+		useBackButton(
+			telegram &&
+				(page === "open" ? path in openingParents : path !== "/" || !!opened),
+			back,
+		);
 		useSettingsButton(() => setSettings(true), !!page);
 		const t: Record<string, string> = {
 			...messages[lang],
@@ -234,17 +254,15 @@ export function mount(
 			rememberPage();
 			void navigate({ to: "/sign-in", replace: true });
 		}, [leave, navigate]);
+		useEffect(() => {
+			if (landing) forgetPage();
+		}, [landing]);
+		function enter() {
+			signedIn();
+			void client.resetQueries({ queryKey: ["my-stores"] });
+		}
+		useSessionCheck(landing, enter);
 		const store = known?.find((s) => s.active);
-		const onboarding = useOnboarding(
-			store ?? { store_id: "", organization_id: "", name: "", active: false },
-			admin && !signedOut && page === "home" && !!store,
-		);
-		const wizard =
-			page === "home" &&
-			!!store &&
-			onboarding.data?.enabled === true &&
-			onboarding.data.required &&
-			!onboarding.data.complete;
 		const permissions = store?.permissions;
 		const support = store?.support_until;
 		const change = useSwitchStore();
@@ -252,12 +270,21 @@ export function mount(
 		// Keep the place of the store name while the stores load.
 		const showStore = admin && !signedOut && (!!known || stores.isPending);
 		const waiting = stores.isPending || switching || !!pick;
+		const redirect =
+			admin && page && known && !waiting
+				? redirectOf(page, path, known)
+				: undefined;
+		useEffect(() => {
+			if (redirect) void navigate({ to: redirect, replace: true });
+		}, [redirect, navigate]);
 		// Holds the loader until the parts of the page start their own requests.
 		useLoading(admin && !!page && !signedOut && waiting);
 		const partLoading = useAnyLoading();
 		const opening = !signedOut && (stores.isPending || !!pick);
 		const screen =
-			admin && !!page && (leave || opening || (!signedOut && switching));
+			admin &&
+			!!page &&
+			(leave || opening || !!redirect || (!signedOut && switching));
 		const loading = screen || (admin && !signedOut && partLoading);
 		const label = lang === "ru" ? "Загрузка…" : "Yuklanmoqda…";
 		useScreenLoader({ screen, part: !!page && partLoading }, label);
@@ -316,34 +343,71 @@ export function mount(
 					{page && catalog?.(lang === "ru", page, opened)}
 				</ShopShell>
 			);
-		if (landing) return <Landing ru={lang === "ru"} setLang={setLang} />;
+		if (landing)
+			return (
+				<Landing
+					ru={lang === "ru"}
+					setLang={setLang}
+					dark={dark}
+					setDark={setDark}
+				/>
+			);
 		if (page === "sign-in")
 			return (
 				<SignInPage
 					ru={lang === "ru"}
 					ready={!!known}
 					checking={!signedOut && stores.isPending}
-					onSignedIn={() => {
-						signedIn();
-						void client.resetQueries({ queryKey: ["my-stores"] });
-					}}
+					onSignedIn={enter}
 				>
 					{!telegram && language("app-language")}
 					{!telegram && theme}
 				</SignInPage>
 			);
-		if (wizard)
+		if (redirect || leave || (!signedOut && waiting && (!known || !!pick)))
+			return <div className="min-h-dvh bg-canvas" />;
+		if (!known && stores.error)
 			return (
-				<div className="min-h-dvh bg-canvas">
-					<header className="sticky top-0 z-20 flex min-h-16 items-center gap-2 border-b border-divider bg-panel px-4 md:px-8">
-						<img src={logo} alt="Selgo" className="w-28 dark:hidden" />
-						<img
-							src={logoDark}
-							alt="Selgo"
-							className="hidden w-28 dark:block"
-						/>
-						<div className="ms-auto flex items-center gap-2">
-							{!telegram && language("setup-language")}
+				<OpeningFrame
+					main={main}
+					tools={
+						<>
+							{language("opening-language")}
+							{theme}
+						</>
+					}
+				>
+					<Failure
+						error={stores.error}
+						lang={lang}
+						retry={() => void stores.refetch()}
+					/>
+				</OpeningFrame>
+			);
+		if (page === "invite" && (!known?.length || store?.launched === false))
+			return (
+				<OpeningFrame
+					main={main}
+					tools={
+						<>
+							{language("opening-language")}
+							{theme}
+						</>
+					}
+				>
+					<AcceptInvitation ru={lang === "ru"} />
+				</OpeningFrame>
+			);
+		if (page === "open")
+			return (
+				<OpeningFrame
+					main={main}
+					tools={
+						<>
+							{!!known && known.length > 1 && (
+								<StoreSwitch stores={known} change={change} lang={lang} />
+							)}
+							{!telegram && language("opening-language")}
 							{!telegram && theme}
 							<Account
 								ru={lang === "ru"}
@@ -351,7 +415,7 @@ export function mount(
 								trigger={
 									<Button
 										variant="secondary"
-										className="size-(--size-tap) p-0"
+										className="size-(--size-tap) shrink-0 rounded-sm border-divider p-0 text-ink hover:bg-accent-soft hover:text-link"
 									/>
 								}
 							>
@@ -360,20 +424,35 @@ export function mount(
 								</span>
 								<NavIcon name="account" />
 							</Account>
-						</div>
-					</header>
-					<main
-						id="content"
-						className="mx-auto w-full max-w-xl px-4 py-6 md:px-6 md:py-12"
-					>
-						<StorePanel
-							lang={lang}
-							t={t}
-							create={false}
-							switching={switching || !!pick}
+						</>
+					}
+				>
+					{store?.suspended_reason && (
+						<SuspendedNotice
+							reason={store.suspended_reason}
+							ru={lang === "ru"}
 						/>
-					</main>
-				</div>
+					)}
+					{(change.variables && change.error) || stores.error ? (
+						<Failure
+							error={(change.error ?? stores.error) as Error}
+							lang={lang}
+							retry={() =>
+								change.variables && change.error
+									? change.mutate(change.variables)
+									: void stores.refetch()
+							}
+						/>
+					) : null}
+					{known && !waiting && !signedOut && (
+						<Opening
+							key={store?.store_id}
+							store={store}
+							path={path}
+							ru={lang === "ru"}
+						/>
+					)}
+				</OpeningFrame>
 			);
 		return (
 			<div
@@ -543,6 +622,30 @@ export function mount(
 								waiting={waiting}
 							/>
 						)}
+						{!signedOut &&
+							page &&
+							[
+								"inventory",
+								"reservations",
+								"orders",
+								"delivery",
+								"transactions",
+								"reports",
+							].includes(page) && (
+								<PageTabs
+									pages={
+										orderPages.includes(page)
+											? orderPages
+											: financePages.includes(page)
+												? financePages
+												: productPages
+									}
+									permissions={permissions}
+									hidden={store?.hidden_sections}
+									waiting={waiting}
+									ru={lang === "ru"}
+								/>
+							)}
 						{!signedOut && store?.suspended_reason && (
 							<SuspendedNotice
 								reason={store.suspended_reason}
@@ -693,6 +796,11 @@ export function mount(
 												chat={chat ?? ""}
 												order={
 													new URLSearchParams(searchStr).get("order") ?? ""
+												}
+												number={
+													Number(
+														new URLSearchParams(searchStr).get("number"),
+													) || undefined
 												}
 											/>
 										)

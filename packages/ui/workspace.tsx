@@ -18,7 +18,7 @@ import { Select, StatusBadge, toneOf } from "./components";
 import { Journal } from "./finance";
 import { DeliveryLink } from "./courier";
 import { CustomerLink } from "./customer";
-import { formatMoney } from "./format";
+import { formatMoney, orderNumber } from "./format";
 import { NavIcon } from "./icons";
 import { type Invitation, Invitations } from "./invitations";
 import {
@@ -34,6 +34,7 @@ import {
 } from "./list";
 import { useLoading } from "./loader";
 import { OrderLink } from "./order-detail";
+import { handedStages } from "./order-state";
 import { ListError, Orders } from "./orders";
 import { useWarehouses } from "./product-stock";
 import { ReceiptQueue } from "./receipt-review";
@@ -74,9 +75,9 @@ const sources: Record<string, Source> = {
 		path: "inventory",
 		columns: [
 			["product_name", "Mahsulot", "Товар"],
-			["on_hand", "Omborda", "В наличии"],
-			["reserved", "Bron", "Бронь"],
-			["available", "Sotuvga mavjud", "Доступно к продаже"],
+			["on_hand", "Omborda bor", "Есть на складе"],
+			["reserved", "Band qilingan", "Забронировано"],
+			["available", "Sotish mumkin", "Можно продать"],
 		],
 	},
 	reservations: {
@@ -108,8 +109,8 @@ const related: Record<string, [string, string, string]> = {
 	],
 	refunds: [
 		"transactions",
-		"Qaytarilgan to‘lovlarni tranzaksiyalar jurnalida tekshiring.",
-		"Возвраты можно проверить в журнале операций.",
+		"Qaytarilgan pulni «Pul harakati» bo‘limida ko‘ring.",
+		"Возвращённые деньги видны в разделе «Движение денег».",
 	],
 	integrations: [
 		"settings",
@@ -128,36 +129,39 @@ const labels = new Map<string, [string, string]>([
 	["confirmed", ["Tasdiqlangan", "Подтверждён"]],
 	["processing", ["Jarayonda", "В работе"]],
 	["ready", ["Tayyor", "Готов"]],
-	["completed", ["Yakunlangan", "Выполнен"]],
+	...Object.entries(handedStages).map(
+		([stage, [uz, ru]]): [string, [string, string]] => [stage, [uz, ru]],
+	),
+	["completed", ["Yakunlangan", "Завершён"]],
 	["cancelled", ["Bekor qilingan", "Отменён"]],
 	["paid", ["To‘langan", "Оплачен"]],
 	["delivered", ["Yetkazilgan", "Доставлен"]],
-	["assigned", ["Biriktirilgan", "Назначен"]],
+	["assigned", ["Kuryer biriktirilgan", "Курьер назначен"]],
 	["on_road", ["Yo‘lda", "В пути"]],
 	["failed", ["Yetkazilmadi", "Не доставлен"]],
-	["returning", ["Qaytmoqda", "Возвращается"]],
-	["returned", ["Qaytarildi", "Возвращён"]],
+	["returning", ["Do‘konga qaytmoqda", "Возвращается в магазин"]],
+	["returned", ["Do‘konga qaytdi", "Возвращён в магазин"]],
 	["owner", ["Egasi", "Владелец"]],
 	["seller", ["Sotuvchi", "Продавец"]],
 	["admin", ["Administrator", "Администратор"]],
 	["courier", ["Kuryer", "Курьер"]],
 	["finance", ["Moliya", "Финансы"]],
 	["warehouse", ["Ombor", "Склад"]],
-	["active", ["Faol", "Активна"]],
-	["released", ["Bo‘shatilgan", "Снята"]],
-	["consumed", ["Topshirilgan", "Выдана"]],
+	["active", ["Faol", "Действует"]],
+	["released", ["Sotuvga qaytgan", "Вернулся в продажу"]],
+	["consumed", ["Topshirilgan", "Выдан"]],
 	["receipt", ["To‘lov", "Оплата"]],
 	["handover", ["Topshirish", "Выдача заказа"]],
-	["refund", ["Pul qaytarish", "Возврат"]],
-	["reversal", ["Amalni bekor qilish", "Сторно"]],
+	["refund", ["Pul qaytarish", "Возврат денег"]],
+	["reversal", ["Amalni bekor qilish", "Отмена операции"]],
 	["cash", ["Naqd", "Наличные"]],
 	["bank", ["Bank", "Банк"]],
 	["click", ["CLICK", "CLICK"]],
 	["fake", ["Sinov to‘lovi", "Тестовая оплата"]],
-	["advance", ["Avans", "Аванс"]],
+	["advance", ["Oldindan to‘langan pul", "Предоплата клиентов"]],
 	["receivable", ["Mijoz qarzi", "Долг клиента"]],
 	["sales", ["Savdo", "Продажи"]],
-	["returns", ["Qaytarishlar", "Возвраты"]],
+	["returns", ["Savdodan qaytarilgan", "Возвраты продаж"]],
 	["expense", ["Xarajat", "Расход"]],
 ]);
 export function localized(value: string, ru: boolean) {
@@ -366,6 +370,7 @@ function Records({
 			((reserved || !filter || row.status === filter) &&
 				[...source.columns.map(([k]) => k), "id", "sku"].some((k) =>
 					localized(display(row[k], k, row.currency, ru), ru)
+						.concat(k === "order_id" ? ` №${row.order_number ?? ""}` : "")
 						.toLowerCase()
 						.includes(query.trim().toLowerCase()),
 				)),
@@ -381,8 +386,8 @@ function Records({
 			];
 	const searchLabel = stock
 		? ru
-			? "Товар, SKU или штрихкод"
-			: "Mahsulot, SKU yoki shtrix-kod"
+			? "Название товара"
+			: "Mahsulot nomi"
 		: page === "customers"
 			? ru
 				? "Имя или телефон"
@@ -408,20 +413,23 @@ function Records({
 		if (k === "order_id") {
 			const id = String(row.order_id ?? (reserved ? "" : (row.id ?? "")));
 			if (!id) return "—";
+			const number = row.order_number as number | null | undefined;
 			if (!permissions.includes("order.read"))
 				return page === "delivery" && row.mine === true ? (
 					<DeliveryLink
 						path={`stores/${encodeURIComponent(store?.store_id ?? "")}/deliveries`}
 						id={id}
+						number={number}
 						ru={ru}
 					/>
 				) : (
-					"#" + id.slice(-8)
+					orderNumber(number, id)
 				);
 			return (
 				<OrderLink
 					path={`stores/${encodeURIComponent(store?.store_id ?? "")}/orders`}
 					id={id}
+					number={number}
 					ru={ru}
 					editable={permissions.includes("order.update")}
 					payable={permissions.includes("finance.record")}
@@ -443,6 +451,7 @@ function Records({
 							<OrderLink
 								path={stores + "/orders"}
 								id={order.id}
+								number={order.order_number}
 								ru={ru}
 								editable={permissions.includes("order.update")}
 								payable={permissions.includes("finance.record")}
@@ -523,7 +532,9 @@ function Records({
 							variant="secondary"
 							size="sm"
 							className="max-sm:min-h-(--size-tap) max-sm:w-full"
-							aria-label={`${stockName(row as StockRow).name} ${stockName(row as StockRow).details}: ${edit}`}
+							aria-label={`${Object.values(stockName(row as StockRow))
+								.filter(Boolean)
+								.join(" ")}: ${edit}`}
 							onClick={(e) => {
 								opener.current = e.currentTarget;
 								setEditing(row as StockRow);
@@ -604,7 +615,7 @@ function Records({
 				)}
 				{reserved && (
 					<Tabs
-						label={ru ? "Фильтр броней" : "Bron filtri"}
+						label={ru ? "Фильтр забронированных" : "Band qilinganlar filtri"}
 						value={filter}
 						onChange={(next) => {
 							setHistory([]);

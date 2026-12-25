@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { cn } from "./cn";
+import { orderNumber } from "./format";
 import {
 	dateTime,
 	ListPanel,
@@ -29,15 +30,19 @@ type Entry = {
 	order_id?: string | null;
 	reason?: string | null;
 };
-type Page = { items: Entry[]; next_cursor?: string | null };
+type Page = {
+	items: Entry[];
+	order_numbers?: Record<string, number>;
+	next_cursor?: string | null;
+};
 type Kind = "" | "receipt" | "expense" | "refund";
 type Mode = "simple" | "ledger";
 
 const kinds: { key: Kind; uz: string; ru: string }[] = [
 	{ key: "", uz: "Barchasi", ru: "Все" },
-	{ key: "receipt", uz: "Kirim", ru: "Приход" },
-	{ key: "expense", uz: "Chiqim", ru: "Расход" },
-	{ key: "refund", uz: "Qaytarildi", ru: "Возвращено" },
+	{ key: "receipt", uz: "Kirim", ru: "Поступление" },
+	{ key: "expense", uz: "Xarajat", ru: "Расход" },
+	{ key: "refund", uz: "Pul qaytarish", ru: "Возврат денег" },
 ];
 /** Money that came in has a plus. A reversal brings the money back. */
 const incoming = (kind: string) => kind === "receipt" || kind === "reversal";
@@ -46,10 +51,10 @@ function name(entry: Entry, ru: boolean) {
 		return entry.credit === "expense"
 			? ru
 				? "Расход отменён"
-				: "Chiqim bekor qilindi"
+				: "Xarajat bekor qilindi"
 			: ru
-				? "Возврат отменён"
-				: "Qaytarish bekor qilindi";
+				? "Возврат денег отменён"
+				: "Pul qaytarish bekor qilindi";
 	const kind = kinds.find(({ key }) => key === entry.kind);
 	return kind ? kind[ru ? "ru" : "uz"] : localized(entry.kind, ru);
 }
@@ -113,6 +118,7 @@ export function Journal({
 				money(entry),
 			].some((value) => value.toLowerCase().includes(text)),
 	);
+	const numbers = journal.data?.order_numbers ?? {};
 	const next = journal.data?.next_cursor ?? "";
 	const head = "px-3 py-2.5 text-start type-caption whitespace-nowrap";
 	const cell = "min-w-0 sm:px-3 sm:py-3";
@@ -184,8 +190,8 @@ export function Journal({
 								? "Ничего не найдено"
 								: "Natija topilmadi"
 							: ru
-								? "Операций пока нет"
-								: "Hali amal yo‘q"
+								? "Деньги ещё не поступали и не расходовались"
+								: "Hali pul kirimi yoki chiqimi yo‘q"
 					}
 				/>
 			) : (
@@ -251,13 +257,14 @@ export function Journal({
 													{permissions.includes("order.read") ? (
 														<OrderLink
 															id={entry.order_id}
+															number={numbers[entry.order_id]}
 															path={`stores/${encodeURIComponent(id)}/orders`}
 															ru={ru}
 															editable={permissions.includes("order.update")}
 															payable={permissions.includes("finance.record")}
 														/>
 													) : (
-														"#" + entry.order_id.slice(-8)
+														orderNumber(numbers[entry.order_id], entry.order_id)
 													)}
 												</>
 											) : (

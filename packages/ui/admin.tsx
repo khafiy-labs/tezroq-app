@@ -4,7 +4,7 @@ import { buttonVariants } from "./button";
 import { cn } from "./cn";
 import { StatusBadge, toneOf } from "./components";
 import { DashboardTrend, type TrendDay } from "./dashboard-trend";
-import { moneyText } from "./format";
+import { moneyText, orderNumber } from "./format";
 import { NavIcon } from "./icons";
 import { dateTime, Segments } from "./list";
 import { KpiCard } from "./order";
@@ -15,14 +15,8 @@ import { localized } from "./workspace";
 
 const grid = "my-6 grid gap-4 sm:grid-cols-2 2xl:grid-cols-4";
 export const groups = [
-	[
-		"Operatsiyalar",
-		"Операции",
-		["home", "orders", "products", "inventory", "reservations"],
-	],
-	["Xaridor", "Покупатель", ["messages", "customers", "addresses", "delivery"]],
-	["Hisob", "Учёт", ["transactions", "refunds", "reports"]],
-	["Biznes", "Бизнес", ["integrations", "settings"]],
+	["Savdo", "Продажи", ["home", "orders", "products", "messages", "customers"]],
+	["Boshqaruv", "Управление", ["transactions", "settings"]],
 ] as const;
 /** Pages with tabs of their own under "Sozlamalar". The menus show only the first one. */
 export const settingsPages = [
@@ -36,17 +30,46 @@ export const settingsPages = [
 	"plan",
 ];
 /** Pages with tabs of their own under "Mahsulotlar". */
-export const productPages = ["products", "categories"];
+export const productPages = [
+	"products",
+	"categories",
+	"inventory",
+	"reservations",
+];
+export const orderPages = ["orders", "delivery"];
+export const financePages = ["transactions", "reports"];
+export function pageGroup(key: string): string[] {
+	return (
+		[productPages, orderPages, financePages, settingsPages].find((p) =>
+			p.includes(key),
+		) ?? [key]
+	);
+}
+export function visibleMenuPage(
+	key: string,
+	permissions?: string[],
+	hidden?: string[],
+) {
+	return pageGroup(key).find((page) => inMenu(page, permissions, hidden));
+}
+export function menuName(key: string, t: Record<string, string>, ru: boolean) {
+	return key === "transactions"
+		? ru
+			? "Финансы"
+			: "Moliya"
+		: (t[key] ?? extra[key as keyof typeof extra]?.[ru ? 1 : 0] ?? key);
+}
 export const extra = {
+	orders: ["Buyurtmalar", "Заказы"],
 	categories: ["Kategoriyalar", "Категории"],
 	inventory: ["Ombor", "Склад"],
-	reservations: ["Bronlar", "Брони"],
+	reservations: ["Band qilingan", "Забронировано"],
 	messages: ["Xabarlar", "Сообщения"],
 	customers: ["Mijozlar", "Клиенты"],
 	addresses: ["Manzillar", "Адреса"],
 	delivery: ["Yetkazish vazifalari", "Доставка"],
-	transactions: ["Tranzaksiyalar", "Транзакции"],
-	refunds: ["Refundlar", "Возвраты"],
+	transactions: ["Pul harakati", "Движение денег"],
+	refunds: ["Pul qaytarish", "Возврат денег"],
 	reports: ["Hisobotlar", "Отчёты"],
 	design: ["Do‘kon dizayni", "Дизайн магазина"],
 	bot: ["Telegram bot", "Telegram-бот"],
@@ -59,6 +82,7 @@ export const extra = {
 	plan: ["Tarif", "Тариф"],
 	create: ["Yaratish", "Создать"],
 	menu: ["Menyu", "Меню"],
+	open: ["Do‘kon ochish", "Открыть магазин"],
 	invite: ["Taklif", "Приглашение"],
 	"sign-in": ["Kirish", "Вход"],
 };
@@ -107,6 +131,7 @@ export function PageTabs({
 	className,
 	ru,
 	permissions,
+	hidden,
 	waiting,
 }: {
 	/** The first page names the whole group. */
@@ -114,10 +139,11 @@ export function PageTabs({
 	className?: string;
 	ru: boolean;
 	permissions?: string[];
+	hidden?: string[];
 	/** Hides the tabs until the permissions are known, so they do not move. */
 	waiting: boolean;
 }) {
-	const tabs = pages.filter((key) => canOpen(key, permissions));
+	const tabs = pages.filter((key) => inMenu(key, permissions, hidden));
 	// An employee without the other pages needs no tabs.
 	if (tabs.length < 2) return null;
 	const name = (key: string) =>
@@ -126,7 +152,9 @@ export function PageTabs({
 			: extra[key as keyof typeof extra])[ru ? 1 : 0];
 	return (
 		<nav
-			aria-label={name(pages[0])}
+			aria-label={
+				pages === financePages ? (ru ? "Финансы" : "Moliya") : name(pages[0])
+			}
 			className={cn(
 				"mb-4 flex gap-1 overflow-x-auto border-b border-divider",
 				waiting && "invisible",
@@ -167,7 +195,8 @@ export function Menu({
 					rus,
 					keys.filter(
 						(key) =>
-							(home || key !== "home") && inMenu(key, permissions, hidden),
+							(home || key !== "home") &&
+							!!visibleMenuPage(key, permissions, hidden),
 					),
 				] as const,
 		)
@@ -185,11 +214,22 @@ export function Menu({
 					{keys.map((key) => (
 						<div key={key}>
 							<Link
-								to={key === "home" ? "/" : "/" + key}
+								to={
+									key === "home"
+										? "/"
+										: "/" + visibleMenuPage(key, permissions, hidden)
+								}
 								className="flex items-center gap-3 rounded-sm px-2 py-2.5 text-link no-underline hover:bg-accent-soft"
 							>
 								<NavIcon name={key} />
-								{t[key] ?? extra[key as keyof typeof extra][ru ? 1 : 0]}
+								{menuName(
+									key === "orders" &&
+										visibleMenuPage(key, permissions, hidden) === "delivery"
+										? "delivery"
+										: key,
+									t,
+									ru,
+								)}
 							</Link>
 						</div>
 					))}
@@ -200,11 +240,14 @@ export function Menu({
 }
 const metrics = {
 	tasks: ["E’tibor talab qiladi", "Требуют внимания"],
-	review: ["To‘lov va zaxirani solishtirish", "Сверка платежей и запасов"],
+	review: [
+		"To‘lov yoki qoldiqni tekshirish kerak",
+		"Проверьте оплату или остаток",
+	],
 	handover: ["Savdo", "Продажи"],
-	receipt: ["Tushum", "Поступления"],
+	receipt: ["Qabul qilingan to‘lovlar", "Полученные оплаты"],
 	new: ["Yangi buyurtmalar", "Новые заказы"],
-	due: ["To‘lanmagan qoldiq", "Задолженность"],
+	due: ["Hali to‘lanmagan", "Ещё не оплачено"],
 	low: ["Kam qoldiq (≤ 1)", "Мало на складе (≤ 1)"],
 };
 type Key = keyof typeof metrics;
@@ -214,6 +257,7 @@ type Item = {
 	Value: string;
 	Day: number;
 	OrderID?: string;
+	OrderNumber?: number;
 	ProductID?: string;
 	Name?: string;
 	Unit?: string;
@@ -226,13 +270,14 @@ type WorkItem = {
 	kind: string;
 	id: string;
 	order_id: string;
+	order_number?: number | null;
 	due: string;
 	count: number;
 };
 const workKinds: Record<string, [string, string, string, string, string]> = {
 	hold_overdue: [
-		"Bron muddati o‘tgan",
-		"Срок резерва истёк",
+		"Band qilish vaqti tugagan",
+		"Время бронирования закончилось",
 		"Buyurtmalar",
 		"Заказы",
 		"/orders",
@@ -254,8 +299,8 @@ const workKinds: Record<string, [string, string, string, string, string]> = {
 	receipt: [
 		"Chekni tekshirish",
 		"Проверить чек",
-		"Tranzaksiyalar",
-		"Транзакции",
+		"Pul harakati",
+		"Движение денег",
 		"/transactions",
 	],
 	retry: [
@@ -266,8 +311,8 @@ const workKinds: Record<string, [string, string, string, string, string]> = {
 		"/orders",
 	],
 	uncertain: [
-		"To‘lov yoki zaxirani tekshirish",
-		"Проверить оплату или резерв",
+		"To‘lov yoki qoldiqni tekshirish",
+		"Проверить оплату или остаток",
 		"Buyurtmalar",
 		"Заказы",
 		"/orders",
@@ -280,8 +325,8 @@ const workKinds: Record<string, [string, string, string, string, string]> = {
 		"/orders",
 	],
 	return_stock: [
-		"Tovarni qabul qilish",
-		"Принять возврат",
+		"Mahsulotni omborga qabul qilish",
+		"Принять товар на склад",
 		"Buyurtmalar",
 		"Заказы",
 		"/orders",
@@ -294,13 +339,19 @@ const workKinds: Record<string, [string, string, string, string, string]> = {
 		"/orders",
 	],
 	confirm: [
-		"Tasdiqlash",
-		"Подтвердить",
+		"Buyurtmani tasdiqlash",
+		"Подтвердить заказ",
 		"Buyurtmalar",
 		"Заказы",
 		"/orders?status=pending",
 	],
-	prepare: ["Tayyorlash", "Подготовить", "Buyurtmalar", "Заказы", "/orders"],
+	prepare: [
+		"Buyurtmani tayyorlash",
+		"Подготовить заказ",
+		"Buyurtmalar",
+		"Заказы",
+		"/orders",
+	],
 	pickup: [
 		"Olib ketishga tayyor",
 		"Готов к выдаче",
@@ -316,15 +367,15 @@ const workKinds: Record<string, [string, string, string, string, string]> = {
 		"/delivery",
 	],
 	finish: [
-		"Hisob-kitobni yakunlash",
-		"Завершить расчёт",
+		"Topshirilgan buyurtmani yakunlash",
+		"Завершить выданный заказ",
 		"Buyurtmalar",
 		"Заказы",
 		"/orders?status=ready",
 	],
 	inquiry: [
-		"Yangi so‘rov",
-		"Новый запрос",
+		"Yangi savol",
+		"Новый вопрос",
 		"Xabarlar",
 		"Сообщения",
 		"/messages",
@@ -423,11 +474,13 @@ function WorkQueue({
 										search={{ receipt_order: row.order_id }}
 										className="text-link type-small font-semibold"
 									>
-										{ru ? "Проверить" : "Tekshirish"} #{row.order_id.slice(-8)}
+										{ru ? "Проверить" : "Tekshirish"}{" "}
+										{orderNumber(row.order_number, row.order_id)}
 									</Link>
 								) : row.order_id && actions["order.read"] ? (
 									<OrderLink
 										id={row.order_id}
+										number={row.order_number}
 										path={
 											"stores/" + encodeURIComponent(store.store_id) + "/orders"
 										}
@@ -472,6 +525,7 @@ function WorkQueue({
 	);
 }
 export type Snapshot = {
+	has_orders?: boolean;
 	items: Item[];
 	work?: WorkItem[];
 	orders: boolean;
@@ -490,7 +544,7 @@ const actions = [
 	["order.create", "orders", "Buyurtma", "Заказ"],
 	["catalog.write", "products", "Mahsulot", "Товар"],
 	["order.create", "customers", "Mijoz", "Клиент"],
-	["finance.record", "transactions", "Kirim", "Приход"],
+	["finance.record", "transactions", "Kirim", "Поступление"],
 	["finance.record", "transactions", "Xarajat", "Расход"],
 ] as const;
 export function Overview({
@@ -541,6 +595,13 @@ export function Overview({
 	const days = Number(period);
 	const trend = data.trend ?? [];
 	const history = [...trend, ...(data.trend_before ?? [])];
+	const hasTrend = trend.some(
+		(d) =>
+			(data.finance &&
+				(BigInt(d.sales_minor ?? "0") !== 0n ||
+					BigInt(d.receipts_minor ?? "0") !== 0n)) ||
+			(data.orders && BigInt(d.orders ?? "0") !== 0n),
+	);
 	const keys = (
 		[
 			["handover", data.finance],
@@ -589,11 +650,14 @@ export function Overview({
 				? `Прошлые ${days} дней`
 				: `Oldingi ${days} kun`;
 	const orders = `stores/${encodeURIComponent(store.store_id)}/orders`;
-	function order(id: string, status?: string) {
-		if (!data.orders) return <strong>#{id.slice(-8)}</strong>;
+	function order(row: Item, status?: string) {
+		const id = row.OrderID ?? row.ID;
+		if (!data.orders)
+			return <strong>{orderNumber(row.OrderNumber, id)}</strong>;
 		return (
 			<OrderLink
 				id={id}
+				number={row.OrderNumber}
 				path={orders}
 				ru={ru}
 				status={status}
@@ -660,22 +724,24 @@ export function Overview({
 					<section className="grid grid-cols-2 gap-3 rounded-md border border-divider bg-panel p-4 sm:grid-cols-4">
 						{(
 							[
-								["inquiries", ru ? "Запросы" : "So‘rovlar", false, data.orders],
+								["inquiries", ru ? "Вопросы" : "Savollar", false, data.orders],
 								[
 									"order_value_minor",
-									ru ? "Стоимость заказов" : "Buyurtma qiymati",
+									ru ? "Сумма заказов" : "Buyurtmalar summasi",
 									true,
 									data.orders,
 								],
 								[
 									"payment_count",
-									ru ? "Подтверждённые платежи" : "Tasdiqlangan to‘lovlar",
+									ru ? "Количество оплат" : "To‘lovlar soni",
 									false,
 									data.finance,
 								],
 								[
 									"net_receipts_minor",
-									ru ? "Чистые поступления" : "Sof tushum",
+									ru
+										? "Получено за вычетом возвратов"
+										: "Qaytarilgan puldan keyin qolgani",
 									true,
 									data.finance,
 								],
@@ -711,8 +777,7 @@ export function Overview({
 						<li key={row.ID} className={shortRow}>
 							<span className="grid min-w-0 gap-1">
 								<span>
-									{ru ? "Заказ" : "Buyurtma"}{" "}
-									{order(row.OrderID ?? row.ID, row.Value)}
+									{ru ? "Заказ" : "Buyurtma"} {order(row, row.Value)}
 								</span>
 								{row.Customer && (
 									<span className="type-small text-muted">{row.Customer}</span>
@@ -720,7 +785,7 @@ export function Overview({
 							</span>
 							<span className="grid shrink-0 justify-items-end gap-1">
 								<StatusBadge tone="warning">
-									{ru ? "Сверить" : "Solishtirish"}
+									{ru ? "Нужна проверка" : "Tekshirish kerak"}
 								</StatusBadge>
 								{BigInt(row.Total ?? "0") > 0n && (
 									<span className="type-small tabular-nums">
@@ -749,8 +814,7 @@ export function Overview({
 								<li key={row.ID} className={shortRow}>
 									<span className="grid min-w-0 gap-0.5">
 										<span>
-											{ru ? "Заказ" : "Buyurtma"}{" "}
-											{order(row.OrderID ?? row.ID, row.Value)}
+											{ru ? "Заказ" : "Buyurtma"} {order(row, row.Value)}
 										</span>
 										{(row.Customer || row.Created) && (
 											<span className="type-small text-muted [overflow-wrap:anywhere]">
@@ -815,7 +879,7 @@ export function Overview({
 					)}
 				</div>
 			)}
-			{(trend.length > 0 || detail) && (
+			{(hasTrend || detail) && (
 				<div
 					className={cn(
 						"grid min-w-0 items-start gap-4",
@@ -824,7 +888,7 @@ export function Overview({
 							"xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]",
 					)}
 				>
-					{trend.length > 0 && (
+					{hasTrend && (
 						<DashboardTrend
 							trend={trend}
 							finance={data.finance}
@@ -853,7 +917,7 @@ export function Overview({
 											<span>
 												{row.OrderID ? (
 													<>
-														{ru ? "Заказ" : "Buyurtma"} {order(row.OrderID)}
+														{ru ? "Заказ" : "Buyurtma"} {order(row)}
 													</>
 												) : (
 													metrics[row.Kind][i]

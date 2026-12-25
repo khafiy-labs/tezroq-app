@@ -24,6 +24,7 @@ const uz = {
 		size: (size) => `${size}. Rasm 10 MB dan oshmasin`,
 		image: () =>
 			"Rasm o‘qilmadi yoki 16 megapikseldan katta. Boshqasini tanlang",
+		expired: () => "Rasm saqlanmagan. Uni qayta tanlang",
 		offline: () => "Yuklanmadi, internet uzildi",
 		quota: () => "Yuklash limiti tugadi. Hisobga qayta kiring",
 		plan: () =>
@@ -54,6 +55,7 @@ const ru: typeof uz = {
 		type: () => "Это не фото. Выберите JPG, PNG или WebP",
 		size: (size) => `${size}. Фото должно быть не больше 10 МБ`,
 		image: () => "Фото не читается или больше 16 мегапикселей. Выберите другое",
+		expired: () => "Фото не сохранилось. Выберите его ещё раз",
 		offline: () => "Не загружено, нет интернета",
 		quota: () => "Лимит загрузок исчерпан. Войдите в аккаунт заново",
 		plan: () =>
@@ -102,7 +104,7 @@ export function ProductImages({
 	const t = russian ? ru : uz;
 	function text(item: QueuedImage) {
 		const { state, percent, file } = item;
-		if (!file) return t.saved;
+		if (!file) return state === "error" ? imageError(item, russian) : t.saved;
 		const size = formatSize(file.size, russian ? "ru" : "uz");
 		if (state === "error") return imageError(item, russian);
 		if (state === "ready") return t.ready(size);
