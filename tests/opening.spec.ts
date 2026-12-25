@@ -410,3 +410,52 @@ test("desktop opening remains readable in Russian dark mode", async ({
 			path: `${process.env.SCREENSHOTS}/recovery-190-desktop.png`,
 		});
 });
+
+for (const width of [320, 360, 390, 430]) {
+	test(`mobile setup progress, input and browser back at ${width}`, async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width, height: 780 });
+		await serve(page, draft("telegram"));
+		await page.goto(origin);
+		await at(page, "telegram");
+		await expect(page.locator("[data-opening-progress]")).toHaveText("4/4");
+		expect(await overflow(page)).toBe(0);
+		await page.getByRole("link", { name: /Mahsulot/ }).click();
+		await at(page, "product");
+		await expect(page.locator("[data-opening-progress]")).toHaveText("2/4");
+		expect(await overflow(page)).toBe(0);
+		await page.goBack();
+		await at(page, "telegram");
+		await page.getByRole("link", { name: /Do‘kon/ }).click();
+		await at(page, "store");
+		await expect(page.locator("[data-opening-progress]")).toHaveText("1/4");
+		expect(await overflow(page)).toBe(0);
+		await expect(button(page, "Keyinroq")).toBeVisible();
+	});
+}
+
+test("mobile first product uses numeric inputs and permits image selection", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 320, height: 640 });
+	await serve(page, draft("product"));
+	await page.goto(origin);
+	await at(page, "product");
+	const price = page.getByRole("textbox", { name: "Sotuv narxi", exact: true });
+	await expect(price).toHaveAttribute("inputmode", "decimal");
+	const stock = page.getByRole("textbox", {
+		name: "Boshlang‘ich qoldiq",
+		exact: true,
+	});
+	await expect(stock).toHaveAttribute("inputmode", "decimal");
+	await expect(page.locator('input[type="file"]').first()).toHaveAttribute(
+		"accept",
+		/image\//,
+	);
+	await price.focus();
+	await expect(price).toBeFocused();
+	await price.fill("85000");
+	await stock.fill("5");
+	expect(await overflow(page)).toBe(0);
+});

@@ -974,7 +974,7 @@ function Fields({
 					</p>
 				)}
 				{onDone ? (
-					<div className="grid gap-3">
+					<div className="sticky bottom-0 z-10 -mx-4 -mb-4 grid gap-3 border-t border-divider bg-panel px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] md:-mx-5 md:-mb-5 md:p-4">
 						{(failure || save.error) && (
 							<p role="alert" className="m-0 type-small text-danger">
 								{failure ||

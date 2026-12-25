@@ -438,12 +438,12 @@ export function DraftArea({
 	}, [draft]);
 	return (
 		<Current value={draft}>
-			<div className="md:sticky md:top-0 md:z-20 md:-mt-5 md:-mx-5 md:mb-4 md:flex md:items-center md:justify-between md:gap-2 md:border-b md:border-divider md:bg-panel md:px-5 md:py-2">
+			<div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-2 md:sticky md:top-0 md:z-20 md:-mt-5 md:-mx-5 md:mb-4 md:border-b md:border-divider md:bg-panel md:px-5 md:py-2">
 				<DraftState draft={draft} ru={ru} />
 				<Button
 					variant="ghost"
 					size="sm"
-					className="hidden shrink-0 md:inline-flex"
+					className="shrink-0"
 					disabled={leaving}
 					onClick={async () => {
 						setLeaveFailed(false);
@@ -543,7 +543,7 @@ function DraftState({ draft, ru }: { draft: OpeningDraft; ru: boolean }) {
 		}
 	};
 	return (
-		<div className="pointer-events-none sticky top-[calc(var(--bar)+0.5rem)] z-20 -mt-4 mb-2 flex min-h-8 justify-end md:static md:m-0 md:flex-1 md:justify-start">
+		<div className="pointer-events-none flex min-h-8 min-w-0 flex-1 justify-start">
 			{(!calm || state === "saving" || draft.touched) && (
 				<div
 					data-draft={state}

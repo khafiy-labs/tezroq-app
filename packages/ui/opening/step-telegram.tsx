@@ -317,7 +317,7 @@ function Launch({
 					{failureText(launch.error, ru)}
 				</p>
 			)}
-			<div className="flex flex-wrap gap-2">
+			<div className="sticky bottom-0 z-10 flex flex-wrap gap-2 bg-panel pb-[max(0.75rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] pt-2 md:static">
 				<Button
 					className="min-h-(--size-tap) px-6 max-sm:w-full"
 					disabled={live.length > 0 || launch.isPending}
