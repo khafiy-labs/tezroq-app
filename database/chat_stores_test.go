@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/chat"
@@ -25,10 +28,56 @@ import (
 // The account has the same user in both, as migration 070 leaves it, and a
 // profile with another name in each. The second run bypasses row level
 // security, so only the conditions of the queries keep the stores apart.
-func checkChatStores(t *testing.T, p *pgxpool.Pool, url string) {
-	admin, err := pgxpool.New(t.Context(), url)
+func checkChatStores(t *testing.T, dsn string) {
+	// A notification worker claims a GLOBAL queue, not the calling fixture's
+	// organization. Other regression scenarios leave legitimate due events in
+	// their shared database. Keep this two-store isolation/locking test in its
+	// own disposable database, rather than deleting, reprioritizing or
+	// weakening those independent fixtures.
+	ctx := t.Context()
+	host, err := pgx.Connect(ctx, dsn)
 	if err != nil {
-		t.Fatal("cannot inspect disposable database")
+		t.Fatal("cannot inspect disposable database: ", err)
+	}
+	defer host.Close(ctx)
+	var due int
+	if err = host.QueryRow(ctx, `SELECT count(*) FROM tezroq.buyer_notice_events WHERE handled_at IS NULL AND next_attempt_at<=clock_timestamp()`).Scan(&due); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("global regression queue has %d prior due events; isolate the two-store worker fixture", due)
+	name := fmt.Sprintf("chat_stores_%d", time.Now().UnixNano())
+	if _, err = host.Exec(ctx, "CREATE DATABASE "+name+" OWNER tezroq_migrate"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, e := host.Exec(context.WithoutCancel(ctx), "DROP DATABASE "+name+" WITH (FORCE)"); e != nil {
+			t.Error(e)
+		}
+	}()
+	u, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Path, u.User = "/"+name, url.User(Migrator)
+	migrate, err := Open(ctx, u.String(), Migrator, "1", 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = Migrate(ctx, migrate)
+	migrate.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.User = url.User(API)
+	p, err := Open(ctx, u.String(), API, "2", 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	u.User = url.User("postgres")
+	admin, err := pgxpool.New(ctx, u.String())
+	if err != nil {
+		t.Fatal(err)
 	}
 	defer admin.Close()
 	t.Run("api role", func(t *testing.T) { checkTwoStores(t, p, admin, 1) })
