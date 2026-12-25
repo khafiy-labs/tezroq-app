@@ -20,7 +20,7 @@ export const groups = [
 		"Операции",
 		["home", "orders", "products", "inventory", "reservations"],
 	],
-	["Xaridor", "Покупатель", ["messages", "customers", "addresses", "delivery"]],
+	["Mijoz", "Клиент", ["messages", "customers", "addresses", "delivery"]],
 	["Hisob", "Учёт", ["transactions", "refunds", "reports"]],
 	["Biznes", "Бизнес", ["integrations", "settings"]],
 ] as const;
@@ -40,13 +40,13 @@ export const productPages = ["products", "categories"];
 export const extra = {
 	categories: ["Kategoriyalar", "Категории"],
 	inventory: ["Ombor", "Склад"],
-	reservations: ["Bronlar", "Брони"],
+	reservations: ["Band qilingan", "Забронировано"],
 	messages: ["Xabarlar", "Сообщения"],
 	customers: ["Mijozlar", "Клиенты"],
 	addresses: ["Manzillar", "Адреса"],
 	delivery: ["Yetkazish vazifalari", "Доставка"],
-	transactions: ["Tranzaksiyalar", "Транзакции"],
-	refunds: ["Refundlar", "Возвраты"],
+	transactions: ["Pul harakati", "Движение денег"],
+	refunds: ["Pul qaytarish", "Возврат денег"],
 	reports: ["Hisobotlar", "Отчёты"],
 	design: ["Do‘kon dizayni", "Дизайн магазина"],
 	bot: ["Telegram bot", "Telegram-бот"],
@@ -201,11 +201,14 @@ export function Menu({
 }
 const metrics = {
 	tasks: ["E’tibor talab qiladi", "Требуют внимания"],
-	review: ["To‘lov va zaxirani solishtirish", "Сверка платежей и запасов"],
+	review: [
+		"To‘lov yoki qoldiqni tekshirish kerak",
+		"Проверьте оплату или остаток",
+	],
 	handover: ["Savdo", "Продажи"],
-	receipt: ["Tushum", "Поступления"],
+	receipt: ["Qabul qilingan to‘lovlar", "Полученные оплаты"],
 	new: ["Yangi buyurtmalar", "Новые заказы"],
-	due: ["To‘lanmagan qoldiq", "Задолженность"],
+	due: ["Hali to‘lanmagan", "Ещё не оплачено"],
 	low: ["Kam qoldiq (≤ 1)", "Мало на складе (≤ 1)"],
 };
 type Key = keyof typeof metrics;
@@ -234,8 +237,8 @@ type WorkItem = {
 };
 const workKinds: Record<string, [string, string, string, string, string]> = {
 	hold_overdue: [
-		"Bron muddati o‘tgan",
-		"Срок резерва истёк",
+		"Band qilish vaqti tugagan",
+		"Время бронирования закончилось",
 		"Buyurtmalar",
 		"Заказы",
 		"/orders",
@@ -257,8 +260,8 @@ const workKinds: Record<string, [string, string, string, string, string]> = {
 	receipt: [
 		"Chekni tekshirish",
 		"Проверить чек",
-		"Tranzaksiyalar",
-		"Транзакции",
+		"Pul harakati",
+		"Движение денег",
 		"/transactions",
 	],
 	retry: [
@@ -269,8 +272,8 @@ const workKinds: Record<string, [string, string, string, string, string]> = {
 		"/orders",
 	],
 	uncertain: [
-		"To‘lov yoki zaxirani tekshirish",
-		"Проверить оплату или резерв",
+		"To‘lov yoki qoldiqni tekshirish",
+		"Проверить оплату или остаток",
 		"Buyurtmalar",
 		"Заказы",
 		"/orders",
@@ -283,8 +286,8 @@ const workKinds: Record<string, [string, string, string, string, string]> = {
 		"/orders",
 	],
 	return_stock: [
-		"Tovarni qabul qilish",
-		"Принять возврат",
+		"Mahsulotni omborga qabul qilish",
+		"Принять товар на склад",
 		"Buyurtmalar",
 		"Заказы",
 		"/orders",
@@ -297,13 +300,19 @@ const workKinds: Record<string, [string, string, string, string, string]> = {
 		"/orders",
 	],
 	confirm: [
-		"Tasdiqlash",
-		"Подтвердить",
+		"Buyurtmani tasdiqlash",
+		"Подтвердить заказ",
 		"Buyurtmalar",
 		"Заказы",
 		"/orders?status=pending",
 	],
-	prepare: ["Tayyorlash", "Подготовить", "Buyurtmalar", "Заказы", "/orders"],
+	prepare: [
+		"Buyurtmani tayyorlash",
+		"Подготовить заказ",
+		"Buyurtmalar",
+		"Заказы",
+		"/orders",
+	],
 	pickup: [
 		"Olib ketishga tayyor",
 		"Готов к выдаче",
@@ -319,15 +328,15 @@ const workKinds: Record<string, [string, string, string, string, string]> = {
 		"/delivery",
 	],
 	finish: [
-		"Hisob-kitobni yakunlash",
-		"Завершить расчёт",
+		"Topshirilgan buyurtmani yakunlash",
+		"Завершить выданный заказ",
 		"Buyurtmalar",
 		"Заказы",
 		"/orders?status=ready",
 	],
 	inquiry: [
-		"Yangi so‘rov",
-		"Новый запрос",
+		"Yangi savol",
+		"Новый вопрос",
 		"Xabarlar",
 		"Сообщения",
 		"/messages",
@@ -495,7 +504,7 @@ const actions = [
 	["order.create", "orders", "Buyurtma", "Заказ"],
 	["catalog.write", "products", "Mahsulot", "Товар"],
 	["order.create", "customers", "Mijoz", "Клиент"],
-	["finance.record", "transactions", "Kirim", "Приход"],
+	["finance.record", "transactions", "Kirim", "Поступление"],
 	["finance.record", "transactions", "Xarajat", "Расход"],
 ] as const;
 export function Overview({
@@ -668,22 +677,24 @@ export function Overview({
 					<section className="grid grid-cols-2 gap-3 rounded-md border border-divider bg-panel p-4 sm:grid-cols-4">
 						{(
 							[
-								["inquiries", ru ? "Запросы" : "So‘rovlar", false, data.orders],
+								["inquiries", ru ? "Вопросы" : "Savollar", false, data.orders],
 								[
 									"order_value_minor",
-									ru ? "Стоимость заказов" : "Buyurtma qiymati",
+									ru ? "Сумма заказов" : "Buyurtmalar summasi",
 									true,
 									data.orders,
 								],
 								[
 									"payment_count",
-									ru ? "Подтверждённые платежи" : "Tasdiqlangan to‘lovlar",
+									ru ? "Количество оплат" : "To‘lovlar soni",
 									false,
 									data.finance,
 								],
 								[
 									"net_receipts_minor",
-									ru ? "Чистые поступления" : "Sof tushum",
+									ru
+										? "Получено за вычетом возвратов"
+										: "Qaytarilgan puldan keyin qolgani",
 									true,
 									data.finance,
 								],
@@ -727,7 +738,7 @@ export function Overview({
 							</span>
 							<span className="grid shrink-0 justify-items-end gap-1">
 								<StatusBadge tone="warning">
-									{ru ? "Сверить" : "Solishtirish"}
+									{ru ? "Нужна проверка" : "Tekshirish kerak"}
 								</StatusBadge>
 								{BigInt(row.Total ?? "0") > 0n && (
 									<span className="type-small tabular-nums">

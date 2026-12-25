@@ -16,9 +16,9 @@ import { display } from "./workspace";
 
 const measures = [
 	["sales_minor", "Savdo", "Продажи"],
-	["receipts_minor", "Tushum", "Поступления"],
-	["refunds_minor", "Qaytarildi", "Возвраты"],
-	["expenses_minor", "Xarajat", "Расходы"],
+	["receipts_minor", "Qabul qilingan to‘lovlar", "Полученные оплаты"],
+	["refunds_minor", "Qaytarilgan pul", "Возвращённые деньги"],
+	["expenses_minor", "Xarajat", "Расход"],
 ] as const;
 type Measure = (typeof measures)[number][0];
 type Sums = Partial<Record<Measure, string>>;
@@ -63,13 +63,19 @@ function download(report: Report, from: string, to: string, ru: boolean) {
 	const index = ru ? 2 : 1;
 	const hasCounts = report.orders !== undefined;
 	const countLabels = ru
-		? ["Запросы", "Заказы", "Сумма заказов", "Завершённые", "Платежи"]
+		? [
+				"Вопросы",
+				"Заказы",
+				"Сумма заказов",
+				"Завершённые заказы",
+				"Количество оплат",
+			]
 		: [
-				"Narx so‘rovlari",
+				"Savollar",
 				"Buyurtmalar",
-				"Buyurtmalar qiymati",
-				"Yakunlangan",
-				"To‘lovlar",
+				"Buyurtmalar summasi",
+				"Yakunlangan buyurtmalar",
+				"To‘lovlar soni",
 			];
 	const counts = (r: Counts) =>
 		hasCounts
@@ -248,29 +254,26 @@ export function Reports({
 					</div>
 					{report?.orders !== undefined && (
 						<section
-							aria-label={ru ? "Воронка продаж" : "Savdo natijalari"}
+							aria-label={ru ? "Итоги продаж" : "Savdo natijalari"}
 							className="grid grid-cols-2 gap-3 rounded-md border border-divider bg-panel p-4 sm:grid-cols-3 xl:grid-cols-5"
 						>
 							{(
 								[
+									[ru ? "Вопросы" : "Savollar", String(report.inquiries ?? 0)],
 									[
-										ru ? "Запросы цены" : "Narx so‘rovlari",
-										String(report.inquiries ?? 0),
-									],
-									[
-										ru ? "Создано заказов" : "Yaratilgan buyurtmalar",
+										ru ? "Новые заказы" : "Yangi buyurtmalar",
 										String(report.orders ?? 0),
 									],
 									[
-										ru ? "Сумма заказов" : "Buyurtmalar qiymati",
+										ru ? "Сумма заказов" : "Buyurtmalar summasi",
 										moneyText(report.order_value_minor ?? "0") + " " + currency,
 									],
 									[
-										ru ? "Завершено" : "Yakunlangan",
+										ru ? "Завершённые заказы" : "Yakunlangan buyurtmalar",
 										String(report.completed_orders ?? 0),
 									],
 									[
-										ru ? "Подтверждено платежей" : "Tasdiqlangan to‘lovlar",
+										ru ? "Количество оплат" : "To‘lovlar soni",
 										String(report.payment_count ?? 0),
 									],
 								] as const
@@ -287,8 +290,8 @@ export function Reports({
 					{!!(report?.cost_incomplete || report?.journal_warning) && (
 						<p role="alert" className="m-0 text-warning">
 							{ru
-								? "Проверьте себестоимость и журнал операций."
-								: "Tannarx va tranzaksiyalar jurnalini tekshiring."}
+								? "Отчёт может быть неточным. Проверьте себестоимость товаров и раздел «Движение денег»."
+								: "Hisobot aniq bo‘lmasligi mumkin. Mahsulotlar tannarxini va «Pul harakati» bo‘limini tekshiring."}
 						</p>
 					)}
 					{days.length > 1 && (

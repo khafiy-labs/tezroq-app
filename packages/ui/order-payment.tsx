@@ -82,16 +82,16 @@ export function OrderPayment({
 		if (actual && (!actualReason.trim() || !received)) {
 			setError(
 				ru
-					? "Подтвердите фактическое поступление и укажите причину."
-					: "Haqiqiy tushumni tasdiqlang va sabab yozing.",
+					? "Отметьте, что деньги пришли, и укажите причину."
+					: "Pul kelganini belgilang va sababini yozing.",
 			);
 			return;
 		}
 		if (method === "bank" && !reference.trim()) {
 			setError(
 				ru
-					? "Введите номер банковской операции."
-					: "Bank tranzaksiya raqamini kiriting.",
+					? "Введите номер банковского перевода."
+					: "Bank o‘tkazmasi raqamini kiriting.",
 			);
 			return;
 		}
@@ -132,8 +132,8 @@ export function OrderPayment({
 			setError(
 				status === 409
 					? ru
-						? "Не сохранено. Остаток изменился или этот номер платежа уже записан."
-						: "Saqlanmadi. Qoldiq o‘zgargan yoki bu to‘lov raqami avval yozilgan."
+						? "Не сохранено. Неоплаченная сумма изменилась, или этот номер перевода уже записан."
+						: "Saqlanmadi. To‘lanmagan summa o‘zgargan yoki bu o‘tkazma raqami avval yozilgan."
 					: status === 403
 						? ru
 							? "Нет доступа"
@@ -153,24 +153,26 @@ export function OrderPayment({
 			<dl className="m-0 grid gap-1.5">
 				<div className="flex justify-between gap-4">
 					<dt className="text-muted">{ru ? "Оплачено" : "To‘langan"}</dt>
-					<dd className="m-0 font-semibold tabular-nums">{money(paid)}</dd>
+					<dd className="m-0 font-semibold whitespace-nowrap tabular-nums">
+						{money(paid)}
+					</dd>
 				</div>
 				{order.payment?.received_minor !== undefined &&
 					BigInt(order.payment.received_minor) !== paid && (
 						<>
 							<div className="flex justify-between gap-4">
 								<dt className="text-muted">
-									{ru ? "Всего поступило" : "Jami kirim"}
+									{ru ? "Полученные оплаты" : "Qabul qilingan to‘lovlar"}
 								</dt>
-								<dd className="m-0 font-semibold tabular-nums">
+								<dd className="m-0 font-semibold whitespace-nowrap tabular-nums">
 									{money(BigInt(order.payment.received_minor))}
 								</dd>
 							</div>
 							<div className="flex justify-between gap-4">
 								<dt className="text-muted">
-									{ru ? "Возвращено" : "Qaytarildi"}
+									{ru ? "Возврат денег" : "Qaytarilgan pul"}
 								</dt>
-								<dd className="m-0 tabular-nums">
+								<dd className="m-0 whitespace-nowrap tabular-nums">
 									{money(BigInt(order.payment.refunded_minor ?? "0"))}
 								</dd>
 							</div>
@@ -179,23 +181,29 @@ export function OrderPayment({
 				{due > 0n && due < left && !closed.includes(order.status) && (
 					<div className="flex justify-between gap-4">
 						<dt className="text-muted">
-							{ru ? "Сейчас к оплате" : "Hozir to‘lanadi"}
+							{ru ? "К оплате сейчас" : "Hozir to‘lanadi"}
 						</dt>
-						<dd className="m-0 font-semibold tabular-nums">{money(due)}</dd>
+						<dd className="m-0 font-semibold whitespace-nowrap tabular-nums">
+							{money(due)}
+						</dd>
 					</div>
 				)}
 				{left > 0n && !closed.includes(order.status) && (
 					<div className="flex justify-between gap-4">
-						<dt className="text-muted">{ru ? "Осталось" : "Qoldi"}</dt>
-						<dd className="m-0 font-semibold tabular-nums">{money(left)}</dd>
+						<dt className="text-muted">
+							{ru ? "Ещё не оплачено" : "Hali to‘lanmagan"}
+						</dt>
+						<dd className="m-0 font-semibold whitespace-nowrap tabular-nums">
+							{money(left)}
+						</dd>
 					</div>
 				)}
 				{BigInt(order.payment?.refund_due_minor ?? "0") > 0n && (
 					<div className="flex justify-between gap-4">
 						<dt className="text-muted">
-							{ru ? "К возврату" : "Qaytarilishi kerak"}
+							{ru ? "Нужно вернуть клиенту" : "Mijozga qaytarish kerak"}
 						</dt>
-						<dd className="m-0 font-semibold tabular-nums">
+						<dd className="m-0 font-semibold whitespace-nowrap tabular-nums">
 							{money(BigInt(order.payment?.refund_due_minor ?? "0"))}
 						</dd>
 					</div>
@@ -218,15 +226,15 @@ export function OrderPayment({
 			{order.payment?.stock_review && (
 				<p className="m-0 text-warning type-small">
 					{ru
-						? "Требуется согласовать поступление и наличие товара. Закрытый заказ не откроется."
-						: "Tushum va zaxirani solishtirish kerak. Yopilgan buyurtma qayta ochilmaydi."}
+						? "Проверьте оплату и остаток товара. Закрытый заказ не откроется снова."
+						: "To‘lov va mahsulot qoldig‘ini tekshiring. Yopilgan buyurtma qayta ochilmaydi."}
 				</p>
 			)}
 			{order.payment?.status === "pending_review" && (
 				<p className="m-0 type-small text-muted">
 					{ru
-						? "Чек ожидает проверки в разделе транзакций."
-						: "Chek Tranzaksiyalar bo‘limida tekshiruvni kutmoqda."}
+						? "Чек ждёт проверки в разделе «Движение денег»."
+						: "Chek «Pul harakati» bo‘limida tekshiruvni kutmoqda."}
 				</p>
 			)}
 			{editable &&
@@ -279,7 +287,7 @@ export function OrderPayment({
 						{method === "bank" && (
 							<FormField
 								label={
-									ru ? "Номер банковской операции" : "Bank tranzaksiya raqami"
+									ru ? "Номер банковского перевода" : "Bank o‘tkazmasi raqami"
 								}
 							>
 								{(props) => (
@@ -300,7 +308,9 @@ export function OrderPayment({
 						{actual && (
 							<>
 								<FormField
-									label={ru ? "Причина сверки" : "Solishtirish sababi"}
+									label={
+										ru ? "Почему записываете вручную" : "Nega qo‘lda yozyapsiz"
+									}
 								>
 									{(props) => (
 										<input
@@ -319,14 +329,12 @@ export function OrderPayment({
 										checked={received}
 										onChange={(e) => setReceived(e.target.checked)}
 									/>
-									{ru
-										? "Подтверждаю фактическое поступление."
-										: "Pul haqiqatan tushganini tasdiqlayman."}
+									{ru ? "Деньги действительно пришли." : "Pul haqiqatan keldi."}
 								</label>
 								<p className="m-0 type-small text-muted">
 									{ru
-										? "Записывает поступление, не переводит деньги и не открывает закрытый заказ."
-										: "Faqat kirimni qayd etadi; pul yechmaydi, yopilgan buyurtmani ochmaydi."}
+										? "Это только запись о полученных деньгах. Деньги не списываются, закрытый заказ не откроется."
+										: "Bu faqat kelgan pul haqidagi yozuv. Pul yechilmaydi, yopilgan buyurtma ochilmaydi."}
 								</p>
 							</>
 						)}
@@ -361,11 +369,12 @@ export function OrderPayment({
 									setOpen(true);
 								}}
 							>
-								{ru ? "Принять оплату" : "To‘lov qabul qilish"}
+								{ru ? "Принять оплату" : "To‘lovni qabul qilish"}
 							</Button>
 						)}
 						<Button
 							variant="secondary"
+							className="py-2 whitespace-normal"
 							onClick={() => {
 								setActual(true);
 								setReceived(false);
@@ -378,8 +387,8 @@ export function OrderPayment({
 							}}
 						>
 							{ru
-								? "Записать фактическое поступление"
-								: "Haqiqiy kirimni qayd etish"}
+								? "Записать полученные деньги вручную"
+								: "Kelgan pulni qo‘lda yozish"}
 						</Button>
 					</div>
 				))}

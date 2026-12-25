@@ -53,7 +53,7 @@ const rows = (page: Page) => page.locator("tbody");
 
 for (const [path, link] of [
 	["/inventory", "Ombor"],
-	["/reservations", "Bronlar"],
+	["/reservations", "Band qilingan"],
 ]) {
 	test(`${path} from the menu asks for a warehouse and follows the selection`, async ({
 		page,

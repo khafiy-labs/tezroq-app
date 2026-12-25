@@ -175,15 +175,19 @@ test("the journal names each operation and account", async ({ page }) => {
 	const rows = page.locator("tbody tr");
 	// The simple list has a sign and no accounts.
 	await expect(rows.nth(0)).toContainText(/Kirim.*\+2\s000\s000/);
-	await expect(rows.nth(2)).toContainText(/Qaytarildi.*−2\s000\s000/);
+	await expect(rows.nth(2)).toContainText(/Pul qaytarish.*−2\s000\s000/);
 	await expect(page.getByText("Debet")).toHaveCount(0);
 	await page.getByRole("button", { name: "Buxgalteriya" }).click();
-	await expect(rows.nth(0)).toContainText(/To‘lov.*Naqd.*Avans/);
+	await expect(rows.nth(0)).toContainText(
+		/To‘lov.*Naqd.*Oldindan to‘langan pul/,
+	);
 	await expect(rows.nth(1)).toContainText(/Topshirish.*Mijoz qarzi.*Savdo/);
-	await expect(rows.nth(2)).toContainText(/Pul qaytarish.*Qaytarishlar.*Bank/);
+	await expect(rows.nth(2)).toContainText(
+		/Pul qaytarish.*Savdodan qaytarilgan.*Bank/,
+	);
 	await expect(rows.nth(3)).toContainText(/Amalni bekor qilish.*Naqd.*Xarajat/);
 	// The search uses the shown names.
-	await page.getByPlaceholder("Sahifada qidirish").fill("avans");
+	await page.getByPlaceholder("Sahifada qidirish").fill("oldindan");
 	await expect(rows).toHaveCount(1);
 	await page.getByPlaceholder("Sahifada qidirish").fill("");
 	await page.getByRole("button", { name: "Русский" }).click();
