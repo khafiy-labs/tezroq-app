@@ -64,6 +64,7 @@ A second run adds nothing. The plan limits stay off until `tezroq.plan_rollout` 
 The transaction that takes a place checks the limit and holds a lock for the store and the metric.
 
 - An archived product gives its place back, and its variants give theirs. A draft takes a place.
+- A category takes a place, also a starter category of a new store. A full plan gives fewer starter categories and does not stop the opening.
 - A simple product has one variant. An inactive variant takes no place.
 - An open invitation takes a place until it expires. An unblocked member needs a place again.
 - An upload takes its measured size before the file goes to the storage. A failed upload gives it back.

@@ -114,8 +114,8 @@ export function PaymentMethodsPage({
 		<div className="grid min-w-0 max-w-4xl gap-4">
 			<LockedNotice>
 				{ru
-					? "В приложении покупателя пока работает только оплата наличными. Выбор перевода появится позже. Если выключить наличные, покупатели не смогут оформить заказ."
-					: "Xaridor ilovasida hozircha faqat naqd to‘lov ishlaydi. O‘tkazmani tanlash keyinroq qo‘shiladi. Naqdni o‘chirsangiz, xaridorlar buyurtma bera olmaydi."}
+					? "В магазине пока работает только оплата наличными. Выбор перевода появится позже. Если выключить наличные, клиенты не смогут оформить заказ."
+					: "Do‘konda hozircha faqat naqd to‘lov ishlaydi. O‘tkazmani tanlash keyinroq qo‘shiladi. Naqdni o‘chirsangiz, mijozlar buyurtma bera olmaydi."}
 			</LockedNotice>
 			{query.data.methods.map((saved) => (
 				<MethodForm
@@ -416,9 +416,7 @@ function MethodForm({
 								</div>
 							) : (
 								<FormField
-									label={
-										ru ? "Инструкция для покупателя" : "Xaridorga ko‘rsatma"
-									}
+									label={ru ? "Инструкция для клиента" : "Mijozga ko‘rsatma"}
 									hint={
 										ru
 											? "Не пишите номер карты и не просите CVV, PIN или код из SMS."
@@ -444,7 +442,7 @@ function MethodForm({
 									inline
 									label={
 										ru
-											? "Реквизиты принадлежат магазину, я проверил(а) номер"
+											? "Реквизиты принадлежат магазину, номер проверен"
 											: "Rekvizit do‘konga tegishli, raqamni tekshirdim"
 									}
 									error={wrong("confirmed")}

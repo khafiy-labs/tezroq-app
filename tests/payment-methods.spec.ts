@@ -144,7 +144,7 @@ test("a refused instruction is marked and nothing is lost", async ({
 	});
 	const form = page.getByRole("form", { name: "Naqd yoki olishda to‘lash" });
 	await form.getByRole("button", { name: /sozlash/ }).click();
-	const text = form.getByLabel("Xaridorga ko‘rsatma");
+	const text = form.getByLabel("Mijozga ko‘rsatma");
 	await text.fill("CVV kodni ayting");
 	await form.getByRole("button", { name: "Saqlash" }).click();
 	await expect(text).toHaveAttribute("aria-invalid", "true");

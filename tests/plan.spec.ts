@@ -211,7 +211,7 @@ for (const width of [360, 390, 1440])
 
 		await page.getByRole("button", { name: "Arizani bekor qilish" }).click();
 		await dialog(page)
-			.getByRole("button", { name: "Bekor qilish", exact: true })
+			.getByRole("button", { name: "Arizani bekor qilish", exact: true })
 			.click();
 		await expect(card(page, "Avvalgi arizalar")).toContainText(
 			"Bekor qilingan",

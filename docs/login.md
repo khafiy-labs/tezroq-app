@@ -92,7 +92,8 @@ redirects. This section has the rules of the answers in `tezroq.store_setups`:
 
 - An answer is present only after the owner selects it. The panel shows a
   recommendation for the industry, but it selects nothing.
-- A new industry changes no other answer.
+- A new industry changes no other answer. Before the launch it can change the
+  [starter categories](store-onboarding.md#starter-categories).
 - Each save sends the version of the last answer. A repeated request changes
   nothing. An old version gets 409 `STALE_SETUP`.
 - `POST /api/v1/stores/{store_id}/setup/finish` saves the first sales policy. The
