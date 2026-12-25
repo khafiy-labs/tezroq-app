@@ -84,6 +84,8 @@ type Summary struct {
 	// Setup is "pending" until the owner answers the first questions, then
 	// "done". A store that is older than the setup has none.
 	Setup string `json:"setup,omitempty"`
+	// Launched is false until the first opening of a store that has a setup.
+	Launched bool `json:"launched"`
 	// Hidden lists the sections that the menu does not show. They still open.
 	Hidden []string `json:"hidden_sections,omitempty"`
 	// SupportUntil is the end of the temporary access of a platform admin.
@@ -220,7 +222,7 @@ func (h Handler) list(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, x := range rows {
 			stores = append(stores, Summary{OrganizationID: x.OrganizationID, StoreID: x.StoreID, Name: x.Name, Slug: x.Slug, Role: x.Role,
-				Active: x.OrganizationID == s.OrganizationID && x.StoreID == s.StoreID, Permissions: x.Permissions, SuspendedReason: x.SuspendedReason, Setup: x.Setup, Hidden: x.HiddenSections})
+				Active: x.OrganizationID == s.OrganizationID && x.StoreID == s.StoreID, Permissions: x.Permissions, SuspendedReason: x.SuspendedReason, Setup: x.Setup, Launched: x.Launched, Hidden: x.HiddenSections})
 		}
 		out := map[string]any{"stores": stores}
 		if platform, err := q.IsPlatformActor(ctx); err != nil || !platform {
@@ -234,7 +236,7 @@ func (h Handler) list(w http.ResponseWriter, r *http.Request) {
 		// A membership has priority over the temporary access.
 		if !slices.ContainsFunc(stores, func(own Summary) bool { return own.StoreID == x.StoreID }) {
 			out["stores"] = append(stores, Summary{OrganizationID: x.OrganizationID, StoreID: x.StoreID, Name: x.Name, Slug: x.Slug, Role: "owner",
-				Active: x.OrganizationID == s.OrganizationID && x.StoreID == s.StoreID, Permissions: x.Permissions, SuspendedReason: x.SuspendedReason, SupportUntil: &x.Until})
+				Active: x.OrganizationID == s.OrganizationID && x.StoreID == s.StoreID, Permissions: x.Permissions, SuspendedReason: x.SuspendedReason, Launched: true, SupportUntil: &x.Until})
 		}
 		return out, err
 	})
