@@ -334,7 +334,7 @@ API bazasi `/api/v1`. Quyida `S` sotuvchi uchun `/stores/{store_id}`, `P` xarido
 | Ommaviy | GET P/products, GET P/products/{slug} | Faqat e’lon qilingan mahsulot |
 | Savatcha | POST P/carts, PUT P/carts/{id}/items/{line_id} | Savatcha egasi |
 | Hisob | POST P/checkout/preview, POST P/checkout | Checkout uchun identifikatsiya va idempotency |
-| Savdo siyosati ([tartib](payments.md#sales-policy)) | GET S/sales-policy, PUT S/sales-policy/draft, POST S/sales-policy/activate | store.read yoki store.settings_update |
+| Savdo siyosati ([tartib](payments.md#sales-policy)) | GET S/sales-policy/v2, PUT S/sales-policy/v2/draft, POST S/sales-policy/v2/activate (eski mijozlarga /v2 siz yo‘llar saqlangan) | store.read yoki store.settings_update |
 | Savdo holati ([tartib](payments.md#opening-of-a-store)) | GET/POST S/sales-state, PUT S/sales-state/sections | store.read, store.sales_manage (faqat ega) yoki store.settings_update |
 | Sotuvchi | GET/POST S/orders, GET S/orders/{id}, POST S/orders/{id}/transitions | orders.read, orders.create yoki orders.transition |
 | Xaridor | GET P/me/orders, GET P/me/orders/{id} | O‘z buyurtmasi |

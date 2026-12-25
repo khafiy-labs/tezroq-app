@@ -124,6 +124,13 @@ The answer also has `choices`: the methods with their timings and issues, and
 whether the store has delivery rates. The page `/terms` of the seller panel uses
 them. The page saves a draft and activates it when the draft has no issues.
 
+The seller panel uses `/sales-policy/v2`, `/sales-policy/v2/draft` and
+`/sales-policy/v2/activate` for the six deadline settings. The original
+`/sales-policy` routes return the older closed Terms shape without
+`deadlines`. Legacy edits preserve saved deadlines; they cannot replace
+them. Both versions use the same authorization, optimistic version,
+immutable policy history and activation checks.
+
 The address and the hours of the pickup are in the settings of the store, in
 `pickup_address` and `pickup_hours`. A buyer who selects a pickup sees them in
 the checkout and in the order. After the first save they cannot be empty.

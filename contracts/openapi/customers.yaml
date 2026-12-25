@@ -137,7 +137,7 @@ paths:
           description: Success
           content:
             application/json:
-              schema: {type: object, properties: {phone: {type: string}, address: {type: string}, name: {type: string, description: Recipient when it is not the purchaser. Otherwise empty}, location: {$ref: '#/components/schemas/DeliveryLocation'}, courier: {$ref: '#/components/schemas/CourierTask'}, version: {type: integer}, cash_due_minor: {type: string, description: Only for the currently authorized courier while assigned, on road or delivered}, currency: {type: string}}}
+              schema: {type: object, properties: {phone: {type: string}, address: {type: string}, name: {type: string, description: Recipient when it is not the purchaser. Otherwise empty}, location: {$ref: '#/components/schemas/DeliveryLocation'}, courier: {$ref: '#/components/schemas/CourierTask'}, version: {type: integer}, cash_due_minor: {type: string, description: "Only for the currently authorized courier while assigned, on road or delivered"}, currency: {type: string}}}
         default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/deliveries/{id}/actions:
     parameters:
