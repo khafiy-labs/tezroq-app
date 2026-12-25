@@ -15,6 +15,7 @@
 		"./geo": "./geo.ts",
 		"./image-shrink": "./image-shrink.ts",
 		"./inputs": "./inputs.tsx",
+		"./plan-limit": "./plan-limit.tsx",
 		"./icons": "./icons.tsx",
 		"./map-picker": "./map-picker.tsx",
 		"./order": "./order.tsx",

@@ -312,3 +312,402 @@ for (const width of [360, 1440]) {
 		await expect(page).toHaveURL(origin + "/platform/");
 	});
 }
+
+const requestID = "22222222-2222-4222-8222-222222222222";
+const grantID = "33333333-3333-4333-8333-333333333333";
+const versionOf = (version: number, change = {}) => ({
+	version,
+	price_minor: 14_900_000,
+	currency: "UZS",
+	limits: { products: 2000, orders: 2000, storage_bytes: 200 * 1024 ** 2 },
+	stores: 1,
+	revision: null,
+	created_at: "2026-03-01T08:00:00Z",
+	created_by: "",
+	published_at: "2026-03-01T08:00:00Z",
+	published_by: "",
+	...change,
+});
+/** The plan API with one open request of the store Atlas. */
+function planServer() {
+	const calls: { path: string; body: Record<string, unknown>; key?: string }[] =
+		[];
+	const refuse = (code: string, status = 409) => ({
+		status,
+		json: { error: { code } },
+	});
+	const state = {
+		allowed: true,
+		/** The next grant finds a newer version of the request. */
+		stale: false,
+		request: {
+			id: requestID,
+			store_id: id,
+			store_name: "Atlas",
+			status: "submitted",
+			plan_code: "pro",
+			plan_version: 1,
+			current_plan: "free",
+			requester: "owner@example.org",
+			contact_kind: "phone",
+			contact: "+998901234567" as string | null,
+			contact_verified: false,
+			note: "<img src=x onerror=alert(1)>",
+			reason: null as string | null,
+			decided_by: "",
+			version: 1,
+			created_at: "2026-03-10T08:00:00Z",
+			closed_at: null as string | null,
+		},
+		plan: "free",
+		versions: [versionOf(1)],
+	};
+	const storePlan = (code = state.plan) => ({
+		store_id: id,
+		at: "2026-03-10T08:00:00Z",
+		plan: {
+			code,
+			version: 1,
+			grant_id: code === "free" ? null : grantID,
+			starts_at: "2026-03-10T08:00:00Z",
+			ends_at: code === "free" ? null : "2026-04-10T18:59:59Z",
+			access_until: code === "free" ? null : "2026-04-13T18:59:59Z",
+			trial: false,
+		},
+		usage: [
+			{
+				metric: "products",
+				limit: code === "free" ? 50 : 2000,
+				used: 60,
+				monthly: false,
+				ceiling: 10_000,
+			},
+			{
+				metric: "orders",
+				limit: 20,
+				used: 25,
+				monthly: true,
+				ceiling: 20_000,
+			},
+		],
+		grants: [
+			{
+				id: grantID,
+				plan_code: code,
+				plan_version: 1,
+				starts_at: "2026-03-10T08:00:00Z",
+				ends_at: code === "free" ? null : "2099-04-10T18:59:59Z",
+				access_until: null,
+				trial: false,
+				reason: "Shartnoma",
+				change_reason: null,
+				actor: "root@example.org",
+				version: 1,
+				created_at: "2026-03-10T08:00:00Z",
+			},
+		],
+		overrides: [],
+		requests: [],
+		audit: [
+			{
+				id: "a",
+				action: "INSERT",
+				resource: "store_plan_grants",
+				diff: { plan_code: { before: null, after: "pro" } },
+				actor: "root@example.org",
+				created_at: "2026-03-10T08:00:00Z",
+			},
+		],
+	});
+	const catalog = () => ({
+		metrics: [
+			{ code: "orders", kind: "limit", monthly: true, ceiling: 20_000 },
+			{ code: "products", kind: "limit", monthly: false, ceiling: 10_000 },
+			{
+				code: "storage_bytes",
+				kind: "limit",
+				monthly: false,
+				ceiling: 100 * 1024 ** 3,
+			},
+		],
+		plans: [
+			{
+				code: "free",
+				name_uz: "Free",
+				name_ru: "Free",
+				versions: [versionOf(1, { price_minor: 0 })],
+			},
+			{ code: "pro", name_uz: "Pro", name_ru: "Pro", versions: state.versions },
+		],
+	});
+	const answer = (path: string, method: string, body: Body) => {
+		if (path === "platform/overview") return { json: overview };
+		if (path === "platform/me")
+			return { json: { manages_plans: state.allowed } };
+		if (path === `platform/stores/${id}`) return { json: detail };
+		if (!state.allowed) return refuse("FORBIDDEN", 403);
+		if (path === "platform/plans") return { json: catalog() };
+		if (path === "platform/plan-requests") {
+			const {
+				contact: _contact,
+				note: _note,
+				requester: _requester,
+				...item
+			} = state.request;
+			return {
+				json: { items: item.closed_at ? [] : [item], next_cursor: null },
+			};
+		}
+		if (path === `platform/plan-requests/${requestID}`)
+			return { json: state.request };
+		if (path === `platform/stores/${id}/plan`) return { json: storePlan() };
+		if (path.endsWith("/status")) {
+			if (body.version !== state.request.version) return refuse("PLAN_STALE");
+			state.request = {
+				...state.request,
+				status: String(body.status),
+				reason: (body.reason as string) ?? null,
+				version: state.request.version + 1,
+				closed_at: body.status === "rejected" ? "2026-03-10T09:00:00Z" : null,
+			};
+			return { json: storePlan() };
+		}
+		if (path.endsWith("/plan/grants")) {
+			if (state.stale) {
+				state.stale = false;
+				state.request = { ...state.request, version: 7 };
+				return refuse("PLAN_STALE");
+			}
+			const { version } = body.request as { version: number };
+			if (version !== state.request.version) return refuse("PLAN_STALE");
+			if (body.confirm) {
+				state.plan = "pro";
+				state.request = {
+					...state.request,
+					status: "activated",
+					closed_at: "2026-03-10T09:00:00Z",
+				};
+			}
+			return { json: storePlan("pro") };
+		}
+		if (path.includes("/plan/grants/")) return { json: storePlan("free") };
+		if (path === "platform/plans/pro/draft" && method === "PUT") {
+			const [last] = state.versions;
+			if (body.revision !== last.revision) return refuse("PLAN_STALE");
+			const draft = versionOf(2, {
+				price_minor: body.price_minor,
+				limits: body.limits,
+				stores: 0,
+				revision: `r${calls.length}`,
+				created_by: "root@example.org",
+				published_at: null,
+			});
+			state.versions = [draft, ...state.versions.filter((v) => v.published_at)];
+			return { json: catalog() };
+		}
+		if (path === "platform/plans/pro/draft/publish") {
+			const [draft, ...rest] = state.versions;
+			if (body.revision !== draft.revision) return refuse("PLAN_STALE");
+			state.versions = [
+				{
+					...draft,
+					revision: null,
+					published_at: "2026-03-10T09:00:00Z",
+					published_by: "root@example.org",
+				},
+				...rest,
+			];
+			return { json: catalog() };
+		}
+	};
+	const api = (route: Route, path: string) => {
+		const request = route.request();
+		const write = request.method() !== "GET";
+		const body = write ? (request.postDataJSON() ?? {}) : {};
+		if (write)
+			calls.push({
+				path,
+				body,
+				key: request.headers()["idempotency-key"],
+			});
+		const found = answer(path, request.method(), body);
+		return found && route.fulfill(found);
+	};
+	return { state, calls, api };
+}
+type Body = Record<string, unknown>;
+
+for (const width of [360, 390, 1440]) {
+	test(`plan request from the queue to a grant ${width}`, async ({ page }) => {
+		await page.setViewportSize({ width, height: 800 });
+		const { state, calls, api } = planServer();
+		await serve(page, api);
+		await page.goto(origin + "/platform/requests");
+		await expect(page.getByRole("link", { name: "Atlas" })).toBeVisible();
+		// The queue has no contact and no export.
+		await expect(page.getByText("901234567")).toHaveCount(0);
+		await fits(page, width);
+		await page.getByLabel("Holat").selectOption("contacting");
+		await expect(page).toHaveURL(/status=contacting/);
+		await page.getByRole("link", { name: "Atlas" }).click();
+
+		await expect(page.getByText("+998901234567")).toBeVisible();
+		// The note is text and not markup.
+		await expect(page.getByText("<img src=x onerror=alert(1)>")).toBeVisible();
+		await fits(page, width);
+		await page
+			.getByRole("button", { name: "Bog‘lanilmoqda deb belgilash" })
+			.dblclick();
+		await expect(
+			page.getByRole("button", { name: "Bog‘lanilmoqda deb belgilash" }),
+		).toHaveCount(0);
+		expect(calls).toHaveLength(1);
+
+		await page.getByRole("button", { name: "Tarif berish" }).click();
+		const dialog = page.getByRole("alertdialog");
+		const preview = dialog.getByRole("button", { name: "Natijani ko‘rish" });
+		await expect(preview).toBeDisabled();
+		await dialog.getByLabel(/^Sabab/).fill("Shartnoma 12");
+		state.stale = true;
+		await preview.click();
+		await expect(dialog.getByRole("alert")).toContainText("o‘zgardi");
+		const result = dialog.getByRole("region", { name: "Natija" });
+		// The new version of the request arrives a moment after the refusal.
+		await expect(async () => {
+			await preview.click({ timeout: 1000 });
+			await expect(result).toBeVisible({ timeout: 1000 });
+		}).toPass();
+		await expect(result).toContainText("Pro v1");
+		await expect(result).toContainText("Buyurtmalar, oyiga: 25 / 20");
+		// A changed field needs a new preview.
+		await dialog.getByLabel(/^Sabab/).fill("Shartnoma 13");
+		await expect(result).toHaveCount(0);
+		await preview.click();
+		await dialog.getByRole("button", { name: "Tarif berish" }).dblclick();
+		await expect(dialog).toBeHidden();
+		await expect(page.getByText("Tarif berildi")).toBeVisible();
+		await expect(page.getByRole("button", { name: "Rad etish" })).toHaveCount(
+			0,
+		);
+		const grants = calls.filter((c) => c.path.endsWith("/plan/grants"));
+		const [old, sent] = grants.slice(-2);
+		expect(grants[0].body.request).toEqual({ id: requestID, version: 2 });
+		expect(old.body).toMatchObject({ reason: "Shartnoma 13", preview: true });
+		// The confirmation sends the body and the key of its preview.
+		const { preview: _preview, ...content } = old.body;
+		expect(sent.body).toEqual({ ...content, confirm: true });
+		expect(sent.key).toBe(old.key);
+		expect(grants[0].key).not.toBe(sent.key);
+		expect(sent.body.request).toEqual({ id: requestID, version: 7 });
+		expect(sent.body.ends_at).toMatch(/T23:59:59\+05:00$/);
+	});
+
+	test(`a plan draft becomes a new version ${width}`, async ({ page }) => {
+		await page.setViewportSize({ width, height: 800 });
+		const { calls, api } = planServer();
+		await serve(page, api);
+		await page.goto(origin + "/platform/plans");
+		const card = page.locator("section", {
+			has: page.getByRole("heading", { name: "Pro", exact: true }),
+		});
+		await card.getByRole("button", { name: "Yangi qoralama" }).click();
+		const orders = card.getByLabel("Buyurtmalar, oyiga");
+		const save = card.getByRole("button", { name: "Qoralamani saqlash" });
+		for (const wrong of ["", "-1", "1.5", "20001"]) {
+			await orders.fill(wrong);
+			await expect(save).toBeDisabled();
+		}
+		await orders.fill("3000");
+		await card.getByLabel("Oylik narx, so‘m").fill("199 000");
+		await fits(page, width);
+		await save.click();
+		await expect(card.getByText("v2 · qoralama")).toBeVisible();
+		// The version in use does not change with the draft.
+		await expect(card.getByText("v1 · amalda")).toBeVisible();
+
+		await card.getByRole("button", { name: "Ko‘rib chiqish va nashr" }).click();
+		const dialog = page.getByRole("alertdialog");
+		await expect(dialog.getByRole("listitem")).toHaveCount(2);
+		await expect(dialog).toContainText(/2.000 → 3.000/);
+		await dialog.getByRole("button", { name: "Nashr qilish" }).dblclick();
+		await expect(card.getByText("v2 · amalda")).toBeVisible();
+		await card.getByText("Eski versiyalar").click();
+		await expect(card.getByText(/^v1 · /)).toBeVisible();
+		await fits(page, width);
+		expect(calls.map(({ path, body }) => [path, body])).toEqual([
+			[
+				"platform/plans/pro/draft",
+				{
+					revision: null,
+					price_minor: 19_900_000,
+					limits: {
+						products: 2000,
+						orders: 3000,
+						storage_bytes: 200 * 1024 ** 2,
+					},
+				},
+			],
+			["platform/plans/pro/draft/publish", { revision: "r1", confirm: true }],
+		]);
+	});
+
+	test(`plan of a store with its history ${width}`, async ({ page }) => {
+		await page.setViewportSize({ width, height: 800 });
+		const { state, calls, api } = planServer();
+		state.plan = "pro";
+		await serve(page, api);
+		await page.goto(`${origin}/platform/stores/${id}`);
+		const card = page.locator("section", {
+			has: page.getByRole("heading", { name: "Tarif", exact: true }),
+		});
+		await expect(card.getByText("25 / 20 · limitdan ko‘p")).toBeVisible();
+		await expect(card.getByText("Shartnoma · root@example.org")).toBeVisible();
+		await card.getByText("Audit", { exact: true }).click();
+		await expect(card.getByText("tarif: pro")).toBeVisible();
+		await fits(page, width);
+		await card.getByRole("button", { name: "Hozir tugatish" }).click();
+		const dialog = page.getByRole("alertdialog");
+		await dialog.getByLabel(/^Sabab/).fill("Mijoz so‘radi");
+		await dialog.getByRole("button", { name: "Natijani ko‘rish" }).click();
+		await expect(dialog.getByRole("region")).toContainText("60 / 50");
+		await dialog.getByRole("button", { name: "Hozir tugatish" }).click();
+		await expect(dialog).toBeHidden();
+		expect(calls.map(({ body }) => body)).toEqual([
+			{ version: 1, reason: "Mijoz so‘radi", now: true, preview: true },
+			{ version: 1, reason: "Mijoz so‘radi", now: true, confirm: true },
+		]);
+	});
+}
+
+test("a rejected plan request needs a reason", async ({ page }) => {
+	const { calls, api } = planServer();
+	await serve(page, api);
+	await page.goto(`${origin}/platform/requests/${requestID}`);
+	await page.getByRole("button", { name: "Rad etish" }).click();
+	const dialog = page.getByRole("alertdialog");
+	const reject = dialog.getByRole("button", { name: "Rad etish" });
+	await expect(reject).toBeDisabled();
+	await dialog.getByRole("textbox").fill("Javob yo‘q");
+	await reject.click();
+	await expect(dialog).toBeHidden();
+	await expect(page.getByText("Javob yo‘q")).toBeVisible();
+	expect(calls.map(({ body }) => body)).toEqual([
+		{ version: 1, status: "rejected", reason: "Javob yo‘q" },
+	]);
+});
+
+test("an admin without the plan permission sees no plans", async ({ page }) => {
+	const { state, api } = planServer();
+	state.allowed = false;
+	await serve(page, api);
+	await page.goto(`${origin}/platform/stores/${id}`);
+	await expect(page.getByRole("heading", { name: "Atlas" })).toBeVisible();
+	await expect(page.getByRole("link", { name: "Arizalar" })).toHaveCount(0);
+	await expect(
+		page.getByRole("heading", { name: "Tarif", exact: true }),
+	).toHaveCount(0);
+	await page.goto(origin + "/platform/requests");
+	await expect(page.getByText("Ruxsat yo‘q")).toBeVisible();
+	await page.goto(origin + "/platform/plans");
+	await expect(page.getByText("Ruxsat yo‘q")).toBeVisible();
+});

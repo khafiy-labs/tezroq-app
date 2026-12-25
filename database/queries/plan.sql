@@ -87,5 +87,18 @@ SELECT coalesce(tezroq.platform_plan_change(@store_id::uuid,@operation::text,@ch
 -- name: GetPlatformPlan :one
 SELECT tezroq.platform_store_plan(@store_id::uuid,sqlc.narg(at)::timestamptz)::jsonb AS plan;
 
+-- name: GetPlanCatalog :one
+SELECT tezroq.platform_plan_catalog()::jsonb AS catalog;
+
+-- name: ChangePlanDraft :one
+SELECT tezroq.platform_plan_draft(@plan_code::text,sqlc.narg(revision)::text,sqlc.narg(price_minor)::bigint,@limits::jsonb,@publish::bool)::text AS outcome;
+
+-- The answer is NULL if the cursor is unknown.
+-- name: ListPlatformPlanRequests :one
+SELECT tezroq.platform_plan_requests(@state::text,sqlc.narg(first_day)::date,sqlc.narg(last_day)::date,sqlc.narg(after_id)::uuid,@page::int)::jsonb AS requests;
+
+-- name: GetPlatformPlanRequest :one
+SELECT tezroq.platform_plan_request(@id::uuid)::jsonb AS request;
+
 -- name: CountImportRows :exec
 SELECT tezroq.count_import_rows(gen_random_uuid(),@added::bigint);

@@ -16,6 +16,7 @@ components:
       description: Must equal LOGIN_ORIGIN (CSRF check for writes)
       schema: {type: string, format: uri}
     ID: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    PlanCode: {name: code, in: path, required: true, schema: {type: string, pattern: '^[a-z][a-z0-9_]{1,31}$'}}
   schemas:
     PlanGrant:
       type: object
@@ -115,6 +116,63 @@ components:
               diff: {type: object, description: Old and new value of each changed field}
               actor: {type: string}
               created_at: {type: string, format: date-time}
+    PlanVersion:
+      type: object
+      required: [version, price_minor, currency, limits, stores, revision, created_at, created_by, published_at, published_by]
+      properties:
+        version: {type: integer}
+        price_minor: {type: integer, description: Price of one month. It is information, and no payment follows from it}
+        currency: {type: string, enum: [UZS]}
+        limits: {$ref: '#/components/schemas/PlanLimits'}
+        stores: {type: integer, description: Stores that use this version now}
+        revision: {type: [string, 'null'], description: Content of the draft. Null for a published version}
+        created_at: {type: string, format: date-time}
+        created_by: {type: string}
+        published_at: {type: [string, 'null'], format: date-time, description: Null for the draft}
+        published_by: {type: string}
+    PlanLimits:
+      type: object
+      description: One value for each metric. A limit has an integer, and a feature has a boolean
+      additionalProperties: {type: [integer, boolean]}
+      examples: [{orders: 2000, products: 2000}]
+    PlanCatalog:
+      type: object
+      required: [metrics, plans]
+      properties:
+        metrics:
+          type: array
+          items:
+            type: object
+            properties:
+              code: {type: string}
+              kind: {type: string, enum: [limit, feature]}
+              monthly: {type: boolean}
+              ceiling: {type: [integer, 'null'], description: Security limit}
+        plans:
+          type: array
+          items:
+            type: object
+            properties:
+              code: {type: string}
+              name_uz: {type: string}
+              name_ru: {type: string}
+              versions: {type: array, description: The last version is first. A plan has one draft at most, items: {$ref: '#/components/schemas/PlanVersion'}}
+    PlatformPlanRequest:
+      type: object
+      required: [id, store_id, store_name, status, plan_code, plan_version, current_plan, contact_kind, contact_verified, version, created_at, closed_at]
+      properties:
+        id: {type: string, format: uuid}
+        store_id: {type: string, format: uuid}
+        store_name: {type: string}
+        status: {type: string, enum: [submitted, contacting, activated, rejected, cancelled]}
+        plan_code: {type: string, description: Requested plan}
+        plan_version: {type: integer, description: The version that the owner saw}
+        current_plan: {type: [string, 'null']}
+        contact_kind: {type: string, enum: [telegram, phone, email]}
+        contact_verified: {type: boolean}
+        version: {type: integer}
+        created_at: {type: string, format: date-time}
+        closed_at: {type: [string, 'null'], format: date-time}
     PlanReason: {type: string, minLength: 1, maxLength: 500}
     PlanReference:
       type: object
@@ -562,6 +620,122 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Origin'}
         '404': {$ref: '#/components/responses/NotFound'}
+  /me:
+    get:
+      operationId: getPlatformAdmin
+      summary: Permissions of this platform admin
+      responses:
+        '200':
+          description: Permissions
+          content: {application/json: {schema: {type: object, required: [manages_plans], properties: {manages_plans: {type: boolean}}}}}
+        '404': {description: NOT_FOUND, $ref: '#/components/responses/Error'}
+  /plans:
+    get:
+      operationId: getPlanCatalog
+      summary: Every plan with its versions and its draft
+      responses:
+        '200': {description: Catalog, content: {application/json: {schema: {$ref: '#/components/schemas/PlanCatalog'}}}}
+        '403': {description: FORBIDDEN, $ref: '#/components/responses/Error'}
+        '404': {description: NOT_FOUND, $ref: '#/components/responses/Error'}
+  /plans/{code}/draft:
+    parameters: [{$ref: '#/components/parameters/PlanCode'}]
+    put:
+      operationId: savePlanDraft
+      summary: Create or replace the draft of a plan
+      description: The version in use does not change. Only an operator sees the draft.
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision, price_minor, limits]
+              properties:
+                revision: {type: [string, 'null'], description: The draft on the screen of the operator. Null for a new draft}
+                price_minor: {type: integer, minimum: 0, maximum: 10000000000, description: The Free plan has 0}
+                limits: {$ref: '#/components/schemas/PlanLimits'}
+      responses:
+        '200': {description: Catalog with the draft, content: {application/json: {schema: {$ref: '#/components/schemas/PlanCatalog'}}}}
+        '400': {description: INVALID_JSON, $ref: '#/components/responses/Error'}
+        '403': {description: INVALID_ORIGIN or FORBIDDEN, $ref: '#/components/responses/Error'}
+        '404': {description: NOT_FOUND, $ref: '#/components/responses/Error'}
+        '409': {description: PLAN_STALE. Another operator changed the draft, $ref: '#/components/responses/Error'}
+        '422': {description: 'INVALID_FIELD, for example with the field limits.orders', $ref: '#/components/responses/Error'}
+  /plans/{code}/draft/publish:
+    parameters: [{$ref: '#/components/parameters/PlanCode'}]
+    post:
+      operationId: publishPlanDraft
+      summary: Publish the draft as a permanent version
+      description: Each store keeps its version. A new grant can use the new version.
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision, confirm]
+              properties:
+                revision: {type: string}
+                confirm: {type: boolean, enum: [true]}
+      responses:
+        '200': {description: Catalog with the new version, content: {application/json: {schema: {$ref: '#/components/schemas/PlanCatalog'}}}}
+        '400': {description: INVALID_JSON, $ref: '#/components/responses/Error'}
+        '403': {description: INVALID_ORIGIN or FORBIDDEN, $ref: '#/components/responses/Error'}
+        '404': {description: NOT_FOUND, $ref: '#/components/responses/Error'}
+        '409': {description: PLAN_STALE, $ref: '#/components/responses/Error'}
+        '422': {description: INVALID_FIELD, $ref: '#/components/responses/Error'}
+  /plan-requests:
+    get:
+      operationId: listPlatformPlanRequests
+      summary: Plan requests of all stores, the last request first
+      description: The list has no contact and no note.
+      parameters:
+        - {name: status, in: query, description: The value open means submitted or contacting, schema: {type: string, enum: [open, all, submitted, contacting, activated, rejected, cancelled], default: open}}
+        - {name: from, in: query, description: First day in Asia/Tashkent, schema: {type: string, format: date}}
+        - {name: to, in: query, description: Last day in Asia/Tashkent, schema: {type: string, format: date}}
+        - {name: cursor, in: query, schema: {type: string, format: uuid}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
+      responses:
+        '200':
+          description: Requests
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/PlatformPlanRequest'}}
+                  next_cursor: {type: [string, 'null'], format: uuid}
+        '403': {description: FORBIDDEN, $ref: '#/components/responses/Error'}
+        '404': {description: NOT_FOUND, $ref: '#/components/responses/Error'}
+        '422': {description: INVALID_FIELD, $ref: '#/components/responses/Error'}
+  /plan-requests/{id}:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    get:
+      operationId: getPlatformPlanRequest
+      summary: One plan request with the contact
+      responses:
+        '200':
+          description: Request
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/PlatformPlanRequest'}
+                  - type: object
+                    required: [requester, contact, note, reason, decided_by]
+                    properties:
+                      requester: {type: string, description: Email of the owner}
+                      contact: {type: [string, 'null'], description: Null after the retention period}
+                      note: {type: [string, 'null']}
+                      reason: {type: [string, 'null'], description: Internal reason. The owner cannot read it}
+                      decided_by: {type: string}
+        '403': {description: FORBIDDEN, $ref: '#/components/responses/Error'}
+        '404': {description: NOT_FOUND, $ref: '#/components/responses/Error'}
   /stores/{id}/plan:
     parameters: [{$ref: '#/components/parameters/ID'}]
     get:

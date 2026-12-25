@@ -115,6 +115,24 @@ The function `tezroq.remove_platform_admin` removes it too.
 - The reason of a rejected request stays in `tezroq.plan_requests`. The owner cannot read it.
 - A grant is not revenue. The API accepts no payment data.
 
+With this permission, the panel shows the pages "Arizalar" and "Tariflar" and the plan of each store.
+
+To answer a request:
+
+1. Open the request in "Arizalar". Only this page shows the contact.
+2. Contact the owner yourself. The system sends no message.
+3. To give the plan, select "Tarif berish" and read the result. Then confirm.
+4. To refuse the request, select "Rad etish" and enter the reason.
+
+To change a plan:
+
+1. In "Tariflar", create a draft. Each limit needs a value.
+2. Read the differences and publish the draft. You cannot undo the publication.
+
+A published version is permanent, and each store keeps its version.
+To move a store to the new version, give it a new plan. A new store gets the last published version of Free.
+The version keeps the email of the operator that saved the draft and the operator that published it.
+
 ## Statistics
 
 The worker updates the daily totals every five minutes. The amounts come from `tezroq.daily_report()`.

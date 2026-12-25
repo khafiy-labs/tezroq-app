@@ -9,6 +9,8 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const CancelPlanRequest = `-- name: CancelPlanRequest :one
@@ -22,6 +24,31 @@ type CancelPlanRequestParams struct {
 
 func (q *Queries) CancelPlanRequest(ctx context.Context, arg CancelPlanRequestParams) (string, error) {
 	row := q.db.QueryRow(ctx, CancelPlanRequest, arg.ID, arg.Version)
+	var outcome string
+	err := row.Scan(&outcome)
+	return outcome, err
+}
+
+const ChangePlanDraft = `-- name: ChangePlanDraft :one
+SELECT tezroq.platform_plan_draft($1::text,$2::text,$3::bigint,$4::jsonb,$5::bool)::text AS outcome
+`
+
+type ChangePlanDraftParams struct {
+	PlanCode   string          `json:"plan_code"`
+	Revision   *string         `json:"revision"`
+	PriceMinor *int64          `json:"price_minor"`
+	Limits     json.RawMessage `json:"limits"`
+	Publish    bool            `json:"publish"`
+}
+
+func (q *Queries) ChangePlanDraft(ctx context.Context, arg ChangePlanDraftParams) (string, error) {
+	row := q.db.QueryRow(ctx, ChangePlanDraft,
+		arg.PlanCode,
+		arg.Revision,
+		arg.PriceMinor,
+		arg.Limits,
+		arg.Publish,
+	)
 	var outcome string
 	err := row.Scan(&outcome)
 	return outcome, err
@@ -253,6 +280,17 @@ func (q *Queries) GetPlanCapacity(ctx context.Context, arg GetPlanCapacityParams
 	return i, err
 }
 
+const GetPlanCatalog = `-- name: GetPlanCatalog :one
+SELECT tezroq.platform_plan_catalog()::jsonb AS catalog
+`
+
+func (q *Queries) GetPlanCatalog(ctx context.Context) (json.RawMessage, error) {
+	row := q.db.QueryRow(ctx, GetPlanCatalog)
+	var catalog json.RawMessage
+	err := row.Scan(&catalog)
+	return catalog, err
+}
+
 const GetPlanGate = `-- name: GetPlanGate :one
 SELECT coalesce((SELECT r.mode FROM tezroq.plan_rollout r WHERE r.metric= $1),'off')::text AS mode,
  tezroq.store_frozen($2::uuid,$3::uuid)::bool AS frozen
@@ -291,6 +329,17 @@ func (q *Queries) GetPlatformPlan(ctx context.Context, arg GetPlatformPlanParams
 	var plan json.RawMessage
 	err := row.Scan(&plan)
 	return plan, err
+}
+
+const GetPlatformPlanRequest = `-- name: GetPlatformPlanRequest :one
+SELECT tezroq.platform_plan_request($1::uuid)::jsonb AS request
+`
+
+func (q *Queries) GetPlatformPlanRequest(ctx context.Context, id string) (json.RawMessage, error) {
+	row := q.db.QueryRow(ctx, GetPlatformPlanRequest, id)
+	var request json.RawMessage
+	err := row.Scan(&request)
+	return request, err
 }
 
 const IsPlanOperator = `-- name: IsPlanOperator :one
@@ -405,6 +454,32 @@ func (q *Queries) ListPlanUsage(ctx context.Context) ([]ListPlanUsageRow, error)
 		return nil, err
 	}
 	return items, nil
+}
+
+const ListPlatformPlanRequests = `-- name: ListPlatformPlanRequests :one
+SELECT tezroq.platform_plan_requests($1::text,$2::date,$3::date,$4::uuid,$5::int)::jsonb AS requests
+`
+
+type ListPlatformPlanRequestsParams struct {
+	State    string      `json:"state"`
+	FirstDay pgtype.Date `json:"first_day"`
+	LastDay  pgtype.Date `json:"last_day"`
+	AfterID  *string     `json:"after_id"`
+	Page     int32       `json:"page"`
+}
+
+// The answer is NULL if the cursor is unknown.
+func (q *Queries) ListPlatformPlanRequests(ctx context.Context, arg ListPlatformPlanRequestsParams) (json.RawMessage, error) {
+	row := q.db.QueryRow(ctx, ListPlatformPlanRequests,
+		arg.State,
+		arg.FirstDay,
+		arg.LastDay,
+		arg.AfterID,
+		arg.Page,
+	)
+	var requests json.RawMessage
+	err := row.Scan(&requests)
+	return requests, err
 }
 
 const ListPublishedPlans = `-- name: ListPublishedPlans :many
