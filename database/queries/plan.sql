@@ -100,5 +100,32 @@ SELECT tezroq.platform_plan_requests(@state::text,sqlc.narg(first_day)::date,sql
 -- name: GetPlatformPlanRequest :one
 SELECT tezroq.platform_plan_request(@id::uuid)::jsonb AS request;
 
+-- name: GetPlanStats :one
+SELECT tezroq.platform_plan_stats()::jsonb AS stats;
+
+-- name: GetPlanHealth :one
+SELECT drift::bigint AS drift,refusals::bigint AS refusals,open_requests::bigint AS open_requests FROM tezroq.plan_health();
+
+-- name: ListPlanNoticeStores :many
+SELECT organization_id::uuid AS organization_id,store_id::uuid AS store_id FROM tezroq.plan_notice_stores();
+
+-- name: NotePlanState :one
+SELECT tezroq.note_plan_state(@organization_id::uuid,@store_id::uuid)::int AS added;
+
+-- name: ExpirePlanContacts :one
+SELECT tezroq.expire_plan_contacts()::bigint AS cleared;
+
+-- The answer has no row if the notice is not true any more. A field that the
+-- kind does not use has a zero value.
+-- name: GetPlanNotice :many
+SELECT kind::text AS kind,store_name::text AS store_name,coalesce(plan_uz,'')::text AS plan_uz,coalesce(plan_ru,'')::text AS plan_ru,level::int AS level,
+ coalesce(metric,'')::text AS metric,coalesce(used,0)::bigint AS used,coalesce(amount,0)::bigint AS amount,coalesce(extra,0)::bigint AS extra,
+ coalesce(ends_at,'epoch')::timestamptz AS ends_at,coalesce(access_until,'epoch')::timestamptz AS access_until
+FROM tezroq.plan_notice(@event_id::uuid);
+
+-- name: ListPlanNoticeTargets :many
+SELECT user_id::uuid AS user_id,locale::text AS locale,channel::text AS channel,address::text AS address,chat_id::bigint AS chat_id
+FROM tezroq.plan_notice_targets(@event_id::uuid);
+
 -- name: CountImportRows :exec
 SELECT tezroq.count_import_rows(gen_random_uuid(),@added::bigint);

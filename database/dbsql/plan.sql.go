@@ -154,6 +154,17 @@ func (q *Queries) CreatePlanRequest(ctx context.Context, arg CreatePlanRequestPa
 	return id, err
 }
 
+const ExpirePlanContacts = `-- name: ExpirePlanContacts :one
+SELECT tezroq.expire_plan_contacts()::bigint AS cleared
+`
+
+func (q *Queries) ExpirePlanContacts(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, ExpirePlanContacts)
+	var cleared int64
+	err := row.Scan(&cleared)
+	return cleared, err
+}
+
 const FindPlanRequest = `-- name: FindPlanRequest :one
 SELECT id::text AS id,request_digest FROM tezroq.plan_requests
 WHERE organization_id= $1 AND store_id= $2 AND request_key= $3
@@ -315,6 +326,89 @@ func (q *Queries) GetPlanGate(ctx context.Context, arg GetPlanGateParams) (GetPl
 	return i, err
 }
 
+const GetPlanHealth = `-- name: GetPlanHealth :one
+SELECT drift::bigint AS drift,refusals::bigint AS refusals,open_requests::bigint AS open_requests FROM tezroq.plan_health()
+`
+
+type GetPlanHealthRow struct {
+	Drift        int64 `json:"drift"`
+	Refusals     int64 `json:"refusals"`
+	OpenRequests int64 `json:"open_requests"`
+}
+
+func (q *Queries) GetPlanHealth(ctx context.Context) (GetPlanHealthRow, error) {
+	row := q.db.QueryRow(ctx, GetPlanHealth)
+	var i GetPlanHealthRow
+	err := row.Scan(&i.Drift, &i.Refusals, &i.OpenRequests)
+	return i, err
+}
+
+const GetPlanNotice = `-- name: GetPlanNotice :many
+SELECT kind::text AS kind,store_name::text AS store_name,coalesce(plan_uz,'')::text AS plan_uz,coalesce(plan_ru,'')::text AS plan_ru,level::int AS level,
+ coalesce(metric,'')::text AS metric,coalesce(used,0)::bigint AS used,coalesce(amount,0)::bigint AS amount,coalesce(extra,0)::bigint AS extra,
+ coalesce(ends_at,'epoch')::timestamptz AS ends_at,coalesce(access_until,'epoch')::timestamptz AS access_until
+FROM tezroq.plan_notice($1::uuid)
+`
+
+type GetPlanNoticeRow struct {
+	Kind        string    `json:"kind"`
+	StoreName   string    `json:"store_name"`
+	PlanUz      string    `json:"plan_uz"`
+	PlanRu      string    `json:"plan_ru"`
+	Level       int32     `json:"level"`
+	Metric      string    `json:"metric"`
+	Used        int64     `json:"used"`
+	Amount      int64     `json:"amount"`
+	Extra       int64     `json:"extra"`
+	EndsAt      time.Time `json:"ends_at"`
+	AccessUntil time.Time `json:"access_until"`
+}
+
+// The answer has no row if the notice is not true any more. A field that the
+// kind does not use has a zero value.
+func (q *Queries) GetPlanNotice(ctx context.Context, eventID string) ([]GetPlanNoticeRow, error) {
+	rows, err := q.db.Query(ctx, GetPlanNotice, eventID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetPlanNoticeRow{}
+	for rows.Next() {
+		var i GetPlanNoticeRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.StoreName,
+			&i.PlanUz,
+			&i.PlanRu,
+			&i.Level,
+			&i.Metric,
+			&i.Used,
+			&i.Amount,
+			&i.Extra,
+			&i.EndsAt,
+			&i.AccessUntil,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const GetPlanStats = `-- name: GetPlanStats :one
+SELECT tezroq.platform_plan_stats()::jsonb AS stats
+`
+
+func (q *Queries) GetPlanStats(ctx context.Context) (json.RawMessage, error) {
+	row := q.db.QueryRow(ctx, GetPlanStats)
+	var stats json.RawMessage
+	err := row.Scan(&stats)
+	return stats, err
+}
+
 const GetPlatformPlan = `-- name: GetPlatformPlan :one
 SELECT tezroq.platform_store_plan($1::uuid,$2::timestamptz)::jsonb AS plan
 `
@@ -351,6 +445,74 @@ func (q *Queries) IsPlanOperator(ctx context.Context) (bool, error) {
 	var allowed bool
 	err := row.Scan(&allowed)
 	return allowed, err
+}
+
+const ListPlanNoticeStores = `-- name: ListPlanNoticeStores :many
+SELECT organization_id::uuid AS organization_id,store_id::uuid AS store_id FROM tezroq.plan_notice_stores()
+`
+
+type ListPlanNoticeStoresRow struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+}
+
+func (q *Queries) ListPlanNoticeStores(ctx context.Context) ([]ListPlanNoticeStoresRow, error) {
+	rows, err := q.db.Query(ctx, ListPlanNoticeStores)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPlanNoticeStoresRow{}
+	for rows.Next() {
+		var i ListPlanNoticeStoresRow
+		if err := rows.Scan(&i.OrganizationID, &i.StoreID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const ListPlanNoticeTargets = `-- name: ListPlanNoticeTargets :many
+SELECT user_id::uuid AS user_id,locale::text AS locale,channel::text AS channel,address::text AS address,chat_id::bigint AS chat_id
+FROM tezroq.plan_notice_targets($1::uuid)
+`
+
+type ListPlanNoticeTargetsRow struct {
+	UserID  string `json:"user_id"`
+	Locale  string `json:"locale"`
+	Channel string `json:"channel"`
+	Address string `json:"address"`
+	ChatID  int64  `json:"chat_id"`
+}
+
+func (q *Queries) ListPlanNoticeTargets(ctx context.Context, eventID string) ([]ListPlanNoticeTargetsRow, error) {
+	rows, err := q.db.Query(ctx, ListPlanNoticeTargets, eventID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPlanNoticeTargetsRow{}
+	for rows.Next() {
+		var i ListPlanNoticeTargetsRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Locale,
+			&i.Channel,
+			&i.Address,
+			&i.ChatID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const ListPlanRequests = `-- name: ListPlanRequests :many
@@ -538,6 +700,22 @@ SELECT tezroq.note_plan_refusal($1::text)
 func (q *Queries) NotePlanRefusal(ctx context.Context, metric string) error {
 	_, err := q.db.Exec(ctx, NotePlanRefusal, metric)
 	return err
+}
+
+const NotePlanState = `-- name: NotePlanState :one
+SELECT tezroq.note_plan_state($1::uuid,$2::uuid)::int AS added
+`
+
+type NotePlanStateParams struct {
+	OrganizationID string `json:"organization_id"`
+	StoreID        string `json:"store_id"`
+}
+
+func (q *Queries) NotePlanState(ctx context.Context, arg NotePlanStateParams) (int32, error) {
+	row := q.db.QueryRow(ctx, NotePlanState, arg.OrganizationID, arg.StoreID)
+	var added int32
+	err := row.Scan(&added)
+	return added, err
 }
 
 const StartOrderGrace = `-- name: StartOrderGrace :exec

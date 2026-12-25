@@ -46,6 +46,7 @@ var (
 func (h handler) registerPlans(r chi.Router) {
 	r.Get("/me", h.me)
 	r.Get("/plans", h.catalog)
+	r.Get("/plan-stats", h.planStats)
 	r.Put("/plans/{code}/draft", h.saveDraft)
 	r.Post("/plans/{code}/draft/publish", h.publish)
 	r.Get("/plan-requests", h.requests)

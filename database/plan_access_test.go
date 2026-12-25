@@ -35,6 +35,7 @@ type planWorld struct {
 	media              *receiptBucket
 	mu                 sync.Mutex
 	invited            map[string]string
+	open               func(string) *pgxpool.Pool
 }
 
 var planSessions = map[string][3]string{
@@ -51,7 +52,7 @@ func newPlanWorld(t *testing.T) *planWorld {
 	}
 	planFixture(t, super)
 	w := &planWorld{t: t, super: super, api: open(API), worker: open(Worker), router: chi.NewRouter(),
-		media: &receiptBucket{data: map[string][]byte{}}, invited: map[string]string{}}
+		media: &receiptBucket{data: map[string][]byte{}}, invited: map[string]string{}, open: open}
 	w.router.Use(middleware.RequestID)
 	stores := store.Handler{DB: w.api, Origin: origin, Media: w.media, Invite: func(to, token string) error {
 		w.mu.Lock()
@@ -69,6 +70,9 @@ func newPlanWorld(t *testing.T) *planWorld {
 	}
 	return w
 }
+
+// migrator opens the pool of the migration role.
+func (w *planWorld) migrator() *pgxpool.Pool { return w.open(Migrator) }
 
 func (w *planWorld) exec(sql string, args ...any) {
 	w.t.Helper()

@@ -32,6 +32,12 @@ func (h handler) catalog(w http.ResponseWriter, r *http.Request) {
 	h.plans(w, r, false, func(ctx context.Context, q *dbsql.Queries, _ pgx.Tx) (any, error) { return q.GetPlanCatalog(ctx) })
 }
 
+// planStats has the numbers of the rollout. A grant proves no payment, so the
+// answer has no revenue.
+func (h handler) planStats(w http.ResponseWriter, r *http.Request) {
+	h.plans(w, r, false, func(ctx context.Context, q *dbsql.Queries, _ pgx.Tx) (any, error) { return q.GetPlanStats(ctx) })
+}
+
 func (h handler) saveDraft(w http.ResponseWriter, r *http.Request) {
 	h.changeDraft(w, r, func() (dbsql.ChangePlanDraftParams, error) {
 		var in struct {

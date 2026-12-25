@@ -65,7 +65,7 @@ func TestHourOutage(t *testing.T) {
 				return context.DeadlineExceeded
 			}
 			return nil
-		})
+		}, quotaText("ru"))
 		if err == nil && elapsed >= time.Hour {
 			return
 		}

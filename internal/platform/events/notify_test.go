@@ -6,7 +6,7 @@ import (
 )
 
 func TestNotification(t *testing.T) {
-	msg, err := (target{channel: "telegram", locale: "ru"}).deliver(t.Context(), "", nil)
+	msg, err := (target{channel: "telegram", locale: "ru"}).deliver(t.Context(), "", nil, quotaText("ru"))
 	if err != nil || msg == nil || *msg != "Использована одна единица лимита товаров." {
 		t.Fatal("missing fallback")
 	}
@@ -18,11 +18,11 @@ func TestNotification(t *testing.T) {
 			t.Fatal("wrong email")
 		}
 		return nil
-	})
+	}, quotaText("uz-Latn"))
 	if !called || err != nil || msg != nil {
 		t.Fatal("email delivery")
 	}
-	_, err = recipient.deliver(t.Context(), "", func(string, string, string) error { return errors.New("private") })
+	_, err = recipient.deliver(t.Context(), "", func(string, string, string) error { return errors.New("private") }, quotaText("uz-Latn"))
 	if err == nil || err.Error() != "notification email unavailable" {
 		t.Fatal("unsafe retry")
 	}

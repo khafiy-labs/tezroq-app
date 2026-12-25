@@ -447,6 +447,31 @@ function planServer() {
 		if (path === `platform/stores/${id}`) return { json: detail };
 		if (!state.allowed) return refuse("FORBIDDEN", 403);
 		if (path === "platform/plans") return { json: catalog() };
+		if (path === "platform/plan-stats")
+			return {
+				json: {
+					plans: [
+						{
+							code: "free",
+							stores: 4,
+							trials: 0,
+							granted: 0,
+							nominal_minor: 0,
+						},
+						{
+							code: "pro",
+							stores: 3,
+							trials: 1,
+							granted: 2,
+							nominal_minor: 29_800_000,
+						},
+					],
+					limits: [{ metric: "orders", mode: "shadow", refused: 6 }],
+					open_requests: 1,
+					support_minutes: 30,
+					drift: 0,
+				},
+			};
 		if (path === "platform/plan-requests") {
 			const {
 				contact: _contact,
@@ -607,6 +632,13 @@ for (const width of [360, 390, 1440]) {
 		const { calls, api } = planServer();
 		await serve(page, api);
 		await page.goto(origin + "/platform/plans");
+		// The amount of the granted plans must not look like revenue.
+		const stats = page.locator("section", {
+			has: page.getByRole("heading", { name: "Tariflar holati" }),
+		});
+		await expect(stats).toContainText(/298.000/);
+		await expect(stats).toContainText("Bu tushum emas");
+		await expect(stats).toContainText("Buyurtmalar, oyiga · kuzatuv");
 		const card = page.locator("section", {
 			has: page.getByRole("heading", { name: "Pro", exact: true }),
 		});

@@ -11,13 +11,15 @@ import { planAmount, planMetrics, planTime } from "@tezroq/ui/plan-limit";
 import { ApiError } from "@tezroq/ui/session";
 import { useState } from "react";
 import { failure, money, send, useText } from "./data";
-import { Card, Failed, Waiting } from "./parts";
+import { Card, Failed, Tile, Tiles, Waiting } from "./parts";
 import { useOnce } from "./plan-change";
 import {
 	type Catalog,
 	catalogQuery,
 	type Plan,
 	type PlanVersion,
+	planName,
+	planStatsQuery,
 } from "./plan-data";
 import { amountText, readAmount } from "./store-plan";
 
@@ -35,6 +37,7 @@ export function PlansPage() {
 					)}
 				</p>
 			</div>
+			<RolloutCard plans={query.data?.plans} />
 			{query.data ? (
 				query.data.plans.map((plan) => (
 					<PlanCard key={plan.code} plan={plan} metrics={query.data.metrics} />
@@ -45,6 +48,89 @@ export function PlansPage() {
 				<Waiting />
 			)}
 		</div>
+	);
+}
+
+const modes = {
+	off: ["o‘chiq", "выключен"],
+	shadow: ["kuzatuv", "наблюдение"],
+	enforce: ["yoqilgan", "включён"],
+} as const;
+
+/** Counts of the rollout. The nominal amount is no revenue. */
+function RolloutCard({ plans }: { plans: Plan[] | undefined }) {
+	const { ru, t } = useText();
+	const { data, error, refetch } = useQuery(planStatsQuery);
+	if (error) return <Failed error={error} retry={() => void refetch()} />;
+	if (!data?.plans) return null;
+	const paid = data.plans.filter((p) => p.code !== "free");
+	const total = (key: "granted" | "trials" | "nominal_minor") =>
+		paid.reduce((sum, p) => sum + p[key], 0);
+	return (
+		<Card title={t("Tariflar holati", "Состояние тарифов")}>
+			<Tiles>
+				<Tile
+					label={t("Berilgan tariflar", "Выданные тарифы")}
+					value={total("granted")}
+					note={`${t("sinov", "пробные")}: ${total("trials")}`}
+				/>
+				<Tile
+					label={t("Nominal narxi, oyiga", "Номинал за месяц")}
+					value={money(String(total("nominal_minor")), "UZS", ru)}
+					note={t(
+						"Bu tushum emas: to‘lov qayd etilmaydi",
+						"Это не выручка: оплаты не учитываются",
+					)}
+				/>
+				<Tile
+					label={t("Ochiq arizalar", "Открытые заявки")}
+					value={data.open_requests}
+				/>
+				<Tile
+					label={t("Yordam, 30 kun", "Поддержка, 30 дней")}
+					value={`${data.support_minutes} ${t("daq", "мин")}`}
+				/>
+			</Tiles>
+			{data.drift > 0 && (
+				<p role="alert" className="mt-3 mb-0 type-small text-danger">
+					{t("Hisobda nomuvofiqlik bor", "Есть расхождения в учёте")}:{" "}
+					{data.drift}
+				</p>
+			)}
+			<div className="mt-4 grid gap-x-8 gap-y-4 md:grid-cols-2">
+				<div>
+					<h3 className="m-0 mb-2 type-body-strong">
+						{t("Do‘konlar", "Магазины")}
+					</h3>
+					<ul className="m-0 grid list-none gap-1.5 p-0 type-small">
+						{data.plans.map((p) => (
+							<li key={p.code} className="flex justify-between gap-3">
+								<span className="text-muted">
+									{planName(plans, p.code, ru)}
+								</span>
+								<span className="tabular-nums">{p.stores}</span>
+							</li>
+						))}
+					</ul>
+				</div>
+				<div>
+					<h3 className="m-0 mb-2 type-body-strong">
+						{t("Limitdan oshgan, shu oy", "Сверх лимита, этот месяц")}
+					</h3>
+					<ul className="m-0 grid list-none gap-1.5 p-0 type-small">
+						{data.limits.map((l) => (
+							<li key={l.metric} className="flex justify-between gap-3">
+								<span className="min-w-0 text-muted">
+									{planMetrics[l.metric]?.[ru ? 1 : 0] ?? l.metric} ·{" "}
+									{modes[l.mode][ru ? 1 : 0]}
+								</span>
+								<span className="tabular-nums">{l.refused}</span>
+							</li>
+						))}
+					</ul>
+				</div>
+			</div>
+		</Card>
 	);
 }
 

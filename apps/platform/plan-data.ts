@@ -32,6 +32,23 @@ export type Catalog = {
 	}[];
 	plans: Plan[];
 };
+export type PlanStats = {
+	plans: {
+		code: string;
+		stores: number;
+		trials: number;
+		granted: number;
+		nominal_minor: number;
+	}[];
+	limits: {
+		metric: string;
+		mode: "off" | "shadow" | "enforce";
+		refused: number;
+	}[];
+	open_requests: number;
+	support_minutes: number;
+	drift: number;
+};
 export type RequestStatus =
 	| "submitted"
 	| "contacting"
@@ -128,6 +145,11 @@ export const meQuery = queryOptions({
 	queryKey: ["platform-me"],
 	queryFn: ({ signal }) =>
 		request<{ manages_plans?: boolean }>("platform/me", { signal }),
+});
+export const planStatsQuery = queryOptions({
+	queryKey: ["platform-plan-stats"],
+	queryFn: ({ signal }) =>
+		request<PlanStats>("platform/plan-stats", { signal }),
 });
 export const catalogQuery = queryOptions({
 	queryKey: ["platform-plans"],

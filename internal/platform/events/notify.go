@@ -15,11 +15,14 @@ type target struct {
 	chat                           int64
 }
 
-func (t target) deliver(ctx context.Context, bot string, email integrations.Send) (*string, error) {
-	body := "Mahsulot limitidan bir birlik ishlatildi."
-	if t.locale == "ru" {
-		body = "Использована одна единица лимита товаров."
+func quotaText(locale string) string {
+	if locale == "ru" {
+		return "Использована одна единица лимита товаров."
 	}
+	return "Mahsulot limitidan bir birlik ishlatildi."
+}
+
+func (t target) deliver(ctx context.Context, bot string, email integrations.Send, body string) (*string, error) {
 	if t.channel == "telegram" {
 		if !integrations.TelegramMessage(ctx, bot, t.chat, body) {
 			return &body, nil
@@ -30,7 +33,38 @@ func (t target) deliver(ctx context.Context, bot string, email integrations.Send
 	return nil, nil
 }
 
-func (w *receiver) notify(ctx context.Context, org, store, id string) error {
+// recipients gives the text of an event and the people that must still get it.
+type recipients func(ctx context.Context, tx pgx.Tx, id string) (func(locale string) string, []target, error)
+
+// notifications has an entry for each kind of event with a message.
+var notifications = map[string]recipients{
+	"product.quota_consumed.v1": quotaMessage,
+	planRequested:               planMessage,
+	planNotice:                  planMessage,
+}
+
+func quotaMessage(ctx context.Context, tx pgx.Tx, id string) (func(string) string, []target, error) {
+	var pending []target
+	rows, err := tx.Query(ctx, `SELECT t.user_id::text,t.locale,c.channel,coalesce(t.address,''),coalesce(t.chat_id,0)
+ FROM tezroq.notification_targets t CROSS JOIN (VALUES ('telegram'),('email')) c(channel)
+ WHERE ((c.channel='telegram' AND t.telegram) OR (c.channel='email' AND t.address IS NOT NULL))
+ AND NOT EXISTS (SELECT FROM tezroq.deliveries_log d WHERE d.event_id=$1 AND d.user_id=t.user_id AND d.channel=c.channel)
+ ORDER BY c.channel DESC`, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var t target
+		if err := rows.Scan(&t.user, &t.locale, &t.channel, &t.address, &t.chat); err != nil {
+			return nil, nil, err
+		}
+		pending = append(pending, t)
+	}
+	return quotaText, pending, rows.Err()
+}
+
+func (w *receiver) notify(ctx context.Context, org, store, id string, find recipients) error {
 	scoped := func(run func(pgx.Tx) error) error {
 		return transaction.WithinRetryableTx(ctx, w.pool, func(tx pgx.Tx) error {
 			if err := tenant.Scope(ctx, tx, org, store); err != nil {
@@ -40,25 +74,10 @@ func (w *receiver) notify(ctx context.Context, org, store, id string) error {
 		})
 	}
 	var pending []target
-	err := scoped(func(tx pgx.Tx) error {
-		pending = nil
-		rows, err := tx.Query(ctx, `SELECT t.user_id::text,t.locale,c.channel,coalesce(t.address,''),coalesce(t.chat_id,0)
- FROM tezroq.notification_targets t CROSS JOIN (VALUES ('telegram'),('email')) c(channel)
- WHERE ((c.channel='telegram' AND t.telegram) OR (c.channel='email' AND t.address IS NOT NULL))
- AND NOT EXISTS (SELECT FROM tezroq.deliveries_log d WHERE d.event_id=$1 AND d.user_id=t.user_id AND d.channel=c.channel)
- ORDER BY c.channel DESC`, id)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var t target
-			if err := rows.Scan(&t.user, &t.locale, &t.channel, &t.address, &t.chat); err != nil {
-				return err
-			}
-			pending = append(pending, t)
-		}
-		return rows.Err()
+	var text func(string) string
+	err := scoped(func(tx pgx.Tx) (err error) {
+		text, pending, err = find(ctx, tx, id)
+		return err
 	})
 	if err != nil {
 		return err
@@ -68,7 +87,7 @@ func (w *receiver) notify(ctx context.Context, org, store, id string) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		panel, err := t.deliver(ctx, w.token, w.send)
+		panel, err := t.deliver(ctx, w.token, w.send, text(t.locale))
 		if err != nil {
 			failed = err
 			continue

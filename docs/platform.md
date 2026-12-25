@@ -120,7 +120,7 @@ With this permission, the panel shows the pages "Arizalar" and "Tariflar" and th
 To answer a request:
 
 1. Open the request in "Arizalar". Only this page shows the contact.
-2. Contact the owner yourself. The system sends no message.
+2. Contact the owner yourself. The system sends no answer to the owner.
 3. To give the plan, select "Tarif berish" and read the result. Then confirm.
 4. To refuse the request, select "Rad etish" and enter the reason.
 
@@ -132,6 +132,42 @@ To change a plan:
 A published version is permanent, and each store keeps its version.
 To move a store to the new version, give it a new plan. A new store gets the last published version of Free.
 The version keeps the email of the operator that saved the draft and the operator that published it.
+
+### Plan notices
+
+The worker examines the plans every ten minutes. It derives each notice from the clock and the tables.
+After a stop of the worker, the next pass sends the present state and not each missed step.
+
+| Event | Receiver | Time |
+| --- | --- | --- |
+| A new request | The plan operators | At once |
+| Usage of a limit | The owners of the store | At 70, 90 and 100 percent |
+| End of a paid plan | The owners of the store | 7, 3 and 1 days before, at the end, and after the 72 hours |
+
+- A usage notice exists only for a limit in the `enforce` mode.
+- One notice exists for each level of a month and a limit. A new limit starts new notices.
+- An extension starts new notices. The worker drops an old notice that it did not send yet.
+- An owner gets the notice at the email of the account. An owner that turned the email off does not get it.
+- An owner that turned Telegram on gets the notice there too.
+- The worker reads the roles at the time of delivery. A former owner gets nothing.
+- The message about a request has no contact and no note. The operator reads them in "Arizalar".
+- If the worker stops between a delivery and its record, the receiver can get the message twice.
+
+A notice changes no access. The server decides the access from the clock, also when the worker is off.
+
+The worker deletes the contact and the note of a request 180 days after its end. The status and the audit log stay.
+
+### Plan numbers
+
+The card "Tariflar holati" in "Tariflar" shows the numbers of the rollout.
+
+- "Berilgan" counts the paid plans that did not end. It does not count a trial.
+- The nominal amount is the sum of the monthly list prices of these plans. It is not revenue, because the platform records no payment.
+- "Limitdan oshgan" counts the changes of this month that the `enforce` mode refuses.
+- The support time is the time of open support access in the last 30 days.
+- The number of discrepancies must be 0. If it is not 0, use the section "Plan" of `docs/incidents.md`.
+
+`/metrics` has the same counts without a store: `tezroq_plan_discrepancies`, `tezroq_plan_shadow_refusals` and `tezroq_plan_open_requests`.
 
 ## Statistics
 

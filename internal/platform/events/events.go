@@ -56,8 +56,8 @@ func (w *receiver) Work(ctx context.Context, job *river.Job[Receipt]) error {
 	if err != nil || complete {
 		return err
 	}
-	if kind == "product.quota_consumed.v1" {
-		if err := w.notify(ctx, org, store, job.Args.EventID); err != nil {
+	if find := notifications[kind]; find != nil {
+		if err := w.notify(ctx, org, store, job.Args.EventID, find); err != nil {
 			return err
 		}
 	}

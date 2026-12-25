@@ -157,6 +157,36 @@ components:
               name_uz: {type: string}
               name_ru: {type: string}
               versions: {type: array, description: The last version is first. A plan has one draft at most, items: {$ref: '#/components/schemas/PlanVersion'}}
+    PlanStats:
+      type: object
+      required: [at, plans, limits, open_requests, waiting_since, support_minutes, drift, files_without_size]
+      properties:
+        at: {type: string, format: date-time}
+        plans:
+          type: array
+          items:
+            type: object
+            required: [code, stores, trials, granted, nominal_minor]
+            properties:
+              code: {type: string}
+              stores: {type: integer, description: Stores with this plan now. The 72 hours after the end are included}
+              trials: {type: integer}
+              granted: {type: integer, description: Paid plans that did not end and are not a trial}
+              nominal_minor: {type: integer, format: int64, description: Sum of the monthly list price of the granted plans in UZS. It is not revenue}
+        limits:
+          type: array
+          items:
+            type: object
+            required: [metric, mode, refused]
+            properties:
+              metric: {type: string}
+              mode: {type: string, enum: ['off', shadow, enforce]}
+              refused: {type: integer, format: int64, description: Changes of this month that the enforce mode refuses}
+        open_requests: {type: integer}
+        waiting_since: {type: [string, 'null'], format: date-time, description: Time of the oldest request without an answer}
+        support_minutes: {type: integer, description: Time of open support access in the last 30 days}
+        drift: {type: integer, description: Records without a source. The correct value is 0}
+        files_without_size: {type: integer, description: Old catalog files that the storage limit does not count}
     PlatformPlanRequest:
       type: object
       required: [id, store_id, store_name, status, plan_code, plan_version, current_plan, contact_kind, contact_verified, version, created_at, closed_at]
@@ -638,6 +668,14 @@ paths:
       summary: Every plan with its versions and its draft
       responses:
         '200': {description: Catalog, content: {application/json: {schema: {$ref: '#/components/schemas/PlanCatalog'}}}}
+        '403': {description: FORBIDDEN, $ref: '#/components/responses/Error'}
+        '404': {description: NOT_FOUND, $ref: '#/components/responses/Error'}
+  /plan-stats:
+    get:
+      operationId: getPlanStats
+      summary: Numbers of the plan rollout without a store or a person
+      responses:
+        '200': {description: Statistics, content: {application/json: {schema: {$ref: '#/components/schemas/PlanStats'}}}}
         '403': {description: FORBIDDEN, $ref: '#/components/responses/Error'}
         '404': {description: NOT_FOUND, $ref: '#/components/responses/Error'}
   /plans/{code}/draft:
