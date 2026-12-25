@@ -87,7 +87,10 @@ async function serve(
 		if (path.startsWith("/api/v1/")) {
 			const name = path.slice("/api/v1/".length);
 			calls.push(`${route.request().method()} ${name}`);
-			return route.fulfill(api(name, route) ?? { status: 403 });
+			// An account without a store has an empty draft of the opening flow.
+			const other =
+				name === "setup/draft" ? { json: { sections: {} } } : { status: 403 };
+			return route.fulfill(api(name, route) ?? other);
 		}
 		const file = path.startsWith("/admin/assets/")
 			? path.slice("/admin".length)
