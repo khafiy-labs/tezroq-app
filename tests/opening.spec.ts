@@ -583,8 +583,56 @@ test("edit and add categories on the first step without leaving onboarding", asy
 	await button(page, "Kategoriya yaratish").click();
 	await expect(button(page, "Yangi toifa: o‘chirish")).toBeVisible();
 	await button(page, "Yangi toifa: o‘chirish").click();
-	await dialog.getByRole("button", { name: "O‘chirish", exact: true }).click();
+	await page
+		.getByRole("alertdialog")
+		.getByRole("button", { name: "O‘chirish", exact: true })
+		.click();
 	await expect(button(page, "Yangi toifa: tahrirlash")).toHaveCount(0);
 	await at(page, "store");
 	expect(await overflow(page)).toBe(0);
+});
+
+test("apply changed business category suggestions without advancing the first step", async ({
+	page,
+}) => {
+	const s = draft("store");
+	await serve(page, s);
+	await page.goto(origin);
+	await button(page, "O‘zgartirish").click();
+	await pick(page, "Gullar");
+	await button(page, "Kategoriyalar tavsiyasini yangilash").click();
+	await expect.poll(() => s.saved.at(-1)?.industry).toBe("flowers");
+	await expect(button(page, "Kategoriyalar tavsiyasini yangilash")).toHaveCount(
+		0,
+	);
+	await at(page, "store");
+});
+
+test("seller category display uses interface language without changing saved name", async ({
+	page,
+}) => {
+	await page.addInitScript(() => localStorage.setItem("tezroq:lang", "ru"));
+	await serve(page, draft("store"));
+	await page.route("**/api/v1/stores/*/categories?**", (route) => {
+		const locale = new URL(route.request().url()).searchParams.get("locale");
+		expect(locale).toBe("ru");
+		return route.fulfill({
+			json: {
+				items: [
+					{
+						id: "cat-x",
+						name: "Ko‘ylaklar",
+						display_name: "Платья",
+						parent_id: null,
+						version: "1",
+					},
+				],
+				next_cursor: "",
+			},
+		});
+	});
+	await page.goto(origin);
+	await expect(
+		page.getByRole("button", { name: "Платья: изменить" }),
+	).toBeVisible();
 });
