@@ -131,7 +131,7 @@ test("controls stay inside the safe area", async ({ page }) => {
 	expect(next.y + next.height).toBeLessThanOrEqual(link.y);
 	// Telegram shows its own back button and title.
 	await expect(page.getByText("Do‘konga")).toHaveCount(0);
-	await expect(page.getByRole("img", { name: "Tijoratchi" })).toHaveCount(0);
+	await expect(page.getByRole("img", { name: "Selgo" })).toHaveCount(0);
 	await inside(page.getByText("1 / 3").filter({ visible: true }));
 	// The last line of the page can be scrolled clear of the fixed bar.
 	await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));

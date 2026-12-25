@@ -176,8 +176,8 @@ const problems: Record<string, Text> = {
 		"Укажите адрес и часы самовывоза",
 	],
 	DELIVERY_RATES_REQUIRED: [
-		"Yetkazish narxi kiritilmagan, shuning uchun yetkazib berish yopiq. Narxni kiritish uchun Tijoratchi bilan bog‘laning",
-		"Стоимость доставки не указана, поэтому доставка закрыта. Чтобы указать её, свяжитесь с Tijoratchi",
+		"Yetkazish narxi kiritilmagan, shuning uchun yetkazib berish yopiq. Narxni kiritish uchun Selgo bilan bog‘laning",
+		"Стоимость доставки не указана, поэтому доставка закрыта. Чтобы указать её, свяжитесь с Selgo",
 	],
 	INVALID_ADVANCE: ["1 dan 99 gacha foiz kiriting", "Введите от 1 до 99 %"],
 	METHOD_OFF: ["Bu to‘lov usuli o‘chirilgan", "Этот способ оплаты выключен"],

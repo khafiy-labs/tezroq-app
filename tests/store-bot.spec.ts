@@ -273,7 +273,7 @@ test("a store without a bot explains how to get one", async ({ page }) => {
 	await open(page, { bot: null });
 	const main = page.locator("main");
 	await expect(main).toContainText("Do‘koningizga bot ulanmagan");
-	await expect(main).toContainText("Ulash uchun Tijoratchi bilan bog‘laning.");
+	await expect(main).toContainText("Ulash uchun Selgo bilan bog‘laning.");
 	await expect(main.getByRole("textbox")).toHaveCount(0);
 	await expect(page.getByRole("alert")).toHaveCount(0);
 });
@@ -749,7 +749,7 @@ test("only the owner sees the connection, and only when the API can do it", asyn
 }) => {
 	for (const [permissions, enabled, text] of [
 		[admin, true, "Uni do‘kon egasi ulaydi."],
-		[owner, false, "Ulash uchun Tijoratchi bilan bog‘laning."],
+		[owner, false, "Ulash uchun Selgo bilan bog‘laning."],
 	] as const) {
 		await open(page, { bot: null, permissions: [...permissions], enabled });
 		await expect(page.locator("main")).toContainText(text);

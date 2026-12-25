@@ -68,9 +68,9 @@ import { SupportBar, SuspendedNotice } from "./support";
 import { Workspace } from "./workspace";
 import "@tezroq/design-tokens/theme.css";
 import "./splash.css";
-import mark from "./assets/tijoratchi-symbol.svg";
-import logo from "./assets/tijoratchi-wordmark-primary.svg";
-import logoDark from "./assets/tijoratchi-wordmark-reverse.svg";
+import mark from "./assets/selgo-symbol.svg";
+import logo from "./assets/selgo-wordmark-primary.svg";
+import logoDark from "./assets/selgo-wordmark-reverse.svg";
 import { Button, LanguageButton } from "./button";
 import { cn } from "./cn";
 import { NotFoundPage, Skeleton } from "./states";
@@ -213,9 +213,9 @@ export function mount(
 			document.documentElement.dataset.theme = dark ? "dark" : "light";
 			document.title = landing
 				? lang === "ru"
-					? "Tijoratchi: ваш магазин в Telegram"
-					: "Tijoratchi: Telegramdagi do‘koningiz"
-				: `${title} · ${messages[lang][app]} · Tijoratchi`;
+					? "Selgo: ваш магазин в Telegram"
+					: "Selgo: Telegramdagi do‘koningiz"
+				: `${title} · ${messages[lang][app]} · Selgo`;
 			if (previous.current !== place) {
 				window.scrollTo(0, atCatalog ? catalogScroll.current : 0);
 				main.current?.focus({ preventScroll: true });
@@ -328,8 +328,6 @@ export function mount(
 				<ShopShell
 					ru={lang === "ru"}
 					setLang={setLang}
-					dark={dark}
-					setDark={setDark}
 					telegram={telegram}
 					settings={settings}
 					setSettings={setSettings}
@@ -348,8 +346,6 @@ export function mount(
 				<Landing
 					ru={lang === "ru"}
 					setLang={setLang}
-					dark={dark}
-					setDark={setDark}
 				/>
 			);
 		if (page === "sign-in")
@@ -509,11 +505,11 @@ export function mount(
 						<img
 							src={mark}
 							className={cn(
-								"size-8 md:hidden",
+								"size-8 md:hidden dark:brightness-0 dark:invert",
 								!showStore && "min-[356px]:hidden",
 								showStore && !form && known?.length === 1 && "max-md:hidden",
 							)}
-							alt="Tijoratchi"
+							alt="Selgo"
 						/>
 						<span
 							className={cn(
@@ -524,12 +520,12 @@ export function mount(
 						>
 							<img
 								src={logo}
-								alt="Tijoratchi"
+								alt="Selgo"
 								className="h-auto w-26.5 md:w-36 dark:hidden"
 							/>
 							<img
 								src={logoDark}
-								alt="Tijoratchi"
+								alt="Selgo"
 								className="hidden h-auto w-26.5 md:w-36 dark:block"
 							/>
 						</span>

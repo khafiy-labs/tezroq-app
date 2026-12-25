@@ -173,7 +173,7 @@ The server keeps minutes. The seller reads days, hours or minutes, and the large
 | **Username** | Seller. The name with `@`. «(username)» is permitted after the new term, because BotFather uses it. | Username | Bot foydalanuvchi nomi | Имя пользователя бота |
 | Bot nomi | Seller. The name that people see. It is different from the user name. | Bot nomi / Имя бота | Bot nomi | Название бота |
 | **Webhook** | Seller. The service that gets the messages of the bot. | Webhook | Bot xabarlarini qabul qilish | Приём сообщений бота |
-| Webhook, agreement | Seller. Do not hide the effect on the other service. | Webhook va menyu tugmasi almashishiga roziman | Bot xabarlari Tijoratchiga kelishiga roziman. Oldingi xizmat ularni olmay qoladi, menyu tugmasi ham almashadi. | Разрешаю получать сообщения бота в Tijoratchi. Прежний сервис перестанет их получать, кнопка меню тоже изменится. |
+| Webhook, agreement | Seller. Do not hide the effect on the other service. | Webhook va menyu tugmasi almashishiga roziman | Bot xabarlari Selgoga kelishiga roziman. Oldingi xizmat ularni olmay qoladi, menyu tugmasi ham almashadi. | Разрешаю получать сообщения бота в Selgo. Прежний сервис перестанет их получать, кнопка меню тоже изменится. |
 | Webhook’ni qaytarish | Seller. A button. | Webhook’ni qaytarish / Вернуть webhook | Bot xabarlarini shu yerga qaytarish | Вернуть сообщения бота сюда |
 | Menyu tugmasi | Seller. The button near the message field that opens the store. | Menyu tugmasi / Кнопка меню | Do‘konni ochadigan tugma | Кнопка, которая открывает магазин |
 | **Mini App** | Both. The store inside Telegram. A buyer reads only «do‘kon» / «магазин». | Mini App, Mini ilova / мини-приложение | Telegramdagi do‘kon | Магазин в Telegram |
@@ -202,7 +202,7 @@ The server keeps minutes. The seller reads days, hours or minutes, and the large
 | Variant, buyer | The buyer did not select a variant. The button names only the missing options. | Variantni tanlang / Выберите вариант | Tanlang: rang, o‘lcham | Выберите: цвет, размер |
 | Uzilish | The device has no internet. | Internet yo‘q / Нет интернета | Internet yo‘q. Yozganlaringiz saqlanib turibdi, ulangach qayta urining. | Нет интернета. Введённые данные сохранены, повторите после подключения. |
 | Yopiq yozishmalar, seller | The conversations are off. | Yozishmalar hozircha o‘chirilgan / Переписка пока отключена | Yozishmalar yopiq. Ularni savdo holatida oching. | Переписка закрыта. Откройте её в состоянии продаж. |
-| Yozishmalar ishlamayapti, seller | The service for messages is off. The store cannot change it. | Yozishmalar hozircha o‘chirilgan / Переписка пока отключена | Yozishmalar hozir ishlamayapti. Tijoratchi bilan bog‘laning. | Переписка сейчас не работает. Свяжитесь с Tijoratchi. |
+| Yozishmalar ishlamayapti, seller | The service for messages is off. The store cannot change it. | Yozishmalar hozircha o‘chirilgan / Переписка пока отключена | Yozishmalar hozir ishlamayapti. Selgo bilan bog‘laning. | Переписка сейчас не работает. Свяжитесь с Selgo. |
 | Yopiq yozishmalar, buyer | The store does not take questions. | Do‘kon hozir yozishmalarni qabul qilmayapti | Do‘kon hozir savol qabul qilmayapti. Buyurtma berish mumkin. | Магазин сейчас не принимает вопросы. Заказ оформить можно. |
 
 Write «saqlanib turibdi» / «сохранены» only when the form keeps the data. Write «Buyurtma berish mumkin» / «Заказ оформить можно» only when the store takes orders.

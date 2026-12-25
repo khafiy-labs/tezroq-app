@@ -44,8 +44,8 @@ export const connectProblems: Record<string, [string, string] | undefined> = {
 		"Ключ неверный или устарел. Скопируйте новый в BotFather и вставьте снова.",
 	],
 	BOT_TAKEN: [
-		"Bu bot boshqa do‘konga ulangan yoki Tijoratchining umumiy boti. Boshqa bot yarating.",
-		"Этот бот подключён к другому магазину или это общий бот Tijoratchi. Создайте другого бота.",
+		"Bu bot boshqa do‘konga ulangan yoki Selgoning umumiy boti. Boshqa bot yarating.",
+		"Этот бот подключён к другому магазину или это общий бот Selgo. Создайте другого бота.",
 	],
 	BOT_UNAVAILABLE: [
 		"Telegram javob bermadi. Birozdan keyin qayta urining.",
@@ -341,8 +341,8 @@ function Review({
 					<span>
 						{foreign
 							? t(
-									`Bot hozir boshqa xizmatga ulangan${host}. Shu yerga ulasangiz, bot xabarlari Tijoratchiga keladi va o‘sha xizmat ularni olmay qoladi.`,
-									`Бот сейчас подключён к другому сервису${host}. После подключения сообщения бота будут приходить в Tijoratchi, а тот сервис перестанет их получать.`,
+									`Bot hozir boshqa xizmatga ulangan${host}. Shu yerga ulasangiz, bot xabarlari Selgoga keladi va o‘sha xizmat ularni olmay qoladi.`,
+									`Бот сейчас подключён к другому сервису${host}. После подключения сообщения бота будут приходить в Selgo, а тот сервис перестанет их получать.`,
 								)
 							: t(
 									"Botda eski sozlamalar bor. Belgilanmagan matn va rasm o‘zgarmaydi.",
@@ -441,12 +441,12 @@ function Review({
 						"confirm",
 						(foreign
 							? t(
-									"Bot xabarlari Tijoratchiga kelishiga roziman. Oldingi xizmat ularni olmay qoladi, menyu tugmasi ham almashadi.",
-									"Разрешаю получать сообщения бота в Tijoratchi. Прежний сервис перестанет их получать, кнопка меню тоже изменится.",
+									"Bot xabarlari Selgoga kelishiga roziman. Oldingi xizmat ularni olmay qoladi, menyu tugmasi ham almashadi.",
+									"Разрешаю получать сообщения бота в Selgo. Прежний сервис перестанет их получать, кнопка меню тоже изменится.",
 								)
 							: t(
-									"Bot xabarlari Tijoratchiga kelishiga va menyu tugmasi almashishiga roziman.",
-									"Разрешаю получать сообщения бота в Tijoratchi и изменить кнопку меню.",
+									"Bot xabarlari Selgoga kelishiga va menyu tugmasi almashishiga roziman.",
+									"Разрешаю получать сообщения бота в Selgo и изменить кнопку меню.",
 								)) +
 							(connected
 								? ""

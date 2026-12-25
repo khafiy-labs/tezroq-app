@@ -182,8 +182,8 @@ const refusals: Record<string, [string, string]> = {
 		"Бот больше не подключён к магазину. Обновите страницу.",
 	],
 	STORE_SUSPENDED: [
-		"Do‘kon to‘xtatilgan, amal bajarilmadi. Tijoratchi bilan bog‘laning.",
-		"Магазин приостановлен, действие не выполнено. Свяжитесь с Tijoratchi.",
+		"Do‘kon to‘xtatilgan, amal bajarilmadi. Selgo bilan bog‘laning.",
+		"Магазин приостановлен, действие не выполнено. Свяжитесь с Selgo.",
 	],
 	BOTS_DISABLED: [
 		"Botlar hozircha o‘chirilgan. Keyinroq qayta urining.",
@@ -302,8 +302,8 @@ export function StoreBotPage({ store, ru }: { store: Store; ru: boolean }) {
 							? "Его подключает владелец магазина."
 							: "Uni do‘kon egasi ulaydi."
 						: ru
-							? "Чтобы подключить его, свяжитесь с Tijoratchi."
-							: "Ulash uchun Tijoratchi bilan bog‘laning."
+							? "Чтобы подключить его, свяжитесь с Selgo."
+							: "Ulash uchun Selgo bilan bog‘laning."
 				}
 			/>
 		</Card>

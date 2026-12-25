@@ -476,12 +476,12 @@ for (const [ru, code, text] of [
 	[
 		false,
 		"CHAT_DISABLED",
-		"Xabar yuborilmadi. Yozishmalar hozir ishlamayapti. Tijoratchi bilan bog‘laning.",
+		"Xabar yuborilmadi. Yozishmalar hozir ishlamayapti. Selgo bilan bog‘laning.",
 	],
 	[
 		true,
 		"CHAT_DISABLED",
-		"Сообщение не отправлено. Переписка сейчас не работает. Свяжитесь с Tijoratchi.",
+		"Сообщение не отправлено. Переписка сейчас не работает. Свяжитесь с Selgo.",
 	],
 	[
 		false,

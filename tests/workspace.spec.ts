@@ -98,9 +98,7 @@ for (const width of [360, 768, 1440]) {
 			const toggle = header.getByRole("button", { name: "Menyuni ixchamlash" });
 			for (const rail of [226, 80, 226]) {
 				await expect(nav).toHaveCSS("width", rail + "px");
-				const logos = header
-					.getByAltText("Tijoratchi")
-					.filter({ visible: true });
+				const logos = header.getByAltText("Selgo").filter({ visible: true });
 				const button = await toggle.boundingBox();
 				if (!button) throw new Error("The button is hidden");
 				// The narrow sidebar has room for the button only.

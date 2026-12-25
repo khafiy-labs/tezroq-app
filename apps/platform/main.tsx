@@ -82,8 +82,8 @@ function Shell() {
 		document.documentElement.lang = ru ? "ru" : "uz-Latn";
 		document.documentElement.dataset.theme = dark ? "dark" : "light";
 		document.title = missing
-			? (ru ? "Страница не найдена" : "Sahifa topilmadi") + " · Tijoratchi"
-			: "Superadmin · Tijoratchi";
+			? (ru ? "Страница не найдена" : "Sahifa topilmadi") + " · Selgo"
+			: "Superadmin · Selgo";
 	}, [ru, dark, missing]);
 	useEffect(() => {
 		if (signedOut && !missing) window.location.replace(adminPath + "sign-in");

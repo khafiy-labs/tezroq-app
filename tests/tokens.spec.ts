@@ -86,7 +86,8 @@ test("built admin applies tokens in both themes", async ({ page }) => {
 				.trim()
 				.toLowerCase(),
 		);
-	expect(await accent()).toBe(hex("accent", "light"));
+	expect(await accent()).toBe("#3415c9");
+	await expect(page).toHaveTitle(/Selgo/);
 	await page.evaluate(() => {
 		document.documentElement.dataset.theme = "dark";
 	});
@@ -128,19 +129,28 @@ for (const app of ["admin", "storefront"]) {
 				});
 			});
 			await page.goto(origin);
+			const dashboard = app === "admin";
 			await expect(page.locator("main h1")).toHaveCSS(
 				"font-family",
-				/Days One/,
+				dashboard ? /^Inter,/ : /Days One/,
 			);
-			const loaded = await page.evaluate(async () => {
-				const faces = await Promise.all(
-					['400 24px "Days One"', '600 16px "Onest Variable"'].map((font) =>
-						document.fonts.load(font, "O‘zbekcha · Русский"),
+			await expect(page.locator("body")).toHaveCSS(
+				"font-family",
+				dashboard ? /^Inter,/ : /Onest Variable/,
+			);
+			const loaded = await page.evaluate(async (isDashboard) => {
+				const fonts = isDashboard
+					? ['650 24px "Inter"', '470 16px "Inter"']
+					: ['400 24px "Days One"', '600 16px "Onest Variable"'];
+				return Promise.all(
+					fonts.flatMap((font) =>
+						["O‘zbekcha", "Русский"].map(
+							async (text) => (await document.fonts.load(font, text)).length,
+						),
 					),
 				);
-				return faces.map((list) => list.length);
-			});
-			for (const count of loaded) expect(count).toBeGreaterThanOrEqual(2);
+			}, dashboard);
+			for (const count of loaded) expect(count).toBeGreaterThan(0);
 			expect(await page.locator('link[href*="fonts.googleapis"]').count()).toBe(
 				0,
 			);

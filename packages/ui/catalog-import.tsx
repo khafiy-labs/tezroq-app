@@ -165,8 +165,7 @@ export function CatalogImport({ store, ru }: { store: Store; ru: boolean }) {
 		);
 		const a = document.createElement("a");
 		a.href = url;
-		a.download =
-			mode === "create" ? "tijoratchi-import.csv" : "tijoratchi-update.csv";
+		a.download = mode === "create" ? "selgo-import.csv" : "selgo-update.csv";
 		a.click();
 		setTimeout(() => URL.revokeObjectURL(url), 1000);
 	}

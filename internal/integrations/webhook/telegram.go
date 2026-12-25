@@ -80,7 +80,7 @@ var replies = map[int]bilingual{
 
 var (
 	unlinked    = bilingual{"Bu Telegram akkaunt do‘koningizga ulanmagan. Buyurtmani boshqaruv panelida oching.", "Этот аккаунт Telegram не привязан к вашему магазину. Откройте заказ в панели управления."}
-	suspended   = bilingual{"Do‘kon vaqtincha to‘xtatilgan, buyurtma o‘zgarmadi. Tijoratchi bilan bog‘laning.", "Магазин временно приостановлен, заказ не изменён. Свяжитесь с Tijoratchi."}
+	suspended   = bilingual{"Do‘kon vaqtincha to‘xtatilgan, buyurtma o‘zgarmadi. Selgo bilan bog‘laning.", "Магазин временно приостановлен, заказ не изменён. Свяжитесь с Selgo."}
 	unsupported = bilingual{"Bu tugma endi ishlamaydi. Buyurtmani boshqaruv panelida oching.", "Эта кнопка больше не работает. Откройте заказ в панели управления."}
 )
 

@@ -1,8 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { Check, ChevronLeft } from "lucide-react";
 import type { ReactNode, Ref } from "react";
-import logo from "../assets/tijoratchi-wordmark-primary.svg";
-import logoDark from "../assets/tijoratchi-wordmark-reverse.svg";
+import logo from "../assets/selgo-wordmark-primary.svg";
+import logoDark from "../assets/selgo-wordmark-reverse.svg";
 import { cn } from "../cn";
 import { type SetupStep, type StepKey, stepKeys } from "./state";
 
@@ -34,12 +34,12 @@ export function OpeningFrame({
 				<header className="sticky top-0 z-30 flex h-(--bar) items-center gap-2 border-b border-divider bg-panel px-4 pt-(--tg-safe-top) md:shrink-0 md:px-6">
 					<img
 						src={logo}
-						alt="Tijoratchi"
+						alt="Selgo"
 						className="w-24 shrink-0 sm:w-28 dark:hidden"
 					/>
 					<img
 						src={logoDark}
-						alt="Tijoratchi"
+						alt="Selgo"
 						className="hidden w-24 shrink-0 sm:w-28 dark:block"
 					/>
 					<div className="ms-auto flex min-w-0 items-center gap-2">{tools}</div>

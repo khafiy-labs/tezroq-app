@@ -115,8 +115,8 @@ const reasons: Record<string, [string, string]> = {
 		"Фото сейчас не отправить. Повторите позже или напишите текст.",
 	],
 	CHAT_DISABLED: [
-		"Yozishmalar hozir ishlamayapti. Tijoratchi bilan bog‘laning.",
-		"Переписка сейчас не работает. Свяжитесь с Tijoratchi.",
+		"Yozishmalar hozir ishlamayapti. Selgo bilan bog‘laning.",
+		"Переписка сейчас не работает. Свяжитесь с Selgo.",
 	],
 	CHAT_QUEUE_FULL: [
 		"Oldingi xabarlar hali yuborilmoqda. Biroz kutib, qayta urining.",
