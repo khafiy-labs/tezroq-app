@@ -177,7 +177,7 @@ test("dashboard separates handovers, advances and yesterday", async ({
 	await expect(sales).toContainText("400 so‘m");
 	await sales.click();
 	await expect(page.locator("li")).toHaveText("Buyurtma №1001900 000 so‘m");
-	await page.getByRole("button", { name: /Tushum/ }).click();
+	await page.getByRole("button", { name: /Qabul qilingan to‘lovlar/ }).click();
 	await expect(page.locator("li")).toHaveText("Buyurtma №1002200,50 so‘m");
 	await expect(page.getByText(/Kam qoldiq/)).toHaveCount(0);
 });
@@ -351,7 +351,7 @@ test("dashboard trend ranges, exact amounts and day selection", async ({
 	await expect(date.locator("option")).toHaveCount(30);
 	await graph
 		.getByRole("group", { name: "Grafik ko‘rsatkichi" })
-		.getByRole("button", { name: "Tushum" })
+		.getByRole("button", { name: "Qabul qilingan to‘lovlar" })
 		.click();
 	await date.selectOption("2026-12-27");
 	await expect(graph.locator("[aria-live=polite]")).toHaveText("2 500 so‘m");
@@ -395,7 +395,10 @@ test("dashboard chart never exposes finance to an orders-only member", async ({
 		graph.getByRole("button", { name: "Savdo", exact: true }),
 	).toHaveCount(0);
 	await expect(
-		graph.getByRole("button", { name: "Tushum", exact: true }),
+		graph.getByRole("button", {
+			name: "Qabul qilingan to‘lovlar",
+			exact: true,
+		}),
 	).toHaveCount(0);
 	await expect(
 		graph.getByRole("button", { name: "Buyurtmalar", exact: true }),

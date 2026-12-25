@@ -219,7 +219,7 @@ for (const [width, ru] of [
 		).toBeEnabled();
 		await drawer.getByRole("button", { name: ready }).click();
 		const give = drawer.getByRole("button", {
-			name: ru ? "Выдан" : "Topshirildi",
+			name: ru ? "Отметить выдачу" : "Topshirilganini belgilash",
 			exact: true,
 		});
 		await expect(give).toBeEnabled();
@@ -237,11 +237,13 @@ for (const [width, ru] of [
 		// The API permits no step before the payment.
 		await expect(give).toHaveCount(0);
 		await expect(
-			drawer.getByRole("button", { name: ru ? "Завершить" : "Yakunlash" }),
+			drawer.getByRole("button", {
+				name: ru ? "Завершить заказ" : "Buyurtmani yakunlash",
+			}),
 		).toBeDisabled();
 		await expect(
 			drawer.getByRole("button", {
-				name: ru ? "Отменить" : "Bekor qilish",
+				name: ru ? "Отменить заказ" : "Buyurtmani bekor qilish",
 				exact: true,
 			}),
 		).toHaveCount(0);
@@ -262,7 +264,7 @@ for (const [width, ru] of [
 		await expect(row).toContainText(waits);
 		await expect(
 			row.getByRole("button", {
-				name: ru ? "Подтвердить оплату" : "Pulni tasdiqlash",
+				name: ru ? "Принять оплату" : "To‘lovni qabul qilish",
 			}),
 		).toBeVisible();
 		await fits(page, width);
@@ -274,13 +276,17 @@ for (const [width, ru] of [
 		await emit(page, "payment.recorded.v1");
 		await expect(row).not.toContainText(waits);
 		await row
-			.getByRole("button", { name: ru ? "Завершить" : "Yakunlash" })
+			.getByRole("button", {
+				name: ru ? "Завершить заказ" : "Buyurtmani yakunlash",
+			})
 			.click();
 		await drawer
-			.getByRole("button", { name: ru ? "Завершить" : "Yakunlash" })
+			.getByRole("button", {
+				name: ru ? "Завершить заказ" : "Buyurtmani yakunlash",
+			})
 			.click();
 		await expect(
-			drawer.getByText(ru ? "Выполнен" : "Yakunlangan").first(),
+			drawer.getByText(ru ? "Завершён" : "Yakunlangan").first(),
 		).toBeVisible();
 	});
 
@@ -305,7 +311,10 @@ test("a made-to-order product keeps the preparation", async ({ page }) => {
 		drawer.getByRole("button", { name: "Tayyor deb belgilash" }),
 	).toBeDisabled();
 	await expect(
-		drawer.getByRole("button", { name: "Bekor qilish", exact: true }),
+		drawer.getByRole("button", {
+			name: "Buyurtmani bekor qilish",
+			exact: true,
+		}),
 	).toHaveCount(0);
 });
 
@@ -356,7 +365,9 @@ test("an open order follows the changes of another person", async ({
 	s.payment = "paid";
 	s.next = ["completed"];
 	await page.clock.runFor(31_000);
-	await expect(drawer.getByRole("button", { name: "Yakunlash" })).toBeEnabled();
+	await expect(
+		drawer.getByRole("button", { name: "Buyurtmani yakunlash" }),
+	).toBeEnabled();
 
 	// A member who lost the access does not see the old answer.
 	s.fault = 403;

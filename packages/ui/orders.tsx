@@ -271,7 +271,7 @@ export function Orders({
 							const stage = orderStage(row);
 							const step =
 								stage === "handed_over_unpaid"
-									? ["payment", "Pulni tasdiqlash", "Подтвердить оплату"]
+									? ["payment", "To‘lovni qabul qilish", "Принять оплату"]
 									: nextStep(row);
 							const more = (row.item_count ?? 0) - 1;
 							const date = dateTime(row.created_at);

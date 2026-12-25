@@ -758,9 +758,9 @@ test("the seller confirms and cancels an order", async ({ page }) => {
 	const dialog = page.getByRole("dialog");
 	await expect(dialog).toContainText("Ali, +998901234567");
 	await expect(dialog).toContainText("Vali");
-	await dialog.getByRole("button", { name: "Tasdiqlash" }).click();
+	await dialog.getByRole("button", { name: "Buyurtmani tasdiqlash" }).click();
 	await expect(dialog.getByRole("alert")).toContainText("Bajarilmadi");
-	await dialog.getByRole("button", { name: "Tasdiqlash" }).click();
+	await dialog.getByRole("button", { name: "Buyurtmani tasdiqlash" }).click();
 	await expect(
 		dialog.getByRole("button", { name: "Tayyorlashni boshlash" }),
 	).toBeVisible();
@@ -770,12 +770,12 @@ test("the seller confirms and cancels an order", async ({ page }) => {
 		reason: "Admin panel",
 	});
 	expect(moves[1]).toEqual(moves[0]);
-	await dialog.getByRole("button", { name: "Bekor qilish" }).click();
+	await dialog.getByRole("button", { name: "Buyurtmani bekor qilish" }).click();
 	await dialog.getByLabel("Bekor qilish sababi").fill("Xaridor so‘radi");
 	await dialog.getByRole("button", { name: "Buyurtmani bekor qilish" }).click();
 	await expect(dialog.getByRole("button", { name: "Yopish" })).toBeVisible();
 	await expect(
-		dialog.getByRole("button", { name: "Bekor qilish" }),
+		dialog.getByRole("button", { name: "Buyurtmani bekor qilish" }),
 	).toHaveCount(0);
 	expect(moves[2].body).toMatchObject({
 		expected_version: 2,
@@ -844,9 +844,11 @@ test("the seller records payments and hands over an order", async ({
 		return route.fulfill({ json: { items: [] } });
 	});
 	const dialog = page.getByRole("dialog");
-	const accept = dialog.getByRole("button", { name: "To‘lov qabul qilish" });
+	const accept = dialog.getByRole("button", { name: "To‘lovni qabul qilish" });
 	const save = dialog.getByRole("button", { name: "To‘lovni saqlash" });
-	const handOver = dialog.getByRole("button", { name: "Topshirildi" });
+	const handOver = dialog.getByRole("button", {
+		name: "Topshirilganini belgilash",
+	});
 	await page.goto("https://admin.test/orders");
 	await page.getByText("№1001").click();
 	await expect(handOver).toBeDisabled();
@@ -868,7 +870,7 @@ test("the seller records payments and hands over an order", async ({
 	await save.click();
 	await expect(dialog.getByRole("alert")).toContainText("Qayta urining");
 	await save.click();
-	await expect(dialog).toContainText(/Qoldi165\s000/);
+	await expect(dialog).toContainText(/Hali to‘lanmagan165\s000/);
 	expect(payments).toHaveLength(2);
 	expect(payments[1]).toEqual(payments[0]);
 	await expect(handOver).toBeDisabled();
@@ -877,10 +879,10 @@ test("the seller records payments and hands over an order", async ({
 	await dialog.getByLabel("Usul").selectOption("bank");
 	await save.click();
 	await expect(dialog.getByRole("alert")).toContainText(
-		"Bank tranzaksiya raqamini",
+		"Bank o‘tkazmasi raqamini",
 	);
 	expect(payments).toHaveLength(2);
-	await dialog.getByLabel("Bank tranzaksiya raqami").fill("QR-17");
+	await dialog.getByLabel("Bank o‘tkazmasi raqami").fill("QR-17");
 	await save.click();
 	await expect(handOver).toBeEnabled();
 	await expect(accept).toHaveCount(0);
@@ -1628,9 +1630,12 @@ for (const width of [390, 1440])
 			const dialog = page.getByRole("dialog");
 			await expect(dialog).toContainText("Individual tort");
 			await expect(dialog).toContainText("Mijoz so‘ragan sana");
-			await expect(dialog).toContainText("Kelishilgan muddat");
+			await expect(dialog).toContainText("Kelishilgan kun va vaqt");
 			await expect(
-				dialog.getByRole("button", { name: "Tayyor deb belgilash" }),
+				dialog.getByRole("button", {
+					name: "Tayyor deb belgilash",
+					exact: true,
+				}),
 			).toBeDisabled();
 			await dialog.getByRole("button", { name: "Ishni boshlash" }).click();
 			await dialog
@@ -1653,7 +1658,10 @@ for (const width of [390, 1440])
 				.click();
 			await dialog.getByRole("button", { name: "Tekshiruvdan o‘tdi" }).click();
 			await expect(
-				dialog.getByRole("button", { name: "Tayyor deb belgilash" }),
+				dialog.getByRole("button", {
+					name: "Tayyor deb belgilash",
+					exact: true,
+				}),
 			).toBeEnabled();
 			await dialog.getByText("Tayyorlash tarixi", { exact: true }).click();
 			await expect(dialog).toContainText("O‘lchamni tekshiring");
