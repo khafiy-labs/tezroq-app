@@ -547,7 +547,8 @@ function planServer() {
 	};
 	const api = (route: Route, path: string) => {
 		const request = route.request();
-		const write = request.method() !== "GET";
+		// The panel renews its session at the start. This changes no plan.
+		const write = request.method() !== "GET" && path !== "auth/refresh";
 		const body = write ? (request.postDataJSON() ?? {}) : {};
 		if (write)
 			calls.push({

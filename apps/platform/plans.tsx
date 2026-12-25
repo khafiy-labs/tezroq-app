@@ -37,11 +37,17 @@ export function PlansPage() {
 					)}
 				</p>
 			</div>
-			<RolloutCard plans={query.data?.plans} />
 			{query.data ? (
-				query.data.plans.map((plan) => (
-					<PlanCard key={plan.code} plan={plan} metrics={query.data.metrics} />
-				))
+				<>
+					<RolloutCard plans={query.data.plans} />
+					{query.data.plans.map((plan) => (
+						<PlanCard
+							key={plan.code}
+							plan={plan}
+							metrics={query.data.metrics}
+						/>
+					))}
+				</>
 			) : query.error ? (
 				<Failed error={query.error} retry={() => void query.refetch()} />
 			) : (
@@ -58,7 +64,7 @@ const modes = {
 } as const;
 
 /** Counts of the rollout. The nominal amount is no revenue. */
-function RolloutCard({ plans }: { plans: Plan[] | undefined }) {
+function RolloutCard({ plans }: { plans: Plan[] }) {
 	const { ru, t } = useText();
 	const { data, error, refetch } = useQuery(planStatsQuery);
 	if (error) return <Failed error={error} retry={() => void refetch()} />;

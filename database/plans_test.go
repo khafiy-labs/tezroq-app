@@ -150,7 +150,13 @@ func TestPlanUpgrade(t *testing.T) {
 	for range runs {
 		go func() {
 			var n int
-			err := migrator.QueryRow(ctx, "SELECT count(*) FROM tezroq.backfill_free_plans(true)").Scan(&n)
+			// The migration role has two connections, so these sessions only take the role.
+			err := pgx.BeginFunc(ctx, super, func(tx pgx.Tx) error {
+				if _, err := tx.Exec(ctx, "SET LOCAL ROLE tezroq_migrate"); err != nil {
+					return err
+				}
+				return tx.QueryRow(ctx, "SELECT count(*) FROM tezroq.backfill_free_plans(true)").Scan(&n)
+			})
 			failed <- err
 			added <- n
 		}()

@@ -170,6 +170,8 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 	const [attempt, setAttempt] = useState(0);
 	const [busy, setBusy] = useState(false);
 	const [passed, setPassed] = useState(false);
+	/** A sent inquiry repeats the check. The buyer must still see its result. */
+	const [asked, setAsked] = useState(false);
 	const [method, setMethod] = useState<string>();
 	/** The first terms that this order showed, or the last that the buyer accepted. */
 	const [agreed, setAgreed] = useState<{ order: object; quote: Quote }>();
@@ -604,13 +606,16 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 					)}
 				</div>
 			)}
-			{error?.code === "ORDER_UNAVAILABLE" && (
+			{(asked || error?.code === "ORDER_UNAVAILABLE") && (
 				<ChatInquiry
 					slug={slug}
 					ru={ru}
 					lines={lines}
 					primary
-					onSent={basket.setInquiry}
+					onSent={(id) => {
+						setAsked(true);
+						basket.setInquiry(id);
+					}}
 				/>
 			)}
 			{quote?.test && !alert && (

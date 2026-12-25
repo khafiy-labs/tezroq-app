@@ -659,6 +659,7 @@ test("the settings have the staff, the sales, the payments, the design and the b
 		"To‘lov usullari",
 		"Do‘kon dizayni",
 		"Telegram bot",
+		"Tarif",
 	]);
 	for (const [name, path] of [
 		["Xodimlar", "staff"],
@@ -681,7 +682,8 @@ test("the settings have the staff, the sales, the payments, the design and the b
 	await expect(
 		page.getByRole("heading", { level: 1, name: "Sozlamalar" }),
 	).toBeVisible();
-	await expect(tabs).toHaveCount(0);
+	// Each member sees the plan of the store.
+	await expect(tabs.getByRole("link")).toHaveText(["Do‘kon", "Tarif"]);
 });
 
 test("the admin keeps the language and theme after a reload", async ({
