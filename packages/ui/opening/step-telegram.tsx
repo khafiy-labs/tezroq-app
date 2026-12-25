@@ -176,8 +176,8 @@ function BotCard({ store, bot, ru }: { store: Store; bot: Bot; ru: boolean }) {
 							>
 								{foreign
 									? ru
-										? "Вернуть webhook"
-										: "Webhook’ni qaytarish"
+										? "Включить приём сообщений бота"
+										: "Bot xabarlarini qabul qilish"
 									: ru
 										? "Отправить ещё раз"
 										: "Qayta yuborish"}
@@ -259,8 +259,8 @@ function Launch({
 						? "Осталось выполнить эти условия."
 						: "Ochish uchun quyidagilar qoldi."
 					: ru
-						? "Всё готово. После запуска магазин увидят все покупатели."
-						: "Hammasi tayyor. Ishga tushirsangiz, do‘konni hamma xaridor ko‘radi."
+						? "Всё готово. После запуска магазин увидят все клиенты."
+						: "Hammasi tayyor. Ishga tushirsangiz, do‘konni hamma mijoz ko‘radi."
 			}
 		>
 			{missing.length > 0 && (

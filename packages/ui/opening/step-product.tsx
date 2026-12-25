@@ -19,8 +19,8 @@ export function ProductStep({ store, setup, ru, next }: StepProps) {
 			title={ru ? "Первый товар" : "Birinchi mahsulot"}
 			hint={
 				ru
-					? "Покупатель увидит его в магазине. Другие товары можно добавить позже."
-					: "Xaridor uni do‘koningizda ko‘radi. Boshqa mahsulotlarni keyin qo‘shasiz."
+					? "Клиент увидит его в магазине. Другие товары можно добавить позже."
+					: "Mijoz uni do‘koningizda ko‘radi. Boshqa mahsulotlarni keyin qo‘shasiz."
 			}
 			back="/open/store"
 			ru={ru}
@@ -28,7 +28,7 @@ export function ProductStep({ store, setup, ru, next }: StepProps) {
 			{state?.ready ? (
 				<div className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-success-soft p-4">
 					<strong className="type-body-strong text-success">
-						{ru ? "Товар опубликован" : "Mahsulot e’lon qilingan"}
+						{ru ? "Товар в продаже" : "Mahsulot sotuvda"}
 					</strong>
 					<Button className="max-sm:w-full" onClick={() => void next()}>
 						{ru ? "Продолжить" : "Davom etish"}
@@ -40,8 +40,8 @@ export function ProductStep({ store, setup, ru, next }: StepProps) {
 						tone="warning"
 						title={
 							ru
-								? "Чтобы продолжить, опубликуйте товар"
-								: "Davom etish uchun mahsulotni e’lon qiling"
+								? "Чтобы продолжить, выставьте товар на продажу"
+								: "Davom etish uchun mahsulotni sotuvga chiqaring"
 						}
 					/>
 				)

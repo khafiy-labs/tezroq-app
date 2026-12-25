@@ -517,8 +517,8 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 						<Choices
 							legend={
 								ru
-									? "Как покупатель делает заказ?"
-									: "Xaridor qanday buyurtma beradi?"
+									? "Как клиент делает заказ?"
+									: "Mijoz qanday buyurtma beradi?"
 							}
 							name="setup-purchase"
 							choices={purchases}

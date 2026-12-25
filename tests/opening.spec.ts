@@ -54,7 +54,7 @@ for (const width of [360, 1440])
 		await page.getByLabel("SKU").fill("KOY-014");
 		await button(page, "Qoralama saqlash").click();
 		await expect(
-			page.getByText("Davom etish uchun mahsulotni e’lon qiling"),
+			page.getByText("Davom etish uchun mahsulotni sotuvga chiqaring"),
 		).toBeVisible();
 		await page.getByLabel("Sotuv narxi").fill("189000");
 		expect(await overflow(page)).toBe(0);
@@ -129,7 +129,7 @@ test("a saved draft product opens again", async ({ page }) => {
 	await at(page, "product");
 	await expect(page.getByLabel("Nomi")).toHaveValue("Paxta ko‘ylak");
 	await expect(
-		page.getByText("Davom etish uchun mahsulotni e’lon qiling"),
+		page.getByText("Davom etish uchun mahsulotni sotuvga chiqaring"),
 	).toBeVisible();
 	await button(page, "E’lon qilish").click();
 	await at(page, "sales");
@@ -160,7 +160,7 @@ test("Back, Refresh and the step list keep the page", async ({ page }) => {
 	await at(page, "store");
 	await next(page).click();
 	await at(page, "product");
-	await expect(page.getByText("Mahsulot e’lon qilingan")).toBeVisible();
+	await expect(page.getByText("Mahsulot sotuvda")).toBeVisible();
 	await page.goBack();
 	await at(page, "store");
 	await page.goBack();

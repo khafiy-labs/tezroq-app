@@ -11,8 +11,8 @@ export function SalesStep({ store, ru, next }: StepProps) {
 			title={ru ? "Получение и оплата" : "Olish va to‘lov"}
 			hint={
 				ru
-					? "Выберите, как покупатель получит заказ и как заплатит."
-					: "Xaridor buyurtmani qanday olishi va to‘lashini tanlang."
+					? "Выберите, как клиент получит заказ и как заплатит."
+					: "Mijoz buyurtmani qanday olishi va to‘lashini tanlang."
 			}
 			back="/open/product"
 			ru={ru}
