@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -21,9 +22,14 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/catalog"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/chat"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/policy"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/setup"
+	"github.com/khafiy-labs/tezroq-app/internal/integrations/webhook"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/bot"
+	"github.com/khafiy-labs/tezroq-app/internal/platform/login"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/onboarding"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/organization"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/store"
@@ -49,7 +55,14 @@ func checkLaunch(t *testing.T, p *pgxpool.Pool, url string) {
 		sum := sha256.Sum256([]byte("launch-" + user))
 		exec("INSERT INTO tezroq.sessions(digest,provider,external_id) VALUES ($1,'email',$2)", sum[:], "launch-"+user+"@example.org")
 	}
-	stores := store.Handler{DB: p, Origin: platOrigin}
+	stores := store.Handler{DB: p, Origin: platOrigin, Chat: true}
+	const token = "9861:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	telegram := &fakeTelegram{secrets: map[string]string{}, fail: map[string]int{}, hooks: map[string]string{}, menus: map[string]string{}, managedNames: map[string]string{"9861": "launch_atlas_bot"}}
+	bots := &bot.Service{DB: p, Key: bot.NewKey(), Origin: platOrigin, Shared: 9860, Transport: telegram}
+	chats := &chat.Service{On: true, Bots: bots}
+	service := login.Service{DB: p, Origin: platOrigin, BotBuyer: func(ctx context.Context, id, raw string, now time.Time) (login.Account, []byte, error) {
+		return bots.Buyer(ctx, bot.ParseID(id), raw, now)
+	}}
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
 	stores.Register(router)
@@ -57,7 +70,12 @@ func checkLaunch(t *testing.T, p *pgxpool.Pool, url string) {
 	setup.Register(router, stores, true)
 	onboarding.Register(router, stores, "example.org", "admin.example.org", true)
 	catalog.Register(router, stores)
-	cart.Register(router, stores)
+	cart.Register(router, stores, chats.OrderStatus)
+	payment.Register(router, stores, payment.Sandbox{})
+	bot.Register(router, stores, bots)
+	chat.Register(router, stores, chats)
+	service.Register(router)
+	router.Post("/api/v1/webhooks/telegram/{bot_ref}", webhook.Telegram(p, "9860", "fixture-only", bots, chats))
 	inventory.Register(router, stores)
 	router.Post("/api/v1/organizations", organization.Create(p, platOrigin))
 	send := func(user, method, path, body, match string) *httptest.ResponseRecorder {
@@ -162,7 +180,7 @@ func checkLaunch(t *testing.T, p *pgxpool.Pool, url string) {
 	at("product", "PRODUCT_REQUIRED")
 
 	category := id(call("owner", "POST", seat+"/categories", `{"name":"Futbolkalar"}`, 201), "id")
-	product := id(call("owner", "POST", seat+"/products", `{"category":"`+category+`","name":"Futbolka","sku":"F","unit":"dona"}`, 201), "id")
+	product := id(call("owner", "POST", seat+"/products", `{"category":"`+category+`","name":"Oq M futbolka","unit":"dona","variants":[{"options":{"Rang":"Oq","O‘lcham":"M"}}]}`, 201), "id")
 	if f := at("product", "PRODUCT_NOT_ON_SALE"); f.Steps[1].Product != product {
 		t.Fatalf("the flow continues with product %q", f.Steps[1].Product)
 	}
@@ -174,7 +192,7 @@ func checkLaunch(t *testing.T, p *pgxpool.Pool, url string) {
 	if err := json.Unmarshal([]byte(call("owner", "GET", seat+"/products/"+product, "", 200)), &row); err != nil || len(row.Variants) != 1 {
 		t.Fatal("no variant", err)
 	}
-	patch(seat+"/variants/"+row.Variants[0].ID, `{"price_minor":"4500000"}`)
+	patch(seat+"/variants/"+row.Variants[0].ID, `{"price_minor":"8500000"}`)
 	patch(seat+"/products/"+product, `{"status":"published"}`)
 	at("sales", "FULFILLMENT_REQUIRED")
 
@@ -205,6 +223,17 @@ func checkLaunch(t *testing.T, p *pgxpool.Pool, url string) {
 	exec(`UPDATE tezroq.store_bots SET sync_error='', pending=ARRAY['menu'] WHERE store_id=$1`, shop)
 	at("telegram", "BOT_NOT_CONNECTED")
 	exec(`UPDATE tezroq.store_bots SET pending='{}' WHERE store_id=$1`, shop)
+	at("telegram")
+	// Replace the deliberately incomplete fixture with the actual bot-owner
+	// connection code, confirmed against the isolated Telegram transport.
+	exec("DELETE FROM tezroq.store_bots WHERE store_id=$1", shop)
+	var preview struct {
+		Revision string `json:"revision"`
+	}
+	if err := json.Unmarshal([]byte(call("owner", "POST", seat+"/bot/preview", fmt.Sprintf(`{"token":%q}`, token), 200)), &preview); err != nil || preview.Revision == "" {
+		t.Fatal("bot preview", err)
+	}
+	call("owner", "PUT", seat+"/bot", fmt.Sprintf(`{"token":%q,"revision":%q}`, token, preview.Revision), 200, `"pending":[]`)
 	at("telegram")
 
 	// Two more members of the draft. Neither of them owns it.
@@ -271,6 +300,7 @@ func checkLaunch(t *testing.T, p *pgxpool.Pool, url string) {
 		launched(user, true)
 	}
 	call("owner", "PUT", seat+"/setup", fmt.Sprintf(`{"expected_version":%d,"answers":{"industry":"other","preparation":"made","purchase":"self"}}`, first.Version), 409, "SETUP_COMPLETED")
+	checkB23FirstSale(t, admin, router, chats, telegram, shop, product, row.Variants[0].ID, warehouse, token)
 
 	// A pause and a broken bot do not return the store to the flow.
 	call("owner", "POST", seat+"/sales-state", `{"expected_version":`+version()+`,"state":"paused"}`, 200)
@@ -285,7 +315,144 @@ func checkLaunch(t *testing.T, p *pgxpool.Pool, url string) {
 	// A store that is older than the setup never had a draft.
 	exec(`DELETE FROM tezroq.store_setups WHERE store_id=$1`, shop)
 	launched("owner", true)
+	exec(`DELETE FROM tezroq.chat_messages WHERE store_id=$1`, shop)
 	exec(`DELETE FROM tezroq.outbox WHERE store_id=$1`, shop)
+}
+
+// checkB23FirstSale connects the newly launched shop's real bot code to a fake
+// transport and uses actual signed buyer auth, stock, payment, report and chat paths.
+// All values belong to a disposable database; no network or money is involved.
+func checkB23FirstSale(t *testing.T, admin *pgx.Conn, router http.Handler, chats *chat.Service, telegram *fakeTelegram, shop, product, variant, warehouse, token string) {
+	ctx := t.Context()
+	const buyerID = "9861001"
+	const buyerPath = "shop/launch-atlas/"
+	var cookie string
+	send := func(method, path, body, key, who string, extra ...string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, "/api/v1/"+path, strings.NewReader(body))
+		req.Header.Set("Origin", platOrigin)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", key)
+		if who == "buyer" {
+			req.Header.Set("X-Telegram-User", buyerID)
+			req.AddCookie(&http.Cookie{Name: "__Host-session", Value: cookie})
+		} else if who == "owner" {
+			req.AddCookie(&http.Cookie{Name: "__Host-session", Value: "launch-owner"})
+		}
+		for i := 0; i < len(extra); i += 2 {
+			req.Header.Set(extra[i], extra[i+1])
+		}
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w
+	}
+	check := func(w *httptest.ResponseRecorder, want int, contains ...string) string {
+		t.Helper()
+		if w.Code != want {
+			t.Fatalf("first sale HTTP %d want %d: %s", w.Code, want, w.Body)
+		}
+		body := w.Body.String()
+		for _, part := range contains {
+			if !strings.Contains(body, part) {
+				t.Fatalf("missing %s in %s", part, body)
+			}
+		}
+		return body
+	}
+	get := func(path string, want int, contains ...string) string {
+		return check(send("GET", path, "", "", "owner"), want, contains...)
+	}
+	parse := func(raw string) map[string]any {
+		t.Helper()
+		var data map[string]any
+		if err := json.Unmarshal([]byte(raw), &data); err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	checkStock := func(hand, reserved, free int) {
+		t.Helper()
+		var h, r, f int
+		err := admin.QueryRow(ctx, "SELECT on_hand::int,reserved::int,(on_hand-reserved)::int FROM tezroq.stock_balances WHERE store_id=$1 AND variant_id=$2 AND warehouse_id=$3", shop, variant, warehouse).Scan(&h, &r, &f)
+		if err != nil || h != hand || r != reserved || f != free {
+			t.Fatalf("stock %d/%d/%d want %d/%d/%d: %v", h, r, f, hand, reserved, free, err)
+		}
+	}
+	var sku string
+	var noBarcode bool
+	if err := admin.QueryRow(ctx, "SELECT sku,barcode IS NULL FROM tezroq.variants WHERE id=$1", variant).Scan(&sku, &noBarcode); err != nil || sku == "" || !noBarcode {
+		t.Fatalf("automatic product code missing or barcode assigned: %v", err)
+	}
+	checkStock(5, 0, 5)
+	public := check(send("GET", buyerPath+"products/"+product, "", "", ""), 200, variant, `"Oq"`, `"M"`)
+	if strings.Contains(public, `"sku"`) || strings.Contains(public, `"barcode"`) {
+		t.Fatal("buyer product contains internal codes")
+	}
+	w := send("POST", "webhooks/telegram/9861", `{"update_id":9861001,"message":{"text":"/start","chat":{"id":9861001,"type":"private"},"from":{"id":9861001,"language_code":"uz","first_name":"Ali"}}}`, "", "", "X-Telegram-Bot-Api-Secret-Token", telegram.secrets["9861"])
+	check(w, 200, "/?bot=9861")
+	raw, _ := json.Marshal(map[string]string{"initData": signedInitData(token, buyerID), "bot": "9861"})
+	w = send("POST", "auth/telegram", string(raw), "", "")
+	check(w, 204)
+	if len(w.Result().Cookies()) != 1 {
+		t.Fatal("buyer session missing")
+	}
+	cookie = w.Result().Cookies()[0].Value
+	order := func(revision string) string {
+		return `{"lines":[{"variant_id":"` + variant + `","quantity":"1"}],"name":"Sinov mijoz","phone":"901112234"` + options(shop, "cash", "pickup") + `,"pricing_revision":"` + revision + `"}`
+	}
+	preview := parse(check(send("POST", buyerPath+"checkout/preview", order(""), "", "buyer"), 200, `"total_minor":"8500000"`))
+	checkStock(5, 0, 5)
+	body := order(preview["pricing_revision"].(string))
+	placed := parse(check(send("POST", buyerPath+"checkout", body, "b23-first-sale", "buyer"), 201))
+	id := placed["order_id"].(string)
+	check(send("POST", buyerPath+"checkout", body, "b23-first-sale", "buyer"), 200, id)
+	checkStock(5, 1, 4)
+	path := "stores/" + shop + "/orders/" + id
+	history := buyerPath + "me/orders/" + id
+	check(send("GET", buyerPath+"me/orders", "", "", "buyer"), 200, id)
+	check(send("GET", history, "", "", "buyer"), 200, `"paid_minor":"0"`)
+	get(path, 200, id)
+	move := func(version int, status string, want int) {
+		t.Helper()
+		req := fmt.Sprintf(`{"expected_version":%d,"status":%q,"reason":"B23 isolated sale"}`, version, status)
+		check(send("POST", path+"/transitions", req, "b23-"+status, "owner"), want)
+		if want == 200 {
+			check(send("POST", path+"/transitions", req, "b23-"+status, "owner"), 200)
+		}
+	}
+	move(1, "confirmed", 200)
+	move(2, "ready", 200)
+	move(3, "completed", 409)
+	move(3, "handed_over", 200)
+	checkStock(4, 0, 4)
+	check(send("GET", history, "", "", "buyer"), 200, `"paid_minor":"0"`, `"due_minor":"8500000"`)
+	move(4, "completed", 409)
+	var day string
+	if err := admin.QueryRow(ctx, "SELECT (now() AT TIME ZONE time_zone)::date::text FROM tezroq.stores WHERE id=$1", shop).Scan(&day); err != nil {
+		t.Fatal(err)
+	}
+	reportPath := "stores/" + shop + "/reports/sales?day=" + day
+	get(reportPath, 200, `"sales_minor":"8500000"`, `"receipts_minor":"0"`)
+	cash := `{"amount_minor":"8500000","currency":"UZS","method":"cash","reference":"b23-cash","confirmed":true}`
+	for range 2 {
+		check(send("POST", path+"/payments", cash, "b23-cash", "owner"), 201)
+	}
+	move(4, "completed", 200)
+	check(send("GET", history, "", "", "buyer"), 200, `"status":"completed"`, `"paid_minor":"8500000"`, `"due_minor":"0"`)
+	get(path, 200, `"status":"completed"`, `"paid_minor":"8500000"`)
+	get(reportPath, 200, `"sales_minor":"8500000"`, `"receipts_minor":"8500000"`, `"payment_count":1`, `"journal_warning":false`)
+	get("stores/"+shop+"/dashboard", 200, `"sales_minor":"8500000"`, `"net_receipts_minor":"8500000"`)
+	checkStock(4, 0, 4)
+	var payments, handover, receipt, notices int
+	err := admin.QueryRow(ctx, `SELECT (SELECT count(*) FROM tezroq.payments WHERE order_id=$1),
+ (SELECT count(*) FROM tezroq.journal_entries WHERE order_id=$1 AND kind='handover'),
+ (SELECT count(*) FROM tezroq.journal_entries WHERE order_id=$1 AND kind='receipt'),
+ (SELECT count(*) FROM tezroq.chat_messages WHERE order_id=$1 AND direction='out' AND client_key LIKE 'order-status:%' AND bot_id=9861 AND telegram_id=$2)`, id, buyerID).Scan(&payments, &handover, &receipt, &notices)
+	if err != nil || payments != 1 || handover != 1 || receipt != 1 || notices != 2 {
+		t.Fatalf("first sale: payment/hand/receipt/notices %d/%d/%d/%d: %v", payments, handover, receipt, notices, err)
+	}
+	t.Log("G02: signed buyer, auto-generated SKU, 5/1/4 then 4/0/4, 85000 UZS sale, 0 then 85000 received, 0 due, two queued bot notices, one receipt; no external calls")
+	_ = chats
 }
 
 // The migration finds the stores that opened before it.

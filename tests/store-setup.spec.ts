@@ -184,7 +184,7 @@ test("an error and a double tap keep the answers and one store", async ({
 
 	await next(page).click();
 	await expect(page.getByText("Bitta javobni tanlang")).toHaveCount(2);
-	await pick(page, /Ikkalasi/);
+	await pick(page, /Tayyorini ham sotaman/);
 	await pick(page, /O‘zi buyurtma beradi yoki avval savol yozadi/);
 	// The answers are saved, and the end of the questions fails.
 	state.replies = ["lost"];
