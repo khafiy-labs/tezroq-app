@@ -105,6 +105,11 @@ export const fresh = () => ({
 	active: false,
 	settings: 1,
 	storefront: {} as Record<string, unknown>,
+	deliveryRate: {
+		kind: "unset" as "unset" | "flat" | "advanced",
+		revision: "a".repeat(64),
+		amount_minor: undefined as string | undefined,
+	},
 	bot: null as typeof bot | null,
 	managed: false,
 	/** Conditions of the launch that the owner completed in Telegram. */
@@ -395,6 +400,17 @@ export async function serve(page: Page, s: Server) {
 			});
 		}
 		if (own.startsWith("sales-policy/v2")) {
+			if (own.endsWith("/delivery-rate")) {
+				if (body.expected_revision !== s.deliveryRate.revision)
+					return refuse(409, "STALE_DELIVERY_RATE");
+				if (s.deliveryRate.kind === "advanced")
+					return refuse(409, "ADVANCED_DELIVERY_RATE");
+				s.deliveryRate = {
+					kind: "flat",
+					revision: "b".repeat(64),
+					amount_minor: body.amount_minor,
+				};
+			}
 			if (own.endsWith("/draft")) {
 				s.terms = body.terms;
 				s.active = false;
@@ -415,7 +431,8 @@ export async function serve(page: Page, s: Server) {
 					active: s.active ? saved : null,
 					draft: s.active ? null : saved,
 					choices: {
-						delivery: false,
+						delivery: s.deliveryRate.kind !== "unset",
+						delivery_rate: s.deliveryRate,
 						payments: [
 							{ method: "cash", on_receipt: true, prepaid: false, issue: "" },
 							{

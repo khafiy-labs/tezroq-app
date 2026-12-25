@@ -4,12 +4,20 @@ import { useEffect, useId, useRef, useState } from "react";
 import { canOpen } from "./admin";
 import { Button } from "./button";
 import { cn } from "./cn";
-import { ConfirmDialog, controlClass, FormField, Select } from "./components";
+import {
+	ConfirmDialog,
+	controlClass,
+	FormField,
+	MoneyInput,
+	Select,
+} from "./components";
 import {
 	type DurationUnit,
 	durationName,
 	durationUnits,
 	formatMoney,
+	moneyText,
+	parseMoney,
 	joinDuration,
 	splitDuration,
 } from "./format";
@@ -47,6 +55,8 @@ type Form = {
 	delivery: boolean;
 	address: string;
 	hours: string;
+	rateMode: "" | "free" | "fixed";
+	ratePrice: string;
 };
 const cellKey = (way: Way, method: Method) => `${way}:${method}`;
 const noCell: Cell = { timing: "", percent: "", amount: "" };
@@ -327,6 +337,8 @@ function toDraft(edits: Partial<Form>, cells: Cells): SalesDraft {
 		delivery: edits.delivery,
 		pickup_address: edits.address,
 		pickup_hours: edits.hours,
+		delivery_mode: edits.rateMode,
+		delivery_price: edits.ratePrice,
 		payments: payments.length ? payments : undefined,
 	};
 }
@@ -336,6 +348,8 @@ function fromDraft(draft: SalesDraft = {}): [Partial<Form>, Cells] {
 		delivery: draft.delivery,
 		address: draft.pickup_address,
 		hours: draft.pickup_hours,
+		rateMode: draft.delivery_mode,
+		ratePrice: draft.delivery_price,
 	};
 	return [
 		Object.fromEntries(
@@ -414,12 +428,23 @@ function Fields({
 	const id = store.store_id;
 	const { active, draft, choices } = policy;
 	const terms = draft?.terms ?? active?.terms ?? defaults(choices);
+	const rate = choices.delivery_rate;
 	const saved: Form = {
 		purchase: purchaseOf(terms),
 		pickup: terms.pickup,
 		delivery: terms.delivery,
 		address: front.values.pickup_address,
 		hours: front.values.pickup_hours,
+		rateMode:
+			rate?.kind === "flat"
+				? rate.amount_minor === "0"
+					? "free"
+					: "fixed"
+				: "",
+		ratePrice:
+			rate?.kind === "flat" && rate.amount_minor !== "0"
+				? moneyText(rate.amount_minor ?? "0")
+				: "",
 	};
 	const savedCells = cellsOf(terms);
 	// Only the edits stay here, so a newer version from the server shows its other values.
@@ -467,7 +492,24 @@ function Fields({
 	const newTerms =
 		JSON.stringify(termsOf(form, cells, methods)) !==
 			JSON.stringify(termsOf(saved, savedCells, methods)) || deadlinesChanged;
-	const dirty = newTerms || Object.keys(point).length > 0;
+	const rateMinor =
+		form.rateMode === "free"
+			? "0"
+			: form.rateMode === "fixed"
+				? parseMoney(form.ratePrice)
+				: undefined;
+	const validRate =
+		rateMinor !== undefined &&
+		BigInt(rateMinor) <= 999999999999999n &&
+		(form.rateMode === "free" || BigInt(rateMinor) > 0n);
+	const rateChanged = !!(
+		form.delivery &&
+		rate &&
+		rate.kind !== "advanced" &&
+		validRate &&
+		rateMinor !== rate.amount_minor
+	);
+	const dirty = newTerms || Object.keys(point).length > 0 || rateChanged;
 	/** A shop that agrees each sale can leave these empty, but a new store selects both. */
 	const free = form.purchase === "quote" && !onDone;
 
@@ -479,6 +521,12 @@ function Fields({
 	if (!form.pickup && !form.delivery && !free)
 		refuse("ways", "FULFILLMENT_REQUIRED");
 	const empty = ru ? "Заполните поле" : "Maydonni to‘ldiring";
+	if (form.delivery && rate && rate.kind !== "advanced" && !validRate)
+		wrong.rate = ru
+			? "Выберите бесплатную доставку или укажите положительную цену."
+			: "Bepul yetkazish yoki musbat narxni tanlang.";
+	if (form.delivery && !rate && !choices.delivery)
+		refuse("rate", "DELIVERY_RATES_REQUIRED");
 	if (form.pickup || saved.address)
 		if (!form.address.trim()) wrong.address = empty;
 	if (form.pickup || saved.hours) if (!form.hours.trim()) wrong.hours = empty;
@@ -522,13 +570,20 @@ function Fields({
 			// The terms need the address, so it goes first.
 			if (Object.keys(point).length) await front.save(point);
 			let result = policy;
+			if (rateChanged && rate && rateMinor !== undefined) {
+				result = await write("delivery-rate", "PUT", {
+					expected_revision: rate.revision,
+					amount_minor: rateMinor,
+				});
+				keep(result);
+			}
 			if (newTerms) {
 				result = await write("draft", "PUT", {
 					expected_version: policy.version,
 					terms: next,
 				});
 				keep(result);
-			} else if (Object.keys(point).length || onDone)
+			} else if (!rateChanged && (Object.keys(point).length || onDone))
 				result = await request<SalesPolicy>(policyPath(id));
 			if ((activate || dirty) && result.draft && !result.draft.issues.length)
 				result = await write("activate", "POST", {
@@ -577,7 +632,8 @@ function Fields({
 		now === "quote" && next.path !== "quote" ? (policy.open_offers ?? []) : [];
 	const failure =
 		save.error instanceof ApiError &&
-		(save.error.code === "STALE_CONFIG"
+		(save.error.code === "STALE_CONFIG" ||
+		save.error.code === "STALE_DELIVERY_RATE"
 			? ru
 				? "Условия изменили в другом месте. Проверьте их и сохраните ещё раз"
 				: "Shartlar boshqa joyda o‘zgardi. Tekshirib, qayta saqlang"
@@ -738,7 +794,8 @@ function Fields({
 					{ways.map((way) => {
 						const pickup = way === "pickup";
 						const { name, hint } = wayNames[way];
-						const locked = !pickup && !choices.delivery && !form.delivery;
+						const locked =
+							!pickup && !choices.delivery && !rate && !form.delivery;
 						return (
 							<div
 								key={way}
@@ -763,6 +820,56 @@ function Fields({
 										<span className="sr-only">{name[i]}</span>
 									</Switch>
 								</div>
+								{!pickup &&
+									form.delivery &&
+									rate &&
+									(rate.kind === "advanced" ? (
+										<p className="m-0 type-small text-muted">
+											{ru
+												? "Сохранены действующие зональные или другие тарифы."
+												: "Mavjud hududiy yoki boshqa tariflar saqlanadi."}
+										</p>
+									) : (
+										<div className="grid gap-3">
+											<Choices
+												legend={ru ? "Стоимость доставки" : "Yetkazish narxi"}
+												name="delivery-mode"
+												choices={[
+													{
+														value: "free" as const,
+														label: ["Bepul", "Бесплатно"],
+													},
+													{
+														value: "fixed" as const,
+														label: ["Belgilangan narx", "Фиксированная цена"],
+													},
+												]}
+												value={form.rateMode || undefined}
+												ru={ru}
+												columns
+												error={error("rate")}
+												onChange={(mode) => set({ rateMode: mode })}
+											/>
+											{form.rateMode === "fixed" && (
+												<FormField
+													label={ru ? "Цена доставки" : "Yetkazib berish narxi"}
+													required
+													error={error("rate")}
+												>
+													{(aria) => (
+														<MoneyInput
+															{...aria}
+															affix={ru ? "сум" : "so‘m"}
+															value={form.ratePrice}
+															onChange={(e) =>
+																set({ ratePrice: e.target.value })
+															}
+														/>
+													)}
+												</FormField>
+											)}
+										</div>
+									))}
 								{pickup && form.pickup && (
 									<div className="grid min-w-0 items-start gap-4 md:grid-cols-2">
 										{(

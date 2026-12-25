@@ -441,3 +441,35 @@ test("unsaved shop name suggests a new address, but manual choice stays", async 
 	await page.reload();
 	await expect(address).toHaveValue("novyy-magazin-2");
 });
+
+for (const mode of ["free", "fixed"] as const) {
+	test(`configure delivery fee in onboarding: ${mode}`, async ({ page }) => {
+		await page.setViewportSize({ width: 390, height: 780 });
+		const s = draft("sales");
+		await serve(page, s);
+		await page.goto(origin);
+		await page.getByRole("switch", { name: "Yetkazib berish" }).check();
+		await next(page).click();
+		await expect(
+			page.getByText("Bepul yetkazish yoki musbat narxni tanlang."),
+		).toBeVisible();
+		await pick(page, mode === "free" ? "Bepul" : "Belgilangan narx");
+		if (mode === "fixed")
+			await page
+				.getByRole("textbox", { name: "Yetkazib berish narxi" })
+				.fill("25000");
+		await page.getByLabel("Naqd pul").selectOption("receipt");
+		await expect.poll(() => s.typed.sales.values.delivery_mode).toBe(mode);
+		await page.reload();
+		await expect(
+			page.getByRole("radio", {
+				name: mode === "free" ? "Bepul" : "Belgilangan narx",
+			}),
+		).toBeChecked();
+		expect(await overflow(page)).toBe(0);
+		await next(page).click();
+		await expect(heading(page)).toHaveText("Telegram va ishga tushirish");
+		expect(s.deliveryRate.amount_minor).toBe(mode === "free" ? "0" : "2500000");
+		expect(s.terms?.delivery).toBe(true);
+	});
+}

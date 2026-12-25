@@ -51,6 +51,11 @@ export type SalesPolicy = {
 	/** What the store can offer now. */
 	choices: {
 		delivery: boolean;
+		delivery_rate?: {
+			kind: "unset" | "flat" | "advanced";
+			revision: string;
+			amount_minor?: string;
+		};
 		payments: {
 			method: Method;
 			on_receipt: boolean;

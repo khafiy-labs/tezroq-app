@@ -65,6 +65,26 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/PolicyV2'}
         default: {$ref: '#/components/responses/Error'}
+  /stores/{store_id}/sales-policy/v2/delivery-rate:
+    parameters: [{$ref: '#/components/parameters/Store'}]
+    put:
+      summary: Set an explicit free or fixed fee; preserve advanced tariffs
+      description: store.settings_update. The rate revision prevents conflicting edits. A repeated equal amount is idempotent.
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_revision, amount_minor]
+              properties:
+                expected_revision: {type: string, pattern: '^[0-9a-f]{64}$'}
+                amount_minor: {type: string, pattern: '^(0|[1-9][0-9]{0,14})$'}
+      responses:
+        '200': {$ref: '#/components/responses/PolicyV2'}
+        default: {$ref: '#/components/responses/Error'}
   /stores/{store_id}/sales-policy/v2/draft:
     parameters: [{$ref: '#/components/parameters/Store'}]
     put:
@@ -314,6 +334,14 @@ components:
       required: [delivery, payments]
       properties:
         delivery: {type: boolean, description: True when the store has delivery rates}
+        delivery_rate:
+          description: Present only in v2. Advanced rates are read-only in the simple form.
+          type: object
+          required: [kind, revision]
+          properties:
+            kind: {type: string, enum: [unset, flat, advanced]}
+            revision: {type: string, pattern: '^[0-9a-f]{64}$'}
+            amount_minor: {type: string, description: Explicit flat rate in tiyin, including zero}
         payments:
           type: array
           items:

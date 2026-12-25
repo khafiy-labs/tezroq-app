@@ -149,6 +149,8 @@ type salesValues struct {
 	Delivery *bool     `json:"delivery,omitzero"`
 	Address  *string   `json:"pickup_address,omitzero"`
 	Hours    *string   `json:"pickup_hours,omitzero"`
+	Mode     *string   `json:"delivery_mode,omitzero"`
+	Price    *string   `json:"delivery_price,omitzero"`
 	Payments []payment `json:"payments,omitzero"`
 }
 
@@ -165,6 +167,10 @@ type payment struct {
 func (v *salesValues) check(c *checker) {
 	c.text("pickup_address", v.Address, 200)
 	c.text("pickup_hours", v.Hours, 100)
+	if v.Mode != nil {
+		c.one("delivery_mode", *v.Mode, "", "free", "fixed")
+	}
+	c.text("delivery_price", v.Price, 25)
 	for _, p := range v.Payments {
 		c.one("payments", p.Fulfillment, "pickup", "delivery")
 		c.one("payments", p.Method, "cash", "transfer", "click")

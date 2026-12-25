@@ -286,6 +286,8 @@ components:
         delivery: {type: boolean}
         pickup_address: {type: string, maxLength: 200}
         pickup_hours: {type: string, maxLength: 100}
+        delivery_mode: {type: string, enum: ['', free, fixed]}
+        delivery_price: {type: string, maxLength: 25}
         payments:
           type: array
           items:

@@ -61,6 +61,8 @@ export type SalesDraft = {
 	delivery?: boolean;
 	pickup_address?: string;
 	pickup_hours?: string;
+	delivery_mode?: "" | "free" | "fixed";
+	delivery_price?: string;
 	payments?: {
 		fulfillment: string;
 		method: string;

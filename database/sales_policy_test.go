@@ -233,7 +233,35 @@ func checkSalesPolicy(t *testing.T, dsn string) {
 	expect(buyer, "POST", preview, "", order(options(foreign, "cash", "pickup"), ""), 409, "FULFILLMENT_UNAVAILABLE")
 	expect(buyer, "POST", checkout, "none", order("", revision), 422, "fulfillment_option_id")
 	refused("price-only", cash, strings.Split(revision, ".")[0], "SALES_TERMS_CHANGED")
-	exec(`UPDATE tezroq.stores SET delivery_rates='{"Flat":1500000}' WHERE id=$1`, shop)
+	// Read the rate revision, then configure it through the authorized seller API.
+	ratePath := read + "/v2/delivery-rate"
+	revisionOfRate := func() string {
+		var response struct {
+			Choices struct {
+				Rate struct {
+					Revision string `json:"revision"`
+				} `json:"delivery_rate"`
+			} `json:"choices"`
+		}
+		must(json.Unmarshal([]byte(expect(owner, "GET", read+"/v2", "", "", 200)), &response))
+		if len(response.Choices.Rate.Revision) != 64 {
+			t.Fatal("missing delivery rate revision")
+		}
+		return response.Choices.Rate.Revision
+	}
+	rateBody := func(rev, amount string) string {
+		return fmt.Sprintf(`{"expected_revision":%q,"amount_minor":%q}`, rev, amount)
+	}
+	absent(expect(owner, "GET", read, "", "", 200), "delivery_rate")
+	firstRate := revisionOfRate()
+	expect(seller, "PUT", ratePath, "", rateBody(firstRate, "1500000"), 403)
+	expect(stranger, "PUT", ratePath, "", rateBody(firstRate, "1500000"), 404)
+	expect(owner, "PUT", ratePath, "", rateBody(firstRate, "-1"), 422)
+	expect(owner, "PUT", ratePath, "", rateBody(firstRate, "0"), 200, `"amount_minor":"0"`)
+	expect(owner, "PUT", ratePath, "", rateBody(firstRate, "0"), 200, `"amount_minor":"0"`)
+	expect(owner, "PUT", ratePath, "", rateBody(firstRate, "1500000"), 409, "STALE_DELIVERY_RATE")
+	expect(owner, "PUT", ratePath, "", rateBody(revisionOfRate(), "1500000"), 200, `"amount_minor":"1500000"`)
+
 	expect(buyer, "POST", preview, "", order(cash+delivery, ""), 422, `"path":"delivery"`)
 
 	// B04: an old product with the price zero is not for sale either.
@@ -366,7 +394,7 @@ func checkSalesPolicy(t *testing.T, dsn string) {
 	refused("cash-delivery", options(shop, "cash", "delivery")+delivery, revision, "PAYMENT_METHOD_UNAVAILABLE")
 	// C04: a changed tariff must reprice the same basket before consent.
 	oldTariff := revision
-	exec(`UPDATE tezroq.stores SET delivery_rates='{"Flat":2500000}' WHERE id=$1`, shop)
+	expect(owner, "PUT", ratePath, "", rateBody(revisionOfRate(), "2500000"), 200, `"amount_minor":"2500000"`)
 	refused("expired-delivery-tariff", options(shop, "transfer", "delivery")+delivery, oldTariff, "PRICE_CHANGED")
 	newTariff, _ := quote(options(shop, "transfer", "delivery")+delivery, `"total_minor":"47500000"`, `"due_minor":"47500000"`)
 	if newTariff == oldTariff {
@@ -374,6 +402,7 @@ func checkSalesPolicy(t *testing.T, dsn string) {
 	}
 	// Changing an address to a different priced zone is also a different price.
 	exec(`UPDATE tezroq.stores SET delivery_rates='{"Flat":0,"Zones":{"Samarqand":1500000,"Buxoro":3000000}}' WHERE id=$1`, shop)
+	expect(owner, "PUT", ratePath, "", rateBody(revisionOfRate(), "1000000"), 409, "ADVANCED_DELIVERY_RATE")
 	sam := options(shop, "transfer", "delivery") + `,"delivery":{"address":"Samarqand 9","zone":"Samarqand"}`
 	bux := options(shop, "transfer", "delivery") + `,"delivery":{"address":"Buxoro 12","zone":"Buxoro"}`
 	samRev, _ := quote(sam, `"total_minor":"46500000"`)
@@ -465,7 +494,7 @@ func checkSalesPolicy(t *testing.T, dsn string) {
 		expect(caller{}, "GET", "shop/shart", "", "", 200, `"fulfillment_options":[]`)
 		refused(fmt.Sprintf("unknown-tariff-%d", i), options(shop, "transfer", "delivery")+delivery, deliveryRev, "FULFILLMENT_UNAVAILABLE")
 	}
-	exec(`UPDATE tezroq.stores SET delivery_rates='{"Flat":0}' WHERE id=$1`, shop)
+	expect(owner, "PUT", ratePath, "", rateBody(revisionOfRate(), "0"), 200, `"amount_minor":"0"`)
 	expect(caller{}, "GET", "shop/shart", "", "", 200, `"type":"delivery"`, `"price_minor":"0"`)
 	quote(options(shop, "transfer", "delivery")+delivery, `"total_minor":"45000000"`)
 
