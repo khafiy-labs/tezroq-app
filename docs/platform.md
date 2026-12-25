@@ -46,7 +46,18 @@ The **Telegram bot** card connects the bot of a store. See [store bots](bots.md)
 
 An empty field means no limit. The limit counts all created products.
 A deleted product does not free a place.
-The store plans in [ADR-002](adr/ADR-002.md) are a separate limit and are not active.
+
+## Store plans
+
+[ADR-002](adr/ADR-002.md) defines the plans. They are separate from the limits above.
+A new store gets the Free plan in the signup transaction. An older store needs the backfill.
+
+1. Connect to PostgreSQL as `tezroq_migrate`.
+2. Run `SELECT count(*) FROM tezroq.backfill_free_plans();`. This dry run changes nothing.
+3. Compare the number with the number of older stores.
+4. Run `SELECT count(*) FROM tezroq.backfill_free_plans(true);`.
+
+A second run adds nothing. The plan limits stay off until `tezroq.plan_rollout` has a row for the metric.
 
 ## Statistics
 
