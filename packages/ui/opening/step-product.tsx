@@ -72,7 +72,7 @@ export function ProductStep({ store, setup, ru, next, refresh }: StepProps) {
 			title={ru ? "Первый товар" : "Birinchi mahsulot"}
 			hint={
 				ru
-					? "Чтобы продолжить, выставьте один товар на продажу. До запуска магазина покупатели его не увидят. Черновик можно сохранить и завершить позже."
+					? "Чтобы продолжить, выставьте один товар на продажу. До запуска магазина клиенты его не увидят. Черновик можно сохранить и завершить позже."
 					: "Davom etish uchun bitta mahsulotni sotuvga chiqaring. Do‘kon ishga tushmaguncha mijozlar uni ko‘rmaydi. Qoralamani keyin yakunlash mumkin."
 			}
 			back="/open/store"
