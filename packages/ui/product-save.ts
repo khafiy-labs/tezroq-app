@@ -6,6 +6,7 @@ export type Characteristic = { name: string; value: string };
 /** A simple product has one variant without options. */
 export type VariantDraft = {
 	options: Record<string, string>;
+	/** Empty when the server gives or keeps the code. */
 	sku: string;
 	barcode: string;
 	price?: string;
@@ -87,33 +88,6 @@ export function loadProduct(store: string, id: string, signal?: AbortSignal) {
 	);
 }
 
-/** Finds a draft by its content. A SKU is unique in the store. */
-async function findDraft(
-	store: string,
-	{ name, category_id, unit }: Pick<Detail, "name" | "category_id" | "unit">,
-	skus: string[],
-) {
-	const query = new URLSearchParams({
-		status: "draft",
-		q: name,
-		category_id,
-		limit: "100",
-	});
-	const page = await request<{
-		items: { id: string; name: string; unit: string }[];
-	}>(`stores/${encodeURIComponent(store)}/products?${query}`);
-	for (const item of page.items) {
-		if (item.name !== name || item.unit !== unit) continue;
-		const saved = (await loadProduct(store, item.id)).variants ?? [];
-		if (
-			saved.length === skus.length &&
-			saved.every(({ sku }) => skus.includes(sku))
-		)
-			return item.id;
-	}
-	return "";
-}
-
 /** Another employee changed the part. A taken SKU and a limit of the plan are other problems. */
 function isConflict(error: unknown) {
 	return (
@@ -130,11 +104,16 @@ export async function changePart<T>(
 	path: string,
 	version: string,
 	body?: string,
+	headers = {},
 ) {
 	try {
 		return await request<T>(`stores/${encodeURIComponent(store)}/${path}`, {
 			method,
-			headers: { "Content-Type": "application/json", "If-Match": version },
+			headers: {
+				"Content-Type": "application/json",
+				"If-Match": version,
+				...headers,
+			},
 			body,
 		});
 	} catch (error) {
@@ -142,32 +121,23 @@ export async function changePart<T>(
 		throw error;
 	}
 }
-/** Creates a draft with `prefix` before each SKU and gives its ID. */
+/**
+ * Creates a draft with new codes and gives its ID. A repeat with the same key
+ * gives the first copy, for example after a lost answer.
+ */
 export async function copyProduct(
 	store: string,
-	product: Detail,
-	prefix: string,
-	/** An earlier answer was lost, so the copy can already exist. */
-	repeated: boolean,
+	{ id, version }: Detail,
+	key: string,
 ) {
 	const copy = await changePart<{ id: string }>(
 		"POST",
 		store,
-		`products/${product.id}/copy`,
-		product.version,
-		JSON.stringify({ prefix }),
-	).catch(async (error) => {
-		const found =
-			repeated && error instanceof ApiError && error.code === "SKU_TAKEN"
-				? await findDraft(
-						store,
-						product,
-						(product.variants ?? []).map(({ sku }) => prefix + sku),
-					)
-				: "";
-		if (!found) throw error;
-		return { id: found };
-	});
+		`products/${id}/copy`,
+		version,
+		"{}",
+		{ "Idempotency-Key": key },
+	);
 	return copy.id;
 }
 /** The server has no way back from the archive. */
@@ -280,6 +250,14 @@ function variantText({
 	]);
 }
 
+/** The sent text has no code when the server gives it. */
+function wasSent(text: string | undefined, variant: SavedVariant) {
+	return (
+		text === variantText(variant) ||
+		text === variantText({ ...variant, sku: "" })
+	);
+}
+
 /**
  * Saves one product in several requests. `base` is the product that the
  * employee saw, with the versions of its parts. A save sends only the parts
@@ -292,7 +270,8 @@ export class ProductSave {
 	id = "";
 	base?: Detail;
 	private readonly root: string;
-	private attempt?: ProductDraft;
+	/** A request for a new product whose answer did not come. */
+	private attempt?: { key: string; body: string };
 	/**
 	 * Parts whose new version is not known yet: "product", variant IDs and "+"
 	 * with a combination for a new variant. The text is the sent content, and it
@@ -382,7 +361,7 @@ export class ProductSave {
 		});
 		for (const variant of now)
 			if (
-				this.touched.get("+" + savedKey(variant)) === variantText(variant) &&
+				wasSent(this.touched.get("+" + savedKey(variant)), variant) &&
 				!base.variants.some(({ id }) => id === variant.id)
 			)
 				base.variants.push(variant);
@@ -395,51 +374,50 @@ export class ProductSave {
 		this.touched.clear();
 	}
 
-	/** Finds the product of an earlier attempt whose answer was lost. */
-	private find({ name, category, unit, variants }: ProductDraft) {
-		return findDraft(
-			this.store,
-			{ name, category_id: category, unit },
-			variants.map(({ sku }) => sku),
-		);
-	}
-
 	private async create(draft: ProductDraft) {
-		const earlier = this.attempt;
-		if (earlier) this.id = await this.find(earlier);
-		if (this.id) return;
-		this.attempt = draft;
-		try {
-			const { name, category, unit, images } = draft;
-			const { description, characteristics } = draft;
-			const variants = draft.variants.map(({ sku, barcode, options }) => ({
-				sku,
-				...(barcode && { barcode }),
-				options,
-			}));
-			const { options, ...only } = variants[0];
-			const simple = Object.keys(options).length === 0;
-			const created = await this.send(
-				"POST",
-				"products",
-				JSON.stringify({
-					name,
-					category,
-					unit,
-					...(description && { description }),
-					...(characteristics.length && { characteristics }),
-					...(images.length && { images }),
-					...(simple ? only : { variants }),
-				}),
-			);
-			this.id = created.id;
-		} catch (error) {
-			if (!refused(error)) throw error;
-			this.attempt = earlier;
-			// The earlier request can finish after the search above.
-			if (earlier && error instanceof ApiError && error.code === "SKU_TAKEN")
-				this.id = await this.find(earlier);
-			if (!this.id) throw error;
+		const { name, category, unit, images } = draft;
+		const { description, characteristics } = draft;
+		const variants = draft.variants.map(({ sku, barcode, options }) => ({
+			...(sku && { sku }),
+			...(barcode && { barcode }),
+			options,
+		}));
+		const { options, ...only } = variants[0];
+		const simple = Object.keys(options).length === 0;
+		const body = JSON.stringify({
+			name,
+			category,
+			unit,
+			...(description && { description }),
+			...(characteristics.length && { characteristics }),
+			...(images.length && { images }),
+			...(simple ? only : { variants }),
+		});
+		const lost = this.attempt;
+		// The server can have the product of the lost answer. Its key finds it.
+		const attempt =
+			lost?.body === body ? lost : { key: crypto.randomUUID(), body };
+		for (const request of lost && lost !== attempt
+			? [lost, attempt]
+			: [attempt]) {
+			this.attempt = request;
+			try {
+				const created = await this.send("POST", "products", request.body, {
+					"Idempotency-Key": request.key,
+				});
+				this.id = created.id;
+				return;
+			} catch (error) {
+				// A repeat that is stopped before the search of its key (401, 403, 429)
+				// says nothing about the first request.
+				const known =
+					request === lost
+						? error instanceof ApiError &&
+							[404, 409, 422].includes(error.status)
+						: refused(error);
+				if (known) this.attempt = undefined;
+				if (!known || request === attempt) throw error;
+			}
 		}
 	}
 
@@ -555,7 +533,8 @@ export class ProductSave {
 			const key = combinationKey(wish.options);
 			const variant = byKey.get(key);
 			if (!variant) continue;
-			const { sku, barcode, price } = wish;
+			const { barcode, price } = wish;
+			const sku = wish.sku || variant.sku;
 			const newPrice = price !== undefined && variant.price_minor !== price;
 			const newExtras =
 				!draft.keepExtras &&
@@ -616,7 +595,7 @@ export class ProductSave {
 			this.touched.set("+" + key, variantText(part));
 			const fields = JSON.stringify({
 				product_id: this.id,
-				sku,
+				...(sku && { sku }),
 				...(barcode && { barcode }),
 				options,
 				...(price !== undefined && { price_minor: price }),
