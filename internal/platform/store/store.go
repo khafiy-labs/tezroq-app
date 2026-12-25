@@ -136,6 +136,8 @@ type Handler struct {
 	Origin string
 	// Bot is the shared bot whose webhook this API receives. Zero means none.
 	Bot int64
+	// Chat tells whether buyers can write to the stores through the bots.
+	Chat bool
 	// Invite emails an invitation token. Nil means that email is disabled.
 	Invite func(to, token string) error
 	// EventInterval is how often the dashboard stream polls; zero means 1s.
