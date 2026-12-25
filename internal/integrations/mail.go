@@ -20,8 +20,8 @@ type Send func(to, subject, text string) error
 const LoginSubject = "Tijoratchi: kirish · вход"
 
 func LoginText(link string) string {
-	return "Tijoratchi adminkasiga kirish uchun havolani oching. Havola 10 daqiqa ishlaydi.\n" +
-		"Откройте ссылку, чтобы войти в Tijoratchi. Ссылка действует 10 минут.\n\n" + link +
+	return "Tijoratchi boshqaruv paneliga kirish uchun havolani oching. Havola 10 daqiqa ishlaydi.\n" +
+		"Откройте ссылку, чтобы войти в панель управления Tijoratchi. Ссылка действует 10 минут.\n\n" + link +
 		"\n\nAgar siz so‘ramagan bo‘lsangiz, xatga e’tibor bermang.\nЕсли вы не запрашивали вход, проигнорируйте письмо.\n"
 }
 

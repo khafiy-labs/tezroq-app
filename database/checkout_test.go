@@ -582,6 +582,13 @@ func checkCheckout(t *testing.T, dsn string) {
 	plain(`{"update_id":5,"message":{"text":"/start"}}`, 200)
 	plain(`{"update_id":6,"callback_query":{"id":"cb6","from":{"id":9},"data":"other"}}`, 200)
 	send("fixture", 200, "ulanmagan")
+	russian := httptest.NewRequest("POST", "/42", strings.NewReader(`{"update_id":7,"callback_query":{"id":"cb7","from":{"id":9,"language_code":"ru"},"data":"process:`+first+`:4"}}`))
+	russian.Header.Set("X-Telegram-Bot-Api-Secret-Token", "fixture")
+	answered := httptest.NewRecorder()
+	router.ServeHTTP(answered, russian)
+	if answered.Code != 200 || !strings.Contains(answered.Body.String(), "не привязан к вашему магазину") {
+		t.Fatalf("telegram Russian answer %d %s", answered.Code, answered.Body)
+	}
 	var linked string
 	must(admin.QueryRow(ctx, `INSERT INTO tezroq.users(email) VALUES('callback@example.invalid') RETURNING id`).Scan(&linked))
 	_, err = admin.Exec(ctx, `INSERT INTO tezroq.memberships(organization_id,store_id,user_id,role) VALUES($1,$2,$3,'finance')`, seedAtlas, seedChil, linked)
@@ -597,7 +604,7 @@ func checkCheckout(t *testing.T, dsn string) {
 	must(execOK(admin.Exec(ctx, `UPDATE tezroq.stores SET suspended_at=now(),suspended_reason='test' WHERE id=$1`, seedChil)))
 	send("fixture", 200, "to‘xtatilgan")
 	must(execOK(admin.Exec(ctx, `UPDATE tezroq.stores SET suspended_at=NULL,suspended_reason=NULL WHERE id=$1`, seedChil)))
-	send("fixture", 200, "jarayonga")
+	send("fixture", 200, "jarayonda")
 	_, err = admin.Exec(ctx, `UPDATE tezroq.memberships SET blocked_at=now() WHERE user_id=$1`, linked)
 	must(err)
 	send("fixture", 200, "")

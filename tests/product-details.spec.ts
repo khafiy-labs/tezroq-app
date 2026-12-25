@@ -108,8 +108,8 @@ test("a conflict keeps the typed description and takes the new list", async ({
 		.getByRole("list", { name: "Yangi versiya olindi" })
 		.getByRole("listitem");
 	await expect(differences).toHaveCount(2);
-	await expect(differences.nth(0)).toContainText("Serverda: Uning matni");
-	await expect(differences.nth(1)).toContainText("Serverda: Brend: Atlas");
+	await expect(differences.nth(0)).toContainText("Saqlangani: Uning matni");
+	await expect(differences.nth(1)).toContainText("Saqlangani: Brend: Atlas");
 });
 
 test("an employee without the write permission reads the text", async ({

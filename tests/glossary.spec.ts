@@ -27,7 +27,7 @@ const letter = /\p{L}/u;
 /** The language switch names the other language in that language. */
 const languageNames = new Set(["Русский", "RU", "UZ"]);
 /** Uzbek puts these words after a value, and Russian puts them before it. */
-const affixes = new Set(["до", "gacha", "adminkasidasiz"]);
+const affixes = new Set(["до", "gacha", "boshqaruv panelidasiz"]);
 
 function read(file: string, source: string): Found {
 	return (file.endsWith(".go") ? readGo : readScript)(file, source);

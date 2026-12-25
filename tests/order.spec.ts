@@ -620,7 +620,7 @@ for (const [code, title, next] of [
 		"Boshqa usulni tanlash",
 	],
 	["QUOTE_REQUIRED", "Narx kelishiladi", "Qayta tekshirish"],
-	["ORDER_UNAVAILABLE", "So‘rov qoldiring", "Qayta tekshirish"],
+	["ORDER_UNAVAILABLE", "Do‘konga yozing", "Qayta tekshirish"],
 ])
 	test(`${code} tells the buyer what to do`, async ({ page }) => {
 		const state = await shop(page);

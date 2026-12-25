@@ -40,24 +40,24 @@ export type BotPreview = {
 /** Refusals of the API with an Uzbek and a Russian text. */
 export const connectProblems: Record<string, [string, string] | undefined> = {
 	BOT_TOKEN_INVALID: [
-		"Telegram bu tokenni tanimadi. Uni BotFather’dan to‘liq nusxalab, qayta kiriting",
-		"Telegram не принял этот токен. Скопируйте его из BotFather целиком и вставьте ещё раз",
+		"Kalit noto‘g‘ri yoki eskirgan. BotFather’dan yangisini nusxalab, qayta qo‘ying.",
+		"Ключ неверный или устарел. Скопируйте новый в BotFather и вставьте снова.",
 	],
 	BOT_TAKEN: [
-		"Bu bot band: u boshqa do‘konga ulangan yoki Tezroqning umumiy boti. Boshqa bot yarating",
-		"Этот бот занят: он подключён к другому магазину или это общий бот Tezroq. Создайте другого бота",
+		"Bu bot boshqa do‘konga ulangan yoki Tijoratchining umumiy boti. Boshqa bot yarating.",
+		"Этот бот подключён к другому магазину или это общий бот Tijoratchi. Создайте другого бота.",
 	],
 	BOT_UNAVAILABLE: [
-		"Telegram javob bermadi. Birozdan keyin qayta urining",
-		"Telegram не ответил. Повторите попытку чуть позже",
+		"Telegram javob bermadi. Birozdan keyin qayta urining.",
+		"Telegram не ответил. Повторите чуть позже.",
 	],
 	BOT_RATE_LIMITED: [
-		"Telegram so‘rovlarni vaqtincha chekladi. Bir necha daqiqadan keyin qayta urining",
-		"Telegram временно ограничил запросы. Повторите через несколько минут",
+		"Telegram juda ko‘p urinish uchun vaqtincha chekladi. Bir necha daqiqadan keyin qayta urining.",
+		"Попыток слишком много, и Telegram временно их ограничил. Повторите через несколько минут.",
 	],
 	BOT_IN_USE: [
-		"Bot sozlamalari shu orada o‘zgardi. Tokenni qayta kiriting va yana tekshiring",
-		"Настройки бота за это время изменились. Введите токен снова и проверьте ещё раз",
+		"Bot sozlamalari shu orada o‘zgardi. Kalitni qayta qo‘yib, yana tekshiring.",
+		"Настройки бота за это время изменились. Вставьте ключ снова и проверьте ещё раз.",
 	],
 };
 
@@ -75,14 +75,14 @@ export function NewBotSteps({ ru }: { ru: boolean }) {
 			<li>
 				<code className="type-code">/newbot</code>{" "}
 				{t(
-					"buyrug‘ini yuboring, bot nomi va username’ini kiriting",
-					"— отправьте эту команду, введите имя и username бота",
+					"buyrug‘ini yuboring. Bot nomini, keyin bot foydalanuvchi nomini (username) yozing. U «bot» bilan tugaydi, masalan: atlas_bot.",
+					"— отправьте эту команду. Введите название бота, затем имя пользователя бота (username). Оно заканчивается на «bot», например: atlas_bot.",
 				)}
 			</li>
 			<li>
 				{t(
-					"Berilgan tokenni nusxalab, shu yerga qo‘ying",
-					"Скопируйте полученный токен и вставьте сюда",
+					"BotFather javobida bot kalitini yuboradi: raqamlar, ikki nuqta va harflar. Kalitni to‘liq nusxalang.",
+					"BotFather пришлёт ключ бота: цифры, двоеточие и буквы. Скопируйте ключ целиком.",
 				)}
 			</li>
 		</ol>
@@ -184,6 +184,11 @@ export function TokenForm<Answer>({
 	const wrongToken =
 		failed instanceof ApiError &&
 		["BOT_TOKEN_INVALID", "BOT_TAKEN"].includes(failed.code ?? "");
+	// The form drops the key after each check, so the seller must paste it again.
+	const pasteAgain =
+		failed instanceof ApiError &&
+		(failed.status === 0 ||
+			["BOT_UNAVAILABLE", "BOT_RATE_LIMITED"].includes(failed.code ?? ""));
 	const found = check.data;
 	if (found && !(found.connected && !found.foreign_webhook))
 		return (
@@ -215,10 +220,10 @@ export function TokenForm<Answer>({
 			}}
 		>
 			<FormField
-				label={t("Bot tokeni", "Токен бота")}
+				label={t("Bot kaliti", "Ключ бота")}
 				hint={t(
-					"Bot boshqa xizmatda ishlatilayotgan bo‘lsa, ulash u yerdagi xabar yetkazish sozlamasini almashtiradi va u xizmat xabar olmay qoladi.",
-					"Если бот уже работает в другом сервисе, подключение изменит настройки доставки сообщений, и тот сервис перестанет получать сообщения.",
+					"BotFather bergan kalitni nusxalab, shu yerga qo‘ying. Uni boshqalarga bermang.",
+					"Скопируйте ключ от BotFather и вставьте сюда. Не передавайте его другим.",
 				)}
 			>
 				{(props) => (
@@ -233,9 +238,20 @@ export function TokenForm<Answer>({
 					/>
 				)}
 			</FormField>
+			<p className="m-0 type-small text-muted">
+				{t(
+					"Bu botdan boshqa xizmat foydalanayotgan bo‘lsa, ulangach u xizmat bot xabarlarini olmay qoladi. Ulashdan oldin buni yana ko‘rsatamiz.",
+					"Если этим ботом пользуется другой сервис, после подключения он перестанет получать сообщения бота. Перед подключением мы покажем это ещё раз.",
+				)}
+			</p>
 			{failed && (
 				<p role="alert" className="m-0 type-small text-danger">
 					{explain(failed)}
+					{pasteAgain &&
+						t(
+							" Kalit saqlanmadi, uni qayta qo‘ying.",
+							" Ключ не сохранён, вставьте его снова.",
+						)}
 				</p>
 			)}
 			<div className="flex flex-wrap gap-2">
@@ -246,7 +262,7 @@ export function TokenForm<Answer>({
 				</Button>
 				{onCancel && (
 					<Button variant="secondary" disabled={busy} onClick={onCancel}>
-						{t("Bekor qilish", "Отмена")}
+						{t("Yopish", "Закрыть")}
 					</Button>
 				)}
 			</div>
@@ -283,8 +299,8 @@ function Review({
 	const risky = connected ? foreign : found.in_use;
 	const host = found.webhook_host ? ` (${found.webhook_host})` : "";
 	const rows = [
-		[t("Nomi", "Имя"), "name_uz"],
-		[t("Nomi (ruscha)", "Имя (русское)"), "name_ru"],
+		[t("Nomi", "Название"), "name_uz"],
+		[t("Nomi (ruscha)", "Название (русское)"), "name_ru"],
 		[t("Qisqa tavsif", "Краткое описание"), "short_uz"],
 		[t("Qisqa tavsif (ruscha)", "Краткое описание (русское)"), "short_ru"],
 		[t("Tavsif", "Описание"), "description_uz"],
@@ -308,13 +324,20 @@ function Review({
 			{risky && (
 				<Notice
 					tone="warning"
-					title={t("Bu bot oldin ishlatilgan", "Этот бот уже использовался")}
+					title={
+						foreign
+							? t(
+									"Bu botdan boshqa xizmat foydalanmoqda",
+									"Этим ботом пользуется другой сервис",
+								)
+							: t("Bu bot oldin ishlatilgan", "Этот бот уже использовался")
+					}
 				>
 					<span>
 						{foreign
 							? t(
-									`Bot hozir boshqa xizmatga ulangan${host}. Ulash u yerdagi webhook’ni almashtiradi va u xizmat xabar olmay qoladi.`,
-									`Бот сейчас подключён к другому сервису${host}. Подключение изменит настройки доставки сообщений, и тот сервис перестанет получать сообщения.`,
+									`Bot hozir boshqa xizmatga ulangan${host}. Shu yerga ulasangiz, bot xabarlari Tijoratchiga keladi va o‘sha xizmat ularni olmay qoladi.`,
+									`Бот сейчас подключён к другому сервису${host}. После подключения сообщения бота будут приходить в Tijoratchi, а тот сервис перестанет их получать.`,
 								)
 							: t(
 									"Botda eski sozlamalar bor. Belgilanmagan matn va rasm o‘zgarmaydi.",
@@ -374,7 +397,10 @@ function Review({
 					</div>
 					<div className="grid min-w-0 gap-0.5">
 						<dt className="type-small text-muted">
-							{t("Menyu tugmasi", "Кнопка меню")}
+							{t(
+								"Do‘konni ochadigan tugma",
+								"Кнопка, которая открывает магазин",
+							)}
 						</dt>
 						<dd className="m-0">{defaults.menu_text}</dd>
 					</div>
@@ -386,7 +412,7 @@ function Review({
 						"texts",
 						t(
 							"Nom va tavsiflarni do‘kon ma’lumotidan qo‘yish",
-							"Взять имя и описания из данных магазина",
+							"Взять название и описания из данных магазина",
 						),
 					)}
 				{!connected &&
@@ -401,15 +427,21 @@ function Review({
 				{risky &&
 					option(
 						"confirm",
-						connected
+						(foreign
 							? t(
-									"Webhook va menyu tugmasi almashishiga roziman",
-									"Согласен, что webhook и кнопка меню заменятся",
+									"Bot xabarlari Tijoratchiga kelishiga roziman. Oldingi xizmat ularni olmay qoladi, menyu tugmasi ham almashadi.",
+									"Разрешаю получать сообщения бота в Tijoratchi. Прежний сервис перестанет их получать, кнопка меню тоже изменится.",
 								)
 							: t(
-									"Webhook, menyu tugmasi va belgilangan ma’lumotlar almashishiga roziman",
-									"Согласен, что webhook, кнопка меню и отмеченные данные заменятся",
-								),
+									"Bot xabarlari Tijoratchiga kelishiga va menyu tugmasi almashishiga roziman.",
+									"Разрешаю получать сообщения бота в Tijoratchi и изменить кнопку меню.",
+								)) +
+							(connected
+								? ""
+								: t(
+										" Belgilangan nom, tavsif va rasm ham almashadi.",
+										" Отмеченные название, описания и фото тоже изменятся.",
+									)),
 					)}
 			</div>
 			<div className="flex flex-wrap gap-2">

@@ -135,7 +135,7 @@ export function SaveBar({
 				<p role="alert" className="m-0 type-small text-danger">
 					{(typeof error === "string" && error) ||
 						(error instanceof ApiError && errors[error.status]?.[ru ? 1 : 0]) ||
-						(ru ? "Не сохранено" : "Saqlanmadi")}
+						(ru ? "Не сохранено. Повторите." : "Saqlanmadi. Qayta urining.")}
 				</p>
 			) : saved && !dirty ? (
 				<output className="type-small font-semibold text-success">

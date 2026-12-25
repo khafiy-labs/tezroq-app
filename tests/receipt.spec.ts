@@ -58,12 +58,12 @@ for (const size of [360, 1440])
 		});
 
 		await expect(page.getByText("0000 1111 2222 3333")).toBeVisible();
-		await expect(page.getByText("Avans summasi")).toBeVisible();
+		await expect(page.getByText("Oldindan to‘lov summasi")).toBeVisible();
 		await button(page, "Nusxalash: Karta raqami").click();
 		await expect(page.getByText("Nusxalandi")).toBeVisible();
 		const copied = () => page.evaluate(() => navigator.clipboard.readText());
 		expect(await copied()).toBe(card);
-		await button(page, "Nusxalash: Avans summasi").click();
+		await button(page, "Nusxalash: Oldindan to‘lov summasi").click();
 		await expect.poll(copied).toBe("132500");
 
 		// The file can be seen, changed and removed before it is sent.
@@ -90,7 +90,7 @@ for (const size of [360, 1440])
 		});
 		await expect(button(page, "Chek yuborilmoqda…")).toBeDisabled();
 		const waiting = page.getByRole("heading", {
-			name: "To‘lov tekshirilmoqda",
+			name: "Chek tekshirilmoqda",
 		});
 		await expect(waiting).toBeVisible();
 		expect(state.receipts).toEqual([
@@ -110,7 +110,7 @@ for (const size of [360, 1440])
 		await back(page);
 		await back(page);
 		await expect(button(page, /Atlas ko‘ylak/)).toContainText(
-			"To‘lov tekshirilmoqda",
+			"Chek tekshirilmoqda",
 		);
 		const stored = await page.evaluate(() =>
 			JSON.stringify([{ ...sessionStorage }, { ...localStorage }]),
@@ -142,7 +142,7 @@ test("a refused receipt shows the reason and takes another one", async ({
 	await choose(page);
 	await send(page).click();
 	await expect(
-		page.getByRole("heading", { name: "To‘lov tekshirilmoqda" }),
+		page.getByRole("heading", { name: "Chek tekshirilmoqda" }),
 	).toBeVisible();
 	expect(state.receipts).toHaveLength(2);
 	expect(new Set(state.starts).size).toBe(2);
@@ -192,7 +192,7 @@ test("a lost answer and a changed amount do not confuse the buyer", async ({
 	await expect(page.getByRole("alert")).toContainText("Javob kelmadi");
 	await send(page).click();
 	await expect(
-		page.getByRole("heading", { name: "To‘lov tekshirilmoqda" }),
+		page.getByRole("heading", { name: "Chek tekshirilmoqda" }),
 	).toBeVisible();
 	await expect(page.getByRole("alert")).toHaveCount(0);
 });
@@ -216,7 +216,7 @@ test("cash with pickup shows one method and no choice", async ({ page }) => {
 		page.getByText("Do‘kon tasdig‘i kutilmoqda").first(),
 	).toBeVisible();
 	await expect(page.locator("input[type=file]")).toHaveCount(0);
-	await expect(page.getByText("To‘lov kutilmoqda")).toHaveCount(0);
+	await expect(page.getByText("To‘lanmagan")).toHaveCount(0);
 });
 
 test("the method cannot change after a lost checkout", async ({ page }) => {
@@ -401,7 +401,7 @@ test("proof review deadline never asks for a second payment", async ({
 	await choose(page);
 	await send(page).click();
 	await expect(
-		page.getByRole("heading", { name: "To‘lov tekshirilmoqda" }),
+		page.getByRole("heading", { name: "Chek tekshirilmoqda" }),
 	).toBeVisible();
 	state.attempt = {
 		...state.attempt,
@@ -424,7 +424,7 @@ test("a rejected receipt waits for verified retry permission", async ({
 	await choose(page);
 	await send(page).click();
 	await expect(
-		page.getByRole("heading", { name: "To‘lov tekshirilmoqda" }),
+		page.getByRole("heading", { name: "Chek tekshirilmoqda" }),
 	).toBeVisible();
 	state.status = "rejected";
 	state.retryBlocked = true;
@@ -435,7 +435,7 @@ test("a rejected receipt waits for verified retry permission", async ({
 	};
 	await page.reload();
 	await expect(page.getByText(/Bankni tekshirish kerak/)).toBeVisible();
-	await expect(page.getByText(/Do‘kon tushumni tekshirib/)).toBeVisible();
+	await expect(page.getByText(/Do‘kon pul kelganini tekshirib/)).toBeVisible();
 	await expect(send(page)).toHaveCount(0);
 	state.retryBlocked = false;
 	state.retryUntil = "2026-12-24T11:00:00Z";
@@ -449,7 +449,7 @@ test("a rejected receipt waits for verified retry permission", async ({
 	await choose(page);
 	await send(page).click();
 	await expect(
-		page.getByRole("heading", { name: "To‘lov tekshirilmoqda" }),
+		page.getByRole("heading", { name: "Chek tekshirilmoqda" }),
 	).toBeVisible();
 	expect(state.receipts).toHaveLength(2);
 });

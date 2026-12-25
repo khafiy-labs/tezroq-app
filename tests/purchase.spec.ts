@@ -261,7 +261,7 @@ test("a slow network waits and a lost one can be retried", async ({ page }) => {
 	network.down = true;
 	await page.reload();
 	// The link is fine, so the buyer is not told that it is broken.
-	await expect(page.getByRole("alert")).toContainText("Internet yo‘q");
+	await expect(page.getByRole("alert")).toContainText("Javob kelmadi");
 	network.down = false;
 	await button(page, "Qayta urinish").click();
 	await page.getByRole("link", { name: /Atlas/ }).click();
@@ -293,7 +293,7 @@ test("a stalled request ends with a retry", async ({ page }) => {
 	await page.goto(`${origin}/?tgWebAppStartParam=atlas`);
 	await expect(page.getByText("Yuklanmoqda…")).toBeAttached();
 	await page.clock.runFor(21_000);
-	await expect(page.getByRole("alert")).toContainText("Internet yo‘q");
+	await expect(page.getByRole("alert")).toContainText("Javob kelmadi");
 	network.stalled = false;
 	await button(page, "Qayta urinish").click();
 	await expect(page.getByRole("link", { name: /Atlas/ })).toBeVisible();

@@ -463,7 +463,7 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 			};
 		if (error.code === "ORDER_UNAVAILABLE")
 			return {
-				title: ru ? "Оставьте запрос" : "So‘rov qoldiring",
+				title: ru ? "Напишите магазину" : "Do‘konga yozing",
 				text: problemText(error, ru),
 				button: repeat,
 				act: again,
@@ -500,8 +500,8 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 			title:
 				error.status === 0
 					? ru
-						? "Нет подключения к интернету"
-						: "Internetga ulanib bo‘lmadi"
+						? "Нет ответа"
+						: "Javob kelmadi"
 					: ru
 						? "Заказ не отправлен"
 						: "Buyurtma yuborilmadi",
@@ -522,6 +522,8 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 	const fee = quote
 		? BigInt(quote.delivery_minor)
 		: deliveryFee(form, lines, store);
+	/** The store is known, and it gives no price for this delivery. */
+	const unpriced = !!store && fee === null;
 	const zone = wayOf(store, "delivery")?.zones.length ? form.zone : "";
 	const person: [string, string][] = [
 		[ru ? "Имя" : "Ism", form.other ? form.recipient : form.name],
@@ -676,8 +678,8 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 								: "Olib ketish"
 							: fee === null
 								? ru
-									? "Стоимость не определена"
-									: "Narxi aniqlanmagan"
+									? "Уточняется"
+									: "Aniqlanmoqda"
 								: fee > 0n
 									? money(fee, ru)
 									: ru
@@ -685,6 +687,13 @@ export function Confirm({ basket, slug, ru, go, store, reloadStore }: Props) {
 										: "Bepul"}
 					</span>
 				</div>
+				{unpriced && (
+					<p role="alert" className="m-0 text-[15px]/5.5 text-warning">
+						{ru
+							? "Стоимость доставки в эту зону ещё не указана. Выберите другой способ или напишите магазину."
+							: "Bu hududga yetkazish narxi hali yo‘q. Boshqa usulni tanlang yoki do‘konga yozing."}
+					</p>
+				)}
 				<div
 					className={
 						row + " border-t border-divider pt-2.5 text-lg/6 font-bold"

@@ -85,7 +85,7 @@ for (const width of [360, 1440])
 
 test("edit the address and the time zone", async ({ page }) => {
 	const bodies = await open(page);
-	const slug = page.getByLabel("Havola nomi");
+	const slug = page.getByLabel("Do‘kon manzili");
 	const save = page.getByRole("button", { name: "Saqlash" });
 	for (const wrong of ["ab", "a--b", "-abc", "do‘kon"]) {
 		await slug.fill(wrong);
@@ -113,14 +113,18 @@ test("a taken address keeps the typed values", async ({ page }) => {
 			json: { error: { code: "SLUG_TAKEN", field: "slug" } },
 		},
 	});
-	const slug = page.getByLabel("Havola nomi");
+	const slug = page.getByLabel("Do‘kon manzili");
 	await page.getByLabel("Do‘kon nomi").fill("Boshqa");
 	await slug.fill("band-nom");
 	await page.getByRole("button", { name: "Saqlash" }).click();
-	await expect(page.getByText("Bu havola nomi band")).toBeVisible();
+	await expect(
+		page.getByText("Bu manzil band. Boshqasini yozing."),
+	).toBeVisible();
 	await expect(page.getByLabel("Do‘kon nomi")).toHaveValue("Boshqa");
 	await slug.fill("bosh-nom");
-	await expect(page.getByText("Bu havola nomi band")).toHaveCount(0);
+	await expect(
+		page.getByText("Bu manzil band. Boshqasini yozing."),
+	).toHaveCount(0);
 });
 
 test("another store in the session is not edited", async ({ page }) => {
@@ -206,7 +210,7 @@ test("upload a logo and describe the store", async ({ page }) => {
 	refused = false;
 	await choose.setInputFiles(image);
 	await page.getByLabel("Qisqa tavsif").fill(" Bolalar kiyimi ");
-	await page.getByLabel("Mini ilova havolasi").fill(link);
+	await page.getByLabel("Telegramdagi do‘kon havolasi").fill(link);
 	await save.click();
 	await expect(page.getByText("Saqlandi")).toBeVisible();
 	expect(body).toEqual({

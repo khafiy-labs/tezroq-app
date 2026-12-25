@@ -138,6 +138,11 @@ function bySize(a: string, b: string) {
 	if (x >= 0 && y >= 0) return x - y;
 	return a.localeCompare(b, "uz", { numeric: true });
 }
+function optionLabel(name: string, ru: boolean) {
+	if (name === "size") return ru ? "Размер" : "O‘lcham";
+	if (name === "color") return ru ? "Цвет" : "Rang";
+	return name;
+}
 // The API sends a combination as a flat list: name, value, name, value.
 function optionsOf(variant: Variant) {
 	const options: Record<string, string> = {};
@@ -303,16 +308,7 @@ function Details({
 					<VariantPicker
 						options={names.map((name) => ({
 							name,
-							label:
-								name === "size"
-									? ru
-										? "Размер"
-										: "O‘lcham"
-									: name === "color"
-										? ru
-											? "Цвет"
-											: "Rang"
-										: name,
+							label: optionLabel(name, ru),
 							values: [
 								...new Set(variants.flatMap((v) => v.options[name] ?? [])),
 							]
@@ -426,9 +422,11 @@ function Details({
 								? ru
 									? "Добавить в корзину"
 									: "Savatchaga qo‘shish"
-								: ru
-									? "Выберите вариант"
-									: "Variantni tanlang"}
+								: (ru ? "Выберите: " : "Tanlang: ") +
+									names
+										.filter((name) => !selected[name])
+										.map((name) => optionLabel(name, ru).toLowerCase())
+										.join(", ")}
 					</Action>
 				</div>
 			</BottomBar>
@@ -624,19 +622,19 @@ function LoadFailed({
 			title={
 				status === 0
 					? ru
-						? "Нет интернета"
-						: "Internet yo‘q"
+						? "Нет ответа"
+						: "Javob kelmadi"
 					: ru
-						? "Не удалось загрузить"
-						: "Yuklab bo‘lmadi"
+						? "Данные не загрузились"
+						: "Ma’lumot yuklanmadi"
 			}
 			text={
 				status === 0
 					? ru
-						? "Проверьте подключение и попробуйте снова."
-						: "Ulanishni tekshirib, qayta urining."
+						? "Проверьте интернет и повторите."
+						: "Internetni tekshirib, qayta urining."
 					: ru
-						? "Попробуйте чуть позже."
+						? "Повторите чуть позже."
 						: "Birozdan keyin qayta urining."
 			}
 			action={
@@ -1034,11 +1032,11 @@ function TelegramOnly({ ru }: { ru: boolean }) {
 		<Message
 			dead
 			icon={Send}
-			title={ru ? "404 · Страница не найдена" : "404 · Sahifa topilmadi"}
+			title={ru ? "Страница не найдена" : "Sahifa topilmadi"}
 			text={
 				ru
-					? "Магазин работает только в Telegram."
-					: "Do‘kon faqat Telegramda ishlaydi."
+					? "Магазин работает только в Telegram. Откройте его по ссылке или кнопке в боте."
+					: "Do‘kon faqat Telegramda ishlaydi. Uni havola yoki botdagi tugma orqali oching."
 			}
 		/>
 	);
@@ -1068,8 +1066,8 @@ function BotFailed({ ru, failure }: { ru: boolean; failure: number }) {
 			title={ru ? "Магазин не найден" : "Do‘kon topilmadi"}
 			text={
 				ru
-					? "Этот бот не подключён к магазину. Попросите у продавца новую ссылку."
-					: "Bu bot do‘konga ulanmagan. Sotuvchidan yangi havola so‘rang."
+					? "Этот бот не подключён к магазину. Попросите у магазина новую ссылку."
+					: "Bu bot do‘konga ulanmagan. Do‘kondan yangi havola so‘rang."
 			}
 		/>
 	);

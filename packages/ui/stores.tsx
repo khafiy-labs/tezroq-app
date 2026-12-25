@@ -23,12 +23,30 @@ import { ErrorState } from "./states";
 import { StoreSetup } from "./store-setup";
 
 export const errors: Record<number, [string, string]> = {
-	401: ["Qayta kiring", "Войдите снова"],
-	403: ["Ruxsat yo‘q", "Нет доступа"],
-	409: ["Ma’lumot o‘zgardi. Yangilang", "Данные изменились. Обновите страницу"],
-	422: ["Kiritilgan qiymatlarni tekshiring", "Проверьте введённые данные"],
-	429: ["So‘rovlar ko‘p. Biroz kuting", "Слишком много запросов. Подождите"],
-	0: ["Tarmoq ulanishini tekshiring", "Проверьте соединение"],
+	401: [
+		"Kirish vaqti tugadi. Qayta kiring.",
+		"Время входа истекло. Войдите снова.",
+	],
+	403: [
+		"Ruxsat yo‘q. Do‘kon egasidan so‘rang.",
+		"Нет доступа. Обратитесь к владельцу магазина.",
+	],
+	409: [
+		"Ma’lumot o‘zgardi. Sahifani yangilab, qayta urining.",
+		"Данные изменились. Обновите страницу и повторите.",
+	],
+	422: [
+		"Ma’lumot saqlanmadi. Yozganlaringizni tekshirib, tuzating.",
+		"Данные не сохранены. Проверьте и исправьте введённое.",
+	],
+	429: [
+		"Juda ko‘p urinish bo‘ldi. Biroz kutib, qayta urining.",
+		"Слишком много попыток. Подождите немного и повторите.",
+	],
+	0: [
+		"Javob kelmadi. Internetni tekshirib, qayta urining.",
+		"Нет ответа. Проверьте интернет и повторите.",
+	],
 };
 export function Failure({
 	error,
@@ -43,9 +61,10 @@ export function Failure({
 	return (
 		<div className="mt-4 rounded-md border border-divider bg-panel">
 			<ErrorState
-				title={
+				title={ru ? "Данные не загрузились" : "Ma’lumot yuklanmadi"}
+				text={
 					(error instanceof ApiError && errors[error.status]?.[ru ? 1 : 0]) ||
-					(ru ? "Ошибка загрузки" : "Yuklashda xato")
+					(ru ? "Повторите чуть позже." : "Birozdan keyin qayta urining.")
 				}
 				retry={ru ? "Повторить" : "Qayta urinish"}
 				onRetry={retry}

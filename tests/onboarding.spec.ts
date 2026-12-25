@@ -169,13 +169,13 @@ for (const width of [360, 390, 1440]) {
 			fullPage: true,
 		});
 		await page.getByRole("button", { name: /Mavjud botni ulash/ }).click();
-		await page.getByLabel("Bot tokeni").fill("synthetic-invalid");
+		await page.getByLabel("Bot kaliti").fill("synthetic-invalid");
 		await page.getByRole("button", { name: "Botni tekshirish" }).click();
 		await expect(page.getByRole("alert")).toContainText(
-			"Telegram bu tokenni tanimadi",
+			"Kalit noto‘g‘ri yoki eskirgan",
 		);
 		expect(previews()).toBe(1);
-		await expect(page.getByLabel("Bot tokeni")).toHaveValue("");
+		await expect(page.getByLabel("Bot kaliti")).toHaveValue("");
 		await page.getByRole("button", { name: "Boshqa usul" }).click();
 		await page.getByRole("button", { name: "Keyinroq" }).click();
 		await expect(

@@ -258,7 +258,7 @@ test("B11: a service that does not work is not ready in an open store", async ({
 	await expect(row("Savdo shartlari")).toContainText(
 		"Bu to‘lov usuli o‘chirilgan",
 	);
-	await expect(row("Telegram bot")).toContainText("Bot tokeni ishlamayapti");
+	await expect(row("Telegram bot")).toContainText("Bot kaliti ishlamayapti");
 	await expect(row("Sinov savoli")).toContainText(
 		"Xabarlar xizmati hozir ishlamayapti",
 	);

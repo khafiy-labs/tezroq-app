@@ -177,6 +177,7 @@ The server keeps minutes. The seller reads days, hours or minutes, and the large
 | Menyu tugmasi | Seller. The button near the message field that opens the store. | Menyu tugmasi / Кнопка меню | Do‘konni ochadigan tugma | Кнопка, которая открывает магазин |
 | **Mini App** | Both. The store inside Telegram. A buyer reads only «do‘kon» / «магазин». | Mini App, Mini ilova / мини-приложение | Telegramdagi do‘kon | Магазин в Telegram |
 | Do‘kon manzili | Seller. The internet address that opens the store in Telegram. | Havola nomi, Do‘kon havolasi / Адрес в ссылке | Do‘kon manzili | Адрес магазина |
+| Mini App, button | Seller. «Configure Mini App» is permitted only as the name of the button in BotFather. | Main Mini App: yoqilmagan | Telegramdagi do‘kon: yoqilmagan | Магазин в Telegram: не включён |
 | **Sinxronlash** | Seller. The data of the bot goes to Telegram. | Sinxronlash tugamagan / Синхронизация не завершена | Telegramga yuborish tugamadi | Отправка в Telegram не завершена |
 | **/start** | Seller. The first message of the bot. | /start xabari / Сообщение на /start | Salomlashish xabari | Приветствие |
 | **Navbatga qo‘yildi** | Seller. Telegram did not confirm the message yet. | Xabar navbatga qo‘yildi / Сообщение поставлено в очередь | Xabar yuborilmoqda | Сообщение отправляется |

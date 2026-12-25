@@ -279,7 +279,7 @@ test("a repeated save continues after every lost answer", async ({ page }) => {
 	// The form finds a lost price by itself and continues with the stock.
 	for (const steps of [1, 3]) {
 		await button(page, "E’lon qilish").click();
-		await expect(page.getByRole("alert")).toContainText("Internet aloqasi");
+		await expect(page.getByRole("alert")).toContainText("Javob kelmadi");
 		expect(lost.size).toBe(steps);
 	}
 	// The last answer is lost too, but the next request shows the new status.

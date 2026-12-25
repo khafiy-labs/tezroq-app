@@ -87,8 +87,8 @@ export function ConnectBot({
 		<Card
 			title={t("Botingizni ulang", "Подключите своего бота")}
 			hint={t(
-				"Xaridorlar do‘koningizni shu bot orqali ochadi. Do‘kon va mahsulotlar botsiz ham saqlanadi.",
-				"Покупатели откроют магазин через этого бота. Магазин и товары сохраняются и без бота.",
+				"Mijozlar do‘koningizni shu bot orqali ochadi. Do‘kon va mahsulotlar botsiz ham saqlanadi.",
+				"Клиенты откроют магазин через этого бота. Магазин и товары сохраняются и без бота.",
 			)}
 		>
 			<div className="grid gap-3">
@@ -96,14 +96,14 @@ export function ConnectBot({
 					<Notice
 						tone="warning"
 						title={t(
-							"Bot uzildi, lekin Telegram tozalashni tasdiqlamadi",
-							"Бот отключён, но Telegram не подтвердил очистку",
+							"Bot uzildi, lekin Telegram buni tasdiqlamadi",
+							"Бот отключён, но Telegram это не подтвердил",
 						)}
 					>
 						<span>
 							{t(
-								"Botda eski menyu tugmasi qolgan bo‘lishi mumkin. Uni BotFather’da o‘chiring.",
-								"В боте могла остаться старая кнопка меню. Удалите её в BotFather.",
+								"Botda do‘konni ochadigan eski tugma qolgan bo‘lishi mumkin. Uni BotFather’da o‘chiring.",
+								"В боте могла остаться старая кнопка магазина. Удалите её в BotFather.",
 							)}
 						</span>
 					</Notice>
@@ -198,29 +198,29 @@ export function ManagedCreate({ store, ru }: { store: Store; ru: boolean }) {
 			switch (err.code) {
 				case "MANAGED_PENDING":
 					return t(
-						"Avvalgi so‘rov hali faol. Uni tekshiring yoki bekor qiling.",
-						"Предыдущий запрос ещё активен. Проверьте или отмените его.",
+						"Avvalgi so‘rov hali tugamagan. Uni davom ettiring yoki bekor qiling.",
+						"Предыдущий запрос ещё не завершён. Продолжите или отмените его.",
 					);
 				case "MANAGED_EXPIRED":
 					return t(
-						"So‘rov eskirgan yoki bot mos kelmadi. Yangi so‘rov boshlang.",
-						"Запрос устарел или бот не совпал. Создайте новый запрос.",
+						"So‘rov vaqti tugagan yoki boshqa bot yaratilgan. Qaytadan boshlang.",
+						"Время запроса истекло или создан другой бот. Начните заново.",
 					);
 				case "MANAGED_UNAVAILABLE":
 					return t(
-						"Avtomatik yaratish hozir mavjud emas. Mavjud botni token orqali ulang.",
-						"Автоматическое создание недоступно. Подключите существующего бота по токену.",
+						"Botni shu yerdan yaratib bo‘lmaydi. BotFather’da bot yarating va uni kaliti bilan ulang.",
+						"Создать бота отсюда сейчас нельзя. Создайте бота в BotFather и подключите его по ключу.",
 					);
 				case "BOT_IN_USE":
 					return t(
-						"Bot yoki do‘kon sozlamasi o‘zgargan. Mavjud ulanish almashtirilmadi.",
-						"Настройки бота или магазина изменились. Существующее подключение не заменено.",
+						"Bot yoki do‘kon sozlamasi shu orada o‘zgardi, bot ulanmadi. Holatni tekshirib, qayta urining.",
+						"Настройки бота или магазина за это время изменились, бот не подключён. Проверьте состояние и повторите.",
 					);
 			}
 		}
 		return t(
-			"Amal bajarilmadi. Holatni yangilang va qayta urining.",
-			"Действие не выполнено. Обновите состояние и повторите попытку.",
+			"Amal bajarilmadi. Internetni tekshirib, qayta urining.",
+			"Действие не выполнено. Проверьте интернет и повторите.",
 		);
 	};
 	async function action(kind: "start" | "cancel" | "confirm") {
@@ -273,8 +273,8 @@ export function ManagedCreate({ store, ru }: { store: Store; ru: boolean }) {
 		return (
 			<p className="m-0 type-small text-muted">
 				{t(
-					"Avtomatik yaratish hozir mavjud emas. Mavjud botni token orqali ulang.",
-					"Автоматическое создание недоступно. Подключите существующего бота по токену.",
+					"Botni shu yerdan yaratib bo‘lmaydi. BotFather’da bot yarating va uni kaliti bilan ulang.",
+					"Создать бота отсюда сейчас нельзя. Создайте бота в BotFather и подключите его по ключу.",
 				)}
 			</p>
 		);
@@ -284,11 +284,11 @@ export function ManagedCreate({ store, ru }: { store: Store; ru: boolean }) {
 				<>
 					<p className="m-0 type-small text-muted">
 						{t(
-							"Botni Telegram’da yaratasiz. Tokenni nusxalash shart emas.",
-							"Создайте бота в Telegram. Копировать токен не нужно.",
+							"Botni Telegram’da yaratasiz. Bot kalitini nusxalash shart emas.",
+							"Создайте бота в Telegram. Копировать ключ бота не нужно.",
 						)}
 					</p>
-					<FormField label={t("Bot nomi", "Имя бота")}>
+					<FormField label={t("Bot nomi", "Название бота")}>
 						{(props) => (
 							<input
 								{...props}
@@ -299,7 +299,13 @@ export function ManagedCreate({ store, ru }: { store: Store; ru: boolean }) {
 							/>
 						)}
 					</FormField>
-					<FormField label="Username">
+					<FormField
+						label={t("Bot foydalanuvchi nomi", "Имя пользователя бота")}
+						hint={t(
+							"Lotin harflari, raqam yoki _ belgisi. Oxiri «bot» bilan tugasin.",
+							"Латинские буквы, цифры или _. В конце должно быть «bot».",
+						)}
+					>
 						{(props) => (
 							<input
 								{...props}
@@ -311,12 +317,6 @@ export function ManagedCreate({ store, ru }: { store: Store; ru: boolean }) {
 							/>
 						)}
 					</FormField>
-					<p className="m-0 type-small text-muted">
-						{t(
-							"Username lotin harflari, raqam yoki _ bilan yozilib, bot bilan tugasin.",
-							"Username: латинские буквы, цифры или _, в конце bot.",
-						)}
-					</p>
 					<Button
 						disabled={
 							busy ||
@@ -372,7 +372,7 @@ export function ManagedCreate({ store, ru }: { store: Store; ru: boolean }) {
 							) : (
 								<p className="m-0 type-small text-muted">
 									{t(
-										"Bir martalik kod shu sahifada avval berilgan. Kod yo‘q bo‘lsa, so‘rovni bekor qilib yangisini yarating.",
+										"Bir martalik kod avval ko‘rsatilgan. Kod sizda yo‘q bo‘lsa, so‘rovni bekor qilib, yangisini yarating.",
 										"Одноразовый код уже был показан. Если его нет, отмените запрос и создайте новый.",
 									)}
 								</p>
@@ -382,8 +382,8 @@ export function ManagedCreate({ store, ru }: { store: Store; ru: boolean }) {
 					{current.state === "ready" && (
 						<p className="m-0 type-small text-muted">
 							{t(
-								"Telegram’da yaratish tugmasini bosing. Username aynan yuqoridagidek bo‘lsin.",
-								"Нажмите кнопку создания в Telegram. Username должен совпадать с указанным выше.",
+								"Telegram’da yaratish tugmasini bosing. Bot foydalanuvchi nomi aynan yuqoridagidek bo‘lsin.",
+								"Нажмите кнопку создания в Telegram. Имя пользователя бота должно совпадать с указанным выше.",
 							)}
 						</p>
 					)}
@@ -398,8 +398,8 @@ export function ManagedCreate({ store, ru }: { store: Store; ru: boolean }) {
 							<p className="m-0 font-semibold">@{current.candidate_username}</p>
 							<p className="m-0 type-small text-muted">
 								{t(
-									"Do‘kon nomi, tavsifi va rasmi qo‘llanadi. Savdo avtomatik ochilmaydi.",
-									"Будут применены имя, описание и фото магазина. Продажи автоматически не откроются.",
+									"Bot do‘kon nomi, tavsifi va rasmini oladi. Savdo avtomatik ochilmaydi.",
+									"Бот получит название, описание и фото магазина. Продажи автоматически не откроются.",
 								)}
 							</p>
 							<Button disabled={busy} onClick={() => void action("confirm")}>
@@ -456,8 +456,8 @@ export function ManageBot({
 			<Card
 				title={t("Botni almashtirish yoki uzish", "Замена и отключение бота")}
 				hint={t(
-					"Token oshkor bo‘lsa, BotFather’da yangisini oling va shu yerda almashtiring.",
-					"Если токен утёк, получите новый в BotFather и замените его здесь.",
+					"Bot kaliti begona odamga tushgan bo‘lsa, BotFather’da yangisini oling va shu yerda almashtiring.",
+					"Если ключ бота попал к посторонним, получите новый в BotFather и замените его здесь.",
 				)}
 			>
 				{replacing ? (
@@ -471,7 +471,7 @@ export function ManageBot({
 				) : (
 					<div className="flex flex-wrap gap-2">
 						<Button variant="secondary" onClick={() => setReplacing(true)}>
-							{t("Tokenni almashtirish", "Заменить токен")}
+							{t("Bot kalitini almashtirish", "Заменить ключ бота")}
 						</Button>
 						<Button
 							variant="danger-soft"
@@ -489,11 +489,11 @@ export function ManageBot({
 				<ConfirmDialog
 					title={t("Bot uzilsinmi?", "Отключить бота?")}
 					text={t(
-						`Xaridorlar @${bot.username} orqali do‘konni ocholmaydi. Do‘kon, mahsulotlar va buyurtmalar saqlanadi. Botning shu sahifadagi matn va rasmi o‘chadi.`,
-						`Покупатели не смогут открыть магазин через @${bot.username}. Магазин, товары и заказы сохранятся. Тексты и фото бота на этой странице удалятся.`,
+						`Mijozlar @${bot.username} orqali do‘konni ocholmaydi. Do‘kon, mahsulotlar va buyurtmalar saqlanadi. Botning shu sahifadagi matn va rasmi o‘chadi.`,
+						`Клиенты не смогут открыть магазин через @${bot.username}. Магазин, товары и заказы сохранятся. Тексты и фото бота на этой странице удалятся.`,
 					)}
 					tone="danger"
-					cancel={t("Bekor qilish", "Отмена")}
+					cancel={t("Yopish", "Закрыть")}
 					confirm={t("Uzish", "Отключить")}
 					busy={remove.isPending}
 					error={remove.error ? refusalText(remove.error, ru) : undefined}
@@ -555,7 +555,7 @@ function Trial({ store, ru }: { store: Store; ru: boolean }) {
 		);
 	return (
 		<Card
-			title={t("Xaridor sifatida sinash", "Проверка в роли покупателя")}
+			title={t("Mijoz sifatida sinash", "Проверка в роли клиента")}
 			hint={t(
 				"Sinov yopiq do‘konda ham ishlaydi. Haqiqiy buyurtma yaratilmaydi, pul, qoldiq va hisobotlar o‘zgarmaydi.",
 				"Проверка работает и в закрытом магазине. Настоящий заказ не создаётся, деньги, остатки и отчёты не меняются.",
