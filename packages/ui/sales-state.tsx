@@ -79,10 +79,10 @@ const states: Record<State, { name: Text; text: Text; tone: Tone }> = {
 		tone: "neutral",
 	},
 	inquiries_only: {
-		name: ["So‘rovlar ochiq", "Открыты вопросы"],
+		name: ["Faqat savollar ochiq", "Открыты только вопросы"],
 		text: [
-			"Xaridor savol yozadi. Buyurtma, taklif va to‘lov yopiq.",
-			"Покупатель может задать вопрос. Заказы, предложения и оплата закрыты.",
+			"Mijoz savol yozishi mumkin. Buyurtma, narx taklifi va to‘lov yopiq.",
+			"Клиент может задать вопрос. Заказы, предложения цены и оплата закрыты.",
 		],
 		tone: "info",
 	},
@@ -129,8 +129,8 @@ const steps: Record<StepKey, { name: Text; text: Text }> = {
 	bot: {
 		name: ["Telegram bot", "Telegram-бот"],
 		text: [
-			"Xaridor do‘konni shu bot orqali ochadi",
-			"Через него покупатель открывает магазин",
+			"Mijoz do‘konni shu bot orqali ochadi",
+			"Через него клиент открывает магазин",
 		],
 	},
 	question_test: {
@@ -259,7 +259,7 @@ function reasonOf(step: Step, ru: boolean) {
 }
 const workNames: [keyof Work, ...Text][] = [
 	["orders", "ta buyurtma", "заказов"],
-	["offers", "ta javobsiz taklif", "предложений без ответа"],
+	["offers", "ta javobsiz narx taklifi", "предложений цены без ответа"],
 	["questions", "ta savol", "вопросов"],
 ];
 const workText = (work: Work, ru: boolean, skip?: keyof Work) =>
@@ -478,9 +478,12 @@ function Control({
 			state === "paused"
 				? ["Savdoni qayta ochish", "Снова открыть продажи"]
 				: quote
-					? ["Taklif orqali savdoni ochish", "Открыть продажи по предложениям"]
+					? [
+							"Narx taklifi orqali savdoni ochish",
+							"Открыть продажи по предложению цены",
+						]
 					: ["Buyurtmalarni ochish", "Открыть заказы"],
-		inquiries_only: ["Faqat so‘rovlarni ochish", "Открыть только вопросы"],
+		inquiries_only: ["Faqat savollarni ochish", "Открыть только вопросы"],
 		paused: ["Vaqtincha yopish", "Временно закрыть"],
 	};
 	const ready = !missing.live.length;
@@ -503,8 +506,8 @@ function Control({
 	const offers =
 		work.offers > 0
 			? ru
-				? `Предложения без ответа (${work.offers}) принять будет нельзя, их срок не продлевается.`
-				: `Javobsiz ${work.offers} ta taklifni qabul qilib bo‘lmaydi, muddati ham uzaymaydi.`
+				? `Предложения цены без ответа (${work.offers}) принять будет нельзя, их срок не продлевается.`
+				: `Mijozlar javobsiz ${work.offers} ta narx taklifini qabul qila olmaydi, muddati ham uzaymaydi.`
 			: "";
 	const unsure = data.unchecked?.length ? " " + sellerTerms.warning[i] : "";
 	const inquiryWarning = data.unchecked?.length
@@ -516,29 +519,29 @@ function Control({
 		live:
 			(quote
 				? ru
-					? "Вы сможете отправлять предложения. Заказ появится, когда покупатель примет цену."
-					: "Siz taklif yubora olasiz. Xaridor narxni qabul qilgach, buyurtma ochiladi."
+					? "Вы сможете отправлять предложения цены. Заказ появится, когда клиент примет цену."
+					: "Siz narx taklifi yubora olasiz. Mijoz narxni qabul qilgach, buyurtma ochiladi."
 				: ru
-					? "Покупатели смогут оформить заказ сами."
-					: "Xaridorlar o‘zi buyurtma bera oladi.") + unsure,
+					? "Клиенты смогут оформить заказ сами."
+					: "Mijozlar o‘zi buyurtma bera oladi.") + unsure,
 		inquiries_only:
 			(ru
-				? "Покупатель сможет только задать вопрос. Новые заказы, предложения и оплата новых заказов закрыты. "
-				: "Xaridor faqat savol yoza oladi. Yangi buyurtma, taklif va uning to‘lovi yopiq bo‘ladi. ") +
+				? "Клиент сможет только задать вопрос. Новые заказы, предложения цены и их оплата закрыты. "
+				: "Mijoz faqat savol yoza oladi. Yangi buyurtma, narx taklifi va ularning to‘lovi yopiq bo‘ladi. ") +
 			keeps +
 			offers +
 			inquiryWarning,
 		paused:
 			(ru
-				? "Новые заказы, вопросы и предложения не принимаются. "
-				: "Yangi buyurtma, savol va taklif qabul qilinmaydi. ") +
+				? "Новые заказы, вопросы и предложения цены закрыты. "
+				: "Yangi buyurtma, savol va narx takliflari yopiq bo‘ladi. ") +
 			keeps +
 			offers,
 	};
 	const accepts = (
 		[
 			["orders", "Buyurtma", "Заказы", !quote],
-			["offers", "Taklif", "Предложения", quote],
+			["offers", "Narx taklifi", "Предложения цены", quote],
 			["inquiries", "Savol", "Вопросы", true],
 		] as const
 	).filter(([, , , shown]) => shown);
@@ -619,15 +622,10 @@ function Control({
 					title={names[asked][i] + "?"}
 					text={effects[asked].trim()}
 					busy={change.isPending}
-					cancel={ru ? "Отмена" : "Bekor qilish"}
+					// "Yopish" would name the action of this dialog, so the way back has another word.
+					cancel={ru ? "Назад" : "Orqaga"}
 					confirm={
-						asked === "paused"
-							? ru
-								? "Закрыть"
-								: "Yopish"
-							: ru
-								? "Открыть"
-								: "Ochish"
+						asked === "paused" ? names.paused[i] : ru ? "Открыть" : "Ochish"
 					}
 					onConfirm={() => change.mutate(asked)}
 					onCancel={() => setAsked(undefined)}
@@ -684,7 +682,7 @@ function Readiness({
 									{!step.required_for.includes("live") &&
 										(ru
 											? ". Нужно только для вопросов"
-											: ". Faqat so‘rovlarni ochish uchun kerak")}
+											: ". Faqat savollarni ochish uchun kerak")}
 								</span>
 								{reason && (
 									<span

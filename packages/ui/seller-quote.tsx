@@ -294,7 +294,7 @@ export function SellerQuote({
 			const text =
 				say(
 					"Narx taklifingiz tayyor. Ilovada Takliflarim bo‘limida shartlarni ko‘rib, o‘zingiz tasdiqlang.",
-					"Ваше предложение готово. Откройте раздел предложений и подтвердите условия самостоятельно.",
+					"Предложение цены для вас готово. Откройте раздел предложений, проверьте условия и подтвердите их.",
 				) + (share ? "\n" + share : "");
 			await request(root, {
 				method: "POST",
@@ -381,8 +381,8 @@ export function SellerQuote({
 				<>
 					<output className="block m-0 text-success">
 						{say(
-							"Taklif saqlandi. Xaridor ilovadagi Takliflarim bo‘limida ko‘radi. Buyurtma hali yaratilmagan.",
-							"Предложение доступно в разделе предложений клиента. Заказ ещё не создан.",
+							"Taklif saqlandi. Mijoz uni do‘kondagi «Takliflarim» bo‘limida ko‘radi. Buyurtma hali yaratilmagan.",
+							"Предложение сохранено. Клиент видит его в магазине в разделе предложений. Заказ ещё не создан.",
 						)}
 					</output>
 					<Button
@@ -416,7 +416,7 @@ export function SellerQuote({
 					{offer?.order_id ? (
 						<p className="m-0 text-muted">
 							{say(
-								"Xaridor taklifni qabul qilgan.",
+								"Mijoz taklifni qabul qilgan.",
 								"Клиент принял предложение.",
 							)}
 						</p>
@@ -432,7 +432,7 @@ export function SellerQuote({
 							)}
 							<p className="m-0 text-muted type-small">
 								{say(
-									"Buyurtma faqat xaridor tasdiqlagach ochiladi. Narxlarni so‘mda kiriting.",
+									"Buyurtma faqat mijoz rozi bo‘lgach yaratiladi. Narxlarni so‘mda kiriting.",
 									"Заказ создаётся только после согласия клиента. Введите цены в сумах.",
 								)}
 							</p>
@@ -550,16 +550,16 @@ export function SellerQuote({
 									}
 								>
 									{say(
-										"Individual qator qo‘shish",
-										"Добавить индивидуальную позицию",
+										"Katalogda yo‘q mahsulotni qo‘shish",
+										"Добавить товар не из каталога",
 									)}
 								</Button>
 							)}
 							{!allowCustom && lines.some((l) => !l.variant_id) && (
 								<output className="block m-0 type-small text-muted">
 									{say(
-										"Bu do‘kon uchun katalog mahsulotlari tanlangan so‘rov kerak. Xaridor mahsulotni savatga qo‘shib so‘rov yuborsin.",
-										"Для этого магазина нужен запрос с выбранными товарами каталога. Попросите клиента добавить их в корзину.",
+										"Narx taklifi uchun mijoz katalogdan mahsulot tanlashi kerak. Undan mahsulotni savatga qo‘shib, savol yuborishni so‘rang.",
+										"Для предложения цены клиент должен выбрать товар в каталоге. Попросите его добавить товар в корзину и отправить вопрос.",
 									)}
 								</output>
 							)}
@@ -571,7 +571,7 @@ export function SellerQuote({
 									)}
 								</output>
 							)}
-							<FormField label={say("Topshirish usuli", "Получение")}>
+							<FormField label={say("Olish usuli", "Способ получения")}>
 								{(field) => (
 									<select
 										{...field}
@@ -601,7 +601,7 @@ export function SellerQuote({
 							{fulfillment === "delivery" && (
 								<>
 									<FormField
-										label={say("Oluvchi telefoni", "Телефон получателя")}
+										label={say("Qabul qiluvchi telefoni", "Телефон получателя")}
 									>
 										{(field) => (
 											<input
@@ -649,8 +649,8 @@ export function SellerQuote({
 													{requireSlot
 														? say("Vaqtni tanlang", "Выберите время")
 														: say(
-																"Kelishilgan sana (kalendarsiz)",
-																"Согласованная дата без слота",
+																"Kun kelishilgan, kalendarda joy band qilinmaydi",
+																"День согласован, место в календаре не занимается",
 															)}
 												</option>
 												{slots.map((s) => (
@@ -672,7 +672,10 @@ export function SellerQuote({
 									</FormField>
 									{slotID && (
 										<FormField
-											label={say("Nechta kalendar joyi", "Количество мест")}
+											label={say(
+												"Kalendarda nechta joy kerak",
+												"Сколько мест в календаре нужно",
+											)}
 										>
 											{(field) => (
 												<input
@@ -688,7 +691,7 @@ export function SellerQuote({
 									{requireSlot && !slots.some((s) => s.available > 0) && (
 										<output className="block m-0 text-muted type-small">
 											{say(
-												"Bo‘sh kalendar vaqti yo‘q. Taklif yuborishdan avval sana kelishilishi kerak.",
+												"Kalendarda bo‘sh joy yo‘q. Taklif yuborishdan oldin vaqtni kelishing.",
 												"Нет свободных мест в календаре. Сначала согласуйте время.",
 											)}
 										</output>
@@ -715,8 +718,8 @@ export function SellerQuote({
 							{!slotID && (
 								<p className="m-0 text-muted type-small">
 									{say(
-										"Sana qo‘lda kelishiladi. Kalendar quvvati avtomatik band qilinmaydi.",
-										"Дата согласуется вручную. Место в календаре автоматически не бронируется.",
+										"Kunni mijoz bilan o‘zingiz kelishasiz. Kalendarda joy band qilinmaydi.",
+										"Вы сами согласуете день с клиентом. Место в календаре не занимается.",
 									)}
 								</p>
 							)}
@@ -741,7 +744,12 @@ export function SellerQuote({
 							</FormField>
 							{method !== "cash" && (
 								<>
-									<FormField label={say("To‘lov tartibi", "Условия оплаты")}>
+									<FormField
+										label={say(
+											"Mijoz qachon to‘laydi?",
+											"Когда клиент платит?",
+										)}
+									>
 										{(field) => (
 											<select
 												{...field}
@@ -752,13 +760,20 @@ export function SellerQuote({
 												<option value="full">
 													{say("To‘liq oldindan", "Полная предоплата")}
 												</option>
-												<option value="advance">{say("Avans", "Аванс")}</option>
+												<option value="advance">
+													{say("Bir qismi oldindan", "Частичная предоплата")}
+												</option>
 											</select>
 										)}
 									</FormField>
 									{timing === "advance" && (
 										<div className="grid gap-2">
-											<FormField label={say("Avans turi", "Тип аванса")}>
+											<FormField
+												label={say(
+													"Oldindan to‘lov qanday hisoblanadi?",
+													"Как считать предоплату?",
+												)}
+											>
 												{(field) => (
 													<select
 														{...field}
@@ -775,7 +790,9 @@ export function SellerQuote({
 													</select>
 												)}
 											</FormField>
-											<FormField label={say("Hisoblash asosi", "База расчёта")}>
+											<FormField
+												label={say("Qaysi summadan?", "От какой суммы?")}
+											>
 												{(field) => (
 													<select
 														{...field}
@@ -796,7 +813,9 @@ export function SellerQuote({
 												)}
 											</FormField>
 											{advanceKind === "percent" ? (
-												<FormField label={say("Avans, %", "Аванс, %")}>
+												<FormField
+													label={say("Oldindan to‘lov, %", "Предоплата, %")}
+												>
 													{(field) => (
 														<input
 															{...field}
@@ -808,7 +827,12 @@ export function SellerQuote({
 													)}
 												</FormField>
 											) : (
-												<FormField label={say("Avans, so‘m", "Аванс, сум")}>
+												<FormField
+													label={say(
+														"Oldindan to‘lov, so‘m",
+														"Предоплата, сум",
+													)}
+												>
 													{(field) => (
 														<input
 															{...field}
@@ -823,8 +847,8 @@ export function SellerQuote({
 											{!advanceValid && (
 												<p className="text-muted-foreground text-xs">
 													{say(
-														"Avans musbat, jamidan kichik va butun so‘mda bo‘lsin.",
-														"Аванс должен быть больше нуля, меньше итога и в целых сумах.",
+														"Oldindan to‘lov noldan katta, jamidan kichik va tiyinsiz bo‘lsin.",
+														"Предоплата должна быть больше нуля, меньше итога и без тийинов.",
 													)}
 												</p>
 											)}
@@ -843,7 +867,7 @@ export function SellerQuote({
 										<strong>{displayAmount(due)}</strong>
 									</div>
 									<div className="flex justify-between">
-										<span>{say("Keyingi to‘lov", "Остаток")}</span>
+										<span>{say("Keyin to‘lanadi", "К оплате позже")}</span>
 										<span>{displayAmount(total - due)}</span>
 									</div>
 								</div>

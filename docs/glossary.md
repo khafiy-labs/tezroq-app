@@ -114,7 +114,7 @@ Clothing and cosmetics with ready products have no question about the date. Clot
 | **Bron** | Seller. Quantity that waits for the buyers of open orders. | Bron / Бронь, Резерв | Band qilingan | Забронировано |
 | Bron muddati, setting | Seller. How long the store keeps a product for an order without payment. | Naqd bron / Резерв при наличных | Mahsulot qancha vaqt band turadi? | Сколько времени держать товар для клиента? |
 | Bron muddati, order | Buyer. | Bron muddati: / Резерв до: | Mahsulot siz uchun shu vaqtgacha band: | Товар забронирован для вас до: |
-| Bron muddati o‘tgan | Seller. A task on the home page. | Bron muddati o‘tgan / Срок резерва истёк | Band qilish vaqti tugagan | Время брони закончилось |
+| Bron muddati o‘tgan | Seller. A task on the home page. | Bron muddati o‘tgan / Срок резерва истёк | Band qilish vaqti tugagan | Время бронирования закончилось |
 | Kalendar broni yo‘q | Both. The day has no place in the calendar. | avtomatik kalendar broni yo‘q / автоматической брони нет | Kun kelishilgan, kalendarda joy band qilinmagan | День согласован, место в календаре не занято |
 | Sotuvga mavjud | Seller. Stock without the reserved quantity. | Sotuvga mavjud / Доступно к продаже | Sotish mumkin | Можно продать |
 | Omborda | Seller. Physical quantity, with the reserved quantity. | Omborda / В наличии | Omborda bor | Есть на складе |
@@ -122,6 +122,7 @@ Clothing and cosmetics with ready products have no question about the date. Clot
 | **Muddat daqiqada** | Seller. Time limits of the sales terms. | 1440 daqiqa / 1440 минут | 1 kun | 1 день |
 | Savdo shartlari | Seller. The page keeps its name. It has two parts. | Savdo shartlari / Условия продажи | Mijoz buyurtmani qanday oladi? · Mijoz qanday to‘laydi? | Как клиент получит заказ? · Как клиент платит? |
 | **Bekor qilish** | Both. The button closes a form, and nothing changes. | Bekor qilish / Отмена | Yopish | Закрыть |
+| Bekor qilish, question | Seller. A dialog asks a question, and its own action closes something, for example the store. | Bekor qilish / Отмена | Orqaga | Назад |
 | Bekor qilish, unsaved data | Seller. The form has changes. | Bekor qilish / Отмена | Saqlamasdan yopish | Закрыть без сохранения |
 | Bekor qilish, settings | Seller. The button returns the saved data. | Bekor qilish / Отменить | O‘zgarishlarni bekor qilish | Отменить изменения |
 | Bekor qilish, order | Seller. The order ends, and the products become free. | Buyurtmani bekor qilish / Отменить заказ | Buyurtmani bekor qilish | Отменить заказ |

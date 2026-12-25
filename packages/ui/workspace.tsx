@@ -108,8 +108,8 @@ const related: Record<string, [string, string, string]> = {
 	],
 	refunds: [
 		"transactions",
-		"Qaytarilgan to‘lovlarni tranzaksiyalar jurnalida tekshiring.",
-		"Возвраты можно проверить в журнале операций.",
+		"Qaytarilgan pulni «Pul harakati» bo‘limida ko‘ring.",
+		"Возвращённые деньги видны в разделе «Движение денег».",
 	],
 	integrations: [
 		"settings",
@@ -148,16 +148,16 @@ const labels = new Map<string, [string, string]>([
 	["consumed", ["Topshirilgan", "Выдана"]],
 	["receipt", ["To‘lov", "Оплата"]],
 	["handover", ["Topshirish", "Выдача заказа"]],
-	["refund", ["Pul qaytarish", "Возврат"]],
-	["reversal", ["Amalni bekor qilish", "Сторно"]],
+	["refund", ["Pul qaytarish", "Возврат денег"]],
+	["reversal", ["Amalni bekor qilish", "Отмена операции"]],
 	["cash", ["Naqd", "Наличные"]],
 	["bank", ["Bank", "Банк"]],
 	["click", ["CLICK", "CLICK"]],
 	["fake", ["Sinov to‘lovi", "Тестовая оплата"]],
-	["advance", ["Avans", "Аванс"]],
+	["advance", ["Oldindan to‘langan pul", "Предоплата клиентов"]],
 	["receivable", ["Mijoz qarzi", "Долг клиента"]],
 	["sales", ["Savdo", "Продажи"]],
-	["returns", ["Qaytarishlar", "Возвраты"]],
+	["returns", ["Savdodan qaytarilgan", "Возвраты продаж"]],
 	["expense", ["Xarajat", "Расход"]],
 ]);
 export function localized(value: string, ru: boolean) {
