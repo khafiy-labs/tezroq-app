@@ -97,7 +97,6 @@ func checkRegression(t *testing.T, url, shop string, run func(*testing.T, string
 			t.Run("bots", func(t *testing.T) { checkBots(t, runtime, u.String()) })
 			t.Run("chats", func(t *testing.T) { checkChats(t, runtime, u.String()) })
 			t.Run("chat messages", func(t *testing.T) { checkChatMessages(t, runtime, u.String()) })
-			t.Run("chat stores", func(t *testing.T) { checkChatStores(t, runtime, u.String()) })
 			t.Run("ownership", func(t *testing.T) { checkOwnership(t, runtime, u.String()) })
 			t.Run("setup", func(t *testing.T) { checkSetup(t, runtime, u.String()) })
 		}
@@ -109,6 +108,9 @@ func checkRegression(t *testing.T, url, shop string, run func(*testing.T, string
 		}
 		runtime.Close()
 	}
+	// The isolated global worker regression needs its own API pool. Both
+	// previous runtime pools are closed so this stays within the role budget.
+	t.Run("chat stores", func(t *testing.T) { checkChatStores(t, u.String()) })
 	t.Run("checkout", func(t *testing.T) { checkCheckout(t, u.String()) })
 	t.Run("buyer", func(t *testing.T) { checkBuyer(t, u.String()) })
 	t.Run("bot owner", func(t *testing.T) { checkBotOwner(t, u.String()) })
