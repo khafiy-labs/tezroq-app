@@ -680,7 +680,7 @@ test("physical pickup is separate from payment and completion", async ({
 		drawer.getByRole("button", { name: "Buyurtmani yakunlash", exact: true }),
 	).toBeDisabled();
 	await expect(
-		drawer.getByText(/Buyurtma topshirildi. To‘lovni qabul qiling/),
+		drawer.getByText(/Buyurtma mijozda. To‘lovni kassir yoki do‘kon egasi/),
 	).toBeVisible();
 	await expect(
 		drawer.getByRole("button", {

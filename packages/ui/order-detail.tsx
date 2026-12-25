@@ -17,7 +17,12 @@ import { orderNumber, parseMoney } from "./format";
 import type { OrderWork, ProductionTask } from "./quote-model";
 import { dateTime, Thumb } from "./list";
 import { OrderChat } from "./order-chat";
-import { isPaid, OrderPayment } from "./order-payment";
+import {
+	isPaid,
+	OrderPayment,
+	type PaymentAction,
+	ReceivePayment,
+} from "./order-payment";
 import {
 	handedOverAt,
 	type OrderFacts,
@@ -114,6 +119,7 @@ type OrderDetail = {
 	hold_time_zone?: string;
 	quick_ready?: boolean;
 	next_actions?: string[];
+	payment_action?: PaymentAction | null;
 	handed_over_at?: string | null;
 	pickup?: {
 		ready_at: string;
@@ -498,16 +504,21 @@ function PickupPanel({
 		</Part>
 	);
 }
-/** Moves an order to its next status or cancels it. */
+/** The payment is the main action, or undefined when another step comes first. */
+const takesMoney = (order: OrderDetail, payable: boolean) =>
+	(payable && order.currency === "UZS" && order.payment_action) || undefined;
+/** Moves an order to its next status, takes the money for it or cancels it. */
 function OrderActions({
 	order,
 	path,
 	ru,
+	payable,
 	done,
 }: {
 	order: OrderDetail;
 	path: string;
 	ru: boolean;
+	payable: boolean;
 	done: () => Promise<unknown>;
 }) {
 	const [busy, setBusy] = useState(false);
@@ -515,6 +526,9 @@ function OrderActions({
 	const [reason, setReason] = useState("");
 	const [error, setError] = useState<number>();
 	const [errorCode, setErrorCode] = useState("");
+	const [unfinished, setUnfinished] = useState(false);
+	// The paid amount at the opening of the form. A new receipt closes the form.
+	const [paying, setPaying] = useState<string>();
 	// A retry after a lost answer repeats the key, so the change applies once.
 	const sent = useRef({ body: "", key: "" });
 	const newPickup = order.status === "ready" && !!order.pickup;
@@ -551,6 +565,8 @@ function OrderActions({
 		}
 	}
 	if (!step) return null;
+	const payment = takesMoney(order, payable);
+	const receiving = !!payment && paying === order.paid_minor;
 	const overpaid = BigInt(order.payment?.refund_due_minor ?? "0") > 0n;
 	const unpaid = order.status === "ready" && !isPaid(order);
 	const courierPending =
@@ -591,10 +607,47 @@ function OrderActions({
 			)}
 			{needsTransfer && (
 				<p className="m-0 type-small text-muted">
-					{ru ? "Сначала примите оплату." : "Avval to‘lovni qabul qiling."}
+					{order.payment?.status === "pending_review"
+						? ru
+							? "Сначала проверьте чек."
+							: "Avval chekni tekshiring."
+						: payable
+							? ru
+								? "Сначала примите оплату."
+								: "Avval to‘lovni qabul qiling."
+							: ru
+								? "Оплату записывает кассир или владелец магазина."
+								: "To‘lovni kassir yoki do‘kon egasi yozadi."}
 				</p>
 			)}
-			{unpaid && (
+			{unfinished && isPaid(order) && (
+				<output className="block m-0 text-warning">
+					{ru
+						? "Оплата сохранена, но заказ не завершён. Завершите его кнопкой ниже."
+						: "To‘lov saqlandi, lekin buyurtma yakunlanmadi. Uni pastdagi tugma bilan yakunlang."}
+				</output>
+			)}
+			{unpaid && !overpaid && handedOverAt(order) && (
+				<p className="m-0 type-small text-muted">
+					{!payable
+						? ru
+							? "Заказ у клиента. Оплату записывает кассир или владелец магазина, затем заказ можно завершить."
+							: "Buyurtma mijozda. To‘lovni kassir yoki do‘kon egasi yozadi, keyin buyurtmani yakunlash mumkin."
+						: payment === "complete"
+							? ru
+								? "Заказ у клиента. После полной оплаты он завершится."
+								: "Buyurtma mijozda. To‘liq to‘langach yakunlanadi."
+							: ru
+								? "Заказ выдан. Примите оплату, затем завершите заказ."
+								: "Buyurtma topshirildi. To‘lovni qabul qiling, keyin buyurtmani yakunlang."}
+					{payment &&
+						order.courier?.cash_authorized &&
+						(ru
+							? " Если наличные взял курьер, он записывает их сам."
+							: " Naqd pulni kuryer olgan bo‘lsa, uni o‘zi yozadi.")}
+				</p>
+			)}
+			{unpaid && (overpaid || !handedOverAt(order)) && (
 				<p className="m-0 type-small text-muted">
 					{overpaid
 						? ru
@@ -609,13 +662,9 @@ function OrderActions({
 									? "Передача курьеру — это ещё не оплата. Отметьте деньги, когда получите их."
 									: "Kuryerga berish hali to‘lov emas. Pulni qo‘lingizga olganda belgilang."
 							: newPickup
-								? handed
-									? ru
-										? "Заказ выдан. Примите оплату, затем завершите заказ."
-										: "Buyurtma topshirildi. To‘lovni qabul qiling, keyin buyurtmani yakunlang."
-									: ru
-										? "Отметьте выдачу, когда клиент заберёт товар. Оплата отмечается отдельно."
-										: "Mijoz mahsulotni olgandan keyin belgilang. To‘lov alohida belgilanadi."
+								? ru
+									? "Отметьте выдачу, когда клиент заберёт товар. Оплата отмечается отдельно."
+									: "Mijoz mahsulotni olgandan keyin belgilang. To‘lov alohida belgilanadi."
 								: order.delivery && order.payment?.method === "cash"
 									? ru
 										? "Примите наличные при вручении или назначьте своего курьера."
@@ -689,7 +738,24 @@ function OrderActions({
 				</form>
 			) : (
 				<div className="flex flex-wrap gap-2">
-					{!courierPending && (
+					{payment && (
+						<div className={receiving ? "w-full" : undefined}>
+							<ReceivePayment
+								order={order}
+								path={path}
+								ru={ru}
+								action={payment}
+								main
+								open={receiving}
+								setOpen={(next) =>
+									setPaying(next ? order.paid_minor : undefined)
+								}
+								done={done}
+								unfinished={() => setUnfinished(true)}
+							/>
+						</div>
+					)}
+					{!courierPending && !payment && (
 						<Button
 							disabled={
 								busy ||
@@ -714,7 +780,7 @@ function OrderActions({
 								{steps.confirmed[ru ? 2 : 1]}
 							</Button>
 						)}
-					{cancellable && (
+					{cancellable && !receiving && (
 						<Button
 							variant="secondary"
 							disabled={busy}
@@ -1828,6 +1894,7 @@ export function OrderDrawer({
 										path={address}
 										ru={ru}
 										editable={payable}
+										taken={editable && !!takesMoney(order, payable)}
 										done={done}
 									/>
 								</Part>
@@ -1853,7 +1920,7 @@ export function OrderDrawer({
 						)}
 					</div>
 					{editable && order && steps[order.status] && (
-						<div className="border-t border-divider bg-panel px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] sm:px-6">
+						<div className="max-h-[75dvh] overflow-y-auto border-t border-divider bg-panel px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] sm:px-6">
 							{order.external_delivery_state ? (
 								<output className="block type-small text-warning">
 									{ru
@@ -1866,6 +1933,7 @@ export function OrderDrawer({
 									order={order}
 									path={address}
 									ru={ru}
+									payable={payable}
 									done={done}
 								/>
 							)}

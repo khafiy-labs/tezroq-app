@@ -105,11 +105,12 @@ func (s Service) orderList(r *http.Request, t pgx.Tx, m access.Member) (any, err
 		Payment        any        `json:"payment"`
 		HandedOverAt   *time.Time `json:"handed_over_at"`
 		NextActions    []string   `json:"next_actions"`
+		PaymentAction  *string    `json:"payment_action"`
 	}
 	items := make([]item, len(rows))
 	for i, row := range rows {
 		state := states[row.OrderID]
-		items[i] = item{ListOrdersRow: row, Payment: payments[row.OrderID], HandedOverAt: state.handedAt, NextActions: state.next(m)}
+		items[i] = item{ListOrdersRow: row, Payment: payments[row.OrderID], HandedOverAt: state.handedAt, NextActions: state.next(m), PaymentAction: state.payment(m, payments[row.OrderID])}
 		if list.Customers {
 			people := customer.PeopleOf(row.Contact, row.RecipientName, row.RecipientPhone)
 			// The name that the buyer typed comes before the profile name.
