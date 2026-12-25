@@ -188,6 +188,8 @@ Har bir bandda ishlar va qabul testi berilgan. `Bog‘liq` bandlar tugagach ishn
 - [ ] `enabled = implemented AND entitled AND configured AND permitted` bo‘yicha menyu imkoniyatlarini hisoblang. API har bir amalni mustaqil tekshiradi.
 - [ ] Tarif limiti, foydalanish davri, limitga yetish va tarif pasayishini qo‘llang. Eski ma’lumotlar saqlanadi. Yangi limitdan oshadigan yaratish amali bloklanadi.
 
+Do‘kon tariflari va aktiv limitlar kontrakti [ADR-002](adr/ADR-002.md) da, xavflari [threat modelda](plans-threat-model.md).
+
 **Qabul** — 10 mahsulot limitida 9 ta mavjud bo‘lsa, ikki parallel yaratishning bittasi o‘tadi. Eski konfiguratsiyani tahrirlash 409 qaytaradi. Noto‘g‘ri bog‘liqlik maydon darajasidagi xato beradi.
 
 ### B07. Hodisalar, worker, media va xabarnomalar

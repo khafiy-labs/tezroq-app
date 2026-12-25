@@ -46,6 +46,7 @@ The **Telegram bot** card connects the bot of a store. See [store bots](bots.md)
 
 An empty field means no limit. The limit counts all created products.
 A deleted product does not free a place.
+The store plans in [ADR-002](adr/ADR-002.md) are a separate limit and are not active.
 
 ## Statistics
 
