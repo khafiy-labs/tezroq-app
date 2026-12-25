@@ -215,7 +215,7 @@ func (h handler) serve(w http.ResponseWriter, r *http.Request) {
 				return nil, problem(422, "ADDRESS_INVALID")
 			}
 			if candidate != state.Slug {
-				if err = q.UpdateStore(ctx, dbsql.UpdateStoreParams{OrganizationID: row.OrganizationID, ID: row.StoreID, Slug: &candidate}); err != nil {
+				if err = store.SetAddress(ctx, tx, row.OrganizationID, row.StoreID, candidate); err != nil {
 					var pg *pgconn.PgError
 					if errors.As(err, &pg) && pg.Code == "23505" {
 						return nil, problem(409, "ADDRESS_TAKEN")

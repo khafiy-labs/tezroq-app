@@ -207,6 +207,10 @@ test("managed bot cancellation retains claimed address", async ({ page }) => {
 	await expect(
 		page.getByText("https://atlas-market.example.org"),
 	).toBeVisible();
+	await expect(page.getByText(/Hozircha mijozlarga ulashmang/)).toBeVisible();
+	await expect(page.getByRole("link", { name: "Havolani sinash" })).toHaveCount(
+		0,
+	);
 	expect(state.address_set).toBe(true);
 });
 

@@ -334,6 +334,16 @@ func (h Handler) get(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// SetAddress changes the store's public name inside an already authorized,
+// scoped and locked store transaction. The database preserves historical
+// addresses and rejects changes after a permanent claim.
+func SetAddress(ctx context.Context, tx pgx.Tx, org, shop, slug string) error {
+	if !slugPattern.MatchString(slug) || doubleHyphen.MatchString(slug) {
+		return &api.Error{Status: 422, Code: "INVALID_SETTING", Field: "slug"}
+	}
+	return dbsql.New(tx).UpdateStore(ctx, dbsql.UpdateStoreParams{OrganizationID: org, ID: shop, Slug: &slug})
+}
+
 func (h Handler) update(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		// Expected is the store the client shows. Another tab can switch the

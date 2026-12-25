@@ -8,6 +8,7 @@ import { Button } from "./button";
 import { cn } from "./cn";
 import { controlClass, FormField } from "./components";
 import { useLoading } from "./loader";
+import { useSalesState } from "./sales-state";
 import { ApiError, type MyStores, request, type Store } from "./session";
 import { botKey, useStoreBot } from "./store-bot";
 
@@ -132,6 +133,12 @@ function Address({
 	const [slug, setSlug] = useState(() => initial(store, state));
 	const [checked, setChecked] = useState(slug);
 	const [copied, setCopied] = useState(false);
+	const sales = useSalesState(store, state.address_set);
+	const ready =
+		state.bot_ready &&
+		!store.suspended_reason &&
+		(sales.data?.state === "live" || sales.data?.state === "inquiries_only");
+
 	useEffect(() => {
 		const timer = setTimeout(() => setChecked(slug), 350);
 		return () => clearTimeout(timer);
@@ -218,7 +225,11 @@ function Address({
 						<span className="min-w-0 flex-1 break-all type-small">{url}</span>
 						<Button
 							variant="secondary"
-							aria-label={t(ru, "Havolani nusxalash", "Скопировать ссылку")}
+							aria-label={t(
+								ru,
+								"Sinash uchun nusxalash",
+								"Скопировать для проверки",
+							)}
 							onClick={() =>
 								void navigator.clipboard
 									.writeText(url)
@@ -231,10 +242,26 @@ function Address({
 						</Button>
 					</div>
 					<p className="m-0 type-small text-muted">
-						{t(
-							ru,
-							"Havola do‘kon ochilgach xaridorni Telegram botingizga olib boradi.",
-							"После открытия магазина ссылка направит покупателя в ваш Telegram-бот.",
+						{ready
+							? t(
+									ru,
+									"Havola Telegram botingizga olib borishi kerak. Reklamada ishlatishdan oldin uni ochib sinang.",
+									"Ссылка должна открывать ваш Telegram-бот. Проверьте её перед публикацией.",
+								)
+							: t(
+									ru,
+									"Hozircha mijozlarga ulashmang. Botni ulang va do‘konni oching, keyin havolani sinang.",
+									"Пока не делитесь с покупателями. Подключите бота, откройте магазин и проверьте ссылку.",
+								)}
+						{ready && (
+							<a
+								href={url}
+								target="_blank"
+								rel="noreferrer"
+								className="block mt-2 text-link font-semibold"
+							>
+								{t(ru, "Havolani sinash", "Проверить ссылку")}
+							</a>
 						)}
 					</p>
 				</div>
