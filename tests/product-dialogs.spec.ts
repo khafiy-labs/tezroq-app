@@ -1,13 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import {
-	black,
-	button,
-	origin,
-	serve,
-	shirt,
-	store,
-	variant,
-} from "./product-api";
+import { black, button, origin, serve, shirt, store } from "./product-api";
 
 type Options = Parameters<typeof serve>[1];
 const nameField = (page: Page) =>
@@ -99,16 +91,15 @@ test("the draft is saved before leaving, or its error is shown", async ({
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto(`${origin}/products/new`);
 	await nameField(page).fill("Paxta ko‘ylak");
-	await page.getByLabel("Kategoriya").selectOption("cat-1");
 	await back(page).click();
 	await expect(dialog(page)).toContainText("Qoralamani saqlab chiqasizmi?");
 	const save = dialog(page).getByRole("button", { name: "Qoralama saqlash" });
 	await save.click();
-	// The SKU is missing, so the page stays.
+	// The category is missing, so the page stays.
 	await expect(dialog(page)).toHaveCount(0);
-	await expect(page.getByLabel("SKU")).toBeFocused();
+	await expect(page.getByLabel("Kategoriya")).toBeFocused();
 	await expect(page).toHaveURL(`${origin}/products/new`);
-	await page.getByLabel("SKU").fill("KOY-014");
+	await page.getByLabel("Kategoriya").selectOption("cat-1");
 	await back(page).click();
 	await save.click();
 	await expect(page).toHaveURL(`${origin}/products`);
@@ -195,20 +186,13 @@ test("a change of the store and a sign-out ask too", async ({ page }) => {
 });
 
 for (const width of [1440, 390])
-	test(`a copy asks for a SKU prefix and opens as a draft at ${width}`, async ({
+	test(`a copy gets new codes and opens as a draft at ${width}`, async ({
 		page,
 	}) => {
 		const { products, writes, errors } = await edit(
 			page,
 			{
-				products: [
-					shirt({ variants: black() }),
-					shirt({
-						id: "other",
-						name: "Boshqa",
-						variants: [variant("other", { sku: "BAND-KOY-014-QOR-M" })],
-					}),
-				],
+				products: [shirt({ variants: black() })],
 			},
 			width,
 		);
@@ -218,39 +202,29 @@ for (const width of [1440, 390])
 		await nameField(page).fill("Saqlanmagan nom");
 		await choose(page, "Nusxalash");
 		await expect(dialog(page)).toContainText("Saqlanmagan o‘zgarishlar");
-		const prefix = dialog(page).getByLabel("SKU prefiksi");
-		await expect(prefix).toBeFocused();
-		await button(page, "Nusxa yaratish").click();
-		await expect(prefix).toHaveAccessibleDescription(/Majburiy maydon/);
-		await prefix.fill("BAND");
-		await expect(prefix).toHaveAccessibleDescription(
-			"Yangi SKU: BAND-KOY-014-QOR-L va yana 3 ta",
-		);
-		await prefix.press("Enter");
-		await expect(prefix).toHaveAccessibleDescription(
-			/BAND-KOY-014-QOR-M do‘konda bor\. Boshqa prefiks yozing/,
-		);
-		await expect(prefix).toHaveValue("BAND");
-		expect(products).toHaveLength(2);
-		// A typed hyphen is not repeated.
-		await prefix.fill(" YOZ- ");
+		await expect(dialog(page).getByRole("textbox")).toHaveCount(0);
 		await button(page, "Nusxa yaratish").click();
 		await expect(page).toHaveURL(/\/products\/product-\d+$/);
 		await expect(dialog(page)).toHaveCount(0);
 		await expect(nameField(page)).toHaveValue("Paxta ko‘ylak");
 		await expect(page.getByRole("main")).toContainText("Qoralama");
-		expect(products[2]).toMatchObject({ status: "draft" });
-		expect(products[2].variants[0].sku).toBe("YOZ-KOY-014-QOR-S");
-		expect(writes().map(({ path, raw, match }) => [path, raw, match])).toEqual([
-			["products/shirt/copy", '{"prefix":"BAND-"}', "1"],
-			["products/shirt/copy", '{"prefix":"YOZ-"}', "1"],
+		expect(products[1]).toMatchObject({ status: "draft" });
+		expect(products[1].variants.map(({ sku }) => sku)).toEqual([
+			"T-1",
+			"T-2",
+			"T-3",
+			"T-4",
 		]);
+		expect(writes().map(({ path, raw, match }) => [path, raw, match])).toEqual([
+			["products/shirt/copy", "{}", "1"],
+		]);
+		expect(writes()[0].key).toBeTruthy();
 		expect(errors).toEqual([]);
 	});
 
 test("a copy whose answer was lost is found again", async ({ page }) => {
 	let lost = true;
-	const { products } = await edit(page, {
+	const { products, writes } = await edit(page, {
 		after: ({ path }) => {
 			if (!path.endsWith("/copy") || !lost) return;
 			lost = false;
@@ -258,12 +232,14 @@ test("a copy whose answer was lost is found again", async ({ page }) => {
 		},
 	});
 	await choose(page, "Nusxalash");
-	await page.getByLabel("SKU prefiksi").fill("YOZ");
 	await button(page, "Nusxa yaratish").click();
 	await expect(dialog(page)).toContainText("Internet aloqasi uzildi");
 	await button(page, "Nusxa yaratish").click();
 	await expect(page).toHaveURL(/\/products\/product-\d+$/);
 	expect(products).toHaveLength(2);
+	const [first, repeat] = writes();
+	expect(first.key).toBeTruthy();
+	expect(repeat).toEqual(first);
 });
 
 for (const width of [1440, 390])
@@ -298,7 +274,6 @@ for (const width of [1440, 390])
 		await expect(content).toContainText("Mahsulot arxivda.");
 		await expect(content.locator("form, input, select")).toHaveCount(0);
 		await choose(page, "Nusxalash");
-		await page.getByLabel("SKU prefiksi").fill("YOZ");
 		await button(page, "Nusxa yaratish").click();
 		await expect(nameField(page)).toHaveValue("Paxta ko‘ylak");
 		expect(products[1].status).toBe("draft");
@@ -365,7 +340,6 @@ test("a product of this page gets the actions after its first save", async ({
 	await expect(button(page, "Boshqa amallar")).toHaveCount(0);
 	await nameField(page).fill("Paxta ko‘ylak");
 	await page.getByLabel("Kategoriya").selectOption("cat-1");
-	await page.getByLabel("SKU").fill("KOY-014");
 	await button(page, "Qoralama saqlash").click();
 	await expect(page.getByText("Qoralama saqlandi")).toBeVisible();
 	await choose(page, "Arxivlash");

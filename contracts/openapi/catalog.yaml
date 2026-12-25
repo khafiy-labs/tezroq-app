@@ -24,6 +24,13 @@ paths:
               schema:
                 type: object
                 properties:
+                  issues:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        line: {type: integer}
+                        code: {type: string, description: 'SKU_EXISTS means that a product has the SKU, and SKU_RETIRED means that another product had it earlier'}
                   token: {type: string}
                   plan: {$ref: '#/components/schemas/PlanRefusal'}
         default: {$ref: '#/components/responses/Error'}
@@ -68,6 +75,7 @@ paths:
                   next_cursor: {type: string}
         default: {$ref: '#/components/responses/Error'}
     post:
+      parameters: [{$ref: '#/components/parameters/ProductKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Product'}}}}
       responses:
         '201': {description: Resource ID}
@@ -236,7 +244,9 @@ paths:
       - {name: store_id, in: path, required: true, schema: {type: string}}
       - {name: id, in: path, required: true, schema: {type: string}}
     post:
-      parameters: [{name: If-Match, in: header, required: true, schema: {type: string}, description: Version from detail GET}]
+      parameters:
+        - {name: If-Match, in: header, required: true, schema: {type: string}, description: Version from detail GET}
+        - {$ref: '#/components/parameters/ProductKey'}
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Copy'}}}}
       responses:
         '201': {description: Resource ID}
@@ -311,9 +321,16 @@ paths:
 components:
   securitySchemes:
     session: {type: apiKey, in: cookie, name: __Host-session}
+  parameters:
+    ProductKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: {type: string, minLength: 1, maxLength: 128}
+      description: A repeated request of the same employee with the same key and the same body gets the ID of the first product. The same key with another body gets IDEMPOTENCY_KEY_REUSED (409). Without a SKU and without a key, a repeated request creates a second product.
   responses:
     Error:
-      description: Authentication (401), permission, suspended store or a feature that the plan does not include (403), missing (404), conflict including LIMIT_REACHED for a full plan, PRICE_CHANGED with current quote, SKU_TAKEN with the SKU in fields and PRICE_REQUIRED for a published product without a price in a direct store (409), invalid input or product limit (422), busy storefront (429)
+      description: Authentication (401), permission, suspended store or a feature that the plan does not include (403), missing (404), conflict including LIMIT_REACHED for a full plan, PRICE_CHANGED with current quote, SKU_TAKEN with the SKU in fields, IDEMPOTENCY_KEY_REUSED and PRICE_REQUIRED for a published product without a price in a direct store (409), invalid input or product limit (422), busy storefront (429)
       content:
         application/json:
           schema:
@@ -332,7 +349,7 @@ components:
                       type: object
                       properties:
                         path: {type: string, description: Field name, example: sku}
-                        value: {type: string, description: SKU that is already in use, example: SHIRT-M}
+                        value: {type: string, description: SKU that another product has or had, example: SHIRT-M}
               plan: {$ref: '#/components/schemas/PlanRefusal'}
   schemas:
     PlanRefusal:
@@ -455,13 +472,13 @@ components:
               active: {type: boolean, description: Buyers do not see an inactive variant. Its orders and its stock stay}
     Product:
       type: object
-      description: Create a draft with category UUID, name, unit and SKU or variants. PATCH status separately.
+      description: Create a draft with category UUID, name and unit. The codes and the variants are optional. PATCH status separately.
       properties:
         category: {type: string, format: uuid}
         name: {type: string}
         unit: {type: string}
-        sku: {type: string}
-        barcode: {type: string}
+        sku: {type: string, description: Code of a product without variants. See VariantInput.}
+        barcode: {type: string, description: Optional factory barcode of a product without variants}
         images: {type: array, items: {type: string, format: uuid}}
         description: {type: string, maxLength: 5000, description: Text for buyers. An empty value in PATCH removes it. A missing field keeps it.}
         characteristics:
@@ -480,8 +497,8 @@ components:
     VariantInput:
       type: object
       properties:
-        sku: {type: string}
-        barcode: {type: string, description: An empty value in a variant PATCH removes the barcode. A missing field keeps it.}
+        sku: {type: string, description: Code that is unique in the store. Without it the server creates the code. An empty or missing value in PATCH keeps the code. No other product can take a code that a product had earlier.}
+        barcode: {type: string, description: Optional factory barcode. An empty value in a variant PATCH removes the barcode. A missing field keeps it.}
         options: {type: object, additionalProperties: {type: string}}
     Variant:
       allOf:
@@ -516,7 +533,7 @@ components:
     Copy:
       type: object
       properties:
-        prefix: {type: string}
+        prefix: {type: string, description: Text before each old SKU. Without it the server creates new codes.}
     Price:
       type: object
       required: [lines]

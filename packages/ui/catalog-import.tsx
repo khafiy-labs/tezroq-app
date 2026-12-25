@@ -71,13 +71,23 @@ const issues: Record<string, [string, string]> = {
 		"Bir xil variant takrorlangan.",
 		"Комбинация вариантов повторяется.",
 	],
-	SKU: ["SKU noto‘g‘ri.", "Некорректный SKU."],
-	DUPLICATE_SKU: ["SKU faylda takrorlangan.", "SKU повторяется в файле."],
-	SKU_EXISTS: [
-		"Bu SKU do‘konda bor. Yangilash rejimidan foydalaning.",
-		"Этот SKU уже есть. Используйте режим обновления.",
+	SKU: ["Mahsulot kodi noto‘g‘ri.", "Некорректный код товара."],
+	DUPLICATE_SKU: [
+		"Mahsulot kodi faylda takrorlangan.",
+		"Код товара повторяется в файле.",
 	],
-	SKU_MISSING: ["SKU do‘konda topilmadi.", "SKU не найден."],
+	SKU_EXISTS: [
+		"Bu kodli mahsulot do‘konda bor. Yangilash rejimidan foydalaning.",
+		"Товар с этим кодом уже есть. Используйте режим обновления.",
+	],
+	SKU_RETIRED: [
+		"Bu kod oldin boshqa mahsulotda ishlatilgan. Boshqa kod yozing.",
+		"Этот код раньше был у другого товара. Укажите другой.",
+	],
+	SKU_MISSING: [
+		"Bu kodli mahsulot do‘konda topilmadi.",
+		"Товар с этим кодом не найден.",
+	],
 	ARCHIVED: [
 		"Arxivdagi mahsulot o‘zgartirilmaydi.",
 		"Архивный товар не изменяется.",
@@ -278,8 +288,8 @@ export function CatalogImport({ store, ru }: { store: Store; ru: boolean }) {
 							</option>
 							<option value="update">
 								{t(
-									"SKU bo‘yicha narx va qoldiqni yangilash",
-									"Обновить цену и остаток по SKU",
+									"Mahsulot kodi bo‘yicha narx va qoldiqni yangilash",
+									"Обновить цену и остаток по коду товара",
 								)}
 							</option>
 						</Select>
@@ -337,8 +347,8 @@ export function CatalogImport({ store, ru }: { store: Store; ru: boolean }) {
 					<p className="m-0 text-muted type-small">
 						{mode === "create"
 							? t(
-									"Bir group bir mahsulotning variantlarini birlashtiradi. SKU takrorlanmasin. Import e’lon qilmaydi; SKU va shtrix-kodni matn formatida saqlang.",
-									"Один group объединяет варианты товара. SKU уникален. Импорт не публикует товары; SKU и штрихкод храните как текст.",
+									"Bir group bir mahsulotning variantlarini birlashtiradi. Mahsulot kodi (sku ustuni) takrorlanmasin. Import e’lon qilmaydi; mahsulot kodi va shtrix-kodni matn formatida saqlang.",
+									"Один group объединяет варианты товара. Код товара (столбец sku) не должен повторяться. Импорт не публикует товары; код товара и штрихкод храните как текст.",
 								)
 							: t(
 									"Bo‘sh narx/qoldiq o‘zgarmaydi. Qoldiq fizik umumiy son; qo‘shimcha son emas.",

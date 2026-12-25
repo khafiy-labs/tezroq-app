@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/khafiy-labs/tezroq-app/database/dbsql"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/inventory"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/access"
 	"github.com/khafiy-labs/tezroq-app/internal/platform/api"
@@ -174,6 +175,14 @@ func (a Writer) previewImport(ctx context.Context, m access.Member, data []byte,
 		if errors.Is(err, pgx.ErrNoRows) {
 			if mode == "update" {
 				p.Issues = append(p.Issues, issue(row.Line, "SKU_MISSING"))
+				continue
+			}
+			used, err := dbsql.New(a.tx).IsSKUUsed(ctx, dbsql.IsSKUUsedParams{OrganizationID: a.org, StoreID: a.shop, Sku: row.SKU})
+			if err != nil {
+				return p, err
+			}
+			if used {
+				p.Issues = append(p.Issues, issue(row.Line, "SKU_RETIRED"))
 			}
 			continue
 		}
