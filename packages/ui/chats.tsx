@@ -319,8 +319,8 @@ export function Chats({
 									title={say(ru, "Hali xabar yo‘q", "Сообщений пока нет")}
 									text={say(
 										ru,
-										"Mijoz do‘kon botiga yozganda xabar shu yerda ko‘rinadi. Bot nomini mijozlarga yuboring. Birinchi bo‘lib yozish uchun buyurtmani oching.",
-										"Здесь появятся сообщения клиентов из бота магазина. Отправьте клиентам имя бота. Чтобы написать первым, откройте заказ.",
+										"Mijoz do‘kon botiga yozganda xabar shu yerda ko‘rinadi. Do‘kon botini mijozlarga yuboring. Birinchi bo‘lib yozish uchun buyurtmani oching.",
+										"Здесь появятся сообщения клиентов из бота магазина. Отправьте клиентам бота магазина. Чтобы написать первым, откройте заказ.",
 									)}
 									action={
 										canOpen("bot", store.permissions) && (

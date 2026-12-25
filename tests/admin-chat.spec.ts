@@ -621,7 +621,7 @@ for (const [name, sales, title, action, to] of [
 			questions: { status: "unavailable", issue: "BOT_TOKEN_REVOKED" },
 		},
 		"Savollar kelmayapti",
-		"Tokenni almashtirish",
+		"Kalitni almashtirish",
 		"/bot",
 	],
 	[
@@ -672,7 +672,7 @@ test("the inbox with messages says that new questions stopped", async ({
 	await page.reload();
 	await expect(page.getByText("Buni do‘kon egasi to‘g‘rilaydi.")).toBeVisible();
 	await expect(
-		page.getByRole("link", { name: "Tokenni almashtirish" }),
+		page.getByRole("link", { name: "Kalitni almashtirish" }),
 	).toHaveCount(0);
 });
 

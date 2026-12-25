@@ -292,9 +292,9 @@ test("the questions are open, closed or out of order", async ({ page }) => {
 	).toHaveAttribute("href", "/terms");
 	await open(page, { silent: "BOT_TOKEN_REVOKED" });
 	await expect(item).toContainText("Ishlamayapti");
-	await expect(now).toContainText("Bot tokeni ishlamayapti.");
+	await expect(now).toContainText("Bot kaliti ishlamayapti.");
 	await expect(
-		now.getByRole("link", { name: "Tokenni almashtirish" }),
+		now.getByRole("link", { name: "Kalitni almashtirish" }),
 	).toHaveAttribute("href", "/bot");
 	await expect(
 		card(page, "Menyu bo‘limlari")

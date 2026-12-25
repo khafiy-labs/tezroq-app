@@ -293,8 +293,8 @@ const silent: Record<string, Pick<Help, "text" | "action"> | undefined> = {
 	},
 	BOT_NOT_CONNECTED: {
 		text: [
-			"Xaridor savolni Telegram bot orqali yozadi, lekin do‘konga bot ulanmagan.",
-			"Покупатель пишет через Telegram-бота, но бот к магазину не подключён.",
+			"Mijoz savolni Telegram bot orqali yozadi, lekin do‘konga bot ulanmagan.",
+			"Клиент пишет через Telegram-бота, но бот к магазину не подключён.",
 		],
 		action: {
 			to: "/bot",
@@ -310,12 +310,12 @@ const silent: Record<string, Pick<Help, "text" | "action"> | undefined> = {
 	},
 	BOT_TOKEN_REVOKED: {
 		text: [
-			"Bot tokeni ishlamayapti. Bot sahifasida yangi token kiriting.",
-			"Токен бота не работает. Укажите новый на странице бота.",
+			"Bot kaliti ishlamayapti. Bot sahifasida yangi kalitni qo‘ying.",
+			"Ключ бота не работает. Вставьте новый на странице бота.",
 		],
 		action: {
 			to: "/bot",
-			label: ["Tokenni almashtirish", "Заменить токен"],
+			label: ["Kalitni almashtirish", "Заменить ключ"],
 		},
 	},
 	BOT_WEBHOOK_FOREIGN: {

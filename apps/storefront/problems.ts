@@ -63,8 +63,8 @@ const problems: Record<string, [string, string]> = {
 		"Магазин сейчас не может принять новый заказ. Корзина сохранится. Оставьте запрос, и магазин вам ответит.",
 	],
 	ORDER_AND_CHAT_UNAVAILABLE: [
-		"Do‘kon hozir yangi buyurtma qabul qila olmayapti. Savatcha saqlanib turadi. Keyinroq qayta urining.",
-		"Магазин сейчас не может принять новый заказ. Корзина сохранится. Повторите позже.",
+		"Do‘kon hozir yangi buyurtma qabul qila olmayapti. Savatcha saqlanib turibdi. Keyinroq qayta urining.",
+		"Магазин сейчас не может принять новый заказ. Корзина сохранена. Повторите позже.",
 	],
 	QUOTE_REQUIRED: [
 		"Bu do‘kon narxni avval kelishadi. Buyurtma uchun do‘kon bilan bog‘laning.",

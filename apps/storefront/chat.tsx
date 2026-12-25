@@ -201,8 +201,8 @@ export function ChatInquiry({
 		return primary ? (
 			<output className="block rounded-md bg-warning-soft px-4 py-3 text-[15px]/5.5 font-medium text-warning">
 				{ru
-					? "Магазин сейчас не принимает запросы. Загляните позже."
-					: "Do‘kon hozir so‘rov qabul qilmayapti. Keyinroq kirib ko‘ring."}
+					? "Магазин сейчас не принимает вопросы. Загляните позже."
+					: "Do‘kon hozir savol qabul qilmayapti. Keyinroq kirib ko‘ring."}
 			</output>
 		) : null;
 	if (!open)

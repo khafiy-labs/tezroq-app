@@ -1229,7 +1229,7 @@ test("a store that takes no questions has no button for them", async ({
 	await expect(ask(page)).toHaveCount(0);
 	await page.getByRole("link", { name: "Savatcha" }).click();
 	await expect(
-		page.getByText("Do‘kon hozir so‘rov qabul qilmayapti."),
+		page.getByText("Do‘kon hozir savol qabul qilmayapti."),
 	).toBeVisible();
 	await expect(page.getByLabel("Savolingiz")).toHaveCount(0);
 	expect(state.inquiries).toHaveLength(0);
