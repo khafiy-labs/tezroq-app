@@ -1,0 +1,412 @@
+import { expect, type Page, test } from "@playwright/test";
+import {
+	device,
+	draft,
+	draftKey,
+	fresh,
+	heading,
+	job,
+	next,
+	origin,
+	pick,
+	type Server,
+	serve,
+} from "./opening-api";
+import { button, field, overflow, shirt, shot } from "./product-api";
+
+const state = (page: Page, name: string) =>
+	expect(page.locator(`[data-draft=${name}]`)).toBeVisible();
+/** The browser must keep neither the draft nor a token. */
+const nothingStored = async (page: Page, ...texts: string[]) => {
+	const stored = await page.evaluate(() =>
+		JSON.stringify([{ ...localStorage }, { ...sessionStorage }]),
+	);
+	for (const text of texts) expect(stored).not.toContain(text);
+};
+const twice = (b: HTMLButtonElement) => {
+	b.click();
+	b.click();
+};
+const fillProduct = async (page: Page) => {
+	await field(page, "Nomi").fill("Atlas ko‘ylak");
+	await page.getByLabel("Kategoriya").selectOption("cat-1");
+	await page.getByLabel("Sotuv narxi").fill("189 000");
+	await page.getByLabel("Boshlang‘ich qoldiq").fill("5");
+	await page.getByLabel("Tavsif").fill("Yozgi");
+};
+const receipts = (s: Server) => [...s.receipts.keys()];
+
+test("the name of a new store survives a refresh and opens on another device", async ({
+	page,
+	browser,
+}) => {
+	const s = fresh();
+	await serve(page, s);
+	await page.goto(origin);
+	await expect(page.locator("[data-draft]")).toHaveCount(0);
+	await page.getByLabel("Do‘kon nomi").fill("Atlas");
+	await state(page, "saving");
+	await state(page, "saved");
+	await pick(page, "Kiyim");
+	await expect.poll(() => s.typed.store.values.industry).toBe("clothing");
+	await page.reload();
+	await expect(page.getByLabel("Do‘kon nomi")).toHaveValue("Atlas");
+	await expect(page.getByRole("radio", { name: "Kiyim" })).toBeChecked();
+	await nothingStored(page, "Atlas", "clothing", draftKey);
+
+	const phone = await device(browser, s, 360);
+	await phone.goto(origin);
+	await expect(phone.getByLabel("Do‘kon nomi")).toHaveValue("Atlas");
+	await phone.context().close();
+});
+
+test("a lost answer, a refresh and a double click open one store", async ({
+	page,
+}) => {
+	const s = fresh();
+	s.replies = [502];
+	await serve(page, s);
+	await page.goto(origin);
+	await page.getByLabel("Do‘kon nomi").fill("Atlas");
+	await pick(page, "Kiyim");
+	await next(page).evaluate(twice);
+	await expect(page.getByRole("alert")).toBeVisible();
+	await page.reload();
+	await next(page).evaluate(twice);
+	await expect(page).toHaveURL(`${origin}/open/store`);
+	expect(s.created.map(({ key }) => key)).toEqual([draftKey]);
+	expect(s.typed.store.values).toEqual({});
+});
+
+test("the answers and the address of step 1 come back", async ({ page }) => {
+	const s = draft("store", { domain: true });
+	await serve(page, s);
+	await page.goto(origin);
+	await pick(page, /Tayyor mahsulot/);
+	await page
+		.getByRole("textbox", { name: "Do‘kon manzili" })
+		.fill("atlas-market-2");
+	// The page saves at once when it closes.
+	await page.reload();
+	await expect(page.getByRole("radio", { name: /Tayyor/ })).toBeChecked();
+	await expect(
+		page.getByRole("textbox", { name: "Do‘kon manzili" }),
+	).toHaveValue("atlas-market-2");
+	await nothingStored(page, "atlas-market-2");
+	expect(s.saved).toHaveLength(0);
+	await button(page, "Manzilni saqlash").click();
+	await expect(page.getByText("Manzil saqlandi")).toBeVisible();
+	await pick(page, /O‘zi rasmiylashtiradi/);
+	await next(page).click();
+	await expect(heading(page)).toHaveText("Birinchi mahsulot");
+	await expect.poll(() => s.typed.store.values).toEqual({});
+	expect(s.answers).toMatchObject({ preparation: "ready", purchase: "self" });
+});
+
+test("the product form comes back after Back, a refresh and on another device", async ({
+	page,
+	browser,
+}) => {
+	const s = draft("product");
+	await serve(page, s);
+	await page.goto(origin);
+	await fillProduct(page);
+	await page.getByRole("link", { name: "Orqaga" }).click();
+	await expect(heading(page)).toHaveText("Do‘koningiz haqida");
+	await page.goBack();
+	await expect(field(page, "Nomi")).toHaveValue("Atlas ko‘ylak");
+	await page.reload();
+	await expect(page.getByLabel("Sotuv narxi")).toHaveValue(/189\s000/);
+	await expect(page.getByLabel("Tavsif")).toHaveValue("Yozgi");
+	await expect(page.getByText("Saqlanmagan o‘zgarishlar bor")).toHaveCount(0);
+	await nothingStored(page, "Atlas ko‘ylak");
+	const version = s.typed.product.version;
+
+	const phone = await device(browser, s, 360);
+	await phone.goto(origin);
+	await expect(phone.getByLabel("Boshlang‘ich qoldiq")).toHaveValue("5");
+	await expect(phone.getByLabel("Kategoriya")).toHaveValue("cat-1");
+	// A second window that only reads does not make the first one old.
+	await phone.waitForTimeout(1200);
+	expect(s.typed.product.version).toBe(version);
+	await phone.context().close();
+
+	await button(page, "E’lon qilish").evaluate(twice);
+	await expect(heading(page)).toHaveText("Olish va to‘lov");
+	expect(s.products).toHaveLength(1);
+	expect(s.products[0].status).toBe("published");
+	expect(s.receipts.size).toBe(1);
+	await expect.poll(() => s.typed.product.values).toEqual({});
+});
+
+for (const lost of ["products", "inventory/movements"])
+	test(`a lost answer of ${lost} and a refresh make no copy`, async ({
+		page,
+	}) => {
+		const s = draft("product");
+		await serve(page, s);
+		s.after = ({ method, path }) =>
+			method === "POST" && path === lost ? "lost" : undefined;
+		await page.goto(origin);
+		await fillProduct(page);
+		await button(page, "E’lon qilish").click();
+		await expect(page.getByText(/Internet aloqasi uzildi/)).toBeVisible();
+		expect(s.products).toHaveLength(1);
+		s.after = undefined;
+		await page.reload();
+		await expect(field(page, "Nomi")).toHaveValue("Atlas ko‘ylak");
+		await expect(page.getByLabel("Boshlang‘ich qoldiq")).toHaveValue("5");
+		// The owner corrects the price before the retry.
+		await page.getByLabel("Sotuv narxi").fill("150 000");
+		await button(page, "E’lon qilish").click();
+		await expect(heading(page)).toHaveText("Olish va to‘lov");
+		expect(s.products).toHaveLength(1);
+		expect(s.products[0].variants[0].price_minor).toBe("15000000");
+		expect(receipts(s)).toEqual([`opening:${s.products[0].variants[0].id}`]);
+	});
+
+test("a changed first quantity never adds a second receipt", async ({
+	page,
+}) => {
+	const s = draft("product");
+	await serve(page, s);
+	s.after = ({ path }) => (path === "inventory/movements" ? "lost" : undefined);
+	await page.goto(origin);
+	await fillProduct(page);
+	await button(page, "E’lon qilish").click();
+	await expect(page.getByText(/Internet aloqasi uzildi/)).toBeVisible();
+	s.after = undefined;
+	await page.reload();
+	await page.getByLabel("Boshlang‘ich qoldiq").fill("7");
+	await button(page, "E’lon qilish").click();
+	await expect(
+		page.getByText(/Qoldiq avvalroq omborga yozilgan/),
+	).toBeVisible();
+	await button(page, "E’lon qilish").click();
+	await expect(heading(page)).toHaveText("Olish va to‘lov");
+	expect(s.receipts.size).toBe(1);
+	expect([...s.receipts.values()][0]).toContain('"quantity":"5"');
+});
+
+test("the older window gets a message and loads the newer values", async ({
+	page,
+	browser,
+}) => {
+	const s = draft("product");
+	await serve(page, s);
+	const phone = await device(browser, s, 360);
+	await page.goto(origin);
+	await phone.goto(origin);
+	await fillProduct(page);
+	await field(page, "Nomi").blur();
+	await state(page, "saved");
+	await expect.poll(() => s.typed.product.values.description).toBe("Yozgi");
+	await fillProduct(phone);
+	await field(phone, "Nomi").fill("Boshqa nom");
+	await state(phone, "conflict");
+	await expect(phone.getByText(/boshqa oynada yoki qurilmada/)).toBeVisible();
+	expect(await overflow(phone)).toBe(0);
+	await shot(phone, "draft-conflict-360");
+	await button(phone, "E’lon qilish").click();
+	await expect(phone.locator("[data-draft=conflict]")).toBeVisible();
+	expect(s.products).toHaveLength(0);
+	expect(s.typed.product.values.name).toBe("Atlas ko‘ylak");
+	await button(phone, "Yangilash").click();
+	await expect(field(phone, "Nomi")).toHaveValue("Atlas ko‘ylak");
+	await state(phone, "saved");
+	// Both windows have the key of one product now.
+	await button(phone, "E’lon qilish").click();
+	await expect(heading(phone)).toHaveText("Olish va to‘lov");
+	await button(page, "E’lon qilish").click();
+	expect(s.products).toHaveLength(1);
+	expect(s.receipts.size).toBe(1);
+	await phone.context().close();
+});
+
+test("a failed save has a retry, and a lost one is not a conflict", async ({
+	page,
+}) => {
+	const s = draft("sales");
+	await serve(page, s);
+	await page.goto(origin);
+	s.draftReplies = [503];
+	await page.getByRole("switch", { name: "Olib ketish" }).check();
+	await state(page, "failed");
+	await expect(page.getByRole("switch", { name: "Olib ketish" })).toBeChecked();
+	await button(page, "Qayta urinish").click();
+	await state(page, "saved");
+	expect(s.typed.sales.values).toEqual({ pickup: true });
+	s.draftReplies = ["lost"];
+	await page.getByLabel("Ish vaqti").fill("9:00");
+	await page.getByLabel("Manzil").focus();
+	await state(page, "failed");
+	await page.getByLabel("Manzil").fill("Chilonzor 9");
+	await page.getByLabel("Ish vaqti").focus();
+	await state(page, "saved");
+	await page.getByLabel("Naqd pul").first().selectOption("receipt");
+	await expect.poll(() => s.typed.sales.values.payments).toHaveLength(1);
+	await page.reload();
+	await expect(page.getByLabel("Manzil")).toHaveValue("Chilonzor 9");
+	await expect(page.getByLabel("Ish vaqti")).toHaveValue("9:00");
+	await expect(page.getByLabel("Naqd pul").first()).toHaveValue("receipt");
+	await next(page).click();
+	await expect(heading(page)).toHaveText("Telegram va ishga tushirish");
+	await expect.poll(() => s.typed.sales.values).toEqual({});
+	expect(s.storefront).toMatchObject({ pickup_address: "Chilonzor 9" });
+});
+
+test("a change without internet is saved after the connection", async ({
+	page,
+	context,
+}) => {
+	const s = draft("product");
+	await serve(page, s);
+	await page.goto(origin);
+	await expect(field(page, "Nomi")).toBeVisible();
+	await context.setOffline(true);
+	await field(page, "Nomi").fill("Atlas ko‘ylak");
+	await state(page, "offline");
+	await expect(page.getByText(/Internet yo‘q/)).toHaveCount(1);
+	await context.setOffline(false);
+	await state(page, "saved");
+	expect(s.typed.product.values.name).toBe("Atlas ko‘ylak");
+});
+
+test("the return from Telegram keeps the names, and no token is kept", async ({
+	page,
+}) => {
+	const s = draft("telegram", { managed: true });
+	await serve(page, s);
+	await page.route("**/bot/managed", (route) =>
+		route.fulfill({ json: { enabled: true, request: null } }),
+	);
+	await page.goto(origin);
+	await page.getByLabel("Bot nomi").fill("Atlas do‘koni");
+	await page.getByLabel("Username").fill("atlas_market_bot");
+	await page.reload();
+	await expect(page.getByLabel("Bot nomi")).toHaveValue("Atlas do‘koni");
+	await expect(page.getByLabel("Username")).toHaveValue("atlas_market_bot");
+	await button(page, "Mavjud botni ulash").click();
+	const token = `987654321:${"A".repeat(35)}`;
+	await page.getByLabel("Bot tokeni").fill(token);
+	await expect.poll(() => s.typed.telegram.values.mode).toBe("existing");
+	await page.waitForTimeout(1000);
+	expect(JSON.stringify(s.drafts)).not.toContain(token);
+	await nothingStored(page, token);
+	await page.reload();
+	await expect(page.getByLabel("Bot tokeni")).toHaveValue("");
+	// A token in a wrong field stays out of the server.
+	await button(page, "Yangi bot yaratish").click();
+	await page.getByLabel("Bot nomi").fill(token);
+	await state(page, "refused");
+	expect(JSON.stringify(s.drafts)).not.toContain(token);
+});
+
+test("leaving the flow asks when the last change is not saved", async ({
+	page,
+}) => {
+	const s = fresh();
+	s.jobs = [job()];
+	await serve(page, s);
+	await page.goto(`${origin}/open`);
+	s.draftReplies = [503, 503, 503, 503];
+	await page.getByLabel("Do‘kon nomi").fill("Atlas");
+	await state(page, "failed");
+	s.draftReplies = [503, 503, 503];
+	await page.getByRole("link", { name: "Panelga qaytish" }).click();
+	const dialog = page.getByRole("alertdialog");
+	await expect(dialog).toContainText("Saqlamasdan chiqasizmi?");
+	await dialog.getByRole("button", { name: "Qolish" }).click();
+	await expect(page.getByLabel("Do‘kon nomi")).toHaveValue("Atlas");
+	s.draftReplies = [];
+	await page.getByRole("link", { name: "Panelga qaytish" }).click();
+	await expect(page).toHaveURL(`${origin}/`);
+	expect(s.typed.store.values).toEqual({ name: "Atlas" });
+});
+
+test("a deleted category and a deleted photo do not block the product", async ({
+	page,
+}) => {
+	const s = draft("product");
+	s.typed.product = {
+		version: 1,
+		values: {
+			request_key: "00000000-1870-4000-8000-000000000001",
+			name: "Atlas ko‘ylak",
+			category: "gone",
+			unit: "dona",
+			price: "1 000",
+			images: ["media-old"],
+		},
+	};
+	await serve(page, s);
+	await page.goto(origin);
+	await expect(page.getByLabel("Kategoriya")).toHaveValue("");
+	await expect(page.getByText(/Rasm saqlanmagan/)).toBeVisible();
+	await page.getByLabel("Kategoriya").selectOption("cat-1");
+	await button(page, "E’lon qilish").click();
+	await expect(heading(page)).toHaveText("Olish va to‘lov");
+	expect(s.products[0]).toMatchObject({ category_id: "cat-1", images: [] });
+});
+
+test("a failed read of the draft has a retry", async ({ page }) => {
+	const s = draft("product", { products: [shirt({ status: "draft" })] });
+	await serve(page, s);
+	let broken = true;
+	await page.route("**/setup/draft", (route) =>
+		broken ? route.fulfill({ status: 503 }) : route.fallback(),
+	);
+	await page.goto(origin);
+	await expect(button(page, "Qayta urinish")).toBeVisible();
+	broken = false;
+	await button(page, "Qayta urinish").click();
+	await expect(field(page, "Nomi")).toHaveValue("Paxta ko‘ylak");
+});
+
+for (const [width, ru, dark] of [
+	[320, false, true],
+	[360, false, false],
+	[360, true, true],
+	[1440, false, true],
+	[1440, true, false],
+] as const)
+	test(`states of the draft ${width} ${ru ? "RU" : "UZ"} ${dark ? "dark" : "light"}`, async ({
+		page,
+		context,
+	}) => {
+		const s = draft("product");
+		await page.setViewportSize({ width, height: 800 });
+		await page.addInitScript(
+			([lang, theme]) => {
+				localStorage.setItem("tezroq:lang", lang);
+				localStorage.setItem("tezroq:theme", theme);
+			},
+			[ru ? "ru" : "uz-Latn", dark ? "dark" : "light"],
+		);
+		await serve(page, s);
+		await page.goto(origin);
+		const name = page.getByLabel(ru ? "Название" : "Nomi", { exact: true });
+		const take = async (state: string) => {
+			expect(await overflow(page)).toBe(0);
+			await shot(
+				page,
+				`draft-${state}-${width}-${ru ? "ru" : "uz"}-${dark ? "dark" : "light"}`,
+			);
+		};
+		await name.fill("Atlas");
+		await state(page, "saved");
+		await take("saved");
+		s.draftReplies = [503];
+		await name.fill("Atlas 2");
+		await state(page, "failed");
+		await take("failed");
+		await context.setOffline(true);
+		await state(page, "offline");
+		await take("offline");
+		await context.setOffline(false);
+		await state(page, "saved");
+		s.typed.product = { version: 9, values: { name: "Yangi" } };
+		await name.fill("Atlas 3");
+		await state(page, "conflict");
+		await take("conflict");
+	});
