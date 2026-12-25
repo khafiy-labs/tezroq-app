@@ -416,6 +416,7 @@ paths:
                         kind: {type: string, enum: [receipt, retry, confirm, hold_overdue, prepare, production_review, pickup, pickup_overdue, delivery, finish, uncertain, refund, return_stock, cash_settle, inquiry, chat, courier]}
                         id: {type: string}
                         order_id: {type: string, description: "Authorized order reference, empty for a conversation or courier-only task"}
+                        order_number: {type: [integer, 'null'], example: 1001, description: Number of this order in the store. Null without an order}
                         due: {type: string, format: date-time, description: "Deadline when known, otherwise the task time"}
                         count: {type: integer, description: Full count of this kind within the authorized scope}
                   actions:
@@ -440,6 +441,7 @@ paths:
                         Value: {type: string, description: 'Minor units for handover, receipt and due; 1 for new; the order status for tasks; the available quantity for low'}
                         Day: {type: integer, minimum: 0, maximum: 1, description: 0 is today and 1 is yesterday in the store time zone}
                         OrderID: {type: string, description: 'The order of the row. Empty for low'}
+                        OrderNumber: {type: integer, description: 'The number of this order in the store. 0 without an order'}
                         ProductID: {type: string, description: 'The product of a low row. Empty for the others'}
                         Name: {type: string, description: 'Product name and variant options of a low row. Empty for the others'}
                         Unit: {type: string, description: 'Product unit of a low row. Empty for the others'}

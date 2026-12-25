@@ -148,12 +148,8 @@ func makeAgreement(ctx context.Context, tx pgx.Tx, shop store.Shop, d OfferDraft
 		if a.Delivery != 0 || a.Phone != "" {
 			return a, ErrInvalid
 		}
-	} else {
-		var err error
-		a.Phone, err = customer.NormalizePhone(a.Phone)
-		if err != nil {
-			return a, ErrInvalid
-		}
+	} else if a.Phone == "" {
+		return a, ErrInvalid
 	}
 	p, err := policy.Active(ctx, tx, shop.OrganizationID, shop.StoreID)
 	if err != nil {
@@ -295,6 +291,13 @@ func (s Service) SendOffer(ctx context.Context, tx pgx.Tx, inquiry string, d Off
 	}
 	if version != d.Expected || status != "requested" && status != "quoted" && status != "expired" && status != "rejected" {
 		return out, ErrStale
+	}
+	// Only a new offer checks the phone. The buyer can accept a sent offer with
+	// a phone that an older rule permitted.
+	if d.Fulfillment == policy.Delivery {
+		if d.Phone, err = customer.NormalizePhone(d.Phone); err != nil {
+			return out, err
+		}
 	}
 	a, err := makeAgreement(ctx, tx, shop, d)
 	if err != nil {

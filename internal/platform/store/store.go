@@ -486,7 +486,10 @@ func (h Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 			Kind, ID, Value string
 			Day             int32
 			// The order or the product behind the row. Empty when the row has none.
-			OrderID, ProductID, Name, Unit string
+			OrderID string
+			// OrderNumber is zero when the row has no order.
+			OrderNumber           int64
+			ProductID, Name, Unit string
 			// Warehouse is set only when the store has several.
 			Warehouse string
 			// Only a task has these. The customer needs customer.read.

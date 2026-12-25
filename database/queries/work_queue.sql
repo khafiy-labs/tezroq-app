@@ -50,4 +50,5 @@ WITH visible AS (
 ), ranked AS (
  SELECT kind,id,order_id,due,count(*) OVER(PARTITION BY kind) AS count,row_number() OVER(PARTITION BY kind ORDER BY due,id) AS rank FROM unique_work
 )
-SELECT kind::text,id::text,coalesce(order_id::text,'')::text AS order_id,due::timestamptz,count::bigint FROM ranked WHERE rank<=10 ORDER BY kind,due,id;
+SELECT r.kind::text AS kind,r.id::text AS id,coalesce(r.order_id::text,'')::text AS order_id,o.number AS order_number,r.due::timestamptz AS due,r.count::bigint AS count
+FROM ranked r LEFT JOIN tezroq.orders o ON (o.organization_id,o.store_id,o.id)=(@organization_id::uuid,@store_id::uuid,r.order_id) WHERE r.rank<=10 ORDER BY r.kind,r.due,r.id;

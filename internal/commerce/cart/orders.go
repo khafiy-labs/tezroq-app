@@ -1,6 +1,7 @@
 package cart
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/khafiy-labs/tezroq-app/database/dbsql"
+	"github.com/khafiy-labs/tezroq-app/internal/commerce/cart/orders"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/customer"
 	"github.com/khafiy-labs/tezroq-app/internal/commerce/payment"
 	"github.com/khafiy-labs/tezroq-app/internal/modules/quote"
@@ -43,7 +45,8 @@ func (s Service) orderList(r *http.Request, t pgx.Tx, m access.Member) (any, err
 	if raw := q.Get("cursor"); raw != "" && cursor.Scan(raw) != nil {
 		return nil, ErrScope
 	}
-	status, text := q.Get("status"), strings.TrimSpace(q.Get("q"))
+	status := q.Get("status")
+	text, number := orders.Search(strings.TrimSpace(q.Get("q")))
 	if status != "" && !slices.Contains(orderStatuses, status) || len(text) > 200 {
 		return nil, ErrScope
 	}
@@ -64,7 +67,7 @@ func (s Service) orderList(r *http.Request, t pgx.Tx, m access.Member) (any, err
 		return nil, ErrForbidden
 	}
 	db := dbsql.New(t)
-	list := dbsql.ListOrdersParams{Customers: m.Allows(access.CustomerRead), OrganizationID: org, StoreID: shop, Branches: branches, Assignee: assignee, Search: text,
+	list := dbsql.ListOrdersParams{Customers: m.Allows(access.CustomerRead), OrganizationID: org, StoreID: shop, Branches: branches, Assignee: assignee, Search: text, Number: number,
 		Status: status, PageSize: int32(limit + 1)}
 	if cursor.Valid {
 		after := cursor.String()
@@ -89,15 +92,29 @@ func (s Service) orderList(r *http.Request, t pgx.Tx, m access.Member) (any, err
 	}
 	type item struct {
 		dbsql.ListOrdersRow
-		Payment any `json:"payment"`
+		CustomerName  *string `json:"customer_name"`
+		RecipientName string  `json:"recipient_name,omitempty"`
+		// These two fields hide the raw columns of the row.
+		Contact        *string `json:"contact,omitempty"`
+		RecipientPhone *string `json:"recipient_phone,omitempty"`
+		Payment        any     `json:"payment"`
 	}
 	items := make([]item, len(rows))
 	for i, row := range rows {
-		items[i] = item{row, payments[row.OrderID]}
+		items[i] = item{ListOrdersRow: row, Payment: payments[row.OrderID]}
+		if list.Customers {
+			people := customer.PeopleOf(row.Contact, row.RecipientName, row.RecipientPhone)
+			// The name that the buyer typed comes before the profile name.
+			name := cmp.Or(people.Orderer.Name, row.CustomerName, row.Contact)
+			items[i].CustomerName = &name
+			if people.Other {
+				items[i].RecipientName = cmp.Or(people.Recipient.Name, people.Recipient.Phone)
+			}
+		}
 	}
 	out := result{"orders": items, "next_cursor": next}
 	if !cursor.Valid {
-		out["counts"], err = orderCounts(ctx, db, dbsql.CountOrdersParams{OrganizationID: org, StoreID: shop, Branches: branches, Assignee: assignee, Search: text, Customers: list.Customers})
+		out["counts"], err = orderCounts(ctx, db, dbsql.CountOrdersParams{OrganizationID: org, StoreID: shop, Branches: branches, Assignee: assignee, Search: text, Number: number, Customers: list.Customers})
 	}
 	return out, err
 }

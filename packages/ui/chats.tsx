@@ -32,6 +32,7 @@ import {
 } from "./chat-sync";
 import { cn } from "./cn";
 import { ConfirmDialog, imageTypes } from "./components";
+import { orderNumber } from "./format";
 import { NavIcon } from "./icons";
 import { chatPhoto } from "./image-shrink";
 import { dateTime, SearchField, Tabs, useSettled } from "./list";
@@ -57,6 +58,7 @@ type Conversation = {
 	id: string;
 	customer: { id: string | null; name: string };
 	order_id: string | null;
+	order_number?: number | null;
 	status: "open" | "resolved";
 	unread: number;
 	last_message:
@@ -77,7 +79,6 @@ type Filter = "open" | "unread" | "resolved" | "all";
 type Drafts = Map<string, string>;
 
 const say = (ru: boolean, uz: string, rus: string) => (ru ? rus : uz);
-const short = (order: string) => "#" + order.slice(-8);
 const buyer = (name: string, ru: boolean) =>
 	name || say(ru, "Xaridor", "Покупатель");
 const day = (value: string) => dateTime(value).slice(0, 10);
@@ -159,6 +160,7 @@ export function Chats({
 	ru,
 	chat,
 	order,
+	number,
 }: {
 	store: Store;
 	ru: boolean;
@@ -166,6 +168,7 @@ export function Chats({
 	chat: string;
 	/** Order that the member came from, or empty. */
 	order: string;
+	number?: number;
 }) {
 	const navigate = useNavigate();
 	const root = `stores/${encodeURIComponent(store.store_id)}/chats`;
@@ -389,6 +392,7 @@ export function Chats({
 						root={root}
 						id={chat}
 						order={order}
+						number={number}
 						ru={ru}
 						changes={changes}
 						drafts={drafts.current}
@@ -472,7 +476,7 @@ function Row({
 					)}
 					{item.order_id && (
 						<span className="shrink-0 rounded-xs bg-neutral-soft px-1.5 py-0.5 type-caption text-muted tabular-nums">
-							{short(item.order_id)}
+							{orderNumber(item.order_number, item.order_id)}
 						</span>
 					)}
 					{item.unread > 0 && (
@@ -507,6 +511,7 @@ function Thread({
 	root,
 	id,
 	order,
+	number,
 	ru,
 	changes,
 	drafts,
@@ -517,6 +522,7 @@ function Thread({
 	root: string;
 	id: string;
 	order: string;
+	number?: number;
 	ru: boolean;
 	/** Grows with each signal of the store. */
 	changes: number;
@@ -664,19 +670,26 @@ function Thread({
 	const orders = permissions.includes("order.read")
 		? `stores/${encodeURIComponent(store.store_id)}/orders`
 		: "";
-	const link = (number: string) =>
+	const numberOf = (id: string) =>
+		id === order && number
+			? number
+			: [...(items ?? []), ...(head.data ? [head.data] : [])].find(
+					(m) => m.order_id === id && m.order_number,
+				)?.order_number;
+	const link = (id: string) =>
 		orders ? (
 			<ChatAccess value={false}>
 				<OrderLink
 					path={orders}
-					id={number}
+					id={id}
+					number={numberOf(id)}
 					ru={ru}
 					editable={permissions.includes("order.update")}
 					payable={permissions.includes("finance.record")}
 				/>
 			</ChatAccess>
 		) : (
-			short(number)
+			orderNumber(numberOf(id), id)
 		);
 	return (
 		<>
@@ -918,6 +931,7 @@ function Thread({
 							<Composer
 								path={path}
 								topic={topic}
+								label={topic && orderNumber(numberOf(topic), topic)}
 								ru={ru}
 								text={drafts.get(id) ?? ""}
 								keep={(text) => drafts.set(id, text)}
@@ -1199,6 +1213,7 @@ type Attachment = {
 function Composer({
 	path,
 	topic,
+	label,
 	ru,
 	text: kept,
 	keep,
@@ -1208,6 +1223,8 @@ function Composer({
 	path: string;
 	/** Order that the next message is about, or empty. */
 	topic: string;
+	/** The number of this order as text. */
+	label: string;
 	ru: boolean;
 	text: string;
 	keep: (text: string) => void;
@@ -1328,7 +1345,7 @@ function Composer({
 			{order && (
 				<span className="flex w-fit items-center gap-1 rounded-xs bg-neutral-soft ps-2 type-small text-muted">
 					{say(ru, "Buyurtma ", "Заказ ")}
-					{short(order)}
+					{label}
 					<button
 						type="button"
 						className="grid size-8 cursor-pointer place-items-center text-muted hover:text-ink"

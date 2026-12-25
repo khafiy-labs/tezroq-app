@@ -187,6 +187,7 @@ export async function payShop(
 		}
 		const row = {
 			order_id: order,
+			order_number: 1001,
 			status: state.order,
 			currency: "UZS",
 			total_minor: state.total,

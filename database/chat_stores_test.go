@@ -181,12 +181,12 @@ func checkTwoStores(t *testing.T, p, admin *pgxpool.Pool, run int) {
 		t.Fatalf("the menu has %d places: %s", n, menu.Body)
 	}
 	for i := range shops {
-		if n := strings.Count(menu.Body.String(), names[i]+" · buyurtma #"+orders[i][28:]); n != 1 {
+		if n := strings.Count(menu.Body.String(), names[i]+" · buyurtma №1001"); n != 1 {
 			t.Fatalf("the menu names the order of store %d %d times: %s", i, n, menu.Body)
 		}
 	}
 	for i := range shops {
-		for _, query := range []string{"", "?q=" + strings.Fields(people[i])[0], "?q=%23" + orders[i][28:]} {
+		for _, query := range []string{"", "?q=" + strings.Fields(people[i])[0], "?q=%23" + orders[i][28:], "?q=%E2%84%961001", "?q=1001"} {
 			var out struct {
 				Items []struct {
 					ID       string
