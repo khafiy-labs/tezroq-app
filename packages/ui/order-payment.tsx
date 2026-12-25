@@ -232,6 +232,7 @@ function ReceiptForm({
 						onChange={(e) => {
 							setAmount(e.target.value);
 							setReceived(false);
+							setError(undefined);
 						}}
 						onBlur={(e) => setAmount(groupMoney(e.target.value))}
 					/>
@@ -246,6 +247,7 @@ function ReceiptForm({
 						onChange={(e) => {
 							setMethod(e.target.value);
 							setReceived(false);
+							setError(undefined);
 						}}
 					>
 						<option value="cash">{ru ? "Наличные" : "Naqd"}</option>
