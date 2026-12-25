@@ -8,11 +8,7 @@ import {
 	parseQuantity,
 } from "../packages/ui/format";
 import { stepQuantity } from "../packages/ui/inputs";
-import {
-	repeatedSkus,
-	skuCodes,
-	variantRows,
-} from "../packages/ui/product-variants";
+import { repeatedSkus, variantRows } from "../packages/ui/product-variants";
 import { contrast, storeTheme } from "../packages/ui/store-theme";
 
 const NBSP = "\u00a0";
@@ -64,55 +60,34 @@ test("file sizes round up", () => {
 	expect(formatSize(1)).toBe(`1${NBSP}KB`);
 });
 
-test("SKU codes stay short and never repeat", () => {
-	expect(skuCodes(["Qora", "Oq", "Ko‘k"])).toEqual(["QOR", "OQ", "KOK"]);
-	expect(skuCodes(["S", "M", "L", "XL"])).toEqual(["S", "M", "L", "XL"]);
-	expect(skuCodes(["XXXL", "XXXXL"])).toEqual(["XXX", "XXXX"]);
-	expect(skuCodes(["Qora", "Qoramtir", "QORA"])).toEqual([
-		"QOR",
-		"QORA",
-		"QORA2",
-	]);
-	expect(skuCodes(["Чёрный", "Белый"])).toEqual(["CHY", "BEL"]);
-	expect(skuCodes(["1000 ml", "1500 ml", "№"])).toEqual([
-		"1000ML",
-		"1500ML",
-		"3",
-	]);
-});
-
 test("variant rows for one, two and three attributes", () => {
 	const color = { key: "a", name: "Rang", values: ["Qora", "Oq"] };
 	const size = { key: "b", name: " O‘lcham ", values: ["S", "M", "L"] };
 	const sleeve = { key: "c", name: "Yeng", values: ["Kalta", "Uzun"] };
-	const rows = (attributes: (typeof color)[], edits = {}, sku = "KOY-014") =>
-		variantRows({ on: true, attributes, edits }, sku, "189 000");
+	const rows = (attributes: (typeof color)[], edits = {}) =>
+		variantRows({ on: true, attributes, edits }, "189 000");
 	expect(rows([])).toEqual([]);
 	expect(rows([size]).map(({ name }) => name)).toEqual(["S", "M", "L"]);
 	const two = rows([color, size]);
 	expect(two).toHaveLength(6);
 	expect(two[4]).toMatchObject({
 		name: "Oq M",
-		sku: "KOY-014-OQ-M",
+		sku: "",
 		price: "189 000",
 		options: { Rang: "Oq", "O‘lcham": "M" },
 	});
 	const three = rows([color, size, sleeve]);
 	expect(three).toHaveLength(12);
-	expect(three[0]).toMatchObject({
-		name: "Qora, S, Kalta",
-		sku: "KOY-014-QOR-S-KAL",
-	});
+	expect(three[0].name).toBe("Qora, S, Kalta");
 	// An attribute without values changes nothing.
 	expect(rows([color, { ...size, values: [] }])).toHaveLength(2);
-	const edits = { [two[0].key]: { sku: "KOY-014-OQ-M ", price: "1" } };
-	const edited = rows([color, size], edits, "NEW");
-	expect(edited[0]).toMatchObject({ sku: "KOY-014-OQ-M ", price: "1" });
-	expect(edited[1].sku).toBe("NEW-QOR-M");
+	const edits = { [two[0].key]: { sku: "KOY-014 ", price: "1" } };
+	const edited = rows([color, size], edits);
+	expect(edited[0]).toMatchObject({ sku: "KOY-014 ", price: "1" });
+	// The empty codes are not a repetition. The server gives them.
 	expect([...repeatedSkus(edited)]).toEqual([]);
-	expect([...repeatedSkus(rows([color, size], edits))]).toEqual([
-		"KOY-014-OQ-M",
-	]);
+	const same = { ...edits, [two[1].key]: { sku: "KOY-014" } };
+	expect([...repeatedSkus(rows([color, size], same))]).toEqual(["KOY-014"]);
 });
 
 test("store colours stay readable in both schemes", () => {

@@ -6,6 +6,7 @@ import {
 	field,
 	main,
 	men,
+	openSettings,
 	origin,
 	overflow,
 	second,
@@ -30,7 +31,7 @@ const nameField = (page: Page) =>
 const save = (page: Page) => button(page, "O‘zgarishlarni saqlash").click();
 const alert = (page: Page) => page.getByRole("alert");
 const row = (page: Page, name: string) =>
-	page.getByRole("button", { name: new RegExp(`^${name} KOY`) });
+	page.getByRole("button", { name: new RegExp(`^${name} .*(so‘m|[Nn]arx)`) });
 /** Everything that the employee typed on the page. */
 const entries = (page: Page) =>
 	page
@@ -61,7 +62,11 @@ for (const width of [1440, 390])
 			page.getByRole("heading", { level: 2, name: "Paxta ko‘ylak" }),
 		).toBeVisible();
 		await expect(page.getByLabel("Sotuv narxi")).toHaveValue(/^189\s000$/);
-		await expect(page.getByLabel("Shtrix-kod")).toHaveValue("4780012345678");
+		await expect(page.getByLabel("Shtrix-kod")).toHaveCount(0);
+		await openSettings(page);
+		await expect(field(page, "Mahsulot kodi")).toHaveValue("KOY-014");
+		await expect(field(page, "Shtrix-kod")).toHaveValue("4780012345678");
+		await openSettings(page);
 		await expect(page.getByLabel("Tannarx")).toHaveValue(/^112\s000$/);
 		await expect(page.getByLabel("Tannarx")).not.toBeEditable();
 		await expect(
@@ -154,7 +159,6 @@ for (const width of [1440, 390])
 		]);
 		expect(JSON.parse(writes()[1].raw)).toEqual({
 			product_id: "shirt",
-			sku: "KOY-014-OQ-M",
 			options: { Rang: "Oq", "O‘lcham": "M" },
 			price_minor: "18900000",
 			extras: {},
@@ -204,26 +208,25 @@ test("wrong fields are counted at the top and the first one gets the focus", asy
 	page,
 }) => {
 	const { writes } = await edit(page);
-	await nameField(page).fill("Yangi nom");
 	await page.getByLabel("Kategoriya").selectOption("");
-	await page.getByLabel("SKU").fill("");
+	await nameField(page).fill("");
 	await page.getByLabel("Sotuv narxi").fill("12a");
 	const typed = await entries(page);
 	await save(page);
 	await expect(alert(page)).toContainText("3 ta maydonni tuzating");
-	await expect(alert(page)).toContainText("Kategoriya, SKU, Sotuv narxi");
-	await expect(page.getByLabel("Kategoriya")).toBeFocused();
+	await expect(alert(page)).toContainText("Nomi, Kategoriya, Sotuv narxi");
+	await expect(nameField(page)).toBeFocused();
 	await expect(page.getByLabel("Sotuv narxi")).toHaveAccessibleDescription(
 		/Narxni raqam bilan yozing/,
 	);
 	expect(await entries(page)).toEqual(typed);
 	expect(writes()).toEqual([]);
 	await shot(page, "xatolar-390");
-	await page.getByLabel("SKU").fill("KOY-014");
+	await nameField(page).fill("Yangi nom");
 	await expect(alert(page)).toContainText("2 ta maydonni tuzating");
 });
 
-test("a taken SKU marks its own field and is not a conflict", async ({
+test("a taken code marks its own field and is not a conflict", async ({
 	page,
 }) => {
 	const { products } = await edit(page, {
@@ -232,22 +235,23 @@ test("a taken SKU marks its own field and is not a conflict", async ({
 			shirt({ id: "other", variants: [variant("other", { sku: "BAND-1" })] }),
 		],
 	});
-	await row(page, "Qora M").click();
-	await field(page, "Qora M SKU").fill("BAND-1");
+	await openSettings(page);
+	const sku = field(page, "Qora M Mahsulot kodi");
+	await sku.fill("BAND-1");
 	await nameField(page).fill("Yangi nom");
-	// The error opens the row again.
-	await page.getByRole("button", { name: /^Qora M BAND/ }).click();
 	const typed = await entries(page);
+	// The error opens the settings again.
+	await openSettings(page);
+	await expect(sku).toHaveCount(0);
 	await save(page);
-	const sku = field(page, "Qora M SKU");
 	await expect(sku).toBeFocused();
-	await expect(sku).toHaveAccessibleDescription(/Bu SKU do‘konda bor/);
+	await expect(sku).toHaveAccessibleDescription(/Bu kod do‘konda ishlatilgan/);
 	await expect(page.locator("[aria-invalid=true]")).toHaveCount(1);
 	await expect(alert(page)).toContainText("1 ta maydonni tuzating");
-	await expect(alert(page)).toContainText("Qora M SKU");
+	await expect(alert(page)).toContainText("Qora M mahsulot kodi");
 	await expect(page.getByRole("alertdialog")).toHaveCount(0);
 	expect(await entries(page)).toEqual(typed);
-	await shot(page, "sku-band-390");
+	await shot(page, "kod-band-390");
 	await sku.fill("KOY-014-QOR-M2");
 	await save(page);
 	await expect(page.getByText("O‘zgarishlar saqlandi")).toBeVisible();
@@ -311,6 +315,7 @@ test("a conflict shows the differences and keeps the typed text", async ({
 }) => {
 	const { products, writes } = await edit(page);
 	await nameField(page).fill("Mening nomim");
+	await openSettings(page);
 	await page.getByLabel("Shtrix-kod").fill("111");
 	// Another employee saves the same product.
 	Object.assign(products[0], { version: 7, name: "Uning nomi", unit: "kg" });
@@ -381,7 +386,9 @@ test("a conflict merges the variants cell by cell", async ({ page }) => {
 	await save(page);
 	await button(page, "Yangilash").click();
 	await expect(field(page, "Qora S Narx, so‘m")).toHaveValue(/^150\s000$/);
-	await expect(field(page, "Qora S SKU")).toHaveValue("YANGI-S");
+	await openSettings(page);
+	await expect(field(page, "Qora S Mahsulot kodi")).toHaveValue("YANGI-S");
+	await openSettings(page);
 	await expect(page.getByRole("switch", { name: "Oq S" })).toBeChecked();
 	await expect(page.getByRole("switch", { name: "Oq M" })).not.toBeChecked();
 	await expect(page.getByRole("switch", { name: "Qora XL" })).not.toBeChecked();
@@ -407,6 +414,7 @@ test("a lost answer of the own save is not a conflict", async ({ page }) => {
 		},
 	});
 	await nameField(page).fill("Yangi nom");
+	await openSettings(page);
 	await page.getByLabel("Shtrix-kod").fill("111");
 	const typed = await entries(page);
 	await save(page);
@@ -473,7 +481,6 @@ test("the product limit keeps the form", async ({ page }) => {
 	await page.goto(`${origin}/products/new`);
 	await nameField(page).fill("Paxta ko‘ylak");
 	await page.getByLabel("Kategoriya").selectOption("cat-1");
-	await page.getByLabel("SKU").fill("KOY-014");
 	await page.getByLabel("Sotuv narxi").fill("189000");
 	await page.getByLabel("Sotuv narxi").blur();
 	const typed = await entries(page);
@@ -507,7 +514,7 @@ test("the plan limit keeps the form and is not a conflict", async ({
 	const typed = await entries(page);
 	await save(page);
 	await expect(alert(page)).toContainText(
-		"Variantlar (SKU): tarif limiti yetmaydi (200 / 200). Keraksiz variantni o‘chiring.",
+		"Variantlar: tarif limiti yetmaydi (200 / 200). Keraksiz variantni o‘chiring.",
 	);
 	await expect(
 		alert(page).getByRole("link", { name: "Tariflarni ko‘rish" }),
@@ -617,15 +624,22 @@ test("an employee without catalog.write only sees the product", async ({
 	const content = page.getByRole("main");
 	await expect(content).toContainText("Siz faqat ko‘ra olasiz");
 	await expect(content).toContainText("Erkaklar › Ko‘ylaklar");
-	await expect(content).toContainText("4780012345678");
 	await expect(content).toContainText(/189\s000\sso‘m/);
 	await expect(content).toContainText("24 dona");
 	await expect(content).toContainText("Rasm 1");
 	await expect(content).not.toContainText("Tannarx");
 	await expect(content).not.toContainText("112");
-	await expect(content.locator("button, input, select, form")).toHaveCount(0);
+	await expect(content.locator("input, select, form")).toHaveCount(0);
+	await expect(content.locator("button")).toHaveText([
+		/^Qo‘shimcha sozlamalar/,
+	]);
+	await expect(content).not.toContainText(/KOY-014|4780012345678/);
 	expect(await overflow(page)).toBe(0);
 	await shot(page, "faqat-korish-390");
+	await openSettings(page);
+	await expect(content).toContainText("KOY-014");
+	await expect(content).toContainText("4780012345678");
+	await expect(content.locator("input, select, form")).toHaveCount(0);
 	expect(writes()).toEqual([]);
 	expect(errors).toEqual([]);
 });

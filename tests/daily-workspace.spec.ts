@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
+import { codesOn } from "./product-api";
 
 const origin = "https://admin.test";
 const id = (n: number) =>
@@ -336,7 +337,8 @@ test("the order window shows products, payments, history and one main action", a
 	await page.getByRole("button", { name: "#00000001", exact: true }).click();
 	const drawer = page.getByRole("dialog");
 	await expect(drawer.locator("li img")).toBeVisible();
-	await expect(drawer).toContainText("Qizil M · ATL-1");
+	await expect(drawer).toContainText("Qizil M");
+	await expect(drawer).not.toContainText("ATL-1");
 	await expect(drawer).toContainText("2 dona");
 	await expect(drawer).toContainText("Holatlar tarixi");
 	await expect(drawer).toContainText("Toshkent, Chilonzor 5");
@@ -347,11 +349,41 @@ test("the order window shows products, payments, history and one main action", a
 	expect((await drawer.boundingBox())?.width).toBeGreaterThan(600);
 });
 
+for (const language of ["uz", "ru"])
+	for (const width of [1440, 360])
+		test(`the daily pages show no product codes: ${language} ${width}`, async ({
+			page,
+		}) => {
+			await page.addInitScript(
+				(value) => localStorage.setItem("tezroq:lang", value),
+				language,
+			);
+			const codes = ["ATL-1", "ATL-2", "ATL-3"];
+			await open(page, "/orders", width);
+			await page
+				.getByRole("button", { name: "#00000001", exact: true })
+				.first()
+				.click();
+			await expect(page.getByRole("dialog")).toContainText("Qizil M");
+			expect(await codesOn(page, codes)).toEqual([]);
+			for (const [path, text] of [
+				["/products", "Atlas"],
+				["/inventory", "Qizil"],
+				["/reservations", "Qizil"],
+				["/", "Atlas"],
+			]) {
+				await page.goto(origin + path);
+				await expect(page.getByRole("main")).toContainText(text);
+				expect(await codesOn(page, codes), path).toEqual([]);
+			}
+		});
+
 test("the product filters go to the server", async ({ page }) => {
 	const asked = await open(page, "/products");
 	const row = page.getByRole("row").filter({ hasText: "Atlas" });
 	await expect(row.locator("img")).toBeVisible();
-	await expect(row).toContainText("ATL-1 · 2 ta variant");
+	await expect(row).toContainText("2 ta variant");
+	await expect(row).not.toContainText("ATL-1");
 	await expect(row).toContainText("3 dona");
 	await expect(row).toContainText("Ko‘ylaklar");
 	await page.getByLabel("Barcha kategoriyalar").selectOption("Ko‘ylaklar");
