@@ -156,7 +156,7 @@ replaces the values of one section:
 | 409 `STALE_DRAFT` | Another window or device saved a newer version. The server changes nothing |
 | 409 `SETUP_COMPLETED` | The store is launched |
 | 409 `STORE_LIMIT` | The account already has its store. Use the draft of the store |
-| 413 `DRAFT_TOO_LARGE` | The section is over its limit: 4 KiB, 32 KiB, 8 KiB and 2 KiB |
+| 413 `DRAFT_TOO_LARGE` | The section is over its limit: 4 KiB, 32 KiB, 8 KiB and 2 KiB. The limit is for the request and for the saved values |
 | 422 `INVALID_FIELD` | An unknown field, a wrong value, or a text that looks like a bot token |
 
 - A repeated `PUT` with the same values gives 200 and changes nothing.

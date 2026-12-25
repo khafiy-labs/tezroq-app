@@ -173,6 +173,9 @@ func TestOpeningDraftAccount(t *testing.T) {
 			{422, "INVALID_FIELD", "payments", draftBody("sales", 1, `{"payments":[{"fulfillment":"pickup","method":"gold","timing":"","percent":"","amount_minor":""}]}`)},
 			{413, "DRAFT_TOO_LARGE", "", draftBody("telegram", 1, `{"name":"`+strings.Repeat("a", 2100)+`"}`)},
 			{413, "DRAFT_TOO_LARGE", "", draftBody("product", 0, `{"description":"`+strings.Repeat("a", 42<<10)+`"}`)},
+			// The server adds the missing fields of each element.
+			{413, "DRAFT_TOO_LARGE", "", draftBody("product", 0, `{"extras":[`+strings.Repeat("{},", 9999)+`{}]}`)},
+			{413, "DRAFT_TOO_LARGE", "", draftBody("product", 0, `{"characteristics":[`+strings.Repeat("{},", 9999)+`{}]}`)},
 		} {
 			rec := w.send("PUT", accountDraft, "laptop", x.answer)
 			if rec.Code != x.status || !strings.Contains(rec.Body.String(), `"`+x.code+`"`) || !strings.Contains(rec.Body.String(), x.field) {
@@ -184,6 +187,33 @@ func TestOpeningDraftAccount(t *testing.T) {
 		}
 		w.count(0, "SELECT count(*) FROM tezroq.opening_drafts WHERE sections::text ~ '[0-9]{5,}:[A-Za-z0-9_-]{30,}'")
 	})
+}
+
+// The table accepts all the sections at their limits together.
+func TestOpeningDraftSize(t *testing.T) {
+	w, _ := draftWorld(t)
+	w.device("draft", "laptop")
+	// list fills the values with the element until one more is over the limit.
+	list := func(limit int, start, element, end string) string {
+		n := (limit - len(start) - len(end) + 1) / (len(element) + 1)
+		return start + strings.TrimSuffix(strings.Repeat(element+",", n), ",") + end
+	}
+	const payment = `{"fulfillment":"pickup","method":"cash","timing":"","percent":"","amount_minor":""}`
+	wide := func(n int) string { return strings.Repeat("\U0001F457", n) }
+	for section, values := range map[string]string{
+		"store":    `{"name":"` + wide(120) + `","industry":"clothing","preparation":"ready","variants":false,"date":false,"purchase":"self","address":"` + wide(63) + `","logo_media":"00000000-0000-4000-8000-000000000001"}`,
+		"product":  list(32<<10, `{"variants":{"on":false,"attributes":[{"key":"","name":"","values":[`, `""`, `]}],"edits":{}}}`),
+		"sales":    list(8<<10, `{"payments":[`, payment, `]}`),
+		"telegram": `{"mode":"existing","name":"` + wide(64) + `","username":"` + wide(33) + `"}`,
+	} {
+		w.expect(200, "", "PUT", accountDraft, "laptop", draftBody(section, 0, values))
+	}
+	w.count(1, "SELECT count(*) FROM tezroq.opening_drafts WHERE octet_length(sections::text)>50000")
+	// The limits of internal/commerce/setup/fields.go at the largest growth.
+	const limits = (4 + 32 + 8 + 2) << 10
+	if limits*4/3+512 > 65536 {
+		t.Fatal("the sections do not fit into the table")
+	}
 }
 
 func TestOpeningDraftStore(t *testing.T) {

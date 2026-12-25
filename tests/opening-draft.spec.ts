@@ -292,13 +292,13 @@ test("the return from Telegram keeps the names, and no token is kept", async ({
 	await expect(page.getByLabel("Username")).toHaveValue("atlas_market_bot");
 	await button(page, "Mavjud botni ulash").click();
 	const token = `987654321:${"A".repeat(35)}`;
-	await page.getByLabel("Bot tokeni").fill(token);
+	await page.getByLabel("Bot kaliti").fill(token);
 	await expect.poll(() => s.typed.telegram.values.mode).toBe("existing");
 	await page.waitForTimeout(1000);
 	expect(JSON.stringify(s.drafts)).not.toContain(token);
 	await nothingStored(page, token);
 	await page.reload();
-	await expect(page.getByLabel("Bot tokeni")).toHaveValue("");
+	await expect(page.getByLabel("Bot kaliti")).toHaveValue("");
 	// A token in a wrong field stays out of the server.
 	await button(page, "Yangi bot yaratish").click();
 	await page.getByLabel("Bot nomi").fill(token);

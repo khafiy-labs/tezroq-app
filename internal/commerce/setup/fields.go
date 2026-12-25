@@ -15,7 +15,9 @@ import (
 type content interface{ check(c *checker) }
 
 type rule struct {
-	// limit is the size of the values in bytes.
+	// limit is the size of the values in bytes, in the request and in the table.
+	// jsonb adds a space after each comma and colon, so the text in the table is at
+	// most 4/3 of it. The sum must stay below the CHECK of opening_drafts.
 	limit int
 	empty func() content
 }

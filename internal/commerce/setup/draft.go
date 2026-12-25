@@ -225,11 +225,17 @@ func (e editor) saveTyped(w http.ResponseWriter) error {
 	if now.Version != *in.Expected {
 		return e.problem(http.StatusConflict, "STALE_DRAFT")
 	}
-	values, err := json.Marshal(next)
-	if err != nil {
+	// The missing fields of a list element can make the values larger than the request.
+	var values bytes.Buffer
+	encoder := json.NewEncoder(&values)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(next); err != nil {
 		return err
 	}
-	content, err := json.Marshal(section{Version: now.Version + 1, Values: values})
+	if values.Len()-1 > rule.limit {
+		return e.problem(http.StatusRequestEntityTooLarge, "DRAFT_TOO_LARGE")
+	}
+	content, err := json.Marshal(section{Version: now.Version + 1, Values: values.Bytes()})
 	if err != nil {
 		return err
 	}
