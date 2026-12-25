@@ -28,6 +28,7 @@ import { useAnyLoading, useLoading, useScreenLoader } from "./loader";
 import { Navigation } from "./navigation";
 import { ChatAccess } from "./order-chat";
 import { PaymentMethodsPage } from "./payment-methods";
+import { PlanPage } from "./plan";
 import { NewProduct } from "./product-form";
 import { ProductPage } from "./product-page";
 import { NoStore, Products } from "./products";
@@ -654,6 +655,14 @@ export function mount(
 								) : page === "terms" && store ? (
 									waiting ? null : (
 										<SalesTermsPage
+											key={store.store_id}
+											store={store}
+											ru={lang === "ru"}
+										/>
+									)
+								) : page === "plan" && store ? (
+									waiting ? null : (
+										<PlanPage
 											key={store.store_id}
 											store={store}
 											ru={lang === "ru"}

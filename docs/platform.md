@@ -88,6 +88,9 @@ In the `shadow` mode `plan_usage.shadow_refused` counts the orders that the `enf
 
 ### Plan requests
 
+The seller panel shows the plan in "Sozlamalar" → "Tarif". Each member sees the plan and its usage.
+Only the owner sees the offers and the request. A form that the plan refuses keeps its data and links to this page.
+
 The owner of a store sends a request for contact with the routes of `contracts/openapi/plan.yaml`.
 
 - A request changes no plan and proves no payment.

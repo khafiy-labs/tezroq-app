@@ -5,7 +5,9 @@ import { Button } from "./button";
 import { categoryPaths, useCategories } from "./categories";
 import { controlClass, Select } from "./components";
 import { useWarehouses } from "./product-stock";
-import { ApiError, request, type Store } from "./session";
+import { limitText, PlanLink, refusalOf } from "./plan-limit";
+import { ApiError, type PlanRefusal, request, type Store } from "./session";
+import { Notice } from "./states";
 
 type Mode = "create" | "update";
 type Row = {
@@ -27,6 +29,8 @@ type Preview = {
 	issues: { line: number; code: string }[];
 	current: Current[];
 	token?: string;
+	/** The limit that refuses these rows now. */
+	plan?: PlanRefusal;
 };
 const headers = {
 	create:
@@ -113,6 +117,7 @@ export function CatalogImport({ store, ru }: { store: Store; ru: boolean }) {
 	const [preview, setPreview] = useState<Preview>();
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
+	const [refusal, setRefusal] = useState<PlanRefusal>();
 	const [result, setResult] = useState<number>();
 	const canStock = !!store.permissions?.includes("inventory.adjust");
 	const categories = useCategories(store, opened && mode === "create");
@@ -120,6 +125,7 @@ export function CatalogImport({ store, ru }: { store: Store; ru: boolean }) {
 	const reset = () => {
 		setPreview(undefined);
 		setError("");
+		setRefusal(undefined);
 		setResult(undefined);
 	};
 	function choose(e: ChangeEvent<HTMLInputElement>) {
@@ -155,6 +161,7 @@ export function CatalogImport({ store, ru }: { store: Store; ru: boolean }) {
 		working.current = true;
 		setBusy(true);
 		setError("");
+		setRefusal(undefined);
 		const q = new URLSearchParams({
 			mode,
 			format: file.name.toLowerCase().endsWith(".xlsx") ? "xlsx" : "csv",
@@ -168,13 +175,13 @@ export function CatalogImport({ store, ru }: { store: Store; ru: boolean }) {
 		try {
 			if (action === "preview") {
 				setPreview(undefined);
-				setPreview(
-					await request<Preview>(path, {
-						method: "POST",
-						body: file,
-						headers: { "Content-Type": "application/octet-stream" },
-					}),
-				);
+				const answer = await request<Preview>(path, {
+					method: "POST",
+					body: file,
+					headers: { "Content-Type": "application/octet-stream" },
+				});
+				setPreview(answer);
+				setRefusal(answer.plan);
 			} else {
 				const answer = await request<{ rows: number }>(path, {
 					method: "POST",
@@ -194,6 +201,9 @@ export function CatalogImport({ store, ru }: { store: Store; ru: boolean }) {
 				await client.invalidateQueries({ queryKey: ["stock", store.store_id] });
 			}
 		} catch (e) {
+			// The server saved nothing, so the checked rows stay.
+			const refused = refusalOf(e);
+			if (refused) return setRefusal(refused);
 			setPreview(undefined);
 			setError(
 				action === "commit"
@@ -361,6 +371,20 @@ export function CatalogImport({ store, ru }: { store: Store; ru: boolean }) {
 							{error}
 						</p>
 					)}
+					{refusal && (
+						<Notice
+							tone="warning"
+							title={limitText(refusal, ru)}
+							action={<PlanLink ru={ru} />}
+						>
+							<span>
+								{t(
+									"Hech narsa saqlanmadi. Fayl va tekshiruv natijasi shu yerda turibdi.",
+									"Ничего не сохранено. Файл и результат проверки остались здесь.",
+								)}
+							</span>
+						</Notice>
+					)}
 					{result !== undefined && (
 						<output className="rounded-sm bg-panel-sunken p-3 text-success">
 							{result} {t("qator saqlandi.", "строк сохранено.")}
@@ -437,7 +461,12 @@ export function CatalogImport({ store, ru }: { store: Store; ru: boolean }) {
 						</Button>
 						<Button
 							type="button"
-							disabled={busy || !preview?.token || preview.issues.length > 0}
+							disabled={
+								busy ||
+								!!refusal ||
+								!preview?.token ||
+								preview.issues.length > 0
+							}
 							onClick={() => void run("commit")}
 						>
 							{t("Tasdiqlab saqlash", "Подтвердить и сохранить")}

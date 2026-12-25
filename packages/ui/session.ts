@@ -30,6 +30,15 @@ export type MyStores = {
 	/** Path of the platform panel. Only a platform admin gets it. */
 	platform_path?: string;
 };
+/** Why the plan of the store refused an action. */
+export type PlanRefusal = {
+	metric: string;
+	used: number;
+	/** 0 means that the plan does not include the feature. */
+	limit: number;
+	reset_at: string | null;
+	allowed_action: string;
+};
 export class ApiError extends Error {
 	constructor(
 		readonly status: number,
@@ -37,6 +46,7 @@ export class ApiError extends Error {
 		readonly fields: { path: string; value: string }[] = [],
 		/** The refused field of the request. */
 		readonly field?: string,
+		readonly plan?: PlanRefusal,
 	) {
 		super();
 	}
@@ -234,6 +244,7 @@ async function answer<T>(
 			body?.error?.code,
 			body?.error?.fields ?? [],
 			body?.error?.field,
+			body?.plan,
 		);
 	}
 	const data = await read(response);

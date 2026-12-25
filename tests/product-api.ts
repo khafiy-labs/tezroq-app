@@ -116,7 +116,9 @@ export async function serve(
 		/** Runs before the change. A status refuses the request, and 0 drops the connection. */
 		before?: (
 			call: Call,
-		) => { status: number; code: string; sku?: string } | undefined;
+		) =>
+			| { status: number; code: string; sku?: string; plan?: object }
+			| undefined;
 	} = {},
 ) {
 	const { permissions = all, warehouses = [main] } = options;
@@ -150,11 +152,18 @@ export async function serve(
 	const calls: Call[] = [];
 	const errors: string[] = [];
 	page.on("pageerror", (error) => errors.push(error.message));
-	const fail = (route: Route, status: number, code: string, sku = "") =>
+	const fail = (
+		route: Route,
+		status: number,
+		code: string,
+		sku = "",
+		plan?: object,
+	) =>
 		route.fulfill({
 			status,
 			json: {
 				error: { code, fields: sku ? [{ path: "sku", value: sku }] : [] },
+				plan,
 			},
 		});
 	await page.route("**/*", async (route) => {
@@ -197,7 +206,14 @@ export async function serve(
 		calls.push(call);
 		const refusal = options.before?.(call);
 		if (refusal?.status === 0) return route.abort();
-		if (refusal) return fail(route, refusal.status, refusal.code, refusal.sku);
+		if (refusal)
+			return fail(
+				route,
+				refusal.status,
+				refusal.code,
+				refusal.sku,
+				refusal.plan,
+			);
 		const [kind, id] = path.split("/");
 		if (kind === "media") {
 			if (path === "media/uploads") {

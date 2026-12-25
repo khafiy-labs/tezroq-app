@@ -15,6 +15,7 @@ import {
 } from "./components";
 import { ImagePicker, useOneImage } from "./image-picker";
 import { useLoading } from "./loader";
+import { limitText } from "./plan-limit";
 import { changePart, versionConflict } from "./product-save";
 import {
 	ApiError,
@@ -164,6 +165,7 @@ const ru: typeof uz = {
 function explain(error: unknown, t: typeof uz) {
 	if (!(error instanceof ApiError)) return t.failed;
 	if (error.status === 0) return t.offline;
+	if (error.plan) return limitText(error.plan, t === ru);
 	if (error.code === versionConflict) return t.changed;
 	if (error.status === 403) return t.forbidden;
 	if (error.status === 404) return t.gone;

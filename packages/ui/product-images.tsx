@@ -26,6 +26,8 @@ const uz = {
 			"Rasm o‘qilmadi yoki 16 megapikseldan katta. Boshqasini tanlang",
 		offline: () => "Yuklanmadi, internet uzildi",
 		quota: () => "Yuklash limiti tugadi. Hisobga qayta kiring",
+		plan: () =>
+			"Tarifda rasmlar uchun joy qolmagan. Keraksiz rasmlarni o‘chirib, qayta yuklang",
 		forbidden: () => "Rasm yuklashga ruxsat yo‘q",
 		failed: () => "Yuklanmadi. Qayta urining",
 	} satisfies Record<ImageProblem, (size: string) => string> as Record<
@@ -54,6 +56,8 @@ const ru: typeof uz = {
 		image: () => "Фото не читается или больше 16 мегапикселей. Выберите другое",
 		offline: () => "Не загружено, нет интернета",
 		quota: () => "Лимит загрузок исчерпан. Войдите в аккаунт заново",
+		plan: () =>
+			"В тарифе нет места для фото. Удалите ненужные и загрузите ещё раз",
 		forbidden: () => "Нет права загружать фото",
 		failed: () => "Не загружено. Повторите",
 	},

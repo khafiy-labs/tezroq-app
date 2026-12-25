@@ -726,7 +726,7 @@ test("the menus hide screens without a working API", async ({ page }) => {
 		"Manzillar",
 		"Refundlar",
 		"Integratsiyalar",
-		"Tarif va limitlar",
+		"Tarif",
 	])
 		await expect(page.getByRole("link", { name, exact: true })).toHaveCount(0);
 });
