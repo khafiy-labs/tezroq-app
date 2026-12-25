@@ -117,8 +117,13 @@ for (const width of [360, 768, 1440]) {
 		const paths = await nav
 			.locator("a")
 			.evaluateAll((links) => links.map((a) => a.getAttribute("href") ?? "/"));
-		expect(paths).toHaveLength(13);
+		expect(paths).toHaveLength(9);
 		const hidden = [
+			"/inventory",
+			"/reservations",
+			"/delivery",
+			"/reports",
+			"/categories",
 			"/staff",
 			"/design",
 			"/bot",
@@ -245,3 +250,41 @@ for (const width of [360, 768, 1440])
 			await page.evaluate(() => document.documentElement.scrollWidth),
 		).toBe(width);
 	});
+
+test("related work stays in seven seller sections with compatible deep routes", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1440, height: 800 });
+	await page.goto(origin);
+	const sidebar = page.getByRole("navigation").first();
+	await expect(sidebar.getByRole("link", { name: "Moliya" })).toHaveAttribute(
+		"href",
+		"/transactions",
+	);
+	await expect(sidebar.getByRole("link", { name: "Ombor" })).toHaveCount(0);
+	await page.goto(origin + "/products");
+	const products = page.getByRole("navigation", {
+		name: "Mahsulotlar",
+		exact: true,
+	});
+	await expect(products.getByRole("link", { name: "Ombor" })).toHaveAttribute(
+		"href",
+		"/inventory",
+	);
+	await products.getByRole("link", { name: "Ombor" }).click();
+	await expect(page).toHaveURL(origin + "/inventory");
+	await products.getByRole("link", { name: "Band qilingan" }).click();
+	await expect(page).toHaveURL(origin + "/reservations");
+	await page.goto(origin + "/orders");
+	await page
+		.getByRole("navigation", { name: "Buyurtmalar", exact: true })
+		.getByRole("link", { name: "Yetkazish vazifalari" })
+		.click();
+	await expect(page).toHaveURL(origin + "/delivery");
+	await page.goto(origin + "/transactions");
+	await page
+		.getByRole("navigation", { name: "Moliya", exact: true })
+		.getByRole("link", { name: "Hisobotlar" })
+		.click();
+	await expect(page).toHaveURL(origin + "/reports");
+});

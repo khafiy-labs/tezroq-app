@@ -385,13 +385,13 @@ test("dashboard chart never exposes finance to an orders-only member", async ({
 				currency: "UZS",
 				actions: {},
 				items: [],
-				trend: [{ day: "2026-12-24", orders: "0" }],
+				trend: [{ day: "2026-12-24", orders: "2" }],
 			},
 		}),
 	);
 	await page.goto(origin);
 	const graph = page.getByRole("figure", { name: "Do‘kon dinamikasi" });
-	await expect(graph).toContainText("Bu davrda harakat bo‘lmagan");
+	await expect(graph).toBeVisible();
 	await expect(
 		graph.getByRole("button", { name: "Savdo", exact: true }),
 	).toHaveCount(0);
@@ -404,4 +404,34 @@ test("dashboard chart never exposes finance to an orders-only member", async ({
 	await expect(
 		graph.getByRole("button", { name: "Buyurtmalar", exact: true }),
 	).toHaveAttribute("aria-pressed", "true");
+});
+
+test("dashboard with no activity omits the empty chart", async ({ page }) => {
+	await page.route("**/dashboard", (route) =>
+		route.fulfill({
+			json: {
+				orders: true,
+				finance: true,
+				stock: false,
+				currency: "UZS",
+				actions: {},
+				items: [],
+				trend: [
+					{
+						day: "2026-12-24",
+						orders: "0",
+						sales_minor: "0",
+						receipts_minor: "0",
+					},
+				],
+			},
+		}),
+	);
+	await page.goto(origin);
+	await expect(
+		page.getByRole("figure", { name: "Do‘kon dinamikasi" }),
+	).toHaveCount(0);
+	await expect(
+		page.getByRole("button", { name: /Yangi buyurtmalar/ }),
+	).toBeVisible();
 });

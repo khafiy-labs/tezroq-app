@@ -15,14 +15,8 @@ import { localized } from "./workspace";
 
 const grid = "my-6 grid gap-4 sm:grid-cols-2 2xl:grid-cols-4";
 export const groups = [
-	[
-		"Operatsiyalar",
-		"Операции",
-		["home", "orders", "products", "inventory", "reservations"],
-	],
-	["Mijoz", "Клиент", ["messages", "customers", "addresses", "delivery"]],
-	["Hisob", "Учёт", ["transactions", "refunds", "reports"]],
-	["Biznes", "Бизнес", ["integrations", "settings"]],
+	["Savdo", "Продажи", ["home", "orders", "products", "messages", "customers"]],
+	["Boshqaruv", "Управление", ["transactions", "settings"]],
 ] as const;
 /** Pages with tabs of their own under "Sozlamalar". The menus show only the first one. */
 export const settingsPages = [
@@ -36,8 +30,37 @@ export const settingsPages = [
 	"plan",
 ];
 /** Pages with tabs of their own under "Mahsulotlar". */
-export const productPages = ["products", "categories"];
+export const productPages = [
+	"products",
+	"categories",
+	"inventory",
+	"reservations",
+];
+export const orderPages = ["orders", "delivery"];
+export const financePages = ["transactions", "reports"];
+export function pageGroup(key: string): string[] {
+	return (
+		[productPages, orderPages, financePages, settingsPages].find((p) =>
+			p.includes(key),
+		) ?? [key]
+	);
+}
+export function visibleMenuPage(
+	key: string,
+	permissions?: string[],
+	hidden?: string[],
+) {
+	return pageGroup(key).find((page) => inMenu(page, permissions, hidden));
+}
+export function menuName(key: string, t: Record<string, string>, ru: boolean) {
+	return key === "transactions"
+		? ru
+			? "Финансы"
+			: "Moliya"
+		: (t[key] ?? extra[key as keyof typeof extra]?.[ru ? 1 : 0] ?? key);
+}
 export const extra = {
+	orders: ["Buyurtmalar", "Заказы"],
 	categories: ["Kategoriyalar", "Категории"],
 	inventory: ["Ombor", "Склад"],
 	reservations: ["Band qilingan", "Забронировано"],
@@ -108,6 +131,7 @@ export function PageTabs({
 	className,
 	ru,
 	permissions,
+	hidden,
 	waiting,
 }: {
 	/** The first page names the whole group. */
@@ -115,10 +139,11 @@ export function PageTabs({
 	className?: string;
 	ru: boolean;
 	permissions?: string[];
+	hidden?: string[];
 	/** Hides the tabs until the permissions are known, so they do not move. */
 	waiting: boolean;
 }) {
-	const tabs = pages.filter((key) => canOpen(key, permissions));
+	const tabs = pages.filter((key) => inMenu(key, permissions, hidden));
 	// An employee without the other pages needs no tabs.
 	if (tabs.length < 2) return null;
 	const name = (key: string) =>
@@ -127,7 +152,9 @@ export function PageTabs({
 			: extra[key as keyof typeof extra])[ru ? 1 : 0];
 	return (
 		<nav
-			aria-label={name(pages[0])}
+			aria-label={
+				pages === financePages ? (ru ? "Финансы" : "Moliya") : name(pages[0])
+			}
 			className={cn(
 				"mb-4 flex gap-1 overflow-x-auto border-b border-divider",
 				waiting && "invisible",
@@ -168,7 +195,8 @@ export function Menu({
 					rus,
 					keys.filter(
 						(key) =>
-							(home || key !== "home") && inMenu(key, permissions, hidden),
+							(home || key !== "home") &&
+							!!visibleMenuPage(key, permissions, hidden),
 					),
 				] as const,
 		)
@@ -186,11 +214,22 @@ export function Menu({
 					{keys.map((key) => (
 						<div key={key}>
 							<Link
-								to={key === "home" ? "/" : "/" + key}
+								to={
+									key === "home"
+										? "/"
+										: "/" + visibleMenuPage(key, permissions, hidden)
+								}
 								className="flex items-center gap-3 rounded-sm px-2 py-2.5 text-link no-underline hover:bg-accent-soft"
 							>
 								<NavIcon name={key} />
-								{t[key] ?? extra[key as keyof typeof extra][ru ? 1 : 0]}
+								{menuName(
+									key === "orders" &&
+										visibleMenuPage(key, permissions, hidden) === "delivery"
+										? "delivery"
+										: key,
+									t,
+									ru,
+								)}
 							</Link>
 						</div>
 					))}
@@ -556,6 +595,13 @@ export function Overview({
 	const days = Number(period);
 	const trend = data.trend ?? [];
 	const history = [...trend, ...(data.trend_before ?? [])];
+	const hasTrend = trend.some(
+		(d) =>
+			(data.finance &&
+				(BigInt(d.sales_minor ?? "0") !== 0n ||
+					BigInt(d.receipts_minor ?? "0") !== 0n)) ||
+			(data.orders && BigInt(d.orders ?? "0") !== 0n),
+	);
 	const keys = (
 		[
 			["handover", data.finance],
@@ -833,7 +879,7 @@ export function Overview({
 					)}
 				</div>
 			)}
-			{(trend.length > 0 || detail) && (
+			{(hasTrend || detail) && (
 				<div
 					className={cn(
 						"grid min-w-0 items-start gap-4",
@@ -842,7 +888,7 @@ export function Overview({
 							"xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]",
 					)}
 				>
-					{trend.length > 0 && (
+					{hasTrend && (
 						<DashboardTrend
 							trend={trend}
 							finance={data.finance}

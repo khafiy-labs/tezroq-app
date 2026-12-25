@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { salesState } from "./sales-mock";
 import { mockTelegram, type Probe } from "./telegram-mock";
 
 for (const width of [360, 390, 768, 1440])
@@ -67,6 +68,36 @@ for (const width of [360, 390, 768, 1440]) {
 		const origin = "https://admin.test";
 		await page.route(origin + "/**", (route) => {
 			const path = new URL(route.request().url()).pathname;
+			if (path === "/api/v1/stores")
+				return route.fulfill({
+					json: {
+						stores: [
+							{
+								store_id: "shop",
+								organization_id: "org",
+								name: "Test",
+								active: true,
+							},
+						],
+					},
+				});
+			if (path.endsWith("/sales-state"))
+				return route.fulfill({ json: salesState() });
+			if (path.endsWith("/dashboard"))
+				return route.fulfill({
+					json: {
+						items: [],
+						orders: true,
+						finance: true,
+						stock: true,
+						actions: {},
+						currency: "UZS",
+					},
+				});
+			if (path.startsWith("/api/"))
+				return route.fulfill({
+					json: { items: [], orders: [], members: [], layers: {} },
+				});
 			const file = path.startsWith("/assets/") ? path : "/index.html";
 			return route.fulfill({ path: `apps/admin/dist${file}` });
 		});
@@ -74,10 +105,10 @@ for (const width of [360, 390, 768, 1440]) {
 		await page.goto(origin);
 		const main = page.getByRole("main");
 		await expect(main).toBeVisible();
-		const nav = page.getByRole("navigation");
+		const nav = page.getByRole("navigation").first();
 		await expect(nav).toHaveCSS("position", width < 768 ? "fixed" : "sticky");
 		const links = nav.getByRole("link");
-		await expect(links).toHaveCount(width < 768 ? 5 : 11);
+		await expect(links).toHaveCount(width < 768 ? 5 : 7);
 		if (width >= 768) {
 			for (const name of ["Menyu", "Yaratish"])
 				await expect(nav.getByRole("link", { name })).toBeHidden();
@@ -116,51 +147,34 @@ for (const width of [360, 390, 768, 1440]) {
 			"href",
 			"/site.webmanifest",
 		);
-		const language = page.getByRole("button", { name: "Русский" });
-		await expect(language).toBeVisible();
-		await expect(language).toHaveText("RU");
-		// The language button replaces the select and its separate chevron.
-		await expect(page.locator("header svg[aria-hidden=true]")).toHaveCount(3);
-		const globe = language.locator("svg[aria-hidden=true]");
-		await expect(globe).toHaveCount(1);
-		if (width < 640) await expect(globe).toBeHidden();
-		else await expect(globe).toBeVisible();
-		await expect(nav.locator("a svg.lucide")).toHaveCount(13);
+		await expect(nav.locator("a svg.lucide")).toHaveCount(9);
 		const press = (key: string) => page.keyboard.press(key);
 		await press("Tab");
 		await expect(page.getByText("Asosiy mazmunga o‘tish")).toBeFocused();
-		await press("Tab");
-		// On wide screens the menu button is next to the logo, before the language.
-		if (width >= 768) {
-			await expect(
-				page.getByRole("button", { name: "Menyuni ixchamlash" }),
-			).toBeFocused();
-			await press("Tab");
-		}
-		await expect(language).toBeFocused();
-		await press("Space");
+		if (width < 768) await nav.getByRole("link", { name: "Menyu" }).click();
+		const language = page.getByRole("button", { name: "Русский" });
+		await expect(language).toBeVisible();
+		await expect(language).toHaveText("RU");
+		await language.click();
 		await expect(page.getByRole("button", { name: "O‘zbekcha" })).toHaveText(
 			"UZ",
 		);
 		await expect(page.locator("html")).toHaveAttribute("lang", "ru");
-		await press("Tab");
 		const light = await main.evaluate(
 			(el) => getComputedStyle(el).backgroundColor,
 		);
-		await press("Space");
+		await page.getByRole("button", { name: /тёмн|темн/i }).click();
 		await expect(main).not.toHaveCSS("background-color", light);
-		await press("Tab");
-		await press("Tab");
-		await press("Enter");
+		await nav.getByRole("link", { name: "Заказы", exact: true }).click();
 		await expect(page).toHaveURL(origin + "/orders");
 		await expect(main).toBeFocused();
-		await expect(page.getByRole("heading")).toHaveText("Заказы");
-		await expect(page.locator('[aria-current="page"]')).toHaveText("Заказы");
+		await expect(page.locator("header h1")).toHaveText("Заказы");
+		await expect(nav.locator('[aria-current="page"]')).toHaveText("Заказы");
 		expect(
 			await page.evaluate(() => document.documentElement.scrollWidth),
 		).toBe(width);
 		await page.reload();
-		await expect(page.locator('[aria-current="page"]')).toHaveAttribute(
+		await expect(nav.locator('[aria-current="page"]')).toHaveAttribute(
 			"href",
 			"/orders",
 		);

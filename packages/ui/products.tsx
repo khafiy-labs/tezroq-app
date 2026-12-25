@@ -171,6 +171,7 @@ export function Products({ store, ru }: { store: Store; ru: boolean }) {
 	return (
 		<div className="grid min-w-0 gap-4">
 			<CatalogBar
+				hidden={store.hidden_sections}
 				ru={ru}
 				permissions={store.permissions}
 				busy={products.isFetching}

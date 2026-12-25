@@ -350,7 +350,7 @@ test("a hidden section leaves the menu, and its work stays in view", async ({
 	await shown.click();
 	await expect(shown).not.toBeChecked();
 	await expect(menu.getByRole("link", { name: "Xabarlar" })).toHaveCount(0);
-	await expect(menu.getByRole("link", { name: "Ombor" })).toBeVisible();
+	await expect(menu.getByRole("link", { name: "Mahsulotlar" })).toBeVisible();
 	expect(store.calls).toEqual([["sections", { hidden: ["messages"] }]]);
 
 	await page.goto(origin);
@@ -360,7 +360,7 @@ test("a hidden section leaves the menu, and its work stays in view", async ({
 	await expect(page).toHaveURL(`${origin}/messages`);
 	await page.goto(`${origin}/menu`);
 	await expect(
-		page.getByRole("main").getByRole("link", { name: "Ombor" }),
+		page.getByRole("main").getByRole("link", { name: "Mahsulotlar" }),
 	).toBeVisible();
 	await expect(
 		page.getByRole("main").getByRole("link", { name: "Xabarlar" }),

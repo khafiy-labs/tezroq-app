@@ -17,7 +17,16 @@ import { messages } from "@tezroq/i18n";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Account } from "./account";
-import { canOpen, extra, Menu, settingsPages } from "./admin";
+import {
+	canOpen,
+	extra,
+	Menu,
+	PageTabs,
+	orderPages,
+	productPages,
+	financePages,
+	settingsPages,
+} from "./admin";
 import { Categories } from "./categories";
 import { Chats } from "./chats";
 import { NavIcon, SidebarIcon } from "./icons";
@@ -613,6 +622,30 @@ export function mount(
 								waiting={waiting}
 							/>
 						)}
+						{!signedOut &&
+							page &&
+							[
+								"inventory",
+								"reservations",
+								"orders",
+								"delivery",
+								"transactions",
+								"reports",
+							].includes(page) && (
+								<PageTabs
+									pages={
+										orderPages.includes(page)
+											? orderPages
+											: financePages.includes(page)
+												? financePages
+												: productPages
+									}
+									permissions={permissions}
+									hidden={store?.hidden_sections}
+									waiting={waiting}
+									ru={lang === "ru"}
+								/>
+							)}
 						{!signedOut && store?.suspended_reason && (
 							<SuspendedNotice
 								reason={store.suspended_reason}

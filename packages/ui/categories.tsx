@@ -524,12 +524,14 @@ function RemoveCategory({
 export function CatalogBar({
 	ru,
 	permissions,
+	hidden,
 	busy,
 	onRefresh,
 	children,
 }: {
 	ru: boolean;
 	permissions?: string[];
+	hidden?: string[];
 	busy: boolean;
 	onRefresh: () => void;
 	/** The create button. */
@@ -542,6 +544,7 @@ export function CatalogBar({
 				className="mb-0 max-md:w-full"
 				ru={ru}
 				permissions={permissions}
+				hidden={hidden}
 				waiting={false}
 			/>
 			<div className="ms-auto flex items-center gap-2 md:gap-3">
@@ -612,6 +615,7 @@ export function Categories({
 				</div>
 			) : (
 				<CatalogBar
+					hidden={store.hidden_sections}
 					ru={russian}
 					permissions={store.permissions}
 					busy={categories.isFetching}
