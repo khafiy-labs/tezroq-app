@@ -94,4 +94,7 @@ func TestAddressHistoryUpgrade(t *testing.T) {
 	if err = data.QueryRow(ctx, "SELECT relforcerowsecurity FROM pg_class WHERE oid='tezroq.audit_log'::regclass").Scan(&forced); err != nil || !forced {
 		t.Fatal("audit RLS was not restored", err)
 	}
+	if err = data.QueryRow(ctx, "SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid='tezroq.store_address_history'::regclass").Scan(&forced); err != nil || !forced {
+		t.Fatal("address history RLS is not enforced", err)
+	}
 }

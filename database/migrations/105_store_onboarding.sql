@@ -18,6 +18,13 @@ SELECT DISTINCT ON (former) former,store_id FROM (
 ORDER BY former,store_id ON CONFLICT DO NOTHING;
 ALTER TABLE tezroq.audit_log FORCE ROW LEVEL SECURITY;
 
+-- The global registry contains store identifiers. Only the migration-owned
+-- SECURITY DEFINER functions may read or append claims; runtime roles have no
+-- table grants or policies, and even the table owner is subject to RLS.
+ALTER TABLE tezroq.store_address_history ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+CREATE POLICY registry_read ON tezroq.store_address_history FOR SELECT TO tezroq_migrate USING(true);
+CREATE POLICY registry_insert ON tezroq.store_address_history FOR INSERT TO tezroq_migrate WITH CHECK(true);
+
 CREATE TABLE tezroq.store_onboarding (
  organization_id uuid NOT NULL,
  store_id uuid NOT NULL,
