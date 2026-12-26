@@ -20,11 +20,11 @@ import { Account } from "./account";
 import {
 	canOpen,
 	extra,
-	Menu,
-	PageTabs,
-	orderPages,
-	productPages,
 	financePages,
+	Menu,
+	orderPages,
+	PageTabs,
+	productPages,
 	settingsPages,
 } from "./admin";
 import { Categories } from "./categories";
@@ -68,7 +68,7 @@ import { SupportBar, SuspendedNotice } from "./support";
 import { Workspace } from "./workspace";
 import "@tezroq/design-tokens/theme.css";
 import "./splash.css";
-import { Logo, LogoSymbol } from "./brand";
+import { Logo } from "./brand";
 import { Button, LanguageButton } from "./button";
 import { cn } from "./cn";
 import { NotFoundPage, Skeleton } from "./states";
@@ -504,7 +504,8 @@ export function mount(
 							</Button>
 						)}
 						{/* The wordmark must not be narrower than 90px, so tight places show the symbol. */}
-						<LogoSymbol
+						<Logo
+							variant="symbol"
 							className={cn(
 								"md:hidden",
 								!showStore && "min-[356px]:hidden",

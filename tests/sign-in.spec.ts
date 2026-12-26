@@ -353,7 +353,20 @@ for (const width of [1440, 1024, 768, 390, 360, 320])
 		await expect(title).toHaveText("Do‘koningiz endi Telegramda");
 		await expect(page).toHaveTitle("Selgo: Telegramdagi do‘koningiz");
 		// One in the header and one in the footer.
-		await expect(page.getByRole("img", { name: "Selgo" })).toHaveCount(2);
+		const logos = page.getByRole("img", { name: "Selgo" });
+		await expect(logos).toHaveCount(2);
+		const checkLogo = async (pattern: RegExp) => {
+			for (const logo of await logos.all()) {
+				await expect(logo).toHaveAttribute("src", pattern);
+				await expect(logo).toHaveCSS("height", "36px");
+				await expect
+					.poll(() =>
+						logo.evaluate((img: HTMLImageElement) => img.naturalWidth),
+					)
+					.toBeGreaterThan(0);
+			}
+		};
+		await checkLogo(/selgo-full-(?!white-)/);
 		await expect(page.locator("[data-loader]")).toBeHidden();
 		await page.screenshot({ path: info.outputPath("hero.png") });
 
@@ -412,6 +425,7 @@ for (const width of [1440, 1024, 768, 390, 360, 320])
 
 		await page.getByRole("button", { name: "Русский" }).click();
 		await page.getByRole("button", { name: "Тёмный режим" }).click();
+		await checkLogo(/selgo-full-white-/);
 		await expect(title).toHaveText("Ваш магазин теперь в Telegram");
 		await expect(plans).toContainText("Начальный");
 		await fits();

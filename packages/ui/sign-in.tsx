@@ -207,7 +207,7 @@ export function SignInPage({
 	return (
 		<div className="grid min-h-dvh grid-rows-[auto_1fr] bg-canvas lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:grid-rows-1">
 			<aside className="flex min-w-0 flex-col bg-selgo-600 px-5 pt-[calc(var(--tg-safe-top,0px)+0.875rem)] pb-3.5 text-white lg:px-14 lg:py-12">
-				<Logo onBrand className="self-start lg:h-9" />
+				<Logo onBrand className="self-start" />
 				<div className="my-auto hidden lg:block">
 					<p className="m-0 font-display text-5xl font-bold tracking-tight leading-[1.08]">
 						{ru ? "От чата" : "Chatdan"}
