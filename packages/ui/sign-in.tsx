@@ -1,8 +1,7 @@
 import { useRouter } from "@tanstack/react-router";
 import { ArrowRight, Check, Mail, MailCheck } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import logo from "./assets/selgo-wordmark-reverse.svg";
-import symbol from "./assets/selgo-symbol.svg";
+import { Logo } from "./brand";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { controlClass, fieldLabel } from "./components";
@@ -208,11 +207,7 @@ export function SignInPage({
 	return (
 		<div className="grid min-h-dvh grid-rows-[auto_1fr] bg-canvas lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:grid-rows-1">
 			<aside className="flex min-w-0 flex-col bg-selgo-600 px-5 pt-[calc(var(--tg-safe-top,0px)+0.875rem)] pb-3.5 text-white lg:px-14 lg:py-12">
-				<img
-					src={logo}
-					alt="Selgo"
-					className="h-auto w-36 self-start lg:w-64"
-				/>
+				<Logo onBrand className="self-start lg:h-9" />
 				<div className="my-auto hidden lg:block">
 					<p className="m-0 font-display text-5xl font-bold tracking-tight leading-[1.08]">
 						{ru ? "От чата" : "Chatdan"}
@@ -235,11 +230,6 @@ export function SignInPage({
 				<div className="flex justify-end gap-3">{children}</div>
 				<div className="mx-auto grid w-full max-w-110 content-start gap-6 lg:content-center">
 					<div className="grid gap-5 rounded-lg border border-divider bg-panel p-5 shadow-pop sm:p-8">
-						<img
-							src={symbol}
-							alt=""
-							className="hidden size-11 lg:block dark:brightness-0 dark:invert"
-						/>
 						<div>
 							<h1 className="m-0 type-title-lg text-ink">
 								{ru ? "Добро пожаловать" : "Xush kelibsiz"}

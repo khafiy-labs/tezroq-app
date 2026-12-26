@@ -18,6 +18,7 @@ import {
 	Blocks,
 	Settings2,
 	CreditCard,
+	Gem,
 	LayoutGrid,
 	ShoppingCart,
 	Globe,
@@ -32,6 +33,7 @@ import {
 	Store,
 	CircleUserRound,
 	MessagesSquare,
+	X,
 } from "lucide-react";
 import { cn } from "./cn";
 const icons: Record<string, LucideIcon> = {
@@ -40,6 +42,7 @@ const icons: Record<string, LucideIcon> = {
 	create: Plus,
 	products: Package,
 	menu: LayoutGrid,
+	close: X,
 	inventory: Warehouse,
 	reservations: CalendarClock,
 	customers: UsersRound,
@@ -54,7 +57,7 @@ const icons: Record<string, LucideIcon> = {
 	staff: ContactRound,
 	integrations: Blocks,
 	settings: Settings2,
-	plan: CreditCard,
+	plan: Gem,
 	catalog: LayoutGrid,
 	cart: ShoppingCart,
 	history: ReceiptText,

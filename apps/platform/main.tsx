@@ -275,7 +275,7 @@ function Shell() {
 									aria-label={ru ? "Закрыть меню" : "Menyuni yopish"}
 									onClick={() => setDrawer(false)}
 								>
-									✕
+									<NavIcon name="close" />
 								</Button>
 							</div>
 							<PlatformNav

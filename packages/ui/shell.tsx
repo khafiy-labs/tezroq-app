@@ -68,9 +68,7 @@ import { SupportBar, SuspendedNotice } from "./support";
 import { Workspace } from "./workspace";
 import "@tezroq/design-tokens/theme.css";
 import "./splash.css";
-import mark from "./assets/selgo-symbol.svg";
-import logo from "./assets/selgo-wordmark-primary.svg";
-import logoDark from "./assets/selgo-wordmark-reverse.svg";
+import { Logo, LogoSymbol } from "./brand";
 import { Button, LanguageButton } from "./button";
 import { cn } from "./cn";
 import { NotFoundPage, Skeleton } from "./states";
@@ -506,14 +504,12 @@ export function mount(
 							</Button>
 						)}
 						{/* The wordmark must not be narrower than 90px, so tight places show the symbol. */}
-						<img
-							src={mark}
+						<LogoSymbol
 							className={cn(
-								"size-8 md:hidden dark:brightness-0 dark:invert",
+								"md:hidden",
 								!showStore && "min-[356px]:hidden",
 								showStore && !form && known?.length === 1 && "max-md:hidden",
 							)}
-							alt="Selgo"
 						/>
 						<span
 							className={cn(
@@ -522,16 +518,7 @@ export function mount(
 								compact && "md:hidden",
 							)}
 						>
-							<img
-								src={logo}
-								alt="Selgo"
-								className="h-auto w-26.5 md:w-36 dark:hidden"
-							/>
-							<img
-								src={logoDark}
-								alt="Selgo"
-								className="hidden h-auto w-26.5 md:w-36 dark:block"
-							/>
+							<Logo />
 						</span>
 						<button
 							type="button"
