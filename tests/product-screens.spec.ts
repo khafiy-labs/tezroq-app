@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import {
 	all,
 	black,
@@ -8,12 +8,12 @@ import {
 	openSettings,
 	origin,
 	overflow,
+	type Product,
 	serve,
 	shirt,
 	shirts,
 	shot,
 	variant,
-	type Product,
 } from "./product-api";
 
 type Options = Parameters<typeof serve>[1];
@@ -67,7 +67,7 @@ async function fill(page: Page) {
 	await page.getByLabel("Sotuv narxi").fill("189 000");
 }
 async function fillRest(page: Page) {
-	await page.getByLabel("Boshlang‘ich qoldiq").fill("24");
+	await page.getByLabel("Mavjud miqdor").fill("24");
 	await page
 		.locator("input[type=file]")
 		.setInputFiles([picture("old.jpg"), picture("orqa.jpg")]);
@@ -179,7 +179,7 @@ const screens: Record<
 			await fill(page);
 			await nameField(page).fill("Shokoladli tort");
 			await button(page, "kg").click();
-			await page.getByLabel("Boshlang‘ich qoldiq").fill("3,5");
+			await page.getByLabel("Mavjud miqdor").fill("3,5");
 			await button(page, "Qo‘shimcha qo‘shish").click();
 			await page.getByLabel("Qo‘shimcha nomi").fill("Yozuvli bezak");
 			await page.getByLabel("Qo‘shimcha narxi").fill("25 000");

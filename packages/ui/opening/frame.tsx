@@ -138,26 +138,32 @@ export function StepBody({
 	children: ReactNode;
 }) {
 	return (
-		<section aria-labelledby="step-title" className="grid min-w-0 gap-4">
+		<section
+			aria-labelledby="step-title"
+			className="flex min-w-0 flex-col gap-4 max-md:flex-1 md:min-h-full"
+		>
 			<div className="grid justify-items-start gap-1">
-				{back && (
-					<Link
-						to={back}
-						className="inline-flex min-h-(--size-tap) items-center gap-1 type-small font-semibold text-link no-underline"
-					>
-						<ChevronLeft aria-hidden="true" size={18} />
-						{ru ? "Назад" : "Orqaga"}
-					</Link>
-				)}
 				<h1 id="step-title" className="m-0 type-title-lg text-ink">
 					{title}
 				</h1>
 				{hint && <p className="m-0 text-muted">{hint}</p>}
 			</div>
 			<div className="grid min-w-0 gap-4">{children}</div>
-			{action && (
-				<div className="-mx-4 -mb-4 grid gap-3 border-t border-divider bg-panel px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] md:-mx-5 md:-mb-5 md:p-4">
-					{action}
+			{(action || back) && (
+				<div
+					data-opening-actions
+					className="sticky bottom-0 z-20 -mx-4 mt-auto -mb-4 flex shrink-0 items-center gap-2 bg-panel px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] md:-mx-5 md:mb-0 md:px-5 md:pb-4"
+				>
+					{back && (
+						<Link
+							to={back}
+							className="inline-flex min-h-(--size-tap) items-center gap-1 type-small font-semibold text-link no-underline"
+						>
+							<ChevronLeft aria-hidden="true" size={18} />
+							{ru ? "Назад" : "Orqaga"}
+						</Link>
+					)}
+					{action && <div className="ms-auto grid min-w-0 gap-2">{action}</div>}
 				</div>
 			)}
 		</section>

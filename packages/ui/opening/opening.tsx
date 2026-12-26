@@ -79,11 +79,11 @@ export function Opening({
 		if (draft.error) return failure(draft.error, draft.open);
 		if (!draft.ready) return null;
 		return (
-			<div className="md:grid md:h-full md:min-h-0 md:grid-cols-[15rem_minmax(0,1fr)]">
+			<div className="flex min-h-[calc(100dvh-var(--bar)-2rem)] flex-col md:grid md:h-full md:min-h-0 md:grid-cols-[15rem_minmax(0,1fr)]">
 				<StepList step="store" current="store" ru={ru} />
 				<div
 					data-opening-content
-					className="min-w-0 md:min-h-0 md:overflow-y-auto md:scroll-pt-16 md:scroll-pb-24 md:p-5"
+					className="min-w-0 scroll-pb-24 max-md:flex max-md:flex-1 max-md:flex-col md:min-h-0 md:overflow-y-auto md:px-5 md:pt-5"
 				>
 					<DraftArea draft={draft} step="store" ru={ru}>
 						<NewStore key={draft.revision} employee={!!active} ru={ru} />
@@ -118,11 +118,11 @@ export function Opening({
 		return isError ? undefined : data;
 	};
 	return (
-		<div className="md:grid md:h-full md:min-h-0 md:grid-cols-[15rem_minmax(0,1fr)]">
+		<div className="flex min-h-[calc(100dvh-var(--bar)-2rem)] flex-col md:grid md:h-full md:min-h-0 md:grid-cols-[15rem_minmax(0,1fr)]">
 			<StepList step={step} current={current} steps={setup.steps} ru={ru} />
 			<div
 				data-opening-content
-				className="min-w-0 md:min-h-0 md:overflow-y-auto md:scroll-pt-16 md:scroll-pb-24 md:p-5"
+				className="min-w-0 scroll-pb-24 max-md:flex max-md:flex-1 max-md:flex-col md:min-h-0 md:overflow-y-auto md:px-5 md:pt-5"
 			>
 				<DraftArea draft={draft} step={step} ru={ru}>
 					<Step

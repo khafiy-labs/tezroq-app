@@ -35,7 +35,7 @@ const fillProduct = async (page: Page) => {
 	await nameOf(page).fill("Atlas ko‘ylak");
 	await categoryOf(page).selectOption("cat-1");
 	await page.getByLabel("Sotuv narxi").fill("189 000");
-	await page.getByLabel("Boshlang‘ich qoldiq").fill("5");
+	await page.getByLabel("Mavjud miqdor").fill("5");
 	await page.getByLabel("Tavsif").fill("Yozgi");
 };
 const receipts = (s: Server) => [...s.receipts.keys()];
@@ -49,8 +49,8 @@ test("the name of a new store survives a refresh and opens on another device", a
 	await page.goto(origin);
 	await expect(page.locator("[data-draft]")).toHaveCount(0);
 	await page.getByLabel("Do‘kon nomi").fill("Atlas");
-	await state(page, "saving");
-	await state(page, "saved");
+	await expect.poll(() => s.typed.store.values.name).toBe("Atlas");
+	await expect(page.locator("[data-draft]")).toHaveCount(0);
 	await pick(page, "Kiyim");
 	await expect.poll(() => s.typed.store.values.industry).toBe("clothing");
 	await page.reload();
@@ -140,7 +140,7 @@ test("the product form comes back after Back, a refresh and on another device", 
 
 	const phone = await device(browser, s, 360);
 	await phone.goto(origin);
-	await expect(phone.getByLabel("Boshlang‘ich qoldiq")).toHaveValue("5");
+	await expect(phone.getByLabel("Mavjud miqdor")).toHaveValue("5");
 	await expect(categoryOf(phone)).toHaveValue("cat-1");
 	// A second window that only reads does not make the first one old.
 	await phone.waitForTimeout(1200);
@@ -171,7 +171,7 @@ for (const lost of ["products", "inventory/movements"])
 		s.after = undefined;
 		await page.reload();
 		await expect(nameOf(page)).toHaveValue("Atlas ko‘ylak");
-		await expect(page.getByLabel("Boshlang‘ich qoldiq")).toHaveValue("5");
+		await expect(page.getByLabel("Mavjud miqdor")).toHaveValue("5");
 		// The owner corrects the price before the retry.
 		await page.getByLabel("Sotuv narxi").fill("150 000");
 		await button(page, "Sotuvga chiqarish").click();
@@ -193,7 +193,7 @@ test("a changed first quantity never adds a second receipt", async ({
 	await expect(page.getByText(/Javob kelmadi. Internetni/)).toBeVisible();
 	s.after = undefined;
 	await page.reload();
-	await page.getByLabel("Boshlang‘ich qoldiq").fill("7");
+	await page.getByLabel("Mavjud miqdor").fill("7");
 	await button(page, "Sotuvga chiqarish").click();
 	await expect(
 		page.getByText(/Qoldiq avvalroq omborga yozilgan/),
@@ -215,7 +215,7 @@ test("the older window gets a message and loads the newer values", async ({
 	await phone.goto(origin);
 	await fillProduct(page);
 	await nameOf(page).blur();
-	await state(page, "saved");
+	await expect(page.locator("[data-draft]")).toHaveCount(0);
 	await expect.poll(() => s.typed.product.values.description).toBe("Yozgi");
 	await fillProduct(phone);
 	await nameOf(phone).fill("Boshqa nom");
@@ -226,10 +226,10 @@ test("the older window gets a message and loads the newer values", async ({
 	await button(phone, "Sotuvga chiqarish").click();
 	await expect(phone.locator("[data-draft=conflict]")).toBeVisible();
 	expect(s.products).toHaveLength(0);
-	expect(s.typed.product.values.name).toBe("Atlas ko‘ylak");
+	await expect.poll(() => s.typed.product.values.name).toBe("Atlas ko‘ylak");
 	await button(phone, "Yangilash").click();
 	await expect(nameOf(phone)).toHaveValue("Atlas ko‘ylak");
-	await state(phone, "saved");
+	await expect(phone.locator("[data-draft]")).toHaveCount(0);
 	// Both windows have the key of one product now.
 	await button(phone, "Sotuvga chiqarish").click();
 	await expect(heading(phone)).toHaveText("Olish va to‘lov");
@@ -250,8 +250,15 @@ test("a failed save has a retry, and a lost one is not a conflict", async ({
 	await state(page, "failed");
 	await expect(page.getByRole("switch", { name: "Olib ketish" })).toBeChecked();
 	s.draftReplies = [];
+	const retried = page.waitForResponse(
+		(res) =>
+			res.url().endsWith("/setup/draft") &&
+			res.request().method() === "PUT" &&
+			res.ok(),
+	);
 	await button(page, "Qayta urinish").click();
-	await state(page, "saved");
+	await retried;
+	await expect(page.locator("[data-draft]")).toHaveCount(0);
 	expect(s.typed.sales.values).toEqual({ pickup: true });
 	s.draftReplies = ["lost"];
 	await page.getByLabel("Ish vaqti").fill("9:00");
@@ -259,7 +266,7 @@ test("a failed save has a retry, and a lost one is not a conflict", async ({
 	await state(page, "failed");
 	await page.getByLabel("Manzil").fill("Chilonzor 9");
 	await page.getByLabel("Ish vaqti").focus();
-	await state(page, "saved");
+	await expect(page.locator("[data-draft]")).toHaveCount(0);
 	await page.getByLabel("Naqd pul").first().selectOption("receipt");
 	await expect
 		.poll(() => s.typed.sales.values.payments)
@@ -298,8 +305,8 @@ test("a change without internet is saved after the connection", async ({
 	await state(page, "offline");
 	await expect(page.getByText(/Internet yo‘q/)).toHaveCount(1);
 	await context.setOffline(false);
-	await state(page, "saved");
-	expect(s.typed.product.values.name).toBe("Atlas ko‘ylak");
+	await expect(page.locator("[data-draft]")).toHaveCount(0);
+	await expect.poll(() => s.typed.product.values.name).toBe("Atlas ko‘ylak");
 });
 
 test("the return keeps the username, and no token is kept", async ({
@@ -433,7 +440,7 @@ for (const [width, ru, dark] of [
 			);
 		};
 		await name.fill("Atlas");
-		await state(page, "saved");
+		await expect.poll(() => s.typed.product.values.name).toBe("Atlas");
 		await take("saved");
 		s.draftReplies = [503];
 		await name.fill("Atlas 2");
@@ -443,7 +450,7 @@ for (const [width, ru, dark] of [
 		await state(page, "offline");
 		await take("offline");
 		await context.setOffline(false);
-		await state(page, "saved");
+		await expect.poll(() => s.typed.product.values.name).toBe("Atlas 2");
 		s.typed.product = { version: 9, values: { name: "Yangi" } };
 		await name.fill("Atlas 3");
 		await state(page, "conflict");
@@ -649,7 +656,7 @@ test("opening shows a short first product form and single category selector, not
 	).toHaveCount(0);
 	await expect(page.getByLabel("Tavsif")).toHaveAttribute("rows", "2");
 	await page.getByLabel("Sotuv narxi").fill("85000");
-	await page.getByLabel("Boshlang‘ich qoldiq").fill("5");
+	await page.getByLabel("Mavjud miqdor").fill("5");
 	await button(page, "Sotuvga chiqarish").click();
 	await expect(heading(page)).toHaveText("Olish va to‘lov");
 	expect(s.products).toHaveLength(1);
@@ -677,7 +684,7 @@ test("a made-to-order first product has no initial stock field", async ({
 	await serve(page, s);
 	await page.goto(origin);
 	await expect(nameOf(page)).toBeVisible();
-	await expect(page.getByLabel("Boshlang‘ich qoldiq")).toHaveCount(0);
+	await expect(page.getByLabel("Mavjud miqdor")).toHaveCount(0);
 	await nameOf(page).fill("Tort");
 	await categoryOf(page).selectOption("cat-1");
 	await page.getByLabel("Sotuv narxi").fill("85000");
@@ -720,15 +727,13 @@ for (const width of [360, 1440]) {
 		await button(page, "O‘lcham qo‘shish: Qo‘shish").click();
 		for (const [index, row] of ["Oq M", "Oq L", "Qora M", "Qora L"].entries()) {
 			await expect(page.getByRole("switch", { name: row })).toBeChecked();
-			const stock = page.getByLabel(row + " Qoldiq, dona");
+			const stock = page.getByLabel(row + " Mavjud miqdor, dona");
 			if (!(await stock.isVisible()))
 				await page.getByRole("button", { name: new RegExp("^" + row) }).click();
 			await stock.fill(String(index + 1));
 			if (index === 3) await page.getByLabel(row + " Narx, so‘m").fill("90000");
 		}
-		await expect(
-			page.getByText("Jami boshlang‘ich qoldiq: 10 dona"),
-		).toBeVisible();
+		await expect(page.getByText("Jami mavjud miqdor: 10 dona")).toBeVisible();
 		await button(page, "Sotuvga chiqarish").click();
 		await expect(heading(page)).toHaveText("Olish va to‘lov");
 		expect(s.products).toHaveLength(1);
@@ -750,8 +755,8 @@ test("a published opening product can receive its first stock on return", async 
 	const s = draft("sales", { products: [shirt()] });
 	await serve(page, s);
 	await page.goto(origin + "/open/product");
-	await expect(page.getByLabel("Boshlang‘ich qoldiq")).toBeVisible();
-	await page.getByLabel("Boshlang‘ich qoldiq").fill("5");
+	await expect(page.getByLabel("Mavjud miqdor")).toBeVisible();
+	await page.getByLabel("Mavjud miqdor").fill("5");
 	await button(page, "O‘zgarishlarni saqlash").click();
 	await expect(heading(page)).toHaveText("Olish va to‘lov");
 	expect(s.products).toHaveLength(1);

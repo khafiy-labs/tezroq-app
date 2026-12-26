@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button } from "../button";
 import { SalesTermsPage } from "../sales-terms";
 import { useDraft } from "./draft";
 import { StepBody } from "./frame";
@@ -17,6 +18,15 @@ export function SalesStep({ store, ru, next }: StepProps) {
 					: "Mijoz buyurtmani qanday olishi va to‘lashini tanlang."
 			}
 			back="/open/product"
+			action={
+				<Button
+					type="submit"
+					form="opening-sales"
+					className="min-h-(--size-tap) px-6"
+				>
+					{ru ? "Продолжить" : "Davom etish"}
+				</Button>
+			}
 			ru={ru}
 		>
 			<SalesTermsPage
