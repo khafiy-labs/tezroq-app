@@ -2,6 +2,7 @@ package database
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -59,6 +60,26 @@ func TestPlanRequest(t *testing.T) {
 			t.Fatal(p)
 		}
 		w.paid("", "", "", true)
+	})
+
+	t.Run("public list", func(t *testing.T) {
+		names := func() (out []string) {
+			for _, x := range w.expect(200, "", "GET", "/api/v1/plans", "", "")["plans"].([]any) {
+				p := x.(map[string]any)
+				out = append(out, fmt.Sprintf("%v %v %v %v", p["code"], p["version"], p["price_minor"], p["limits"].(map[string]any)["orders"]))
+			}
+			return out
+		}
+		want := []string{"free 1 0 20", "start 1 7.9e+06 500", "pro 1 1.49e+07 2000"}
+		if got := names(); !slices.Equal(got, want) {
+			t.Fatal(got)
+		}
+		// A visitor does not see a draft.
+		w.exec("INSERT INTO tezroq.plan_versions(plan_code,version,price_minor) VALUES('pro',2,100)")
+		if got := names(); !slices.Equal(got, want) {
+			t.Fatal(got)
+		}
+		w.exec("DELETE FROM tezroq.plan_versions WHERE plan_code='pro' AND version=2")
 	})
 
 	t.Run("refused input", func(t *testing.T) {
