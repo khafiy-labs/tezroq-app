@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Moon, Plus, Sun } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Logo } from "./brand";
 import { cn } from "./cn";
 import { NavIcon } from "./icons";
@@ -219,6 +219,13 @@ export function Landing({
 	dark: boolean;
 	setDark: (dark: boolean) => void;
 }) {
+	const [scrolled, setScrolled] = useState(false);
+	useEffect(() => {
+		const sync = () => setScrolled(window.scrollY > 12);
+		sync();
+		window.addEventListener("scroll", sync, { passive: true });
+		return () => window.removeEventListener("scroll", sync);
+	}, []);
 	const i = ru ? 1 : 0;
 	const t = (uz: string, rus: string) => (ru ? rus : uz);
 	const open = t("Do‘kon ochish", "Открыть магазин");
@@ -229,7 +236,14 @@ export function Landing({
 			id="top"
 			className="min-h-dvh overflow-x-clip bg-panel pt-(--tg-safe-top) text-base/[1.6] text-ink dark:bg-canvas"
 		>
-			<div className="sticky top-0 z-30 border-b border-divider bg-panel/95 backdrop-blur-md dark:bg-canvas/95">
+			<div
+				className={cn(
+					"sticky top-0 z-30 border-b transition-colors motion-reduce:transition-none",
+					scrolled
+						? "border-divider bg-panel/95 backdrop-blur-md dark:bg-canvas/95"
+						: "border-transparent",
+				)}
+			>
 				<header
 					className={cn(
 						wide,
@@ -286,52 +300,53 @@ export function Landing({
 					</div>
 				</header>
 			</div>
-			<main>
-				<div className="overflow-clip">
-					{" "}
-					<div
-						className={cn(
-							wide,
-							"grid items-center gap-x-10 gap-y-12 pt-10 pb-16 sm:pt-16 sm:pb-24 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]",
-						)}
-					>
-						<div>
-							<h1 className="m-0 text-balance text-[clamp(2.25rem,9.5vw,3.75rem)]/[1.05] font-bold tracking-[-0.035em]">
-								{t("Do‘koningiz endi", "Ваш магазин теперь")}{" "}
-								<span className="text-link">
-									{t("Telegramda", "в Telegram")}
-								</span>
-							</h1>
-							<p className="m-0 mt-5 max-w-125 text-[17px]/[1.6] text-muted sm:text-lg/[1.6]">
-								{t(
-									"Mijoz Telegramdan chiqmasdan buyurtma beradi. Buyurtma, ombor, to‘lov va yozishmalar sizda bitta panelda turadi.",
-									"Клиент заказывает, не выходя из Telegram. Заказы, склад, оплата и переписка у вас в одной панели.",
-								)}
-							</p>
-							<div className="mt-7">
-								<OpenStore>{open}</OpenStore>
-							</div>
-							<p className="m-0 mt-3 text-sm text-muted">
-								{t(
-									"Bepul tarifda boshlaysiz. Birinchi kirishda hisob o‘zi ochiladi.",
-									"Начните с бесплатного тарифа. Аккаунт создаётся при первом входе.",
-								)}
-							</p>
+			<main className="isolate">
+				<div
+					className={cn(
+						wide,
+						"grid items-center gap-x-10 gap-y-12 pt-10 pb-16 sm:pt-16 sm:pb-24 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]",
+					)}
+				>
+					<div>
+						<h1 className="m-0 text-balance text-[clamp(2.25rem,9.5vw,3.75rem)]/[1.05] font-bold tracking-[-0.035em]">
+							{t("Do‘koningiz endi", "Ваш магазин теперь")}{" "}
+							<span className="text-link">{t("Telegramda", "в Telegram")}</span>
+						</h1>
+						<p className="m-0 mt-5 max-w-125 text-[17px]/[1.6] text-muted sm:text-lg/[1.6]">
+							{t(
+								"Mijoz Telegramdan chiqmasdan buyurtma beradi. Buyurtma, ombor, to‘lov va yozishmalar sizda bitta panelda turadi.",
+								"Клиент заказывает, не выходя из Telegram. Заказы, склад, оплата и переписка у вас в одной панели.",
+							)}
+						</p>
+						<div className="mt-7">
+							<OpenStore>{open}</OpenStore>
 						</div>
-						<div className="relative isolate min-w-0">
+						<p className="m-0 mt-3 text-sm text-muted">
+							{t(
+								"Bepul tarifda boshlaysiz. Birinchi kirishda hisob o‘zi ochiladi.",
+								"Начните с бесплатного тарифа. Аккаунт создаётся при первом входе.",
+							)}
+						</p>
+					</div>
+					<div className="relative min-w-0">
+						<div
+							aria-hidden="true"
+							className="pointer-events-none absolute top-1/2 left-1/2 -z-10 aspect-square w-[min(124%,46rem)] -translate-1/2 lg:w-[min(135%,50rem)] [mask-image:linear-gradient(transparent,black_24%,black_80%,transparent)] lg:[mask-composite:intersect] lg:[mask-image:linear-gradient(transparent,black_25%,black_80%,transparent),linear-gradient(to_right,transparent_6%,black_17%)]"
+						>
 							<Logo
 								variant="decoration"
-								className="absolute top-1/2 left-1/2 -z-10 w-[min(120%,44rem)] -translate-1/2 text-selgo-100 dark:text-selgo-900"
+								className="w-full text-selgo-100 dark:text-selgo-900"
 							/>
-							<OrderDemo i={i} />
 						</div>
+						<OrderDemo i={i} />
 					</div>
 				</div>
 
-				<section
-					id="imkoniyatlar"
-					className="scroll-mt-18 border-t border-divider bg-canvas dark:bg-panel-sunken"
-				>
+				<section id="imkoniyatlar" className="relative scroll-mt-18">
+					<div
+						aria-hidden="true"
+						className="pointer-events-none absolute inset-x-0 -top-24 bottom-0 -z-20 bg-linear-to-b from-transparent to-canvas to-[12rem] dark:to-panel-sunken"
+					/>
 					<div className={cn(wide, "py-16 sm:py-24")}>
 						<h2 className={cn(title, "max-w-180")}>
 							{t(

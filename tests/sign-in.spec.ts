@@ -367,6 +367,15 @@ for (const width of [1440, 1024, 768, 390, 360, 320])
 			}
 		};
 		await checkLogo(/selgo-text-(?!white-)/);
+		const headerBar = page.locator("header").first().locator("..");
+		await expect(headerBar).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+		await page.evaluate(() => window.scrollTo(0, 160));
+		await expect(headerBar).not.toHaveCSS(
+			"background-color",
+			"rgba(0, 0, 0, 0)",
+		);
+		await page.evaluate(() => window.scrollTo(0, 0));
+		await expect(headerBar).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 		await expect(page.locator("[data-loader]")).toBeHidden();
 		await page.screenshot({ path: info.outputPath("hero.png") });
 
