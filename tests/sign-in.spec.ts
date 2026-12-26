@@ -421,9 +421,26 @@ for (const width of [1440, 1024, 768, 390, 360, 320])
 		]);
 		await expect(plans).toContainText(/81\s000\sso‘m/);
 		await expect(plans).toContainText("200 MB");
+		const comparison = plans.getByRole("table");
 		await expect(
-			plans.getByRole("listitem").filter({ hasText: "Bepul boshlash" }),
-		).toContainText("XodimlarYo‘q");
+			comparison.getByRole("row", { name: /Xodimlar/ }).getByRole("cell"),
+		).toHaveText(["Yo‘q", "2", "5"]);
+		expect(
+			await comparison.evaluate((table) => table.getBoundingClientRect().width),
+		).toBeLessThanOrEqual(width - 40);
+		const limitsButton = plans.getByRole("button", {
+			name: "Barcha limitlarni solishtirish",
+		});
+		await expect(comparison.getByText("Variantlar")).toHaveCount(0);
+		await limitsButton.click();
+		await expect(
+			comparison.getByRole("row", { name: /Variantlar/ }).getByRole("cell"),
+		).toHaveCount(3);
+		await plans.getByRole("button", { name: "Kamroq ko‘rsatish" }).click();
+		await expect(limitsButton).toHaveAttribute("aria-expanded", "false");
+		await expect(
+			plans.getByRole("link", { name: "Bepul boshlash" }),
+		).toHaveAttribute("href", /open$/);
 		await page.getByText("Dasturchi kerakmi?").click();
 		await expect(page.getByText(/istagan payt/)).toBeVisible();
 		await fits();
