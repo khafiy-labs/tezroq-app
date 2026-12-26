@@ -17,6 +17,17 @@ func TestSuggest(t *testing.T) {
 		}
 	}
 }
+func TestReservedServices(t *testing.T) {
+	h := handler{base: "osonroq.uz", central: "savdo.osonroq.uz"}
+	for _, name := range []string{"ai", "api", "auth", "control", "cyrus", "fayl", "kartograf", "pdf", "savdo", "selgo"} {
+		if h.allowed(name) {
+			t.Errorf("a store can take %s.osonroq.uz", name)
+		}
+	}
+	if !h.allowed("atlas") {
+		t.Error("atlas refused")
+	}
+}
 func TestDomain(t *testing.T) {
 	for _, raw := range []string{"https://example.org", "example.org/", "EXAMPLE.org", "127.0.0.1", "foo..org", "*.example.org"} {
 		if _, err := Domain(raw, "https://admin.example.org"); err == nil {
@@ -55,6 +66,13 @@ func TestPublicHosts(t *testing.T) {
 		{"atlas.example.org:443", "/", "GET", 404, ""},
 		{"atlas.example.org.attacker.org", "/", "GET", 404, ""},
 		{"unknown.example.org", "/", "GET", 404, ""},
+		{"proxy", "/tls-check?domain=atlas.example.org", "GET", 200, ""},
+		{"proxy", "/tls-check?domain=unknown.example.org", "GET", 404, ""},
+		{"proxy", "/tls-check?domain=api.example.org", "GET", 404, ""},
+		{"proxy", "/tls-check?domain=admin.example.org", "GET", 404, ""},
+		{"proxy", "/tls-check?domain=atlas.attacker.org", "GET", 404, ""},
+		{"proxy", "/tls-check?domain=a.atlas.example.org", "GET", 404, ""},
+		{"atlas.example.org", "/tls-check?domain=atlas.example.org", "GET", 404, ""},
 	} {
 		r := httptest.NewRequest(tc.method, "https://"+tc.host+tc.path, nil)
 		r.Header.Set("X-Forwarded-Host", "admin.example.org")

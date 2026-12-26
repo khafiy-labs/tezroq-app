@@ -75,43 +75,27 @@ func handleManaged(w http.ResponseWriter, r *http.Request, bots *bot.Service, li
 				return err
 			}
 			if ok {
-				reply("Bot yaratildi. Panelga qayting va aynan shu botni ulashni tasdiqlang.", "Бот создан. Вернитесь в панель и подтвердите подключение именно этого бота.")
+				reply("Bot yaratildi. Panelga qayting, bot do‘koningizga o‘zi ulanadi.", "Бот создан. Вернитесь в панель, бот подключится к магазину сам.")
 				out["reply_markup"] = map[string]bool{"remove_keyboard": true}
 			} else {
-				reply("Bu bot ulanmadi: uning foydalanuvchi nomi paneldagidan boshqa. Panelda qaytadan boshlang yoki botni kaliti bilan ulang.", "Этот бот не подключён: его имя пользователя отличается от указанного в панели. Начните заново в панели или подключите бота по ключу.")
+				reply("Bu bot ulanmadi: uning foydalanuvchi nomi paneldagidan boshqa. Panelda qaytadan boshlang.", "Этот бот не подключён: его имя пользователя отличается от указанного в панели. Начните заново в панели.")
 			}
 			return nil
 		}
+		// The link of the panel arrives as /start manage_{code}.
 		fields := strings.Fields(m.Text)
-		if len(fields) != 2 {
-			reply("Paneldagi tasdiqlash buyrug‘ini to‘liq yuboring.", "Отправьте команду подтверждения из панели целиком.")
-			return nil
-		}
-		cmd := strings.Split(fields[0], "@")[0]
-		if cmd == "/start" {
-			ok, err := bots.ManagedLink(ctx, tx, strings.TrimPrefix(fields[1], bot.ManagedPrefix))
-			if err != nil {
+		var button *bot.ManagedButton
+		if len(fields) == 2 {
+			if button, err = bots.ManagedProof(ctx, tx, strings.TrimPrefix(fields[1], bot.ManagedPrefix), m.From.ID); err != nil {
 				return err
 			}
-			if ok {
-				reply("Paneldagi maxfiy /manage buyrug‘ini shu chatga yuboring. Kodni boshqalarga bermang.", "Отправьте секретную команду /manage из панели в этот чат. Не передавайте код другим.")
-			} else {
-				reply("Havola eskirgan. Paneldan yangi so‘rov yarating.", "Ссылка устарела. Создайте новый запрос в панели.")
-			}
+		}
+		if button == nil {
+			reply("Havola eskirgan yoki boshqa akkauntda ochilgan. Panelga qaytib, «Botni yaratish» tugmasini qayta bosing.", "Ссылка устарела или открыта в другом аккаунте. Вернитесь в панель и снова нажмите «Создать бота».")
 			return nil
 		}
-		if cmd == "/manage" {
-			button, err := bots.ManagedProof(ctx, tx, fields[1], m.From.ID)
-			if err != nil {
-				return err
-			}
-			if button == nil {
-				reply("Kod noto‘g‘ri, eskirgan yoki boshqa akkauntga bog‘langan. Paneldan yangi so‘rov yarating.", "Код неверный, устарел или привязан к другому аккаунту. Создайте новый запрос в панели.")
-				return nil
-			}
-			reply("Tugmani bosing va botni panelda ko‘rsatilgan foydalanuvchi nomi (username) bilan yarating.", "Нажмите кнопку и создайте бота с именем пользователя (username), указанным в панели.")
-			out["reply_markup"] = button.Keyboard()
-		}
+		reply("@"+button.Username+" botini yaratish uchun pastdagi tugmani bosing va tasdiqlang. Foydalanuvchi nomini o‘zgartirmang.", "Нажмите кнопку ниже и подтвердите создание @"+button.Username+". Не меняйте имя пользователя.")
+		out["reply_markup"] = button.Keyboard()
 		return nil
 	})
 	if err == nil && out != nil {

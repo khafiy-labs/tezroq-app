@@ -37,10 +37,10 @@ is `telegram`, because that step has the launch. After the launch `step` is null
 
 | Step | Page | Ready when | Codes in `issues` |
 |---|---|---|---|
-| `store` | `/open/store` | The answers are complete and finished. If the deployment has a base domain, the store has an address | `INDUSTRY_REQUIRED`, `PREPARATION_REQUIRED`, `PURCHASE_REQUIRED`, `FINISH_REQUIRED`, `ADDRESS_REQUIRED` |
+| `store` | `/open/store` | The answers are complete and finished | `INDUSTRY_REQUIRED`, `PREPARATION_REQUIRED`, `PURCHASE_REQUIRED`, `FINISH_REQUIRED` |
 | `product` | `/open/product` | At least one product is published; a draft store is still invisible to buyers until launch. `product_id` is the product that the step continues with | `PRODUCT_REQUIRED`, `PRODUCT_NOT_ON_SALE` |
 | `sales` | `/open/sales` | The latest sales terms are active, with one way to receive an order and one payment method that works for it | `TERMS_REQUIRED`, `TERMS_NOT_ACTIVE`, `FULFILLMENT_REQUIRED`, `PAYMENT_REQUIRED`, and the codes of the sales policy |
-| `telegram` | `/open/telegram` | The store has its own bot, and Telegram accepted its webhook | `BOT_REQUIRED`, `BOT_NOT_CONNECTED`, and the error codes of the bot |
+| `telegram` | `/open/telegram` | The store has its own bot, and Telegram accepted its webhook. If the deployment has a base domain, the store also has an address | `BOT_REQUIRED`, `BOT_NOT_CONNECTED`, the error codes of the bot, and `ADDRESS_REQUIRED` |
 
 `internal/commerce/setup/steps.go` has the steps. `internal/commerce/policy/ready.go`
 gives the facts about the sale. It uses the same rules as the
@@ -59,7 +59,7 @@ Each piece of information has one place in the flow.
 | Question 1 | Name and `industry` | 1. An account without a store answers these first |
 | Question 2 | `preparation`, `variants`, `date` | 1 |
 | Question 3 | `purchase` | 1. Step 3 does not ask for it again |
-| KHA-171, address | The address of the store | 1, only with a base domain |
+| KHA-171, address | The address of the store | 4, under the bot, only with a base domain |
 | KHA-171, Telegram | A new bot or a token | 4 |
 | KHA-171, **Keyinroq** | Skip of the bot | None. The owner can leave, and the flow continues from step 4 |
 | Store settings | Logo | 1, optional |
@@ -221,8 +221,7 @@ An old draft continues with its saved values.
 | Old draft | The flow opens |
 |---|---|
 | Not all questions have an answer | Step 1, with the saved answers |
-| The questions are complete, but the store has no address | Step 1, at the address |
-| The questions and the address are complete | Step 2 |
+| The questions are complete | Step 2 |
 | A product is on sale | Step 3 |
 | The sales terms are active | Step 4 |
 
@@ -286,7 +285,8 @@ question there. Do not close it before KHA-201 removes the tests.
 
 ## Telegram bot
 
-The flow uses the token form and Managed Bots of the panel. The browser storage
+With Managed Bots the owner only types a username, and the bot of the platform
+creates the store bot. Without them the flow uses the token form. The browser storage
 never has a token. Managed Bots stay off without their own configuration. A
 synchronized bot does not prove that the product links work. Test the bot and the
 Main Mini App separately.
@@ -295,8 +295,13 @@ Main Mini App separately.
 
 - Set `STORE_BASE_DOMAIN` to a hostname that the owner approved, not to a URL.
   Keep the HTTPS `LOGIN_ORIGIN`.
-- Issue one wildcard certificate and configure the wildcard DNS outside this
-  repository. See `infra/Caddyfile.store-addresses.example`.
+- Add the wildcard DNS record first. After a claim the owner cannot change the
+  address, so an address without DNS stays broken.
+- The proxy gets a certificate for each store at the first visit. It asks
+  `/tls-check?domain=...` before that, and the API allows only the address of an
+  open store with a working bot. See `infra/Caddyfile.store-addresses.example`.
+- Add the names of other services on the base domain to `reserved` in
+  `internal/platform/onboarding/onboarding.go`.
 - Do not serve the seller application on the wildcard hosts.
 - Test the admin host and the wildcard hosts on staging.
 

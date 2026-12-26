@@ -340,11 +340,13 @@ yaratish, profil yuborish yoki deploy bajarilmadi.
    Mavjud bot bo‘lsa yangi avtomatik ulash rad qilinadi. Bot menejeri
    `getMe` da boshqarish qobiliyatini tasdiqlashi kerak.
 2. Egasi nom va standart `bot` bilan tugovchi username tanlaydi.
-   15 daqiqalik bitta faol so‘rov, mustaqil random havola va maxfiy
-   `/manage ...` kodi beriladi. DBda faqat SHA-256 hash.
-   Havolani boshqa odamga yuborishning o‘zi akkauntga huquq bermaydi.
-3. Egasi manager botning private chatiga paneldagi alohida buyruqni
-   yuboradi. Kod ayni so‘rovga birinchi tasdiqlangan Telegram sender
+   Panel username bandligini `GET .../bot/managed/username` bilan
+   tekshiradi: server ochiq `https://t.me/{username}` sahifasini o‘qiydi.
+   `unknown` javobi to‘xtatmaydi, yakuniy qarorni Telegram beradi.
+   15 daqiqalik bitta faol so‘rov va bir martalik random havola
+   beriladi. DBda faqat SHA-256 hash. Havola maxfiy: uni birinchi
+   ochgan akkaunt so‘rovga bog‘lanadi, shuning uchun uni ulashmaslik kerak.
+3. Egasi havolani ochib, manager botda **Start** ni bosadi. Havoladagi kod ayni so‘rovga birinchi tasdiqlangan Telegram sender
    ID ni bog‘laydi; boshqa sender qayta ishlatolmaydi. Telegram tugmasi
    ayni random request_id va tavsiya qilingan username bilan qaytadi.
    Bir manager/senderda parallel faol bog‘lanish rad etiladi.
@@ -356,9 +358,9 @@ yaratish, profil yuborish yoki deploy bajarilmadi.
    yangi so‘rov yoki manual token yo‘li. Token hali olinmaydi.
    Generic `managed_bot` nomuvofiq yaratguvchini bildirsa kutayotgan
    kandidat bekor, mavjud botga ta’siri yo‘q.
-5. Panel polling orqali ayni bot username'ini ko‘rsatadi. Egasi ayni
-   kandidat ID va so‘rov IDni alohida **Shu botni ulash** tugmasida
-   tasdiqlaydi. Faqat shunda server tokenni oladi, `getMe` orqali
+5. Panel polling orqali kandidatni ko‘radi va egasining sessiyasida
+   kandidat ID hamda so‘rov IDni o‘zi yuboradi. Xato bo‘lsa **Botni
+   ulash** tugmasi chiqadi. Faqat shunda server tokenni oladi, `getMe` orqali
    tokenning ayni bot ID/username ekanini tekshiradi, avvaldan ishga
    qo‘yilgan/foreign webhook yoki profilni tasdiqsiz almashtirmaydi.
    Mavjud botga parallel manual ulanish bo‘lsa recheck va unique PK

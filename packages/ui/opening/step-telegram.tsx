@@ -5,6 +5,7 @@ import { ConnectBot, ManageBot } from "../bot-owner";
 import { Button } from "../button";
 import { StatusBadge } from "../components";
 import { useLoading } from "../loader";
+import { Address, useOnboarding } from "../onboarding";
 import { Card } from "../product-form";
 import {
 	changeState,
@@ -41,8 +42,14 @@ export function TelegramStep({ store, setup, ru, refresh }: StepProps) {
 	const client = useQueryClient();
 	const query = useStoreBot(store);
 	const typed = useDraft("telegram");
+	// The section "store" of the draft has the address.
+	const { value: kept, set: keep } = useDraft("store");
+	const address = useOnboarding(store);
 	const [cleaned, setCleaned] = useState<boolean>();
-	const connected = !!setup.steps.find(({ key }) => key === "telegram")?.ready;
+	// The address is a separate condition of this step.
+	const connected = !!setup.steps
+		.find(({ key }) => key === "telegram")
+		?.issues.every((code) => code === "ADDRESS_REQUIRED");
 	useLoading(query.isPending);
 	const answer = query.data;
 	const bot = answer?.bot;
@@ -112,6 +119,31 @@ export function TelegramStep({ store, setup, ru, refresh }: StepProps) {
 								: "Bot ulash hozircha mavjud emas. Do‘koningiz saqlangan"
 						}
 					/>
+				)
+			)}
+			{address.error && !address.data ? (
+				<Failure
+					error={address.error}
+					lang={ru ? "ru" : "uz-Latn"}
+					retry={() => void address.refetch()}
+				/>
+			) : (
+				address.data?.enabled && (
+					<Card title={ru ? "Адрес магазина" : "Do‘kon manzili"}>
+						<Address
+							store={store}
+							state={address.data}
+							ru={ru}
+							typed={kept.address}
+							onType={(address) => keep({ address })}
+							onSaved={() => {
+								void refresh();
+								void client.invalidateQueries({
+									queryKey: salesStateKey(store.store_id),
+								});
+							}}
+						/>
+					</Card>
 				)
 			)}
 			{bot && <Launch store={store} refresh={refresh} ru={ru} />}
@@ -277,7 +309,12 @@ function Launch({
 				<ul className="m-0 list-none p-0">
 					{missing.map((step) => {
 						const reason = reasonOf(step, ru);
-						const place = places[step.key];
+						// The address is on this page.
+						const place = step.issues.every(
+							({ code }) => code === "ADDRESS_REQUIRED",
+						)
+							? undefined
+							: places[step.key];
 						return (
 							<li
 								key={step.key}

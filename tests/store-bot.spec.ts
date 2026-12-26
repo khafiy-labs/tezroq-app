@@ -48,7 +48,6 @@ type ManagedMock = {
 	candidate_id?: string;
 	candidate_username?: string;
 	link?: string;
-	command?: string;
 };
 type Refusal = { status: number; error: object };
 const admin = ["store.read", "store.settings_update", "media.write"];
@@ -140,6 +139,8 @@ async function open(
 			return route.fulfill({
 				json: { enabled: managedEnabled === true, request: state.managed },
 			});
+		if (action === "/managed/username")
+			return route.fulfill({ json: { username: "", status: "available" } });
 		if (action === "/managed" || action === "/managed/confirm") {
 			state.calls.push({
 				call: `${request.method()} ${action}`,
@@ -152,9 +153,7 @@ async function open(
 					state.bot = (answer.json as Answer).bot;
 				else {
 					const next = (answer.json as { request: ManagedMock | null }).request;
-					state.managed = next
-						? { ...next, link: undefined, command: undefined }
-						: null;
+					state.managed = next ? { ...next, link: undefined } : null;
 				}
 			}
 			return route.fulfill(answer);
@@ -880,117 +879,60 @@ for (const [size, ru] of [
 		]);
 	});
 
-for (const [size, ru] of [
-	[360, false],
-	[390, true],
-	[1440, false],
-] as const)
-	test(`managed bot creation remains owner-confirmed ${size} ${ru ? "RU" : "UZ"}`, async ({
-		page,
-	}, info) => {
-		await page.setViewportSize({ width: size, height: 900 });
-		if (ru)
-			await page.addInitScript(() => localStorage.setItem("tezroq:lang", "ru"));
-		const { state, errors } = await open(page, {
-			bot: null,
-			permissions: owner,
-			enabled: true,
-			managedEnabled: true,
-		});
-		const t = (uz: string, russian: string) => (ru ? russian : uz);
-		await expect(page.getByLabel(t("Bot nomi", "Название бота"))).toHaveValue(
-			"Atlas",
-		);
-		await page
-			.getByLabel(t("Bot foydalanuvchi nomi", "Имя пользователя бота"))
-			.fill("atlas");
-		await expect(
-			button(
-				page,
-				t("Telegram’da yaratishni boshlash", "Начать создание в Telegram"),
-			),
-		).toBeDisabled();
-		await page
-			.getByLabel(t("Bot foydalanuvchi nomi", "Имя пользователя бота"))
-			.fill("atlas_bot");
-		const awaiting: ManagedMock = {
-			id: "request-1",
-			state: "awaiting",
-			suggested_username: "atlas_bot",
-			expires_at: "2026-12-27T09:00:00Z",
-		};
-		state.answers.push({
+test("a failed automatic connection can be repeated", async ({ page }) => {
+	const { state, errors } = await open(page, {
+		bot: null,
+		permissions: owner,
+		enabled: true,
+		managedEnabled: true,
+	});
+	const awaiting: ManagedMock = {
+		id: "request-1",
+		state: "awaiting",
+		suggested_username: "atlas_bot",
+		expires_at: "2026-12-27T09:00:00Z",
+	};
+	state.answers.push(
+		{
 			status: 201,
 			json: {
 				enabled: true,
 				request: {
 					...awaiting,
 					link: "https://t.me/manager_bot?start=manage_TEST",
-					command: "/manage SYNTHETIC",
 				},
 			},
-		});
-		await button(
-			page,
-			t("Telegram’da yaratishni boshlash", "Начать создание в Telegram"),
-		).click();
-		await expect(
-			page.getByRole("link", {
-				name: t("Telegram botini ochish", "Открыть Telegram-бота"),
-			}),
-		).toHaveAttribute("href", "https://t.me/manager_bot?start=manage_TEST");
-		await expect(
-			page.getByText("/manage SYNTHETIC", { exact: true }),
-		).toBeVisible();
-		expect(await width(page)).toBe(size);
-		await page.screenshot({
-			path: info.outputPath("managed-proof.png"),
-			fullPage: true,
-		});
-		await expect(
-			button(page, t("Shu botni ulash", "Подключить этого бота")),
-		).toHaveCount(0);
-		state.managed = { ...awaiting, state: "ready" };
-		await expect(
-			page.getByText(
-				t(
-					"Telegram’da yaratish tugmasini bosing.",
-					"Нажмите кнопку создания в Telegram.",
-				),
-				{ exact: false },
-			),
-		).toBeVisible({ timeout: 10000 });
-		state.managed = {
-			...awaiting,
-			state: "candidate",
-			candidate_id: "7123456789",
-			candidate_username: "atlas_bot",
-		};
-		await expect(
-			button(page, t("Shu botni ulash", "Подключить этого бота")),
-		).toBeVisible({ timeout: 10000 });
-		expect(state.calls).toHaveLength(1);
-		state.answers.push({
-			status: 200,
-			json: {
-				bot: { ...saved, pending: ["menu"], sync_error: "BOT_UNAVAILABLE" },
-				enabled: true,
-			},
-		});
-		await button(page, t("Shu botni ulash", "Подключить этого бота")).click();
-		await expect(
-			page.getByText("@atlas_bot", { exact: false }).first(),
-		).toBeVisible();
-		expect(state.calls.map((c) => c.call)).toEqual([
-			"POST /managed",
-			"POST /managed/confirm",
-		]);
-		expect(state.calls[1].body).toEqual({
-			id: "request-1",
-			bot_id: "7123456789",
-		});
-		expect(errors).toEqual([]);
+		},
+		{ status: 503, json: { error: { code: "MANAGED_UNAVAILABLE" } } },
+		{ status: 200, json: { bot: saved, enabled: true } },
+	);
+	await page.getByLabel("Bot foydalanuvchi nomi").fill("atlas_bot");
+	await button(page, "Botni yaratish").click();
+	await expect(
+		page.getByRole("link", { name: "Telegram’da tasdiqlash" }),
+	).toHaveAttribute("href", "https://t.me/manager_bot?start=manage_TEST");
+	state.managed = {
+		...awaiting,
+		state: "candidate",
+		candidate_id: "7123456789",
+		candidate_username: "atlas_bot",
+	};
+	await expect(page.getByRole("alert")).toContainText("hozir ishlamayapti", {
+		timeout: 10000,
 	});
+	await button(page, "Botni ulash").click();
+	await expect(page.getByText("@atlas_bot").first()).toBeVisible();
+	expect(state.calls.map((c) => c.call)).toEqual([
+		"POST /managed",
+		"POST /managed/confirm",
+		"POST /managed/confirm",
+	]);
+	expect(state.calls[1].body).toEqual({
+		id: "request-1",
+		bot_id: "7123456789",
+	});
+	expect(errors).toEqual([]);
+});
 
 test("managed creation can be cancelled and manual token connection remains", async ({
 	page,
@@ -1011,14 +953,13 @@ test("managed creation can be cancelled and manual token connection remains", as
 				state: "awaiting",
 				suggested_username: "atlas_bot",
 				expires_at: "2026-12-27T09:00:00Z",
-				command: "/manage SYNTHETIC",
 				link: "https://t.me/manager_bot?start=manage_TEST",
 			},
 		},
 	});
-	await button(page, "Telegram’da yaratishni boshlash").click();
+	await button(page, "Botni yaratish").click();
 	await expect(
-		page.getByText("/manage SYNTHETIC", { exact: true }),
+		page.getByRole("link", { name: "Telegram’da tasdiqlash" }),
 	).toBeVisible();
 	state.answers.push({ status: 200, json: { enabled: true, request: null } });
 	await button(page, "So‘rovni bekor qilish").click();

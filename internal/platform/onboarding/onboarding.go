@@ -34,7 +34,9 @@ func validLabel(s string) bool { return labelPattern.MatchString(s) && !strings.
 var reserved = map[string]bool{}
 
 func init() {
-	for _, s := range strings.Fields("www admin api platform mail status app login auth support help static assets cdn docs blog shop store shops stores savdo tezroq dashboard billing payment payments webhook webhooks ns1 ns2 smtp imap ftp localhost dev test staging demo monitor health") {
+	for _, s := range strings.Fields("www admin api platform mail status app login auth support help static assets cdn docs blog shop store shops stores savdo tezroq dashboard billing payment payments webhook webhooks ns1 ns2 smtp imap ftp localhost dev test staging demo monitor health " +
+		// Other services on the base domain osonroq.uz, and the names of the brand.
+		"control cyrus fayl kartograf pdf media files studio converter osonroq selgo") {
 		reserved[s] = true
 	}
 }

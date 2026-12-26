@@ -180,7 +180,6 @@ function stepsOf(s: Server) {
 		.filter((key) => !s.answers[key])
 		.map((key) => `${key.toUpperCase()}_REQUIRED`);
 	if (!about.length && !s.done) about.push("FINISH_REQUIRED");
-	if (s.domain && !s.addressSet) about.push("ADDRESS_REQUIRED");
 	const listed = s.products.filter(({ status }) => status !== "archived");
 	const sold = listed.find(({ status }) => status === "published");
 	const issues = {
@@ -198,6 +197,7 @@ function stepsOf(s: Server) {
 				? []
 				: ["BOT_NOT_CONNECTED"],
 	};
+	if (s.domain && !s.addressSet) issues.telegram.push("ADDRESS_REQUIRED");
 	return stepNames.map((key) => ({
 		key,
 		ready: !issues[key].length,
@@ -360,14 +360,8 @@ export async function serve(page: Page, s: Server) {
 				s.addressSet = true;
 			}
 			const slug = url.searchParams.get("slug");
-			const hint = url.searchParams.get("name");
-			const suggestion =
-				hint === "Новый магазин" ? "novyy-magazin" : "atlas-market";
-			const free =
-				slug === suggestion ||
-				slug === suggestion + "-2" ||
-				slug === "atlas-market" ||
-				slug === "atlas-market-2";
+			const suggestion = "atlas-market";
+			const free = slug === suggestion || slug === suggestion + "-2";
 			return answer({
 				enabled: s.domain,
 				required: s.domain,
@@ -489,6 +483,13 @@ export async function serve(page: Page, s: Server) {
 			if (request.method() === "DELETE") s.bot = null;
 			return route.fulfill({
 				json: { enabled: true, managed_enabled: s.managed, bot: s.bot },
+			});
+		}
+		if (own === "bot/managed/username") {
+			const username = url.searchParams.get("username");
+			return answer({
+				username,
+				status: username === "band_bot" ? "taken" : "available",
 			});
 		}
 		if (own === "bot/test")

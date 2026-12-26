@@ -213,7 +213,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
     post:
       operationId: startManagedBotRequest
-      summary: Create a one-time link and separate proof for Telegram (owner only)
+      summary: Create a one-time Telegram link (owner only)
       parameters:
         - {name: Origin, in: header, required: true, schema: {type: string, format: uri}}
       requestBody:
@@ -221,12 +221,12 @@ paths:
         content: {application/json: {schema: {type: object, additionalProperties: false, required: [name, username], properties: {name: {type: string, maxLength: 64}, username: {type: string, maxLength: 32}}}}}
       responses:
         '201':
-          description: Link and separate confirmation command returned only here, no token
+          description: The link is returned only here, no token
           content: {application/json: {schema: {$ref: '#/components/schemas/ManagedAnswer'}}}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
-        '409': {description: MANAGED_PENDING or BOT_IN_USE}
+        '409': {description: MANAGED_PENDING, USERNAME_TAKEN or BOT_IN_USE}
         '422': {description: INVALID_BOT}
         '503': {description: MANAGED_UNAVAILABLE}
     delete:
@@ -241,12 +241,28 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+  /stores/{store_id}/bot/managed/username:
+    parameters:
+      - {name: store_id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: checkManagedBotUsername
+      summary: Whether a bot username looks free (owner only). Telegram decides at the creation
+      parameters:
+        - {name: username, in: query, required: true, schema: {type: string, maxLength: 33}}
+      responses:
+        '200':
+          description: unknown means that Telegram gave no clear answer
+          content: {application/json: {schema: {type: object, required: [username, status], properties: {username: {type: string}, status: {type: string, enum: [available, taken, invalid, unknown]}}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {description: MANAGED_UNAVAILABLE or BOTS_BUSY}
   /stores/{store_id}/bot/managed/confirm:
     parameters:
       - {name: store_id, in: path, required: true, schema: {type: string, format: uuid}}
     post:
       operationId: confirmManagedBotRequest
-      summary: The owner explicitly confirms the matched private candidate; existing bot never replaced
+      summary: Connects the matched private candidate of the owner; existing bot never replaced
       parameters:
         - {name: Origin, in: header, required: true, schema: {type: string, format: uri}}
       requestBody:
@@ -422,7 +438,6 @@ components:
                 candidate_username: {type: string}
                 expires_at: {type: string, format: date-time}
                 link: {type: string, format: uri, description: Initial response only}
-                command: {type: string, description: Separate one-time proof in initial response only}
     Error:
       type: object
       required: [error]

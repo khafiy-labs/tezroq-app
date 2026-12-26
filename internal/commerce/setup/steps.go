@@ -2,6 +2,7 @@ package setup
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/khafiy-labs/tezroq-app/database/dbsql"
@@ -57,15 +58,16 @@ func steps(d draft, lacksAddress bool, product string, sale policy.Readiness) []
 	if len(about) == 0 && d.Completed == nil {
 		about = append(about, "FINISH_REQUIRED")
 	}
+	telegram := sale.Bot
 	if lacksAddress {
-		about = append(about, "ADDRESS_REQUIRED")
+		telegram = append(slices.Clone(telegram), "ADDRESS_REQUIRED")
 	}
 	out := []step{}
 	for _, s := range []step{
 		{Key: stepStore, Issues: about},
 		{Key: stepProduct, Issues: sale.Product, Product: product},
 		{Key: stepSales, Issues: sale.Terms},
-		{Key: stepTelegram, Issues: sale.Bot},
+		{Key: stepTelegram, Issues: telegram},
 	} {
 		s.Ready = len(s.Issues) == 0
 		out = append(out, s)

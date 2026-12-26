@@ -316,10 +316,11 @@ components:
         issues:
           type: array
           description: >
-            What is missing. store has INDUSTRY_REQUIRED, PREPARATION_REQUIRED, PURCHASE_REQUIRED, FINISH_REQUIRED or
-            ADDRESS_REQUIRED. ADDRESS_REQUIRED needs a base domain on the server. product has PRODUCT_REQUIRED or
+            What is missing. store has INDUSTRY_REQUIRED, PREPARATION_REQUIRED, PURCHASE_REQUIRED or
+            FINISH_REQUIRED. product has PRODUCT_REQUIRED or
             PRODUCT_NOT_ON_SALE. sales has TERMS_REQUIRED, TERMS_NOT_ACTIVE or an issue code of policy.yaml. telegram has
-            BOT_REQUIRED, BOT_NOT_CONNECTED or a sync_error of bots.yaml. A client must accept a new code.
+            BOT_REQUIRED, BOT_NOT_CONNECTED, a sync_error of bots.yaml or ADDRESS_REQUIRED, which needs a base domain on
+            the server. A client must accept a new code.
           items: {type: string}
         product_id: {type: string, format: uuid, description: The product that the step continues with. Absent when the store has none}
     Answers:

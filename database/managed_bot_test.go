@@ -122,8 +122,8 @@ func checkManagedBot(t *testing.T, dsn string) {
 		t.Helper()
 		var a response
 		must(json.Unmarshal([]byte(call("managed-fixture-0", "POST", root, settings, 201)), &a))
-		if a.Request == nil || a.Request.Link == "" || a.Request.Command == "" {
-			t.Fatal("missing out of band proof")
+		if a.Request == nil || !strings.Contains(a.Request.Link, "?start=manage_") {
+			t.Fatal("missing one-time link")
 		}
 		return a.Request
 	}
@@ -152,29 +152,28 @@ func checkManagedBot(t *testing.T, dsn string) {
 		}
 		return w.Body.String()
 	}
+	// The link opens the private chat with this message.
+	command := func(r *bot.ManagedRequest) string {
+		_, code, _ := strings.Cut(r.Link, "?start=")
+		return "/start " + code
+	}
 	expired := start()
 	exec(`UPDATE tezroq.managed_bot_requests SET expires_at=clock_timestamp()-interval '1 second' WHERE store_id=$1`, shop)
-	if strings.Contains(msg(8101, expired.Command, 0, "", "manager-secret"), "request_managed_bot") {
+	if strings.Contains(msg(8101, command(expired), 0, "", "manager-secret"), "request_managed_bot") {
 		t.Fatal("expired proof accepted")
 	}
 	req := start()
-	// Forwarded link alone never binds a sender or provides a creation button.
-	link := strings.Split(req.Link, "?start=")[1]
-	forward := msg(8102, "/start "+link, 0, "", "manager-secret")
-	if strings.Contains(forward, "request_managed_bot") {
-		t.Fatal("link alone could create a bot")
-	}
 	if got := msg(8102, "", 9661, "fixture_bot", "manager-secret"); !strings.Contains(got, "Bu bot ulanmadi") {
 		t.Fatal("unproved sender accepted")
 	}
-	if got := msg(8101, req.Command, 0, "", "wrong-secret"); got != "" {
+	if got := msg(8101, command(req), 0, "", "wrong-secret"); got != "" {
 		t.Fatal("invalid secret")
 	}
-	check := msg(8101, req.Command, 0, "", "manager-secret")
+	check := msg(8101, command(req), 0, "", "manager-secret")
 	if !strings.Contains(check, "request_managed_bot") || !strings.Contains(check, "fixture_bot") {
 		t.Fatal("missing creation keyboard", check)
 	}
-	if strings.Contains(msg(8102, req.Command, 0, "", "manager-secret"), "request_managed_bot") {
+	if strings.Contains(msg(8102, command(req), 0, "", "manager-secret"), "request_managed_bot") {
 		t.Fatal("wrong sender replayed proof")
 	}
 	if strings.Contains(msg(8102, "", 9661, "fixture_bot", "manager-secret"), "Bot yaratildi") {
@@ -193,8 +192,16 @@ func checkManagedBot(t *testing.T, dsn string) {
 	if calls("getManagedBotToken") != 0 {
 		t.Fatal("candidate or cancellation fetched token")
 	}
+	telegram.pages = map[string]string{"fixture_bot": `<div class="tgme_page_title">`, "free_bot": `<div class="tgme_page_icon">`}
+	call("managed-fixture-0", "POST", root, settings, 409, "USERNAME_TAKEN")
+	call("managed-fixture-0", "GET", root+"/username?username=@fixture_bot", "", 200, `"status":"taken"`)
+	call("managed-fixture-0", "GET", root+"/username?username=free_bot", "", 200, `"status":"available"`)
+	call("managed-fixture-0", "GET", root+"/username?username=other_bot", "", 200, `"status":"unknown"`)
+	call("managed-fixture-0", "GET", root+"/username?username=../free", "", 200, `"status":"invalid"`)
+	call("managed-staff", "GET", root+"/username?username=free_bot", "", 403)
+	telegram.pages = nil
 	req = start()
-	msg(8101, req.Command, 0, "", "manager-secret")
+	msg(8101, command(req), 0, "", "manager-secret")
 	msg(8101, "", 9661, "fixture_bot", "manager-secret")
 	// A generic ownership update cannot bind a candidate, but a mismatch
 	// can cancel a pending one. No token was retrieved.
@@ -205,10 +212,10 @@ func checkManagedBot(t *testing.T, dsn string) {
 	}
 	call("managed-fixture-0", "POST", root+"/confirm", confirm(req), 409, "MANAGED_EXPIRED")
 	req = start()
-	msg(8101, req.Command, 0, "", "manager-secret")
+	msg(8101, command(req), 0, "", "manager-secret")
 	msg(8101, "", 9661, "fixture_bot", "manager-secret")
 	state := call("managed-fixture-0", "GET", root, "", 200, `"state":"candidate"`)
-	if strings.Contains(state, req.Command) || strings.Contains(state, req.Link) {
+	if strings.Contains(state, strings.TrimPrefix(command(req), "/start ")) {
 		t.Fatal("status leaked proof")
 	}
 	call("managed-fixture-1", "POST", root+"/confirm", confirm(req), 404)
