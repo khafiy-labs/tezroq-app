@@ -226,7 +226,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
-        '409': {description: MANAGED_PENDING, USERNAME_TAKEN or BOT_IN_USE}
+        '409': {description: 'MANAGED_PENDING, USERNAME_TAKEN or BOT_IN_USE'}
         '422': {description: INVALID_BOT}
         '503': {description: MANAGED_UNAVAILABLE}
     delete:
