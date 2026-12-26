@@ -1,8 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Moon, Plus, Sun } from "lucide-react";
 import type { ReactNode } from "react";
-import letters from "./assets/selgo-letters.svg";
-import halo from "./assets/selgo-mark-halo.svg";
+import { Logo } from "./brand";
 import { cn } from "./cn";
 import { NavIcon } from "./icons";
 import { OrderDemo } from "./landing-order";
@@ -186,32 +185,6 @@ const title =
 	"m-0 font-bold tracking-[-0.03em] text-3xl/[1.12] text-balance sm:text-[2.75rem]/[1.08]";
 const cardTitle = "m-0 text-xl/[1.25] font-bold tracking-[-0.02em]";
 
-const mask = (file: string) => ({
-	mask: `url("${file}") center / contain no-repeat`,
-});
-/** The S with its small dots. It takes the color of the text. */
-function Mark({ className }: { className?: string }) {
-	return (
-		<span
-			aria-hidden="true"
-			className={cn("block aspect-square shrink-0 bg-current", className)}
-			style={mask(halo)}
-		/>
-	);
-}
-function MainLogo() {
-	return (
-		<span
-			role="img"
-			aria-label="Selgo"
-			className="flex shrink-0 items-center gap-1 text-brand dark:text-ink"
-		>
-			<Mark className="size-11" />
-			<span className="block h-7 w-[3.8rem] bg-current" style={mask(letters)} />
-		</span>
-	);
-}
-
 function OpenStore({
 	children,
 	onBrand,
@@ -263,7 +236,7 @@ export function Landing({
 						"flex h-16 items-center justify-between gap-2 text-sm max-sm:px-3 sm:h-18",
 					)}
 				>
-					<MainLogo />
+					<Logo variant="full" />
 					<nav
 						aria-label={t("Sahifa bo‘limlari", "Разделы страницы")}
 						className="hidden gap-7 font-medium lg:flex"
@@ -346,7 +319,10 @@ export function Landing({
 							</p>
 						</div>
 						<div className="relative isolate min-w-0">
-							<Mark className="absolute top-1/2 left-1/2 -z-10 w-[min(120%,44rem)] -translate-1/2 text-selgo-100 dark:text-selgo-900" />
+							<Logo
+								variant="decoration"
+								className="absolute top-1/2 left-1/2 -z-10 w-[min(120%,44rem)] -translate-1/2 text-selgo-100 dark:text-selgo-900"
+							/>
 							<OrderDemo i={i} />
 						</div>
 					</div>
@@ -551,7 +527,10 @@ export function Landing({
 
 				<section className={cn(wide, "pb-8")}>
 					<div className="relative isolate overflow-hidden rounded-[2rem] bg-selgo-600 px-6 py-12 text-white sm:p-16">
-						<Mark className="absolute top-1/2 right-12 -z-10 hidden w-84 -translate-y-1/2 lg:block" />
+						<Logo
+							variant="decoration"
+							className="absolute top-1/2 right-12 -z-10 hidden w-84 -translate-y-1/2 lg:block"
+						/>
 						<h2 className={cn(title, "max-w-140")}>
 							{t("Do‘koningizni bugun oching", "Откройте свой магазин сегодня")}
 						</h2>
@@ -571,7 +550,7 @@ export function Landing({
 					"flex flex-wrap items-center justify-between gap-x-8 gap-y-4 pt-6 pb-12",
 				)}
 			>
-				<MainLogo />
+				<Logo variant="full" />
 				<ul className="m-0 flex list-none flex-wrap gap-x-6 p-0">
 					{sections.map(([id, text]) => (
 						<li key={id}>

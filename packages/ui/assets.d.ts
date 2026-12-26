@@ -18,3 +18,8 @@ interface ImportMeta {
 declare namespace JSX {
 	type Element = import("react").JSX.Element;
 }
+
+declare module "*.svg?no-inline" {
+	const url: string;
+	export default url;
+}
