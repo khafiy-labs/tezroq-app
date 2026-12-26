@@ -10,23 +10,19 @@ import {
 	Signal,
 	Store,
 	Wifi,
-	ChartLine,
 	Check,
-	ClipboardList,
 	type LucideIcon,
 	Plus,
-	ShoppingBag,
-	Users,
-	Warehouse,
+	ShoppingCart,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import collection from "./assets/forma.webp?url";
-import hero from "./assets/selgo-hero.svg";
-import logoLight from "./assets/selgo-wordmark-primary.svg";
-import logoDark from "./assets/selgo-wordmark-reverse.svg";
+import symbol from "./assets/selgo-symbol.svg";
 import telegram from "./assets/telegram.svg";
+import { Logo } from "./brand";
 import { cn } from "./cn";
 import { initials } from "./format";
+import { NavIcon } from "./icons";
 
 /** Texts are pairs: Uzbek, then Russian. */
 type Text = [string, string];
@@ -87,11 +83,11 @@ const zones: [Text, string][] = [
 	[["Toshkent shahri", "Город Ташкент"], "25 000"],
 	[["Toshkent viloyati", "Ташкентская область"], "40 000"],
 ];
-const panel: [LucideIcon, Text][] = [
-	[ClipboardList, ["Buyurtmalar", "Заказы"]],
-	[Warehouse, ["Ombor", "Склад"]],
-	[Users, ["Mijozlar", "Клиенты"]],
-	[ChartLine, ["Hisobotlar", "Отчёты"]],
+const panel: [string, Text][] = [
+	["orders", ["Buyurtmalar", "Заказы"]],
+	["inventory", ["Ombor", "Склад"]],
+	["customers", ["Mijozlar", "Клиенты"]],
+	["reports", ["Hisobotlar", "Отчёты"]],
 ];
 const questions: [Text, Text][] = [
 	[
@@ -157,7 +153,7 @@ function OpenStore({ children }: { children: ReactNode }) {
 /** The store of the visitor on a phone. */
 const tour: [LucideIcon, Text][] = [
 	[Store, ["Vitrina", "Витрина"]],
-	[ShoppingBag, ["Savat", "Корзина"]],
+	[ShoppingCart, ["Savat", "Корзина"]],
 	[PackageCheck, ["Buyurtma", "Заказ"]],
 ];
 const order = [goods[0], goods[2]];
@@ -242,7 +238,7 @@ function Phone({
 								? ["Savat", "Корзина"][i]
 								: ["Buyurtma", "Заказ"][i] + " #1042"}
 							{view === 1 ? (
-								<ShoppingBag size={18} />
+								<ShoppingCart size={18} />
 							) : (
 								<PackageCheck size={18} />
 							)}
@@ -314,7 +310,7 @@ function Phone({
 						<span className="flex items-center gap-1.5">
 							{view === 0 ? (
 								<>
-									<ShoppingBag size={15} />
+									<ShoppingCart size={15} />
 									{["Savatcha", "Корзина"][i]} · 2
 								</>
 							) : (
@@ -361,16 +357,7 @@ export function Landing({
 							"relative flex h-16 items-center justify-between gap-2 text-sm sm:h-18",
 						)}
 					>
-						<img
-							src={logoLight}
-							alt="Selgo"
-							className="h-auto w-25 sm:w-29 dark:hidden"
-						/>
-						<img
-							src={logoDark}
-							alt="Selgo"
-							className="hidden h-auto w-25 sm:w-29 dark:block"
-						/>
+						<Logo />
 						<nav
 							aria-label={t("Sahifa bo‘limlari", "Разделы страницы")}
 							className="absolute left-1/2 hidden -translate-x-1/2 gap-8 font-medium text-gray-600 dark:text-gray-300 lg:flex"
@@ -427,7 +414,7 @@ export function Landing({
 								to="/open"
 								className={cn(
 									quiet,
-									"min-h-10 bg-gray-950 text-white hover:bg-gray-800 dark:bg-selgo-600 dark:hover:bg-selgo-700 max-sm:hidden sm:px-5",
+									"min-h-10 bg-selgo-600 text-white hover:bg-selgo-700 max-sm:hidden sm:px-5",
 								)}
 							>
 								{open}
@@ -581,7 +568,7 @@ export function Landing({
 								<div className={cn(surface, "grid gap-4 text-sm")}>
 									<div className="flex items-center justify-between">
 										<strong>#1042</strong>
-										<span className="flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-800">
+										<span className="flex items-center gap-1 rounded-full bg-success-soft px-2 py-1 text-xs font-medium text-success">
 											<CircleCheck size={14} />
 											{track[0][i]}
 										</span>
@@ -623,7 +610,7 @@ export function Landing({
 								<li key={head[0]} className="flex flex-col gap-3.5 pt-1">
 									<span
 										aria-hidden="true"
-										className="mb-2 grid size-11 place-items-center rounded-2xl bg-selgo-50 text-base font-semibold text-selgo-600"
+										className="mb-2 grid size-11 place-items-center rounded-2xl bg-accent-soft text-base font-semibold text-link"
 									>
 										0{n + 1}
 									</span>
@@ -813,12 +800,12 @@ export function Landing({
 										</p>
 									</div>
 									<ul className="flex shrink-0 flex-col gap-2 text-[1.0625rem] font-semibold sm:w-62.5">
-										{panel.map(([Icon, text]) => (
+										{panel.map(([icon, text]) => (
 											<li
 												key={text[0]}
 												className="flex min-h-13.5 items-center gap-3.5 rounded-2xl bg-gray-100 dark:bg-panel-raised px-4"
 											>
-												<Icon aria-hidden="true" size={22} strokeWidth={1.75} />
+												<NavIcon name={icon} className="size-5.5 shrink-0" />
 												{text[i]}
 											</li>
 										))}
@@ -866,9 +853,9 @@ export function Landing({
 					<section className={cn(wide, onDark, "pb-8")}>
 						<div className="relative flex flex-col items-start gap-6 overflow-hidden rounded-[2.25rem] bg-selgo-950 px-6 py-10 text-white sm:p-18">
 							<img
-								src={hero}
+								src={symbol}
 								alt=""
-								className="absolute top-1/2 right-[7%] hidden w-[26%] -translate-y-1/2 lg:block"
+								className="absolute top-1/2 right-[9%] hidden h-52 w-auto -translate-y-1/2 brightness-0 invert lg:block"
 							/>
 							<h2 className="relative max-w-140 lg:max-w-[56%] font-bold tracking-[-0.028em] text-3xl/[1.12] text-balance sm:text-5xl/[1.12]">
 								{t(
@@ -894,12 +881,7 @@ export function Landing({
 					"flex flex-wrap items-center justify-between gap-4 pt-6 pb-12 text-base text-gray-700 dark:text-gray-300",
 				)}
 			>
-				<img src={logoLight} alt="Selgo" className="h-auto w-29 dark:hidden" />
-				<img
-					src={logoDark}
-					alt="Selgo"
-					className="hidden h-auto w-29 dark:block"
-				/>
+				<Logo />
 				<a
 					href="#top"
 					className="inline-flex min-h-11 items-center font-medium transition-colors hover:text-selgo-600 dark:hover:text-selgo-300"

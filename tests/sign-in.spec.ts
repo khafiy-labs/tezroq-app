@@ -320,6 +320,11 @@ for (const width of [1440, 1024, 768, 390, 360])
 		const title = page.getByRole("heading", { level: 1 });
 		await expect(title).toHaveText("Do‘koningiz endi Telegramda");
 		await expect(page).toHaveTitle("Selgo: Telegramdagi do‘koningiz");
+		const logos = page.getByAltText("Selgo").filter({ visible: true });
+		// One in the header and one in the footer, both in the size of the panel.
+		await expect(logos).toHaveCount(2);
+		for (const logo of await logos.all())
+			await expect(logo).toHaveCSS("height", "28px");
 		await expect(page.locator("[data-loader]")).toBeHidden();
 		await expect(page.getByRole("img", { name: /Telegramdagi/ })).toContainText(
 			"Forma",

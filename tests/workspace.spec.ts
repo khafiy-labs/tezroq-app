@@ -106,6 +106,7 @@ for (const width of [360, 768, 1440]) {
 				if (rail !== 80) {
 					const logo = await logos.boundingBox();
 					if (!logo) throw new Error("The logo is hidden");
+					expect(logo.height).toBe(28);
 					expect(button.x).toBeGreaterThanOrEqual(logo.x + logo.width);
 				}
 				expect(button.x + button.width).toBeLessThanOrEqual(rail);
