@@ -331,13 +331,14 @@ export function Landing({
 					<div className="relative min-w-0">
 						<div
 							aria-hidden="true"
-							className="pointer-events-none absolute top-1/2 left-1/2 -z-10 aspect-square w-[min(124%,46rem)] -translate-1/2 lg:w-[min(135%,50rem)] [mask-image:linear-gradient(transparent,black_24%,black_80%,transparent)] lg:[mask-composite:intersect] lg:[mask-image:linear-gradient(transparent,black_25%,black_80%,transparent),linear-gradient(to_right,transparent_6%,black_17%)]"
-						>
-							<Logo
-								variant="decoration"
-								className="w-full text-selgo-100 dark:text-selgo-900"
-							/>
-						</div>
+							className="pointer-events-none absolute -inset-x-5 -inset-y-14 -z-10 text-selgo-200 sm:-inset-x-8 sm:-inset-y-24 lg:-inset-x-14 lg:-inset-y-36 dark:text-selgo-700 [--pitch:18px] sm:[--pitch:26px]"
+							style={{
+								background:
+									"radial-gradient(circle, currentColor 0 22%, transparent 25%) center / var(--pitch) var(--pitch)",
+								maskImage:
+									"radial-gradient(ellipse closest-side, black 45%, transparent 100%)",
+							}}
+						/>
 						<OrderDemo i={i} />
 					</div>
 				</div>
