@@ -59,6 +59,11 @@ func PublicHosts(next http.Handler, pool *pgxpool.Pool, base, origin string, bot
 	})
 }
 
+// CertificatePath answers the proxy before it asks for the certificate of a
+// host (on_demand_tls in Caddy). Without it anybody could use up the limits of
+// the certificate authority with random names.
+const CertificatePath = "/tls-check"
+
 func publicHosts(next http.Handler, base, central string, lookup func(context.Context, string) (string, error)) http.Handler {
 	slots := make(chan struct{}, 32)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -75,6 +80,10 @@ func publicHosts(next http.Handler, base, central string, lookup func(context.Co
 		if !strings.HasSuffix(host, "."+base) {
 			if r.URL.Path == "/health/live" || r.URL.Path == "/health/ready" {
 				next.ServeHTTP(w, r)
+				return
+			}
+			if r.URL.Path == CertificatePath && r.Method == http.MethodGet {
+				certificate(w, r, base, central, lookup)
 				return
 			}
 			http.NotFound(w, r)
@@ -108,4 +117,24 @@ func publicHosts(next http.Handler, base, central string, lookup func(context.Co
 		// Not a startapp link: a menu alone doesn't establish Main Mini App.
 		http.Redirect(w, r, "https://t.me/"+username, http.StatusFound)
 	})
+}
+
+// certificate allows only the address of an open store with a working bot.
+func certificate(w http.ResponseWriter, r *http.Request, base, central string, lookup func(context.Context, string) (string, error)) {
+	domain := strings.ToLower(r.URL.Query().Get("domain"))
+	slug, ok := strings.CutSuffix(domain, "."+base)
+	if !ok || domain == central || !validLabel(slug) || reserved[slug] {
+		http.NotFound(w, r)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	switch _, err := lookup(ctx, slug); {
+	case errors.Is(err, pgx.ErrNoRows):
+		http.NotFound(w, r)
+	case err != nil:
+		http.Error(w, "Temporarily unavailable", 503)
+	default:
+		w.WriteHeader(http.StatusOK)
+	}
 }

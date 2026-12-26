@@ -108,6 +108,25 @@ components:
       content: {application/json: {schema: {$ref: '#/components/schemas/Request'}}}
 security: [{seller: []}]
 paths:
+  /plans:
+    get:
+      operationId: listPublishedPlans
+      summary: The last published version of each plan, for a visitor without a session
+      security: []
+      responses:
+        '200':
+          description: Plans in the order of their rank. Drafts are not in the list
+          headers:
+            Cache-Control: {schema: {type: string, examples: ['public, max-age=300']}}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plans]
+                properties:
+                  plans: {type: array, items: {$ref: '#/components/schemas/Offer'}}
+        '429': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
   /stores/{store_id}/plan:
     parameters: [{$ref: '#/components/parameters/Store'}]
     get:

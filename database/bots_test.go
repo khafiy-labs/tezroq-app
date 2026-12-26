@@ -38,6 +38,8 @@ type fakeTelegram struct {
 	managedNames  map[string]string
 	managedTokens map[int64]string
 	thumbnail     []byte
+	// pages holds the public t.me page by username.
+	pages map[string]string
 }
 
 func (f *fakeTelegram) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -46,6 +48,9 @@ func (f *fakeTelegram) RoundTrip(r *http.Request) (*http.Response, error) {
 	if strings.HasPrefix(r.URL.Path, "/file/bot") && strings.HasSuffix(r.URL.Path, "/photos/p.jpg") {
 		f.calls = append(f.calls, "downloadPhoto")
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(f.thumbnail))}, nil
+	}
+	if r.URL.Host == "t.me" {
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(f.pages[strings.TrimPrefix(r.URL.Path, "/")]))}, nil
 	}
 	token, method, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/bot"), "/")
 	id, _, _ := strings.Cut(token, ":")

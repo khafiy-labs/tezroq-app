@@ -165,7 +165,7 @@ for (const layout of layouts)
 					"dark",
 				);
 				await expect(
-					page.getByText("При первом входе он создаётся сам"),
+					page.getByText("Аккаунт создаётся при первом входе"),
 				).toBeVisible();
 				expect(await overflow(page)).toBe(0);
 				await page.evaluate(() =>

@@ -10,9 +10,8 @@ import {
 	StatusBadge,
 	type Tone,
 } from "./components";
-import { formatMoney } from "./format";
 import { useLoading } from "./loader";
-import { planAmount, planMetrics, planTime } from "./plan-limit";
+import { planAmount, planMetrics, planPrice, planTime } from "./plan-limit";
 import { Card } from "./product-form";
 import { ApiError, request, type Store } from "./session";
 import { LockedNotice, Notice } from "./states";
@@ -20,7 +19,7 @@ import { errors, Failure } from "./stores";
 
 type Text = [uz: string, ru: string];
 type Named = { code: string; name_uz: string; name_ru: string };
-type Offer = Named & {
+export type Offer = Named & {
 	version: number;
 	price_minor: number;
 	limits: Record<string, number | boolean>;
@@ -124,15 +123,6 @@ function explain(error: unknown, ru: boolean) {
 	);
 }
 const nameOf = (plan: Named, ru: boolean) => (ru ? plan.name_ru : plan.name_uz);
-const priceOf = (minor: number, ru: boolean) =>
-	minor === 0
-		? ru
-			? "Бесплатно"
-			: "Bepul"
-		: formatMoney(
-				{ amount_minor: String(minor), currency: "UZS" },
-				ru ? "ru" : "uz",
-			) + (ru ? " / месяц" : " / oy");
 const pathOf = (store: Store) =>
 	`stores/${encodeURIComponent(store.store_id)}/plan`;
 const planKey = (store: Store) => ["store-plan", store.store_id];
@@ -219,7 +209,7 @@ function CurrentPlan({ plan, ru }: { plan: Overview["plan"]; ru: boolean }) {
 		>
 			<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
 				<strong className="type-title-lg text-ink">{nameOf(plan, ru)}</strong>
-				<span className="text-muted">{priceOf(plan.price_minor, ru)}</span>
+				<span className="text-muted">{planPrice(plan.price_minor, ru)}</span>
 			</div>
 			{plan.ends_at && (
 				<p className="m-0 type-small text-muted">
@@ -382,7 +372,7 @@ function Offers({
 								<div className="grid min-w-0 gap-0.5">
 									<h3 className="m-0 type-heading text-ink">{name}</h3>
 									<span className="text-muted">
-										{priceOf(plan.price_minor, ru)}
+										{planPrice(plan.price_minor, ru)}
 									</span>
 								</div>
 								{own && (
@@ -528,8 +518,8 @@ function RequestForm({
 			}
 			text={
 				ru
-					? `${priceOf(offer.price_minor, ru)}. Это не оплата: мы свяжемся с вами.`
-					: `${priceOf(offer.price_minor, ru)}. Bu to‘lov emas: siz bilan bog‘lanamiz.`
+					? `${planPrice(offer.price_minor, ru)}. Это не оплата: мы свяжемся с вами.`
+					: `${planPrice(offer.price_minor, ru)}. Bu to‘lov emas: siz bilan bog‘lanamiz.`
 			}
 			error={error}
 			busy={busy}

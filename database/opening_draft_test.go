@@ -410,7 +410,8 @@ func TestOpeningDraftBot(t *testing.T) {
 		body := fmt.Sprintf(`{"update_id":%d,"message":{"message_id":%d,"date":%d,"chat":{"id":8701,"type":"private"},"from":{"id":8701},%s}}`, update, update, time.Now().Unix(), more)
 		w.expect(200, "", "POST", "/api/v1/webhooks/telegram/9870", "", body, "X-Telegram-Bot-Api-Secret-Token", "draft-secret")
 	}
-	message(fmt.Sprintf(`"text":%q`, request["command"]))
+	_, code, _ := strings.Cut(request["link"].(string), "?start=")
+	message(fmt.Sprintf(`"text":%q`, "/start "+code))
 	message(`"managed_bot_created":{"bot":{"id":9871,"is_bot":true,"username":"draft_shop_bot"}}`)
 	confirm := fmt.Sprintf(`{"id":%q,"bot_id":"9871"}`, request["id"])
 	got = w.race(4, func(int) (int, map[string]any) { return w.call("POST", path+"/confirm", "draft", confirm) })

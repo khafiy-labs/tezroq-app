@@ -82,31 +82,41 @@ test("a lost answer, a refresh and a double click open one store", async ({
 	expect(s.typed.store.values).toEqual({});
 });
 
-test("the answers and the address of step 1 come back", async ({ page }) => {
-	const s = draft("store", { domain: true });
+test("the answers of step 1 and the address of step 4 come back", async ({
+	page,
+}) => {
+	const s = draft("store");
 	await serve(page, s);
 	await page.goto(origin);
 	await pick(page, /Tayyor mahsulot/);
-	await page
-		.getByRole("textbox", { name: "Do‘kon manzili" })
-		.fill("atlas-market-2");
-	// The page saves at once when it closes.
+	await expect.poll(() => s.typed.store.values.preparation).toBe("ready");
 	await page.reload();
 	await expect(
 		page.getByRole("radio", { name: /Tayyor mahsulot sotaman/ }),
 	).toBeChecked();
-	await expect(
-		page.getByRole("textbox", { name: "Do‘kon manzili" }),
-	).toHaveValue("atlas-market-2");
-	await nothingStored(page, "atlas-market-2");
 	expect(s.saved).toHaveLength(0);
-	await button(page, "Manzilni saqlash").click();
-	await expect(page.getByText("Manzil saqlandi")).toBeVisible();
 	await pick(page, /O‘zi rasmiylashtiradi/);
 	await next(page).click();
 	await expect(heading(page)).toHaveText("Birinchi mahsulot");
 	await expect.poll(() => s.typed.store.values).toEqual({});
 	expect(s.answers).toMatchObject({ preparation: "ready", purchase: "self" });
+});
+
+test("the typed address of step 4 comes back until it is saved", async ({
+	page,
+}) => {
+	const s = draft("telegram", { domain: true });
+	await serve(page, s);
+	await page.goto(origin);
+	const address = page.getByRole("textbox", { name: "Do‘kon manzili" });
+	await address.fill("atlas-market-2");
+	await expect.poll(() => s.typed.store.values.address).toBe("atlas-market-2");
+	await page.reload();
+	await expect(address).toHaveValue("atlas-market-2");
+	await nothingStored(page, "atlas-market-2");
+	await button(page, "Manzilni saqlash").click();
+	await expect(page.getByText("Manzil saqlandi")).toBeVisible();
+	await expect.poll(() => s.typed.store.values).toEqual({});
 });
 
 test("the product form comes back after Back, a refresh and on another device", async ({
@@ -292,7 +302,7 @@ test("a change without internet is saved after the connection", async ({
 	expect(s.typed.product.values.name).toBe("Atlas ko‘ylak");
 });
 
-test("the return from Telegram keeps the names, and no token is kept", async ({
+test("the return keeps the username, and no token is kept", async ({
 	page,
 }) => {
 	const s = draft("telegram", { managed: true });
@@ -301,13 +311,17 @@ test("the return from Telegram keeps the names, and no token is kept", async ({
 		route.fulfill({ json: { enabled: true, request: null } }),
 	);
 	await page.goto(origin);
-	await page.getByLabel("Bot nomi").fill("Atlas do‘koni");
 	await page.getByLabel("Bot foydalanuvchi nomi").fill("atlas_market_bot");
+	await expect
+		.poll(() => s.typed.telegram.values.username)
+		.toBe("atlas_market_bot");
 	await page.reload();
-	await expect(page.getByLabel("Bot nomi")).toHaveValue("Atlas do‘koni");
 	await expect(page.getByLabel("Bot foydalanuvchi nomi")).toHaveValue(
 		"atlas_market_bot",
 	);
+	// Without managed bots the flow falls back to the token.
+	s.managed = false;
+	await page.reload();
 	await button(page, "Mavjud botni ulash").click();
 	const token = `987654321:${"A".repeat(35)}`;
 	await page.getByLabel("Bot kaliti").fill(token);
@@ -435,28 +449,6 @@ for (const [width, ru, dark] of [
 		await state(page, "conflict");
 		await take("conflict");
 	});
-
-test("unsaved shop name suggests a new address, but manual choice stays", async ({
-	page,
-}) => {
-	const s = draft("store", { domain: true });
-	await serve(page, s);
-	await page.goto(origin);
-	await button(page, "O‘zgartirish").click();
-	await page.getByLabel("Do‘kon nomi").fill("Новый магазин");
-	const address = page.getByRole("textbox", { name: "Do‘kon manzili" });
-	await expect(address).toHaveValue("novyy-magazin");
-	expect(s.name).toBe("Atlas");
-	await address.fill("admin");
-	await expect(page.getByText("Bu nomdan foydalanib bo‘lmaydi.")).toBeVisible();
-	await button(page, "novyy-magazin-2").click();
-	await expect(address).toHaveValue("novyy-magazin-2");
-	await page.getByLabel("Do‘kon nomi").fill("Other shop");
-	await expect(address).toHaveValue("novyy-magazin-2");
-	await expect.poll(() => s.typed.store.values.address).toBe("novyy-magazin-2");
-	await page.reload();
-	await expect(address).toHaveValue("novyy-magazin-2");
-});
 
 for (const mode of ["free", "fixed"] as const) {
 	test(`configure delivery fee in onboarding: ${mode}`, async ({ page }) => {

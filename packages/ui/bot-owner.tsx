@@ -1,14 +1,10 @@
 // What only the owner of the store does with its bot: connect, replace, disconnect and test.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useState } from "react";
+import { Check } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { DraftOf } from "./opening/draft";
-import {
-	type BotPreview,
-	NewBotSteps,
-	Outside,
-	TokenForm,
-} from "./bot-connect";
-import { Button } from "./button";
+import { type BotPreview, NewBotSteps, TokenForm } from "./bot-connect";
+import { Button, buttonVariants } from "./button";
 import { ConfirmDialog, controlClass, FormField } from "./components";
 import { formatMoney } from "./format";
 import { Card } from "./product-form";
@@ -83,7 +79,10 @@ export function ConnectBot({
 	cleaned?: boolean;
 	ru: boolean;
 	managed?: boolean;
-	/** The opening flow keeps the choice and the names. It never gets the token. */
+	/**
+	 * The opening flow keeps the choice and the names. It never gets the token.
+	 * With managed bots the flow asks only for a username.
+	 */
 	typed?: DraftOf<"telegram">;
 }) {
 	const t = translate(ru);
@@ -120,7 +119,7 @@ export function ConnectBot({
 						</span>
 					</Notice>
 				)}
-				{(managed || typed) && (
+				{(managed ? !typed : typed) && (
 					<div className="flex flex-wrap gap-2">
 						<Button
 							variant={manual ? "secondary" : "primary"}
@@ -136,7 +135,7 @@ export function ConnectBot({
 						</Button>
 					</div>
 				)}
-				{managed && !manual ? (
+				{managed && (typed || !manual) ? (
 					<ManagedCreate store={store} ru={ru} typed={typed} />
 				) : (
 					<>
@@ -268,10 +267,30 @@ type ManagedRequest = {
 	candidate_username?: string;
 	expires_at: string;
 	link?: string;
-	command?: string;
 };
 type ManagedAnswer = { enabled: boolean; request: ManagedRequest | null };
+type UsernameAnswer = {
+	username: string;
+	status: "available" | "taken" | "invalid" | "unknown";
+};
+const usernamePattern = /^[a-z0-9_]{2,29}bot$/i;
 
+/** A first username from the address, or from the name while the address is not selected. */
+function suggestUsername(store: Store) {
+	const source =
+		store.slug && !/^store-[0-9a-f]+$/.test(store.slug)
+			? store.slug
+			: store.name;
+	const base = source
+		.toLowerCase()
+		.replace(/[ʻʼ’‘'`]/g, "")
+		.replace(/[^a-z0-9]+/g, "_")
+		.slice(0, 25)
+		.replace(/^_+|_+$/g, "");
+	return base.length < 2 ? "" : `${base}_bot`;
+}
+
+/** The owner types a username, and the bot of the platform creates the store bot. */
 export function ManagedCreate({
 	store,
 	ru,
@@ -285,45 +304,56 @@ export function ManagedCreate({
 	const client = useQueryClient();
 	const path = `${botPath(store)}/managed`;
 	const queryKey = ["managed-bot", store.store_id];
-	const [name, setName] = useState(
-		typed?.value.name ?? store.name.slice(0, 64),
-	);
 	const [username, setUsername] = useState(
-		() =>
-			typed?.value.username ??
-			(store.slug ?? store.name)
-				.toLowerCase()
-				.replace(/[^a-z0-9_]/g, "_")
-				.slice(0, 25)
-				.replace(/^_+|_+$/g, "") + "_bot",
+		() => typed?.value.username ?? suggestUsername(store),
 	);
-	// The short-lived link and proof stay in this component, not storage or
-	// a mutation cache. A reload can cancel and create a fresh request.
-	const [proof, setProof] = useState<ManagedRequest>();
+	const wanted = username.trim().replace(/^@/, "");
+	const valid = usernamePattern.test(wanted);
+	const [checked, setChecked] = useState(wanted);
+	useEffect(() => {
+		const timer = setTimeout(() => setChecked(wanted), 400);
+		return () => clearTimeout(timer);
+	}, [wanted]);
+	// The one-time link stays in this component, not in storage or a cache.
+	const [link, setLink] = useState<{ id: string; href: string }>();
 	const [busy, setBusy] = useState(false);
 	const [problem, setProblem] = useState("");
-	const [copied, setCopied] = useState(false);
 	const stateQuery = useQuery({
 		queryKey,
 		queryFn: ({ signal }) => request<ManagedAnswer>(path, { signal }),
 		refetchInterval: (query) => {
 			const current = query.state.data?.request?.state;
-			return current === "awaiting" ||
-				current === "ready" ||
-				current === "candidate"
-				? 3000
-				: false;
+			return current === "awaiting" || current === "ready" ? 3000 : false;
 		},
 	});
 	const current = stateQuery.data?.request;
-	useEffect(() => {
-		if (current?.state && current.state !== "awaiting") setProof(undefined);
-	}, [current?.state]);
 	const active =
 		current && ["awaiting", "ready", "candidate"].includes(current.state);
+	const check = useQuery({
+		queryKey: [...queryKey, "username", checked.toLowerCase()],
+		queryFn: ({ signal }) =>
+			request<UsernameAnswer>(
+				`${path}/username?username=${encodeURIComponent(checked)}`,
+				{ signal },
+			),
+		enabled:
+			stateQuery.data?.enabled === true &&
+			!active &&
+			valid &&
+			checked === wanted,
+		retry: false,
+	});
+	const checking = valid && (checked !== wanted || check.isFetching);
+	const status = checking ? undefined : check.data?.status;
+	const taken = t(
+		"Bu nom band. Boshqasini tanlang.",
+		"Это имя занято. Выберите другое.",
+	);
 	const errorText = (err: unknown) => {
 		if (err instanceof ApiError) {
 			switch (err.code) {
+				case "USERNAME_TAKEN":
+					return taken;
 				case "MANAGED_PENDING":
 					return t(
 						"Avvalgi so‘rov hali tugamagan. Uni davom ettiring yoki bekor qiling.",
@@ -331,13 +361,13 @@ export function ManagedCreate({
 					);
 				case "MANAGED_EXPIRED":
 					return t(
-						"So‘rov vaqti tugagan yoki boshqa bot yaratilgan. Qaytadan boshlang.",
-						"Время запроса истекло или создан другой бот. Начните заново.",
+						"So‘rov vaqti tugagan. Qaytadan boshlang.",
+						"Время запроса истекло. Начните заново.",
 					);
 				case "MANAGED_UNAVAILABLE":
 					return t(
-						"Botni shu yerdan yaratib bo‘lmaydi. BotFather’da bot yarating va uni kaliti bilan ulang.",
-						"Создать бота отсюда сейчас нельзя. Создайте бота в BotFather и подключите его по ключу.",
+						"Bot yaratish xizmati hozir ishlamayapti. Birozdan keyin qayta urining.",
+						"Сервис создания ботов сейчас не работает. Повторите чуть позже.",
 					);
 				case "BOT_IN_USE":
 					return t(
@@ -357,225 +387,204 @@ export function ManagedCreate({
 		setProblem("");
 		try {
 			if (kind === "start") {
-				const result = await send<ManagedAnswer>(path, "POST", {
-					name: name.trim(),
-					username: username.trim(),
-				});
-				setProof(result.request ?? undefined);
-				setCopied(false);
-				// The cached status contains no proof or link.
-				const safe = result.request
-					? { ...result.request, link: undefined, command: undefined }
-					: null;
+				const { enabled, request: started } = await send<ManagedAnswer>(
+					path,
+					"POST",
+					{ name: store.name.trim().slice(0, 64), username: wanted },
+				);
+				if (started?.link) setLink({ id: started.id, href: started.link });
+				// The cached status contains no link.
 				client.setQueryData(queryKey, {
-					enabled: result.enabled,
-					request: safe,
+					enabled,
+					request: started && { ...started, link: undefined },
 				});
 			} else if (kind === "cancel") {
 				await send<ManagedAnswer>(path, "DELETE");
-				setProof(undefined);
+				setLink(undefined);
 				client.setQueryData(queryKey, { enabled: true, request: null });
 			} else if (current?.candidate_id) {
 				const result = await send<Answer>(`${path}/confirm`, "POST", {
 					id: current.id,
 					bot_id: current.candidate_id,
 				});
-				setProof(undefined);
 				client.setQueryData(botKey(store), result);
 			}
-			void client.invalidateQueries({ queryKey });
 		} catch (err) {
 			setProblem(errorText(err));
-			void client.invalidateQueries({ queryKey });
+			if (err instanceof ApiError && err.code === "USERNAME_TAKEN")
+				void check.refetch();
 		} finally {
+			void client.invalidateQueries({ queryKey, exact: true });
 			setBusy(false);
 		}
 	}
+	// The API matched the Telegram account and the exact username, and the owner
+	// asked for this bot here. So the panel connects it without one more question.
+	const candidate = current?.state === "candidate" ? current.id : "";
+	const tried = useRef("");
+	// biome-ignore lint/correctness/useExhaustiveDependencies: one automatic try for each request, also after another action ends.
+	useEffect(() => {
+		if (!candidate || busy || tried.current === candidate) return;
+		tried.current = candidate;
+		void action("confirm");
+	}, [candidate, busy]);
 	if (stateQuery.isPending)
 		return (
 			<p className="m-0 type-small text-muted">
 				{t("Holat tekshirilmoqda…", "Проверяем состояние…")}
 			</p>
 		);
-	if (!stateQuery.data?.enabled)
+	if (stateQuery.error && !stateQuery.data)
 		return (
-			<p className="m-0 type-small text-muted">
-				{t(
-					"Botni shu yerdan yaratib bo‘lmaydi. BotFather’da bot yarating va uni kaliti bilan ulang.",
-					"Создать бота отсюда сейчас нельзя. Создайте бота в BotFather и подключите его по ключу.",
-				)}
-			</p>
+			<div className="grid justify-items-start gap-2">
+				<p role="alert" className="m-0 type-small text-danger">
+					{errorText(stateQuery.error)}
+				</p>
+				<Button variant="secondary" onClick={() => void stateQuery.refetch()}>
+					{t("Qayta urinish", "Повторить")}
+				</Button>
+			</div>
 		);
-	return (
-		<div className="grid gap-3">
-			{!active ? (
-				<>
-					<p className="m-0 type-small text-muted">
-						{t(
-							"Botni Telegram’da yaratasiz. Bot kalitini nusxalash shart emas.",
-							"Создайте бота в Telegram. Копировать ключ бота не нужно.",
-						)}
-					</p>
-					<FormField label={t("Bot nomi", "Название бота")}>
-						{(props) => (
-							<input
-								{...props}
-								className={controlClass}
-								value={name}
-								maxLength={64}
-								onChange={(e) => {
-									setName(e.target.value);
-									typed?.set({ name: e.target.value });
-								}}
-							/>
-						)}
-					</FormField>
-					<FormField
-						label={t("Bot foydalanuvchi nomi", "Имя пользователя бота")}
-						hint={t(
-							"Lotin harflari, raqam yoki _ belgisi. Oxiri «bot» bilan tugasin.",
-							"Латинские буквы, цифры или _. В конце должно быть «bot».",
-						)}
-					>
-						{(props) => (
-							<input
-								{...props}
-								className={controlClass}
-								value={username}
-								maxLength={33}
-								placeholder="atlas_bot"
-								onChange={(e) => {
-									setUsername(e.target.value);
-									typed?.set({ username: e.target.value });
-								}}
-							/>
-						)}
-					</FormField>
-					<div className="flex flex-wrap gap-2">
-						<CopyIdentity
-							value={name}
-							label={t("Nomni nusxalash", "Скопировать название")}
-							ru={ru}
-						/>
-						<CopyIdentity
-							value={username}
-							label={t(
-								"Bot foydalanuvchi nomini nusxalash",
-								"Скопировать имя пользователя",
+	const failure = problem && (
+		<p role="alert" className="m-0 type-small text-danger">
+			{problem}
+		</p>
+	);
+	if (active)
+		return (
+			<div className="grid justify-items-start gap-3">
+				<p className="m-0 type-body-strong">@{current.suggested_username}</p>
+				{current.state === "candidate" ? (
+					problem ? (
+						<Button disabled={busy} onClick={() => void action("confirm")}>
+							{t("Botni ulash", "Подключить бота")}
+						</Button>
+					) : (
+						<output className="type-small text-muted">
+							{t(
+								"Bot yaratildi. Do‘koningizga ulanmoqda…",
+								"Бот создан. Подключаем к магазину…",
 							)}
-							ru={ru}
-						/>
-					</div>
-					<Button
-						disabled={
-							busy ||
-							!name.trim() ||
-							!/^@?[A-Za-z0-9_]{2,29}bot$/i.test(username.trim())
-						}
-						onClick={() => void action("start")}
-					>
-						{t("Telegram’da yaratishni boshlash", "Начать создание в Telegram")}
-					</Button>
-				</>
-			) : (
-				<>
-					<p className="m-0 font-semibold">@{current.suggested_username}</p>
-					{current.state === "awaiting" && (
-						<>
-							{proof?.id === current.id && proof.link && proof.command ? (
-								<>
-									<p className="m-0 type-small text-muted">
-										{t(
-											"1. Buyruqni nusxalang. Boshqalarga bermang.",
-											"1. Скопируйте команду. Не передавайте её другим.",
-										)}
-									</p>
-									<code className="block break-all rounded-sm bg-surface p-2 type-code">
-										{proof.command}
-									</code>
-									<Button
-										variant="secondary"
-										onClick={() => {
-											void navigator.clipboard
-												?.writeText(proof.command ?? "")
-												.then(
-													() => setCopied(true),
-													() => setCopied(false),
-												);
-										}}
-									>
-										{copied
-											? t("Nusxalandi", "Скопировано")
-											: t("Buyruqni nusxalash", "Скопировать команду")}
-									</Button>
-									<p className="m-0 type-small text-muted">
-										{t(
-											"2. Telegram’ni ochib, buyruqni yuboring.",
-											"2. Откройте Telegram и отправьте команду.",
-										)}
-									</p>
-									<Outside href={proof.link}>
-										{t("Telegram botini ochish", "Открыть Telegram-бота")}
-									</Outside>
-								</>
-							) : (
-								<p className="m-0 type-small text-muted">
-									{t(
-										"Bir martalik kod avval ko‘rsatilgan. Kod sizda yo‘q bo‘lsa, so‘rovni bekor qilib, yangisini yarating.",
-										"Одноразовый код уже был показан. Если его нет, отмените запрос и создайте новый.",
-									)}
-								</p>
-							)}
-						</>
-					)}
-					{current.state === "ready" && (
+						</output>
+					)
+				) : link?.id === current.id ? (
+					<>
 						<p className="m-0 type-small text-muted">
 							{t(
-								"Telegram’da yaratish tugmasini bosing. Bot foydalanuvchi nomi aynan yuqoridagidek bo‘lsin.",
-								"Нажмите кнопку создания в Telegram. Имя пользователя бота должно совпадать с указанным выше.",
+								"Telegram’da «Start» tugmasini, keyin «Botni yaratish» tugmasini bosib tasdiqlang. Bot do‘koningizga o‘zi ulanadi.",
+								"В Telegram нажмите «Start», затем «Создать бота» и подтвердите. Бот подключится к магазину сам.",
 							)}
 						</p>
-					)}
-					{current.state === "candidate" && (
-						<>
-							<p className="m-0">
-								{t(
-									"Telegram bot yaratildi. Aynan shu botni do‘konga ulaysizmi?",
-									"Бот создан в Telegram. Подключить именно его к магазину?",
-								)}
-							</p>
-							<p className="m-0 font-semibold">@{current.candidate_username}</p>
-							<p className="m-0 type-small text-muted">
-								{t(
-									"Bot do‘kon nomi, tavsifi va rasmini oladi. Savdo avtomatik ochilmaydi.",
-									"Бот получит название, описание и фото магазина. Продажи автоматически не откроются.",
-								)}
-							</p>
-							<Button disabled={busy} onClick={() => void action("confirm")}>
-								{t("Shu botni ulash", "Подключить этого бота")}
-							</Button>
-						</>
-					)}
-					<Button
-						variant="secondary"
-						disabled={busy}
-						onClick={() => void action("cancel")}
-					>
-						{t("So‘rovni bekor qilish", "Отменить запрос")}
-					</Button>
+						<a
+							href={link.href}
+							target="_blank"
+							rel="noreferrer"
+							className={buttonVariants()}
+						>
+							{t("Telegram’da tasdiqlash", "Подтвердить в Telegram")}
+						</a>
+						<output className="type-small text-muted">
+							{t("Tasdiqlashingizni kutyapmiz…", "Ждём подтверждения…")}
+						</output>
+					</>
+				) : (
 					<p className="m-0 type-small text-muted">
-						{t(
-							"Bekor qilish Telegram’da yaratilgan botni o‘chirmaydi. Do‘kon ma’lumotlari saqlanadi.",
-							"Отмена не удалит уже созданного бота в Telegram. Данные магазина сохранятся.",
-						)}
+						{current.state === "ready"
+							? t(
+									"Telegram’da ochilgan suhbatda «Botni yaratish» tugmasini bosing.",
+									"Нажмите «Создать бота» в открытом чате Telegram.",
+								)
+							: t(
+									"Havola bir marta ko‘rsatiladi. Bekor qilib, qaytadan boshlang.",
+									"Ссылка показывается один раз. Отмените запрос и начните заново.",
+								)}
 					</p>
-				</>
-			)}
-			{problem && (
-				<p role="alert" className="m-0 type-small text-danger">
-					{problem}
-				</p>
-			)}
+				)}
+				{failure}
+				<Button
+					variant="secondary"
+					disabled={busy}
+					onClick={() => void action("cancel")}
+				>
+					{t("So‘rovni bekor qilish", "Отменить запрос")}
+				</Button>
+			</div>
+		);
+	const refused = !wanted
+		? undefined
+		: !valid || status === "invalid"
+			? t(
+					"Lotin harflari, raqam yoki _ yozing. Oxiri «bot» bilan tugasin.",
+					"Введите латинские буквы, цифры или _. В конце должно быть «bot».",
+				)
+			: status === "taken"
+				? taken
+				: undefined;
+	return (
+		<div className="grid gap-3">
+			<FormField
+				label={t("Bot foydalanuvchi nomi", "Имя пользователя бота")}
+				hint={t(
+					"Masalan: atlas_bot. Botni biz yaratib, do‘koningizga ulaymiz.",
+					"Например: atlas_bot. Мы создадим бота и подключим его к магазину.",
+				)}
+				error={refused}
+			>
+				{(props) => (
+					<input
+						{...props}
+						className={controlClass}
+						value={username}
+						maxLength={33}
+						placeholder="atlas_bot"
+						autoComplete="off"
+						autoCapitalize="none"
+						spellCheck={false}
+						onChange={(e) => {
+							setUsername(e.target.value);
+							setProblem("");
+							typed?.set({ username: e.target.value });
+						}}
+					/>
+				)}
+			</FormField>
+			<div aria-live="polite" className="type-small">
+				{checking ? (
+					<span className="text-muted">
+						{t("Tekshirilmoqda…", "Проверяем…")}
+					</span>
+				) : status === "available" ? (
+					<span className="flex items-center gap-1 text-link">
+						<Check size={16} />
+						{t("Bu nom bo‘sh", "Имя свободно")}
+					</span>
+				) : (
+					valid &&
+					(status === "unknown" || check.isError) && (
+						<span className="text-muted">
+							{t(
+								"Nomni hozir tekshirib bo‘lmadi. Band bo‘lsa, Telegram yaratishda aytadi.",
+								"Сейчас не удалось проверить имя. Если оно занято, Telegram сообщит при создании.",
+							)}
+						</span>
+					)
+				)}
+			</div>
+			{failure}
+			<Button
+				className="justify-self-start"
+				disabled={
+					busy ||
+					!valid ||
+					checking ||
+					status === "taken" ||
+					status === "invalid"
+				}
+				aria-busy={busy}
+				onClick={() => void action("start")}
+			>
+				{t("Botni yaratish", "Создать бота")}
+			</Button>
 		</div>
 	);
 }

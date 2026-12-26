@@ -7,7 +7,6 @@ import { Categories } from "../categories";
 import { controlClass, FormField } from "../components";
 import { ImagePicker, useOneImage } from "../image-picker";
 import { useLoading } from "../loader";
-import { Address, useOnboarding } from "../onboarding";
 import { Card } from "../product-form";
 import { ApiError, type MyStores, rememberStore } from "../session";
 import { useStorefront } from "../settings";
@@ -270,24 +269,22 @@ export function NewStore({
 	);
 }
 
-/** Step 1 of a draft: the logo, how the store sells and its address. */
+/** Step 1 of a draft: the logo and how the store sells. */
 export function StoreStep({ store, setup, ru, next }: StepProps) {
 	const i = ru ? 1 : 0;
 	const id = store.store_id;
 	const client = useQueryClient();
 	const form = useRef<HTMLFormElement>(null);
-	const place = useRef<HTMLDivElement>(null);
 	const front = useStorefront(store);
 	const typed = useDraft("store");
 	const {
 		name = store.name,
-		address: slug,
+		// The last step keeps the typed address in this section.
+		address: _address,
 		logo_media,
 		...edits
 	} = typed.value;
 	const image = useOneImage(id, logo_media);
-	const address = useOnboarding(store);
-	useLoading(address.isPending);
 	/** The owner removed the saved logo. */
 	const plain = logo_media === "";
 	const [checked, setChecked] = useState(false);
@@ -296,7 +293,6 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 			typed.value.name !== undefined ||
 			edits.industry !== undefined,
 	);
-	const [addressNeeded, setAddressNeeded] = useState(false);
 	const sending = useRef(false);
 	const answers: Answers = { ...setup.answers, ...edits };
 	const { industry, preparation, purchase } = answers;
@@ -398,11 +394,6 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 			onChange={(value) => set({ [key]: value })}
 		/>
 	);
-	const needsAddress =
-		address.data?.enabled === true && !address.data.address_set;
-	// A failure of the address request must not hide a missing address.
-	const addressFailed =
-		!!address.error && !!setup.steps[0]?.issues.includes("ADDRESS_REQUIRED");
 	return (
 		<StepBody
 			title={title(ru)}
@@ -453,15 +444,6 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 						!name.trim() || !industry || !preparation || !purchase;
 					setChecked(missing);
 					if (missing) return focusInvalid(form);
-					if (needsAddress || addressFailed) {
-						setAddressNeeded(true);
-						requestAnimationFrame(() => {
-							const field = place.current?.querySelector("input");
-							field?.focus();
-							place.current?.scrollIntoView({ block: "center" });
-						});
-						return;
-					}
 					sending.current = true;
 					save.mutate();
 				}}
@@ -627,35 +609,6 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 				)}
 				<Categories store={store} ru={ru} compact />
 			</Card>
-			{addressFailed ? (
-				<Failure
-					error={address.error as Error}
-					lang={ru ? "ru" : "uz-Latn"}
-					retry={() => void address.refetch()}
-				/>
-			) : (
-				address.data?.enabled && (
-					<div ref={place}>
-						<Card title={ru ? "Адрес магазина" : "Do‘kon manzili"}>
-							{addressNeeded && needsAddress && (
-								<p role="alert" className="m-0 type-small text-danger">
-									{ru
-										? "Сначала сохраните адрес магазина"
-										: "Avval do‘kon manzilini saqlang"}
-								</p>
-							)}
-							<Address
-								store={store}
-								state={address.data}
-								ru={ru}
-								typed={slug}
-								name={name}
-								onType={(address) => keep({ address })}
-							/>
-						</Card>
-					</div>
-				)
-			)}
 		</StepBody>
 	);
 }

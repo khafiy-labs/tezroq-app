@@ -1,8 +1,23 @@
-# OPTIONAL, disabled until the owner has approved a base domain and the
-# operator has provisioned its wildcard DNS and TLS certificate.
-# Import this only alongside the canonical admin configuration; if that host
-# is within the wildcard, Caddy's more specific host remains authoritative.
-*.{$STORE_BASE_DOMAIN} {
- tls {$STORE_WILDCARD_CERT} {$STORE_WILDCARD_KEY}
- reverse_proxy {$TEZROQ_API_UPSTREAM}
+# OPTIONAL, disabled until the owner has approved a base domain and its
+# wildcard DNS record points to this proxy. No wildcard certificate is
+# necessary: Caddy gets one certificate for each open store at the first visit.
+# The API allows a name only with /tls-check, so STORE_BASE_DOMAIN must be set.
+# Import this alongside the canonical admin configuration. A site with an exact
+# host stays authoritative. Global options must be the first block of the file.
+{
+ on_demand_tls {
+  ask {$TEZROQ_API_UPSTREAM}/tls-check
+ }
+}
+https:// {
+ tls {
+  on_demand
+ }
+ @store host *.{$STORE_BASE_DOMAIN}
+ handle @store {
+  reverse_proxy {$TEZROQ_API_UPSTREAM}
+ }
+ handle {
+  abort
+ }
 }

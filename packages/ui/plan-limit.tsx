@@ -1,5 +1,6 @@
 import { buttonVariants } from "./button";
 import { cn } from "./cn";
+import { formatMoney } from "./format";
 import { ApiError, type PlanRefusal } from "./session";
 
 type Text = [uz: string, ru: string];
@@ -40,6 +41,16 @@ export function planAmount(metric: string, value: number, ru: boolean) {
 		? `${number(megabytes)} ${ru ? "МБ" : "MB"}`
 		: `${number(megabytes / 1024)} ${ru ? "ГБ" : "GB"}`;
 }
+/** The price of one month. */
+export const planPrice = (minor: number, ru: boolean) =>
+	minor === 0
+		? ru
+			? "Бесплатно"
+			: "Bepul"
+		: formatMoney(
+				{ amount_minor: String(minor), currency: "UZS" },
+				ru ? "ru" : "uz",
+			) + (ru ? " / месяц" : " / oy");
 /** The plan months start in Tashkent, so the time zone of the device is wrong here. */
 export const planTime = (value: string, time = false) =>
 	new Date(value).toLocaleString("ru", {

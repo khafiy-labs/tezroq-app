@@ -308,84 +308,141 @@ for (const [width, theme] of [
 		await page.screenshot({ path: info.outputPath("sign-in.png") });
 	});
 
-for (const width of [1440, 1024, 768, 390, 360])
+const limits = (products: number, staff: number) => ({
+	products,
+	skus: products * 4,
+	orders: 20,
+	staff,
+	storage_bytes: 209715200,
+});
+/** The answer of GET /api/v1/plans. The prices are not those of the seed. */
+const published = {
+	plans: [
+		["free", "Free", "Free", 0, limits(50, 0)],
+		["start", "Boshlang‘ich", "Начальный", 8100000, limits(500, 2)],
+		["pro", "Pro", "Pro", 15200000, limits(2000, 5)],
+	].map(([code, name_uz, name_ru, price_minor, limits]) => ({
+		code,
+		version: 1,
+		name_uz,
+		name_ru,
+		price_minor,
+		currency: "UZS",
+		limits,
+	})),
+};
+
+for (const width of [1440, 1024, 768, 390, 360, 320])
 	test(`a visitor sees the public page at ${width}`, async ({ page }, info) => {
 		const errors: string[] = [];
 		page.on("pageerror", (e) => errors.push(e.message));
 		await page.setViewportSize({ width, height: 800 });
 		await serve(page, (path) =>
-			path === "auth/providers" ? providers() : { status: 401 },
+			path === "auth/providers"
+				? providers()
+				: path === "plans"
+					? { json: published }
+					: { status: 401 },
 		);
+		const fits = async () =>
+			expect(
+				await page.evaluate(() => document.documentElement.scrollWidth),
+			).toBe(width);
 		await page.goto(`${origin}/admin`);
 		const title = page.getByRole("heading", { level: 1 });
 		await expect(title).toHaveText("Do‘koningiz endi Telegramda");
 		await expect(page).toHaveTitle("Selgo: Telegramdagi do‘koningiz");
-		const logos = page.getByAltText("Selgo").filter({ visible: true });
-		// One in the header and one in the footer, both in the size of the panel.
-		await expect(logos).toHaveCount(2);
-		for (const logo of await logos.all())
-			await expect(logo).toHaveCSS("height", "28px");
+		// One in the header and one in the footer.
+		await expect(page.getByRole("img", { name: "Selgo" })).toHaveCount(2);
 		await expect(page.locator("[data-loader]")).toBeHidden();
-		await expect(page.getByRole("img", { name: /Telegramdagi/ })).toContainText(
-			"Forma",
-		);
 		await page.screenshot({ path: info.outputPath("hero.png") });
-		await page.getByLabel(/^Sinab ko‘ring/).fill("Atlas Moda");
-		const phone = page.getByRole("img", { name: /Telegramdagi ko‘rinishi/ });
-		await expect(phone).toContainText("Atlas Moda");
-		await expect(phone).toContainText("AM");
-		await page.getByRole("button", { name: "Yashil" }).click();
-		await expect(phone.getByText("AM", { exact: true })).toHaveCSS(
-			"background-color",
-			"rgb(22, 106, 87)",
+
+		// One order goes from the phone to the panel. The stock follows docs/product.md §9.
+		const demo = page.getByRole("region", { name: "Buyurtma namoyishi" });
+		const stock = async (onHand: number, reserved: number, free: number) =>
+			expect(demo.getByRole("definition")).toContainText([
+				String(onHand),
+				String(reserved),
+				String(free),
+			]);
+		await stock(5, 0, 5);
+		await demo.getByRole("button", { name: "Buyurtma berish" }).click();
+		await stock(5, 1, 4);
+		await expect(
+			demo.getByRole("button", { name: "Buyurtmani tasdiqlash" }),
+		).toBeFocused();
+		for (const name of [
+			"Buyurtmani tasdiqlash",
+			"Tayyor deb belgilash",
+			"Topshirilganini belgilash",
+		])
+			await demo.getByRole("button", { name }).click();
+		await stock(4, 0, 4);
+		await expect(demo.getByRole("definition").last()).toHaveText("0 so‘m");
+		await page.screenshot({ path: info.outputPath("order.png") });
+		await fits();
+		await demo.getByRole("button", { name: /To‘lovni qabul qilish/ }).click();
+		await expect(demo.getByRole("definition").last()).toHaveText(
+			"120 000 so‘m",
 		);
-		const tour = page.getByRole("group", { name: "Do‘kon namoyishi" });
-		await tour.getByRole("button", { name: "Savat" }).click();
-		await expect(phone).toContainText("Olib ketish");
-		await expect(phone).toContainText("240 000 so‘m");
-		await tour.getByRole("button", { name: "Buyurtma" }).click();
-		await expect(phone).toContainText("Tayyorlanmoqda");
-		await expect(phone).toContainText("Atlas Moda");
-		await tour.getByRole("button", { name: "Vitrina" }).click();
-		await expect(phone).toContainText("Krossovka");
-		await expect(phone.getByText("AM", { exact: true })).toHaveCSS(
-			"background-color",
-			"rgb(22, 106, 87)",
-		);
+		await demo.getByRole("button", { name: "Boshidan ko‘rish" }).click();
+		await expect(
+			demo.getByRole("button", { name: "Buyurtma berish" }),
+		).toBeFocused();
+
+		const plans = page.locator("#tariflar");
+		await expect(plans.getByRole("heading", { level: 3 })).toHaveText([
+			"Free",
+			"Boshlang‘ich",
+			"Pro",
+			"Hamma tarifda bor",
+		]);
+		await expect(plans).toContainText(/81\s000\sso‘m/);
+		await expect(plans).toContainText("200 MB");
+		await expect(
+			plans.getByRole("listitem").filter({ hasText: "Bepul boshlash" }),
+		).toContainText("XodimlarYo‘q");
 		await page.getByText("Dasturchi kerakmi?").click();
 		await expect(page.getByText(/istagan payt/)).toBeVisible();
-		expect(
-			await page.evaluate(() => document.documentElement.scrollWidth),
-		).toBe(width);
+		await fits();
 		await page.screenshot({
 			path: info.outputPath("landing.png"),
 			fullPage: true,
 		});
-		await page.getByRole("button", { name: "Русский" }).first().click();
+
+		await page.getByRole("button", { name: "Русский" }).click();
+		await page.getByRole("button", { name: "Тёмный режим" }).click();
 		await expect(title).toHaveText("Ваш магазин теперь в Telegram");
-		await page.getByRole("button", { name: "Заказ", exact: true }).click();
-		await expect(page.getByRole("img", { name: /Ваш магазин/ })).toContainText(
-			"Готовится",
-		);
-		await expect(page.getByRole("button", { name: "Зелёный" })).toHaveAttribute(
-			"aria-pressed",
-			"true",
-		);
-		await expect(page.getByRole("img", { name: /Ваш магазин/ })).toContainText(
-			"Atlas Moda",
-		);
-		await page.getByLabel(/^Попробуйте/).fill("   ");
-		await expect(page.getByRole("img", { name: /Ваш магазин/ })).toContainText(
-			"Forma",
-		);
-		expect(
-			await page.evaluate(() => document.documentElement.scrollWidth),
-		).toBe(width);
+		await expect(plans).toContainText("Начальный");
+		await fits();
+		await page.screenshot({
+			path: info.outputPath("landing-ru-dark.png"),
+			fullPage: true,
+		});
 		await page.getByRole("link", { name: "Открыть магазин" }).last().click();
 		await expect(page).toHaveURL(`${origin}/admin/sign-in`);
 		await expect(page.getByLabel("Электронная почта")).toBeVisible();
 		expect(errors).toEqual([]);
 	});
+
+test("the public page works when the plans do not load", async ({ page }) => {
+	let ready = false;
+	await serve(page, (path) =>
+		path === "auth/providers"
+			? providers()
+			: path === "plans"
+				? ready
+					? { json: published }
+					: { status: 503 }
+				: { status: 401 },
+	);
+	await page.goto(`${origin}/admin`);
+	const plans = page.locator("#tariflar");
+	await expect(plans.getByRole("status")).toContainText("Tariflar yuklanmadi");
+	ready = true;
+	await plans.getByRole("button", { name: "Qayta urinish" }).click();
+	await expect(plans.getByRole("heading", { name: "Pro" })).toBeVisible();
+});
 
 for (const width of [360, 1440])
 	test(`a new seller creates the only store at ${width}`, async ({ page }) => {

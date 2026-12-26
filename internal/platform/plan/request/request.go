@@ -195,11 +195,25 @@ type handler struct{ stores store.Handler }
 func Register(router chi.Router, stores store.Handler) {
 	h := handler{stores}
 	slots := api.NewLimiter(64)
+	// The public list has its own slots, so visitors cannot block the panel.
+	router.Get("/api/v1/plans", api.NewLimiter(8).Wrap("plan", "", h.published))
 	const root = "/api/v1/stores/{store_id}/plan"
 	router.Get(root, slots.Wrap("plan", "", h.overview))
 	router.Get(root+"/requests", slots.Wrap("plan", "", h.history))
 	router.Post(root+"/requests", slots.Wrap("plan", "", h.submit))
 	router.Post(root+"/requests/{request_id}/cancel", slots.Wrap("plan", "", h.cancel))
+}
+
+// published lists the last published version of each plan for a visitor without
+// a session. It reads no store, and the database hides the drafts.
+func (h handler) published(w http.ResponseWriter, r *http.Request) {
+	plans, err := dbsql.New(h.stores.DB).ListPublishedPlans(r.Context())
+	if err != nil {
+		store.Fail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	api.JSON(w, http.StatusOK, map[string]any{"plans": plans})
 }
 
 func decode(w http.ResponseWriter, r *http.Request, v any) error {
