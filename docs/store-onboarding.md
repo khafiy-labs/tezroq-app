@@ -62,19 +62,19 @@ Each piece of information has one place in the flow.
 | KHA-171, address | The address of the store | 4, under the bot, only with a base domain |
 | KHA-171, Telegram | A new bot or a token | 4 |
 | KHA-171, **Keyinroq** | Skip of the bot | None. The owner can leave, and the flow continues from step 4 |
-| Store settings | Logo | 1, optional |
+| Store settings | Logo | In the panel after opening |
 | Home checklist, product | The first product, its category, price and stock | 2 |
 | Home checklist, sales terms | Ways to receive and to pay | 3 |
 | Home checklist, bot | The connection of the bot | 4 |
 | Home checklist, tests | The test question and the test order | 4 |
 | **Savdo holati** | The first opening | 4 |
 
-KHA-216: "Save and exit" explicitly describes the logout and resume behavior and requires confirmation. If the latest draft has not saved, the owner receives the existing unsaved-change warning. The product step offers the normal catalog archive action for a published product and delete for a saved draft. These preserve the server version checks and do not open the shop; on success the flow forgets the removed product and reads readiness again. An archived product remains in history. Warehouse management stays behind the launch gate; the first product form explains this rather than linking back into onboarding. The step requires publication before continuing, not public visibility before launch. The setup uses one category selector and keeps secondary variant attribute editors folded by default.
+The flow saves drafts in the background and displays only problems that need attention. Leaving with unsaved changes still requires confirmation. Back and Continue stay at the bottom of the step. On step 1 the owner can edit the name and business type together. The form fills and saves missing answers for the business type while preserving explicit choices.
+
+The product step offers the normal catalog archive action for a published product and delete for a saved draft. These preserve the server version checks and do not open the shop; on success the flow forgets the removed product and reads readiness again. An archived product remains in history. Warehouse management stays behind the launch gate; the first product form explains this rather than linking back into onboarding. The step requires publication before continuing, not public visibility before launch. The setup uses one category selector and keeps secondary variant attribute editors folded by default.
 
 The server creates the starter categories together with the business type. See
-[starter categories](#starter-categories). Step 1 does not show them yet. The owner
-selects or creates a category in the product form of step 2. KHA-195 moves the
-categories to step 1.
+[starter categories](#starter-categories). Step 1 leaves them in place. The owner selects or creates a category in the product form of step 2 and can manage categories later in the panel.
 
 The panel has no page for the delivery price. Because of this, step 3 can use only
 the pickup until KHA-198.

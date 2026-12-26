@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import {
 	all,
 	api,
@@ -176,7 +176,7 @@ test("a cake in kg is saved with price, extras and stock and then published", as
 	await button(page, "kg").click();
 	await expect(page.getByText("1 kg uchun")).toBeVisible();
 	await page.getByLabel("Sotuv narxi").fill("189 000");
-	await page.getByLabel("Boshlang‘ich qoldiq").fill("3,5");
+	await page.getByLabel("Mavjud miqdor").fill("3,5");
 	await expect(page.getByText("Asosiy ombor")).toHaveCount(0);
 	await button(page, "Qo‘shimcha qo‘shish").click();
 	await expect(page.getByLabel("Qo‘shimcha nomi")).toBeFocused();
@@ -243,7 +243,7 @@ test("two fast clicks create one product and one receipt", async ({ page }) => {
 	});
 	await open(page);
 	await fillRequired(page);
-	await page.getByLabel("Boshlang‘ich qoldiq").fill("24");
+	await page.getByLabel("Mavjud miqdor").fill("24");
 	await button(page, "Qoralama saqlash").evaluate((node: HTMLElement) => {
 		node.click();
 		node.click();
@@ -252,7 +252,7 @@ test("two fast clicks create one product and one receipt", async ({ page }) => {
 	await expect(page.getByText("Sahifani yopmang")).toBeVisible();
 	release();
 	await expect(page.getByText("Qoralama saqlandi")).toBeVisible();
-	await expect(page.getByLabel("Boshlang‘ich qoldiq")).toBeDisabled();
+	await expect(page.getByLabel("Mavjud miqdor")).toBeDisabled();
 	// A later save repeats neither the product nor the receipt.
 	await page.getByLabel("Nomi").fill("Paxta ko‘ylak 2");
 	await button(page, "Qoralama saqlash").click();
@@ -275,7 +275,7 @@ test("a repeated save continues after every lost answer", async ({ page }) => {
 	await open(page);
 	await fillRequired(page);
 	await page.getByLabel("Sotuv narxi").fill("189000");
-	await page.getByLabel("Boshlang‘ich qoldiq").fill("24");
+	await page.getByLabel("Mavjud miqdor").fill("24");
 	// The form finds a lost price by itself and continues with the stock.
 	for (const steps of [1, 3]) {
 		await button(page, "Sotuvga chiqarish").click();
@@ -327,7 +327,7 @@ test("wrong numbers stop the save", async ({ page }) => {
 	await open(page);
 	await fillRequired(page);
 	await page.getByLabel("Sotuv narxi").fill("12a");
-	await page.getByLabel("Boshlang‘ich qoldiq").fill("3,5");
+	await page.getByLabel("Mavjud miqdor").fill("3,5");
 	await button(page, "Qoralama saqlash").click();
 	await expect(page.getByText("Narxni raqam bilan yozing")).toBeVisible();
 	await expect(page.getByText("Dona butun son bo‘ladi")).toBeVisible();
@@ -355,7 +355,7 @@ test("an employee selects one of several warehouses", async ({ page }) => {
 	const { receipts } = await serve(page, { warehouses: [main, second] });
 	await open(page);
 	await fillRequired(page);
-	await page.getByLabel("Boshlang‘ich qoldiq").fill("5");
+	await page.getByLabel("Mavjud miqdor").fill("5");
 	await button(page, "Qoralama saqlash").click();
 	await expect(page.getByLabel("Ombor")).toBeFocused();
 	await page.getByLabel("Ombor").selectOption("wh-2");
@@ -372,7 +372,7 @@ test("permissions hide the stock field and the form", async ({ page }) => {
 	});
 	await open(page);
 	await expect(page.getByLabel("Sotuv narxi")).toBeVisible();
-	await expect(page.getByLabel("Boshlang‘ich qoldiq")).toHaveCount(0);
+	await expect(page.getByLabel("Mavjud miqdor")).toHaveCount(0);
 	expect(calls.map(({ path }) => path)).not.toContain("inventory/warehouses");
 	await page.unrouteAll();
 	await serve(page, { permissions: ["catalog.read"] });
@@ -417,7 +417,7 @@ test("the keyboard fills and publishes the whole form", async ({ page }) => {
 	await next(button(page, "metr"));
 	await next(page.getByLabel("Sotuv narxi"));
 	await keys.type("140000");
-	await next(page.getByLabel("Boshlang‘ich qoldiq"));
+	await next(page.getByLabel("Mavjud miqdor"));
 	await keys.type("3,5");
 	await next(page.getByLabel("Ombor"));
 	await keys.type("Chilonzor");
@@ -530,7 +530,7 @@ for (const width of [1440, 768, 390])
 			await row("Qora XL").click();
 		}
 		await field(page, "Qora XL Narx, so‘m").fill("199000");
-		await field(page, "Qora S Qoldiq, dona").fill("6");
+		await field(page, "Qora S Mavjud miqdor, dona").fill("6");
 		// A change of the shared values keeps the edits.
 		await page.getByLabel("Umumiy narx").fill("179000");
 		await page.getByLabel("Nomi", { exact: false }).first().focus();

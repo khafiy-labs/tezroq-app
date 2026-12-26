@@ -33,6 +33,9 @@ import { groupMoney, moneyText, parseMoney, parseQuantity } from "./format";
 import { ImageQueue } from "./image-queue";
 import { useLeaveQuestion } from "./leave";
 import { useLoading } from "./loader";
+import { suggestedAttributes } from "./opening/answers";
+import { StepProduct, StepSaved, useSetup } from "./opening/state";
+import { limitText, PlanLink, refusalOf } from "./plan-limit";
 import { ProductActions, useReopen } from "./product-actions";
 import { codeNames, ExtraSettings, ProductCodes } from "./product-codes";
 import { ProductImages, readyImages, uploadNote } from "./product-images";
@@ -49,7 +52,6 @@ import {
 	versionConflict,
 } from "./product-save";
 import { ProductShare } from "./product-share";
-import { limitText, PlanLink, refusalOf } from "./plan-limit";
 import { StockCard, useStock, useWarehouses } from "./product-stock";
 import {
 	type CharacteristicRow,
@@ -80,8 +82,6 @@ import {
 import { ProductBadge, type ProductStatus } from "./products";
 import { useSalesPolicy } from "./sales-policy";
 import { ApiError, request, type Store, useOnline } from "./session";
-import { suggestedAttributes } from "./opening/answers";
-import { StepProduct, StepSaved, useSetup } from "./opening/state";
 import { useProductLink } from "./settings";
 import { LockedNotice, Notice, OfflineBanner } from "./states";
 import { useClosingConfirmation } from "./telegram";
@@ -113,7 +113,7 @@ export const uz = {
 		"Hamma variantga yoziladi, ro‘yxatda alohida o‘zgartirsa bo‘ladi",
 	priceHint: (unit: string) => `1 ${unit} uchun`,
 	som: "so‘m",
-	stock: "Boshlang‘ich qoldiq",
+	stock: "Mavjud miqdor",
 	stockHint: (warehouse: string) => `Ixtiyoriy. Ombor: ${warehouse}`,
 	stockSent: "Omborga yozilgan",
 	stockUnknown: "Javob kelmadi. Shu qoldiq qayta yuboriladi",
@@ -252,7 +252,7 @@ export const ru: typeof uz = {
 	sharedPriceHint: "Для всех вариантов. В списке можно изменить каждую цену",
 	priceHint: (unit) => `За 1 ${unit === "штука" ? "штуку" : unit}`,
 	som: "сум",
-	stock: "Начальный остаток",
+	stock: "Доступное количество",
 	stockHint: (warehouse) => `Необязательно. Склад: ${warehouse}`,
 	stockSent: "Записано на склад",
 	stockUnknown: "Ответ не получен. Этот остаток будет отправлен ещё раз",

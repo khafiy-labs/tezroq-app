@@ -16,9 +16,9 @@ import {
 	durationName,
 	durationUnits,
 	formatMoney,
+	joinDuration,
 	moneyText,
 	parseMoney,
-	joinDuration,
 	splitDuration,
 } from "./format";
 import { Switch } from "./inputs";
@@ -738,6 +738,7 @@ function Fields({
 
 	return (
 		<form
+			id={onDone ? "opening-sales" : undefined}
 			ref={formRef}
 			noValidate
 			className="grid min-w-0 max-w-4xl gap-4"
@@ -1199,7 +1200,7 @@ function Fields({
 					</p>
 				)}
 				{onDone ? (
-					<div className="sticky bottom-0 z-10 -mx-4 -mb-4 grid gap-3 border-t border-divider bg-panel px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom),var(--tg-safe-bottom,0px))] md:-mx-5 md:-mb-5 md:p-4">
+					<>
 						{(failure || save.error) && (
 							<p role="alert" className="m-0 type-small text-danger">
 								{failure ||
@@ -1227,14 +1228,7 @@ function Fields({
 								))}
 							</div>
 						)}
-						<Button
-							type="submit"
-							className="min-h-(--size-tap) px-6 sm:justify-self-start"
-							aria-busy={save.isPending}
-						>
-							{ru ? "Продолжить" : "Davom etish"}
-						</Button>
-					</div>
+					</>
 				) : (
 					<SaveBar
 						ru={ru}

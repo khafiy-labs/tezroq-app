@@ -127,8 +127,8 @@ export function StockCard({
 			{open && !stock.failed && opening && (
 				<p className="m-0 w-full type-small text-muted">
 					{ru
-						? "Управление складом откроется после запуска магазина. Если остаток ещё не записан, укажите начальное количество в форме товара."
-						: "Ombor boshqaruvi do‘kon ishga tushgach ochiladi. Qoldiq hali yozilmagan bo‘lsa, boshlang‘ich miqdorni mahsulot formasida kiriting."}
+						? "Управление складом откроется после запуска магазина. Если остаток ещё не записан, укажите доступное количество в форме товара."
+						: "Ombor boshqaruvi do‘kon ishga tushgach ochiladi. Qoldiq hali yozilmagan bo‘lsa, mavjud miqdorni mahsulot formasida kiriting."}
 				</p>
 			)}
 			{open && !stock.failed && !opening && (

@@ -49,7 +49,12 @@ for (const width of [360, 1440])
 
 		await at(page, "product");
 		// A draft of the product does not finish the step.
-		await page.getByLabel("Nomi").fill("Paxta ko‘ylak");
+		await page
+			.getByRole("textbox", { name: "Nomi", exact: true })
+			.fill("Paxta ko‘ylak");
+		const variants = page.getByRole("switch", { name: "Variantlar" });
+		await expect(variants).toBeChecked();
+		await variants.uncheck();
 		await page.getByLabel("Kategoriya").selectOption("cat-1");
 		await button(page, "Qoralama saqlash").click();
 		await expect(
@@ -367,38 +372,22 @@ test("desktop setup has a centered modal with separate scrollable content", asyn
 	await page.getByLabel("Do‘kon nomi").focus();
 	await expect(page.getByLabel("Do‘kon nomi")).toBeFocused();
 	await page.keyboard.type("Saqlangan do‘kon");
-	await expect(button(page, "Saqlab chiqish")).toBeVisible();
+	await expect(button(page, "Saqlab chiqish")).toHaveCount(0);
 	expect(await overflow(page)).toBe(0);
 });
 
-test("desktop Later flushes the draft and leaves without opening the panel", async ({
-	page,
-}) => {
-	await page.setViewportSize({ width: 1440, height: 900 });
-	const state = fresh();
-	await serve(page, state);
-	await page.route("**/api/v1/auth/logout", (route) =>
-		route.fulfill({ status: 204 }),
-	);
+test("the name and business are saved without a toolbar", async ({ page }) => {
+	const s = fresh();
+	await serve(page, s);
 	await page.goto(origin);
-	await page.getByLabel("Do‘kon nomi").fill("Saqlangan do‘kon");
+	await page.getByLabel("Do‘kon nomi").fill("Atlas");
 	await pick(page, "Kiyim");
-	await button(page, "Saqlab chiqish").click();
-	await expect(page.getByRole("alertdialog")).toContainText(
-		"Qayta kirganda sozlashni davom ettirasiz",
-	);
-	await page
-		.getByRole("alertdialog")
-		.getByRole("button", { name: "Saqlab chiqish" })
-		.click();
-	await expect(page).toHaveURL(`${origin}/sign-in`);
-	expect(state.typed.store.values).toMatchObject({
-		name: "Saqlangan do‘kon",
-		industry: "clothing",
-	});
-	await expect(page.getByRole("link", { name: "Buyurtmalar" })).toHaveCount(0);
+	await expect
+		.poll(() => s.typed.store.values)
+		.toMatchObject({ name: "Atlas", industry: "clothing" });
+	await expect(page.locator("[data-draft]")).toHaveCount(0);
+	await expect(button(page, "Saqlab chiqish")).toHaveCount(0);
 });
-
 test("desktop opening remains readable in Russian dark mode", async ({
 	page,
 }) => {
@@ -448,7 +437,7 @@ for (const width of [320, 360, 390, 430]) {
 		await at(page, "store");
 		await expect(page.locator("[data-opening-progress]")).toHaveText("1/4");
 		expect(await overflow(page)).toBe(0);
-		await expect(button(page, "Saqlab chiqish")).toBeVisible();
+		await expect(button(page, "Saqlab chiqish")).toHaveCount(0);
 	});
 }
 
@@ -462,7 +451,7 @@ test("mobile first product uses numeric inputs and permits image selection", asy
 	const price = page.getByRole("textbox", { name: "Sotuv narxi", exact: true });
 	await expect(price).toHaveAttribute("inputmode", "decimal");
 	const stock = page.getByRole("textbox", {
-		name: "Boshlang‘ich qoldiq",
+		name: "Mavjud miqdor",
 		exact: true,
 	});
 	await expect(stock).toHaveAttribute("inputmode", "decimal");
@@ -484,7 +473,7 @@ test("recommended answers fill omissions and do not overwrite a manual choice", 
 	await serve(page, s);
 	await page.goto(origin);
 	await pick(page, /Buyurtma tushgach/);
-	await button(page, "Tavsiyalarni qo‘llash").click();
+	await expect(button(page, "Tavsiyalarni qo‘llash")).toHaveCount(0);
 	await expect(
 		page.getByRole("radio", { name: /Buyurtma tushgach/ }),
 	).toBeChecked();
@@ -519,7 +508,7 @@ for (const [industry, preparation, purchase, variants, date] of [
 		const s = draft("store", { answers: { industry } });
 		await serve(page, s);
 		await page.goto(origin);
-		await button(page, "Tavsiyalarni qo‘llash").click();
+		await expect(button(page, "Tavsiyalarni qo‘llash")).toHaveCount(0);
 		await expect
 			.poll(() => s.typed.store.values)
 			.toMatchObject({ preparation, purchase, variants, date });
@@ -533,7 +522,7 @@ test("recommendations keep an explicit no choice", async ({ page }) => {
 	});
 	await serve(page, s);
 	await page.goto(origin);
-	await button(page, "Tavsiyalarni qo‘llash").click();
+	await expect(button(page, "Tavsiyalarni qo‘llash")).toHaveCount(0);
 	await expect
 		.poll(() => s.typed.store.values)
 		.toMatchObject({ preparation: "ready", purchase: "self" });
@@ -587,78 +576,32 @@ for (const [industry, uz, ru] of [
 	}
 }
 
-test("edit and add categories on the first step without leaving onboarding", async ({
-	page,
-}) => {
-	await page.setViewportSize({ width: 390, height: 844 });
-	await serve(page, draft("store"));
-	await page.goto(origin);
-	await at(page, "store");
-	await button(page, "Ko‘ylaklar: tahrirlash").click();
-	const dialog = page.getByRole("dialog");
-	await dialog.getByLabel("Kategoriya nomi").fill("Maxsus");
-	await button(page, "Saqlash").click();
-	await expect(dialog).toHaveCount(0);
-	await expect(button(page, "Maxsus: tahrirlash")).toBeVisible();
-	await button(page, "Yangi kategoriya").click();
-	await dialog.getByLabel("Kategoriya nomi").fill("Yangi toifa");
-	await button(page, "Kategoriya yaratish").click();
-	await expect(button(page, "Yangi toifa: o‘chirish")).toBeVisible();
-	await button(page, "Yangi toifa: o‘chirish").click();
-	await page
-		.getByRole("alertdialog")
-		.getByRole("button", { name: "O‘chirish", exact: true })
-		.click();
-	await expect(button(page, "Yangi toifa: tahrirlash")).toHaveCount(0);
-	await at(page, "store");
-	expect(await overflow(page)).toBe(0);
-});
-
-test("apply changed business category suggestions without advancing the first step", async ({
+test("store details remain editable without photo or category management", async ({
 	page,
 }) => {
 	const s = draft("store");
 	await serve(page, s);
 	await page.goto(origin);
-	await button(page, "O‘zgartirish").click();
-	await pick(page, "Gullar");
-	await button(page, "Kategoriyalar tavsiyasini yangilash").click();
-	await expect.poll(() => s.saved.at(-1)?.industry).toBe("flowers");
-	await expect(button(page, "Kategoriyalar tavsiyasini yangilash")).toHaveCount(
-		0,
-	);
 	await at(page, "store");
-});
-
-test("seller category display uses interface language without changing saved name", async ({
-	page,
-}) => {
-	await page.addInitScript(() => localStorage.setItem("tezroq:lang", "ru"));
-	await serve(page, draft("store"));
-	await page.route("**/api/v1/stores/*/categories?**", (route) => {
-		const locale = new URL(route.request().url()).searchParams.get("locale");
-		expect(locale).toBe("ru");
-		return route.fulfill({
-			json: {
-				items: [
-					{
-						id: "cat-x",
-						name: "Ko‘ylaklar",
-						display_name: "Платья",
-						parent_id: null,
-						version: "1",
-					},
-				],
-				next_cursor: "",
-			},
-		});
+	await expect(page.getByText("Mahsulot kategoriyalari")).toHaveCount(0);
+	await expect(page.locator('input[type="file"]')).toHaveCount(0);
+	await expect(page.getByLabel("Do‘kon nomi")).toHaveCount(0);
+	await pick(page, /Buyurtma tushgach/);
+	await button(page, "O‘zgartirish").click();
+	await expect(page.getByLabel("Do‘kon nomi")).toHaveValue("Atlas");
+	await pick(page, "Gullar");
+	await next(page).click();
+	await at(page, "product");
+	expect(s.answers).toMatchObject({
+		industry: "flowers",
+		preparation: "made",
+		purchase: "both",
+		date: true,
 	});
-	await page.goto(origin);
 	await expect(
-		page.getByRole("button", { name: "Платья: изменить" }),
+		page.getByRole("combobox", { name: "Kategoriya", exact: true }),
 	).toBeVisible();
 });
-
 test("success and first-sale guide share only the server's own Telegram link", async ({
 	page,
 	context,
@@ -732,59 +675,37 @@ test("success omits any link if the authorized link is no longer available", asy
 	).toHaveCount(0);
 });
 
-test("short desktop opening keeps the draft status and footer in scroll flow", async ({
-	page,
-}) => {
-	await page.setViewportSize({ width: 1024, height: 640 });
-	await serve(page, draft("product"));
-	await page.goto(origin);
-	await at(page, "product");
-	const content = page.locator("[data-opening-content]");
-	const exit = button(page, "Saqlab chiqish");
-	await expect(exit).toBeVisible();
-	await expect(exit.locator("..")).not.toHaveCSS("position", "sticky");
-	await content.evaluate((el) => {
-		el.scrollTop = el.scrollHeight;
-	});
-	await expect(button(page, "Sotuvga chiqarish")).toBeInViewport();
-	await expect(
-		button(page, "Sotuvga chiqarish").locator("../.."),
-	).not.toHaveCSS("position", "sticky");
-	await expect(await overflow(page)).toBe(0);
-});
-
-for (const step of ["product", "telegram"] as const)
-	test(`save and exit explains logout and resumes ${step} after sign-in`, async ({
-		page,
-		browser,
-	}) => {
-		const s = draft(step);
-		await page.setViewportSize({ width: 1024, height: 640 });
-		await serve(page, s);
-		await page.route("**/api/v1/auth/logout", (route) =>
-			route.fulfill({ status: 204 }),
-		);
-		await page.goto(origin);
-		await at(page, step);
-		await button(page, "Saqlab chiqish").click();
-		await page
-			.getByRole("alertdialog")
-			.getByRole("button", { name: "Qolish" })
-			.click();
-		await at(page, step);
-		await button(page, "Saqlab chiqish").click();
-		await page
-			.getByRole("alertdialog")
-			.getByRole("button", { name: "Saqlab chiqish" })
-			.click();
-		await expect(page).toHaveURL(origin + "/sign-in");
-		expect(s.launched).toBe(false);
-		const another = await browser.newPage();
-		try {
-			await serve(another, s);
-			await another.goto(origin);
-			await at(another, step);
-		} finally {
-			await another.close();
-		}
-	});
+for (const width of [360, 1024])
+	for (const step of ["store", "product", "sales", "telegram"] as const) {
+		test(`opening actions stay at the bottom at ${width} in ${step}`, async ({
+			page,
+		}) => {
+			await page.setViewportSize({ width, height: 640 });
+			await serve(page, draft("telegram"));
+			await page.goto(origin + "/open/" + step);
+			await at(page, step);
+			const bar = page.locator("[data-opening-actions]");
+			await expect(bar).toBeInViewport({ ratio: 0.99 });
+			const start = await bar.boundingBox();
+			if (!start) throw Error("Missing footer");
+			if (step !== "store")
+				await expect(bar.getByRole("link", { name: "Orqaga" })).toBeVisible();
+			if (step !== "telegram") {
+				const action = next(page);
+				await expect(action).toBeInViewport();
+				const rect = await action.boundingBox();
+				if (!rect) throw Error("Missing action");
+				expect(rect.x + rect.width).toBeGreaterThan(start.x + start.width - 32);
+			}
+			await page.evaluate(() => {
+				const el = document.querySelector("[data-opening-content]");
+				if (el) el.scrollTop = el.scrollHeight;
+				window.scrollTo(0, document.body.scrollHeight);
+			});
+			await expect(bar).toBeInViewport({ ratio: 0.99 });
+			expect(
+				Math.abs(((await bar.boundingBox())?.y ?? 0) - start.y),
+			).toBeLessThan(2);
+			expect(await overflow(page)).toBe(0);
+		});
+	}

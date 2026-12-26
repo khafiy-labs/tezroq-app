@@ -58,7 +58,7 @@ const uz = {
 	detailsOnly: "Narx",
 	variant: "Variant",
 	price: "Narx, so‘m",
-	stock: (unit: string) => `Qoldiq, ${unit}`,
+	stock: (unit: string) => `Mavjud miqdor, ${unit}`,
 	noPrice: "Narx yo‘q",
 	hasError: "Xato bor",
 };
@@ -93,7 +93,7 @@ const ru: typeof uz = {
 	detailsOnly: "Цена",
 	variant: "Вариант",
 	price: "Цена, сум",
-	stock: (unit) => `Остаток, ${unit}`,
+	stock: (unit) => `Доступное количество, ${unit}`,
 	noPrice: "Нет цены",
 	hasError: "Есть ошибка",
 };
@@ -426,9 +426,7 @@ export function ProductVariants({
 									className="type-small font-semibold text-ink"
 									aria-live="polite"
 								>
-									{russian
-										? "Всего начальный остаток: "
-										: "Jami boshlang‘ich qoldiq: "}
+									{russian ? "Доступно всего: " : "Jami mavjud miqdor: "}
 									{formatQuantity(
 										`${total / 1000000n}.${(total % 1000000n).toString().padStart(6, "0")}`,
 									)}{" "}

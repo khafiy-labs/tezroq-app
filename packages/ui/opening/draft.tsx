@@ -1,6 +1,6 @@
 // The typed values of the flow. The server keeps them, and the browser storage never does.
 import { useBlocker } from "@tanstack/react-router";
-import { CircleAlert, CircleCheck, CloudOff, LoaderCircle } from "lucide-react";
+import { CircleAlert, CloudOff } from "lucide-react";
 import {
 	createContext,
 	type ReactNode,
@@ -11,10 +11,9 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { Button } from "../button";
-import { cn } from "../cn";
 import { ConfirmDialog } from "../components";
-import { mayLeave, useLeaveQuestion } from "../leave";
-import { ApiError, request, signOut, useOnline } from "../session";
+import { useLeaveQuestion } from "../leave";
+import { ApiError, request, useOnline } from "../session";
 import { useClosingConfirmation } from "../telegram";
 import { type Answers, type StepKey, stepKeys } from "./state";
 
@@ -181,9 +180,6 @@ export class OpeningDraft {
 		if (section.problem === "refused") return "refused";
 		if (!online) return "offline";
 		return section.problem && !section.sending ? "failed" : "saving";
-	}
-	get touched() {
-		return stepKeys.some((step) => this.sections[step].version > 0);
 	}
 
 	private read() {
@@ -398,9 +394,6 @@ export function DraftArea({
 	children: ReactNode;
 }) {
 	const [asked, setAsked] = useState<(leave: boolean) => void>();
-	const [leaving, setLeaving] = useState(false);
-	const [exitAsked, setExitAsked] = useState(false);
-	const [leaveFailed, setLeaveFailed] = useState(false);
 	const online = useOnline();
 	const stuck = stepKeys.some(
 		(key) => !["saved", "saving"].includes(draft.status(key, online)),
@@ -445,51 +438,8 @@ export function DraftArea({
 	}, [draft]);
 	return (
 		<Current value={draft}>
-			<div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-2 md:mb-4 md:border-b md:border-divider md:pb-3">
-				<DraftState draft={draft} ru={ru} />
-				<Button
-					variant="ghost"
-					size="sm"
-					className="shrink-0"
-					disabled={leaving}
-					onClick={() => setExitAsked(true)}
-				>
-					{ru ? "Сохранить и выйти" : "Saqlab chiqish"}
-				</Button>
-			</div>
-			{leaveFailed && (
-				<p role="alert" className="type-small text-danger">
-					{ru
-						? "Не удалось выйти. Повторите."
-						: "Chiqib bo‘lmadi. Qayta urining."}
-				</p>
-			)}
+			<DraftState draft={draft} ru={ru} />
 			{children}
-			{exitAsked && (
-				<ConfirmDialog
-					title={ru ? "Продолжить позже?" : "Keyinroq davom etasizmi?"}
-					text={
-						ru
-							? "Мы сохраним черновик и выйдем из аккаунта. После входа вы продолжите настройку. Магазин останется закрытым."
-							: "Qoralamangiz saqlanadi va hisobdan chiqasiz. Qayta kirganda sozlashni davom ettirasiz. Do‘kon yopiq qoladi."
-					}
-					cancel={ru ? "Остаться" : "Qolish"}
-					confirm={ru ? "Сохранить и выйти" : "Saqlab chiqish"}
-					busy={leaving}
-					onCancel={() => setExitAsked(false)}
-					onConfirm={async () => {
-						setExitAsked(false);
-						setLeaveFailed(false);
-						if (!(await mayLeave())) return;
-						setLeaving(true);
-						try {
-							setLeaveFailed(!(await signOut(false)));
-						} finally {
-							setLeaving(false);
-						}
-					}}
-				/>
-			)}
 			{asked && (
 				<ConfirmDialog
 					title={ru ? "Выйти без сохранения?" : "Saqlamasdan chiqasizmi?"}
@@ -510,9 +460,7 @@ export function DraftArea({
 }
 
 type Text = [uz: string, ru: string];
-const texts: Record<DraftStatus, Text> = {
-	saved: ["Saqlandi", "Сохранено"],
-	saving: ["Saqlanmoqda…", "Сохранение…"],
+const texts: Record<Exclude<DraftStatus, "saved" | "saving">, Text> = {
 	offline: [
 		"Internet yo‘q. Ulangach, o‘zi saqlanadi",
 		"Нет интернета. Сохранится само после подключения",
@@ -528,30 +476,21 @@ const texts: Record<DraftStatus, Text> = {
 	],
 };
 /** From the worst state to the best one. */
-const order = [
-	"conflict",
-	"failed",
-	"refused",
-	"offline",
-	"saving",
-	"saved",
-] as const;
+const order = ["conflict", "failed", "refused", "offline"] as const;
 const icons = {
-	saved: CircleCheck,
-	saving: LoaderCircle,
 	offline: CloudOff,
 	failed: CircleAlert,
 	refused: CircleAlert,
 	conflict: CircleAlert,
 };
 
-/** One small state for all the steps. It stays in view while the page scrolls. */
+/** Only actionable draft problems need space in the form. */
 function DraftState({ draft, ru }: { draft: OpeningDraft; ru: boolean }) {
 	const online = useOnline();
 	const [busy, setBusy] = useState(false);
 	const states = stepKeys.map((step) => draft.status(step, online));
-	const state = order.find((item) => states.includes(item)) ?? "saved";
-	const calm = state === "saved" || state === "saving";
+	const state = order.find((item) => states.includes(item));
+	if (!state) return null;
 	const Icon = icons[state];
 	const text = texts[state][ru ? 1 : 0];
 	const act = async () => {
@@ -566,45 +505,28 @@ function DraftState({ draft, ru }: { draft: OpeningDraft; ru: boolean }) {
 		}
 	};
 	return (
-		<div className="pointer-events-none flex min-h-8 min-w-0 flex-1 justify-start">
-			{(!calm || state === "saving" || draft.touched) && (
-				<div
-					data-draft={state}
-					className={cn(
-						"pointer-events-auto flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-md border px-3 py-1 type-small",
-						calm
-							? "border-divider bg-panel text-muted"
-							: "w-full border-border bg-warning-soft text-ink shadow-card",
-					)}
+		<div
+			data-draft={state}
+			className="mb-4 flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-border bg-warning-soft px-3 py-2 type-small text-ink"
+		>
+			<Icon aria-hidden="true" size={16} className="shrink-0" />
+			<output className="min-w-0 flex-[1_1_11rem]">{text}</output>
+			{(state === "failed" || state === "conflict") && (
+				<Button
+					variant="secondary"
+					size="sm"
+					disabled={busy}
+					aria-busy={busy}
+					onClick={() => void act()}
 				>
-					<span className="flex min-w-0 flex-[1_1_11rem] items-center gap-2">
-						<Icon
-							aria-hidden="true"
-							size={16}
-							className={cn("shrink-0", state === "saved" && "text-success")}
-						/>
-						{calm && text}
-						{/* A screen reader hears only a problem, not each save. */}
-						<output>{!calm && text}</output>
-					</span>
-					{(state === "failed" || state === "conflict") && (
-						<Button
-							variant="secondary"
-							size="sm"
-							disabled={busy}
-							aria-busy={busy}
-							onClick={() => void act()}
-						>
-							{state === "conflict"
-								? ru
-									? "Обновить"
-									: "Yangilash"
-								: ru
-									? "Повторить"
-									: "Qayta urinish"}
-						</Button>
-					)}
-				</div>
+					{state === "conflict"
+						? ru
+							? "Обновить"
+							: "Yangilash"
+						: ru
+							? "Повторить"
+							: "Qayta urinish"}
+				</Button>
 			)}
 		</div>
 	);

@@ -3,19 +3,14 @@ import { Link } from "@tanstack/react-router";
 import { ChevronDown } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { Button } from "../button";
-import { Categories } from "../categories";
 import { controlClass, FormField } from "../components";
-import { ImagePicker, useOneImage } from "../image-picker";
-import { useLoading } from "../loader";
 import { Card } from "../product-form";
 import { ApiError, type MyStores, rememberStore } from "../session";
-import { useStorefront } from "../settings";
-import { Logo } from "../store-form";
-import { errors, Failure } from "../stores";
+import { errors } from "../stores";
 import {
 	Choices,
-	type Feature,
 	choicesFor,
+	type Feature,
 	industries,
 	preparations,
 	purchases,
@@ -31,9 +26,9 @@ import {
 	finishAnswers,
 	type Industry,
 	renameStore,
+	type StepProps,
 	saveAnswers,
 	setupKey,
-	type StepProps,
 } from "./state";
 
 type Text = [uz: string, ru: string];
@@ -143,7 +138,7 @@ function Submit({
 		<Button
 			type="submit"
 			form="opening-form"
-			className="min-h-(--size-tap) px-6 sm:justify-self-start"
+			className="min-h-(--size-tap) px-6 justify-self-end"
 			disabled={busy}
 			aria-busy={busy}
 		>
@@ -210,7 +205,7 @@ export function NewStore({
 						: "Xodim sifatida taklif qilingan bo‘lsangiz, xatdagi havolani oching."
 			}
 			action={
-				<div className="flex flex-wrap items-center gap-4 max-sm:grid">
+				<div className="flex flex-wrap-reverse items-center justify-end gap-3 [&>a]:order-first [&>a]:me-auto">
 					<Submit busy={create.isPending} again={!!create.error} ru={ru} />
 					{employee && (
 						<Link
@@ -269,24 +264,21 @@ export function NewStore({
 	);
 }
 
-/** Step 1 of a draft: the logo and how the store sells. */
+/** Step 1 of a draft: the store details and how the store sells. */
 export function StoreStep({ store, setup, ru, next }: StepProps) {
 	const i = ru ? 1 : 0;
 	const id = store.store_id;
 	const client = useQueryClient();
 	const form = useRef<HTMLFormElement>(null);
-	const front = useStorefront(store);
+
 	const typed = useDraft("store");
 	const {
 		name = store.name,
 		// The last step keeps the typed address in this section.
 		address: _address,
-		logo_media,
+		logo_media: _legacyLogo,
 		...edits
 	} = typed.value;
-	const image = useOneImage(id, logo_media);
-	/** The owner removed the saved logo. */
-	const plain = logo_media === "";
 	const [checked, setChecked] = useState(false);
 	const [renaming, setRenaming] = useState(
 		!setup.answers.industry ||
@@ -296,17 +288,19 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 	const sending = useRef(false);
 	const answers: Answers = { ...setup.answers, ...edits };
 	const { industry, preparation, purchase } = answers;
-	const upload = store.permissions?.includes("media.write") ?? true;
-	const { picture, uploading, queue } = image;
-	const logo = picture?.preview ?? (plain ? "" : front.logo);
 	const { set: keep } = typed;
-	const media = picture?.media;
-	const lostLogo = picture?.problem === "expired";
+	// Only fill unanswered questions. A stored false is a deliberate answer.
+	const current = typed.value;
+	const automatic = useRef(new Set<string>());
 	useEffect(() => {
-		if (media) keep({ logo_media: media });
-		else if (lostLogo) keep({ logo_media: undefined });
-	}, [media, lostLogo, keep]);
-
+		if (sending.current) return;
+		const defaults = recommended({ ...setup.answers, ...current });
+		const keys = Object.keys(defaults);
+		if (keys.length) {
+			for (const key of keys) automatic.current.add(key);
+			keep(defaults);
+		}
+	}, [setup.answers, current, keep]);
 	const save = useMutation({
 		mutationFn: async () => {
 			if (!(await typed.flush())) throw new ApiError(0);
@@ -323,11 +317,6 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 							),
 						},
 				);
-			}
-			if (media || plain) {
-				await front.save({ logo: "", logo_media: media ?? "" });
-				queue.clear();
-				keep({ logo_media: undefined });
 			}
 			let saved = setup;
 			if (Object.keys(edits).length) {
@@ -358,20 +347,16 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 				return client.invalidateQueries({ queryKey: ["my-stores"] });
 		},
 	});
-	const applyBusiness = useMutation({
-		mutationFn: async () => {
-			if (!(await typed.flush())) throw new ApiError(0);
-			const saved = await saveAnswers(id, setup.version, answers, ru);
-			client.setQueryData(setupKey(id), saved);
-			await client.invalidateQueries({ queryKey: ["categories", id] });
-		},
-		onError: (error) => {
-			if (codeOf(error) === "STALE_SETUP")
-				void client.invalidateQueries({ queryKey: setupKey(id) });
-		},
-	});
 	const set = (change: Answers) => {
-		keep(change);
+		for (const key of Object.keys(change)) automatic.current.delete(key);
+		// When the business changes, refresh only defaults supplied on this visit.
+		if (change.industry && change.industry !== industry) {
+			const defaults = recommended({ industry: change.industry });
+			const refresh = Object.fromEntries(
+				Object.entries(defaults).filter(([key]) => automatic.current.has(key)),
+			);
+			keep({ ...refresh, ...change });
+		} else keep(change);
 		save.reset();
 	};
 	const advice = industry ? usual[industry] : {};
@@ -404,13 +389,6 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 			}
 			action={
 				<>
-					{uploading && (
-						<output className="type-small text-muted">
-							{ru
-								? "Дождитесь загрузки логотипа"
-								: "Logotip yuklanishini kuting"}
-						</output>
-					)}
 					{save.error ? (
 						<p role="alert" className="m-0 type-small text-danger">
 							{problem(save.error, ru)}
@@ -425,7 +403,7 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 						)
 					)}
 					<Submit
-						busy={save.isPending || uploading}
+						busy={save.isPending}
 						again={!!save.error || save.data === false}
 						ru={ru}
 					/>
@@ -439,7 +417,7 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 				noValidate
 				onSubmit={(e) => {
 					e.preventDefault();
-					if (sending.current || uploading) return;
+					if (sending.current) return;
 					const missing =
 						!name.trim() || !industry || !preparation || !purchase;
 					setChecked(missing);
@@ -453,53 +431,24 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 					className="m-0 grid min-w-0 gap-4 border-0 p-0"
 				>
 					<Card title={ru ? "Магазин" : "Do‘kon"}>
-						<div className="flex flex-wrap items-center gap-4">
-							<Logo
-								name={name}
-								url={logo}
-								className="size-18 rounded-md type-title"
-							/>
-							<div className="grid min-w-0 flex-[1_1_14rem] gap-2">
-								{!renaming && (
-									<div className="flex flex-wrap items-center gap-x-3">
-										<strong className="type-body-strong text-ink">
-											{store.name}
-										</strong>
-										<span className="text-muted">
-											{industries.find(([key]) => key === industry)?.[i + 1]}
-										</span>
-										<Button
-											variant="ghost"
-											size="sm"
-											onClick={() => setRenaming(true)}
-										>
-											{ru ? "Изменить" : "O‘zgartirish"}
-										</Button>
-									</div>
-								)}
-								{upload && (
-									<ImagePicker
-										image={image}
-										shown={!!logo}
-										label={ru ? "Файл логотипа" : "Logotip fayli"}
-										hint={
-											ru
-												? "Логотип, необязательно. Квадратный PNG, JPG или WebP."
-												: "Logotip, ixtiyoriy. Kvadrat PNG, JPG yoki WebP."
-										}
-										ru={ru}
-										onSelect={() => {
-											keep({ logo_media: undefined });
-											save.reset();
-										}}
-										onRemove={() => {
-											keep({ logo_media: front.logo ? "" : undefined });
-											save.reset();
-										}}
-									/>
-								)}
+						{!renaming && (
+							<div className="flex flex-wrap items-center gap-3">
+								<strong className="type-body-strong text-ink">
+									{store.name}
+								</strong>
+								<span className="text-muted">
+									{industries.find(([key]) => key === industry)?.[i + 1]}
+								</span>
+								<Button
+									variant="ghost"
+									size="sm"
+									className="ms-auto"
+									onClick={() => setRenaming(true)}
+								>
+									{ru ? "Изменить" : "O‘zgartirish"}
+								</Button>
 							</div>
-						</div>
+						)}
 						{renaming && (
 							<About
 								name={name}
@@ -515,22 +464,6 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 						)}
 					</Card>
 					<Card title={ru ? "Как вы продаёте" : "Qanday sotasiz"}>
-						{industry && Object.keys(recommended(answers)).length > 0 && (
-							<div className="grid gap-2 rounded-sm border border-divider bg-panel-sunken p-3">
-								<p className="m-0 type-small text-muted">
-									{ru
-										? "Предлагаем настройки для вашего бизнеса. Ваши выбранные ответы сохранятся."
-										: "Biznesingizga mos sozlamalar tavsiya qilamiz. Tanlagan javoblaringiz o‘zgarmaydi."}
-								</p>
-								<Button
-									variant="secondary"
-									className="justify-self-start"
-									onClick={() => set(recommended(answers))}
-								>
-									{ru ? "Применить рекомендации" : "Tavsiyalarni qo‘llash"}
-								</Button>
-							</div>
-						)}
 						<Choices
 							legend={
 								ru
@@ -579,36 +512,6 @@ export function StoreStep({ store, setup, ru, next }: StepProps) {
 					</Card>
 				</fieldset>
 			</form>
-			<Card
-				title={ru ? "Категории товаров" : "Mahsulot kategoriyalari"}
-				hint={
-					ru
-						? "Измените названия, добавьте или удалите категории."
-						: "Nomini o‘zgartiring, qo‘shing yoki keraksizini o‘chiring."
-				}
-			>
-				{industry && industry !== setup.answers.industry && (
-					<div className="grid gap-2">
-						<Button
-							variant="secondary"
-							size="sm"
-							className="justify-self-start"
-							disabled={applyBusiness.isPending || save.isPending}
-							onClick={() => applyBusiness.mutate()}
-						>
-							{ru
-								? "Обновить рекомендации"
-								: "Kategoriyalar tavsiyasini yangilash"}
-						</Button>
-						{applyBusiness.error && (
-							<p role="alert" className="type-small text-danger">
-								{problem(applyBusiness.error, ru)}
-							</p>
-						)}
-					</div>
-				)}
-				<Categories store={store} ru={ru} compact />
-			</Card>
 		</StepBody>
 	);
 }

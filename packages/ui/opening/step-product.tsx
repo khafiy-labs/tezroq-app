@@ -7,7 +7,7 @@ import { ApiError } from "../session";
 import { Notice } from "../states";
 import { useDraft } from "./draft";
 import { StepBody } from "./frame";
-import { StepProduct, StepSaved, type StepProps } from "./state";
+import { StepProduct, type StepProps, StepSaved } from "./state";
 
 /** Step 2: the first product. The product form saves it and has its own buttons. */
 export function ProductStep({ store, setup, ru, next, refresh }: StepProps) {
@@ -76,6 +76,16 @@ export function ProductStep({ store, setup, ru, next, refresh }: StepProps) {
 					: "Davom etish uchun bitta mahsulotni sotuvga chiqaring. Do‘kon ishga tushmaguncha mijozlar uni ko‘rmaydi. Qoralamani keyin yakunlash mumkin."
 			}
 			back="/open/store"
+			action={
+				state?.ready && (
+					<Button
+						className="min-h-(--size-tap) px-6"
+						onClick={() => void next()}
+					>
+						{ru ? "Продолжить" : "Davom etish"}
+					</Button>
+				)
+			}
 			ru={ru}
 		>
 			{state?.ready ? (
@@ -83,9 +93,6 @@ export function ProductStep({ store, setup, ru, next, refresh }: StepProps) {
 					<strong className="type-body-strong text-success">
 						{ru ? "Товар в продаже" : "Mahsulot sotuvda"}
 					</strong>
-					<Button className="max-sm:w-full" onClick={() => void next()}>
-						{ru ? "Продолжить" : "Davom etish"}
-					</Button>
 				</div>
 			) : (
 				unpublished && (

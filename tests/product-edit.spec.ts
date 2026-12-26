@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import {
 	all,
 	black,
@@ -72,7 +72,7 @@ for (const width of [1440, 390])
 		await expect(
 			page.getByRole("heading", { name: "Qoldiq: 24 dona" }),
 		).toBeVisible();
-		await expect(page.getByLabel("Boshlang‘ich qoldiq")).toHaveCount(0);
+		await expect(page.getByLabel("Mavjud miqdor")).toHaveCount(0);
 		await expect(
 			page.getByRole("link", { name: "Omborda ochish" }),
 		).toHaveAttribute(
