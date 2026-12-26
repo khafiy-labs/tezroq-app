@@ -499,12 +499,15 @@ export function Landing({
 					className="scroll-mt-18 border-t border-divider bg-canvas dark:bg-panel-sunken"
 				>
 					<div className={cn(wide, "py-16 sm:py-24")}>
-						<h2 className={cn(title, "mb-10")}>
-							{t(
-								"Bepul boshlang, keyin kengaying",
-								"Начните бесплатно и растите",
-							)}
+						<h2 className={cn(title, "text-center")}>
+							{t("Tariflarni solishtiring", "Сравните тарифы")}
 						</h2>
+						<p className="mx-auto mt-3 mb-8 max-w-2xl text-center text-muted">
+							{t(
+								"Free muddatsiz. Pullik tarifga paneldan ariza berasiz. Pul avtomatik yechilmaydi.",
+								"Free бессрочный. Заявка на платный тариф подаётся в панели без списания денег.",
+							)}
+						</p>
 						<LandingPlans ru={ru} />
 					</div>
 				</section>
