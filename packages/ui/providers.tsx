@@ -3,12 +3,22 @@ import { useEffect, useState } from "react";
 import google from "./assets/google.svg";
 import telegram from "./assets/telegram.svg";
 import { Button } from "./button";
+import { cn } from "./cn";
 import { rememberPage } from "./session";
 
 const known = [
 	["google", "Google", google],
 	["telegram", "Telegram", telegram],
 ] as const;
+
+// The sign-in form can paint the final controls before discovery finishes.
+// These entries are for display only and never populate the account query.
+export const pendingProviders = known.map(([id, name, icon]) => ({
+	id,
+	name,
+	icon,
+	linked: false,
+}));
 
 export function useProviders() {
 	return useQuery({
@@ -76,9 +86,11 @@ type Providers = NonNullable<ReturnType<typeof useProviders>["data"]>;
 
 export function ProviderButtons({
 	items,
+	pending,
 	ru,
 }: {
 	items: Providers;
+	pending: boolean;
 	ru: boolean;
 }) {
 	const { busy, failed, start } = useStart();
@@ -89,9 +101,13 @@ export function ProviderButtons({
 					key={id}
 					variant="secondary"
 					size="block"
-					className="min-h-12 gap-2.5"
-					disabled={!!busy}
-					aria-busy={busy === id}
+					className={cn(
+						"min-h-12 gap-2.5",
+						pending &&
+							"disabled:cursor-progress disabled:border-divider disabled:bg-panel disabled:text-ink",
+					)}
+					disabled={pending || !!busy}
+					aria-busy={pending || busy === id}
 					onClick={() => start(id, false)}
 				>
 					<img src={icon} alt="" className="size-5" />

@@ -5,7 +5,7 @@ import { Logo } from "./brand";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { controlClass, fieldLabel } from "./components";
-import { ProviderButtons, useProviders } from "./providers";
+import { ProviderButtons, pendingProviders, useProviders } from "./providers";
 import { takePage, useSessionCheck } from "./session";
 
 const failures: Record<number, [string, string]> = {
@@ -202,7 +202,7 @@ export function SignInPage({
 		setCode(null);
 		onSignedIn();
 	});
-	const items = providers.data ?? [];
+	const items = providers.data ?? (providers.isPending ? pendingProviders : []);
 
 	return (
 		<div className="grid min-h-dvh grid-rows-[auto_1fr] bg-canvas lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:grid-rows-1">
@@ -256,15 +256,15 @@ export function SignInPage({
 										: "Boshqaruv paneliga qaytish"}
 								</Button>
 							)
-						) : checking || providers.isPending ? (
-							<output className="text-muted">
-								{ru ? "Проверяем вход…" : "Kirish tekshirilmoqda…"}
-							</output>
 						) : (
 							<>
 								{!!items.length && (
 									<>
-										<ProviderButtons items={items} ru={ru} />
+										<ProviderButtons
+											items={items}
+											pending={checking || providers.isPending}
+											ru={ru}
+										/>
 										<div className="flex items-center gap-3 type-small text-muted before:h-px before:flex-1 before:bg-divider after:h-px after:flex-1 after:bg-divider">
 											{ru
 												? "или по ссылке из письма"
@@ -272,7 +272,9 @@ export function SignInPage({
 										</div>
 									</>
 								)}
-								<EmailSignIn ru={ru} check={check} />
+								<div inert={checking} className="contents">
+									<EmailSignIn ru={ru} check={check} />
+								</div>
 							</>
 						)}
 					</div>
