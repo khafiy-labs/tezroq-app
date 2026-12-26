@@ -197,6 +197,75 @@ const providers = (...linked: string[]) => ({
 	json: { providers: ["google", "telegram"], linked },
 });
 
+for (const width of [390, 1440]) {
+	test(`provider buttons stay in place during session and provider discovery at ${width}`, async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width, height: 900 });
+		await serve(page, (path) =>
+			path === "auth/providers" ? providers() : { status: 401 },
+		);
+		let releaseSession!: () => void;
+		let releaseProviders!: () => void;
+		const session = new Promise<void>((resolve) => {
+			releaseSession = resolve;
+		});
+		const discovery = new Promise<void>((resolve) => {
+			releaseProviders = resolve;
+		});
+		await page.route("**/api/v1/stores", async (route) => {
+			await session;
+			await route.fallback();
+		});
+		await page.route("**/api/v1/auth/providers", async (route) => {
+			await discovery;
+			await route.fallback();
+		});
+		await page.goto(origin + "/admin/sign-in", {
+			waitUntil: "domcontentloaded",
+		});
+		const google = page.getByRole("button", { name: "Google orqali kirish" });
+		const telegram = page.getByRole("button", {
+			name: "Telegram orqali kirish",
+		});
+		await expect(google).toBeVisible();
+		await expect(telegram).toBeVisible();
+		await expect(google).toBeDisabled();
+		await expect(telegram).toBeDisabled();
+		await page.evaluate(() => document.fonts.ready);
+		const layout = () =>
+			Promise.all(
+				[google, telegram, page.locator('input[type="email"]')].map((el) =>
+					el.boundingBox(),
+				),
+			);
+		const before = await layout();
+		releaseSession();
+		await expect(page.getByLabel("Email")).toBeVisible();
+		await expect(google).toBeDisabled();
+		releaseProviders();
+		await expect(google).toBeEnabled();
+		await expect(telegram).toBeEnabled();
+		expect(await layout()).toEqual(before);
+	});
+}
+test("only configured providers can be used after discovery", async ({
+	page,
+}) => {
+	await serve(page, (path) =>
+		path === "auth/providers"
+			? { json: { providers: ["telegram"], linked: [] } }
+			: { status: 401 },
+	);
+	await page.goto(origin + "/admin/sign-in");
+	await expect(
+		page.getByRole("button", { name: "Telegram orqali kirish" }),
+	).toBeEnabled();
+	await expect(
+		page.getByRole("button", { name: "Google orqali kirish" }),
+	).toHaveCount(0);
+});
+
 test("Google login returns to the page with its hash", async ({ page }) => {
 	const token = "t".repeat(43);
 	let active = false;
